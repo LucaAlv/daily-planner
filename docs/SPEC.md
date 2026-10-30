@@ -1,0 +1,179 @@
+# Daily Planner: Spec (v1)
+
+A personal day planner for Mac, iPad and iPhone. It combines the fast capture
+of Things 3 with the time-based day view of Apple Calendar, and it is built
+around one habit: **review today and plan tomorrow, every evening.**
+
+## Principles
+
+- **Capture must be instant.** Adding a task never requires a date, time or
+  duration.
+- **Blocks stay put.** A scheduled block never moves on its own. If a task runs
+  over, the blocks after it stay where they are. Overlaps are intentional and
+  give the day slack: finish early and start the next block, or take longer
+  without replanning everything.
+- **Learn from every day.** The app keeps a record of what was planned versus
+  what actually happened, so estimates get better over time.
+- **Stay lean.** Add features only when they are missed in daily use.
+
+## Core concepts
+
+| Concept | Meaning |
+| --- | --- |
+| **Task** | Something to do. It has a title, optional notes, an optional checklist and an optional duration estimate. |
+| **Backlog** | All open tasks with no upcoming block. This is the brain dump. |
+| **Block** | One placement of a task on a specific day: a start time and a planned duration, or "anytime" (no time). A task can have several blocks over its life (for example: planned Tuesday, missed, planned again Wednesday). |
+| **Review** | The evening walkthrough of a finished day. Each block gets an outcome, and done blocks get an actual duration. |
+
+## Screens
+
+### 1. Backlog (capture)
+- A quick-entry field that is always visible. Type a title, press return, and
+  the task is saved.
+- Optional duration buttons when adding a task: **15m · 30m · 1h · 2h · custom**.
+- Tasks open into a detail view with notes and a **checklist** (checkable items
+  that can be reordered).
+- Manual drag-to-reorder. Tasks without an estimate show a subtle marker.
+
+### 2. Today (timeline)
+- A vertical timeline, like Calendar's day view, with the hour range set in
+  Settings (default 06:00–24:00).
+- A **red now-line** that moves with the current time. The view scrolls to it
+  when opened.
+- **Anytime strip** above the timeline, for tasks committed to today without a
+  specific time.
+- Block height matches planned duration. **Overlapping blocks sit side by side**
+  in columns, the way Calendar lays out overlapping events. They never cover
+  each other.
+- Interactions:
+  - tick a block's checkbox to mark it done
+  - drag a block to move it (snaps to 15 minutes)
+  - drag a block's bottom edge to change its length
+  - tap a block to open the task and its checklist
+- Past blocks that aren't done get a muted, highlighted style.
+- **Calendar events** from Apple Calendar appear as read-only, greyed blocks.
+
+### 3. Review + Plan Tomorrow (the evening session)
+One flow, two steps.
+
+**Step 1: Review.** Covers *every unreviewed past day plus today*, so skipped
+evenings don't get lost. If the evening session was skipped, the first launch
+the next morning asks you to review the unreviewed days before showing Today.
+- **Done blocks:** confirm the actual time with one tap. Buttons default to the
+  planned duration, with −/+ adjustments (15m · 30m · 1h · 2h · custom).
+- **Not-done blocks:** pick an outcome for each: **Tomorrow** (goes onto
+  tomorrow's plan), **Backlog** (back to the brain dump) or **Drop** (the task
+  is cancelled).
+- **Day summary:**
+  - planned time versus actual time
+  - blocks done versus planned
+  - estimate accuracy for the day ("tasks took 1.3× your estimates")
+  - a running 14-day average of that accuracy figure
+
+**Step 2: Plan tomorrow.**
+- Two panes. The backlog sits on the left on Mac and iPad; on iPhone it's a
+  pull-up drawer. Tomorrow's timeline fills the rest.
+- Drag a task from the backlog onto the timeline. If it has no estimate, the app
+  asks for one on drop.
+- **Capacity bar:** "6h 30m planned · 9h free". Free time is the visible hour
+  range minus calendar events.
+
+### Settings
+- Timeline hour range.
+- **Evening reminder** (off by default): a daily notification at a time you
+  choose. It opens the evening session.
+
+## Device layout
+
+| | iPhone | iPad / Mac |
+| --- | --- | --- |
+| Navigation | Tab bar: Backlog · Today · Plan | Sidebar: Backlog · Today · Plan |
+| Plan view | Timeline with the backlog in a pull-up drawer | Backlog and timeline side by side |
+| Input | Touch drag & drop | Drag & drop, keyboard shortcuts (⌘N new task, return to save) |
+
+## Data model
+
+SwiftData, synced through CloudKit's private database. CloudKit imposes these
+rules from day one:
+- every attribute is optional or has a default
+- no `@Attribute(.unique)`
+- every relationship is optional
+- no `.deny` delete rules
+- explicit `sortIndex` fields for ordering, because relationships are unordered
+
+After the schema ships to production, changes can only *add* fields.
+
+```
+Todo                                  // not "Task": clashes with Swift concurrency
+  id: UUID
+  title: String = ""
+  notes: String = ""
+  estimateMinutes: Int?               // nil = not estimated yet
+  backlogSortIndex: Double = 0
+  createdAt: Date
+  completedAt: Date?                  // set when any block is marked done
+  cancelledAt: Date?                  // "Drop" in review
+  checklist: [ChecklistItem]?         // cascade delete
+  blocks: [Block]?                    // cascade delete
+
+ChecklistItem
+  id: UUID
+  title: String = ""
+  isDone: Bool = false
+  sortIndex: Double = 0
+  todo: Todo?
+
+Block                                 // one placement of a task on a day
+  id: UUID
+  day: Date                           // start of the calendar day
+  startMinute: Int?                   // minutes after midnight; nil = anytime
+  plannedMinutes: Int = 30            // copied from the estimate, adjustable
+  outcome: String?                    // nil (open) | done | moved | backlog | dropped
+  actualMinutes: Int?                 // entered in review
+  completedAt: Date?
+  todo: Todo?
+
+DayReview
+  day: Date
+  reviewedAt: Date
+```
+
+**Why Block is a separate entity:** if a task's schedule were stored as fields
+on the task, rescheduling it during review would overwrite what had been
+planned. With separate blocks, the old block keeps its outcome (`moved`) and a
+new block is created for tomorrow. Every past day stays intact for the
+statistics.
+
+**Why actual time is entered by hand:** blocks overlap by design, so a
+completion timestamp can't tell how long a task took. A one-tap confirmation in
+review is the cheapest way to get a reliable number.
+
+Derived state:
+- **Backlog** = open tasks (not completed, not cancelled) with no open block on
+  today or later.
+- **Unreviewed days** = past days (and today, during the evening session) that
+  have blocks but no `DayReview`.
+
+## Tech stack
+
+- **SwiftUI** multiplatform app with one target for iOS, iPadOS and macOS.
+- **SwiftData + CloudKit** (private database) for storage and sync. There is
+  no server and no account system.
+- **EventKit** (read-only) for calendar events.
+- **UserNotifications** for the evening reminder.
+- Deployment targets:
+  - **macOS 15**: the Mac runs 15.7, so APIs that need macOS 26 are off-limits
+    unless the Mac is upgraded.
+  - **iOS/iPadOS 26**.
+- The Apple Developer account is coming. Until then the SwiftData store is
+  local-only (`cloudKitDatabase: .none`); afterwards switch to `.automatic`
+  and add the iCloud/CloudKit entitlements.
+- The Xcode project is generated with **XcodeGen** from `project.yml`.
+  `DailyPlanner.xcodeproj` is git-ignored. Run `xcodegen generate` after
+  cloning or after adding files.
+
+## Out of scope for v1
+
+Projects/areas, tags, deadlines, repeating tasks, importing from Things,
+widgets, Live Activities, a global Quick Entry hotkey on Mac, a dedicated
+statistics screen. Projects/areas come first if they turn out to be missed.

@@ -1,0 +1,68 @@
+# Daily Planner: TODOs (v1)
+
+One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
+
+## Foundation
+
+- [x] SwiftData models: `Todo`, `ChecklistItem`, `Block`, `DayReview` (CloudKit-safe rules)
+- [x] Local-only `ModelContainer` (`cloudKitDatabase: .none`)
+- [x] Navigation shell: tab bar on iPhone, sidebar on iPad/Mac (Backlog · Today · Plan)
+- [ ] Derived state: backlog query (open tasks with no open block on today or later)
+- [ ] Derived state: unreviewed days (past days, plus today in the evening session, with blocks but no `DayReview`)
+
+## 1. Backlog (capture)
+
+- [ ] Always-visible quick-entry field: type a title, press return, task is saved
+- [ ] Duration buttons when adding a task: 15m · 30m · 1h · 2h · custom
+- [ ] Task detail view with notes
+- [ ] Checklist in task detail: add, check off and reorder items
+- [ ] Manual drag-to-reorder of backlog tasks (`backlogSortIndex`)
+- [ ] Subtle marker on tasks without an estimate
+
+## 2. Today (timeline)
+
+- [ ] Vertical timeline with the hour range from Settings (default 06:00–24:00)
+- [ ] Red now-line that moves with the current time; scroll to it on open
+- [ ] Anytime strip above the timeline
+- [ ] Block height matches planned duration
+- [ ] Overlapping blocks laid out side by side in columns
+- [ ] Tick a block's checkbox to mark it done
+- [ ] Drag a block to move it (snaps to 15 minutes)
+- [ ] Drag a block's bottom edge to change its length
+- [ ] Tap a block to open the task and its checklist
+- [ ] Muted, highlighted style for past blocks that aren't done
+- [ ] Apple Calendar events as read-only, greyed blocks (EventKit)
+
+## 3. Review + Plan Tomorrow (evening session)
+
+### Step 1: Review
+
+- [ ] Review covers every unreviewed past day plus today
+- [ ] Morning gate: on first launch after a skipped evening, review unreviewed days before showing Today
+- [ ] Done blocks: confirm actual time with one tap (defaults to planned, −/+ 15m · 30m · 1h · 2h · custom)
+- [ ] Not-done blocks: outcome picker (Tomorrow · Backlog · Drop)
+- [ ] Day summary: planned vs. actual time
+- [ ] Day summary: blocks done vs. planned
+- [ ] Day summary: estimate accuracy for the day ("tasks took 1.3× your estimates")
+- [ ] Day summary: running 14-day average of estimate accuracy
+- [ ] Save a `DayReview` when a day's review is finished
+
+### Step 2: Plan tomorrow
+
+- [ ] Two-pane layout: backlog left on Mac/iPad, pull-up drawer on iPhone; tomorrow's timeline fills the rest
+- [ ] Drag a task from the backlog onto the timeline to create a block
+- [ ] Ask for an estimate on drop when the task has none
+- [ ] Capacity bar: "6h 30m planned · 9h free" (free = visible hour range minus calendar events)
+
+## Settings
+
+- [ ] Timeline hour range
+- [ ] Evening reminder (off by default): daily notification at a chosen time that opens the evening session
+
+## Device & input
+
+- [ ] Keyboard shortcuts on Mac/iPad: ⌘N new task, return to save
+
+## Sync
+
+- [ ] Switch to CloudKit (`.automatic`) and add iCloud/CloudKit entitlements once the Apple Developer account exists
