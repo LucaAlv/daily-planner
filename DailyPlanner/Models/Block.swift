@@ -40,4 +40,8 @@ final class Block {
     }
 
     var isAnytime: Bool { startMinute == nil }
+
+    /// No outcome yet. Checks the raw value so an outcome this build doesn't
+    /// know (e.g. synced from a newer version) still counts as closed.
+    var isOpen: Bool { outcomeRaw == nil }
 }

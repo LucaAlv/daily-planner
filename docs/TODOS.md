@@ -7,8 +7,9 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] SwiftData models: `Todo`, `ChecklistItem`, `Block`, `DayReview` (CloudKit-safe rules)
 - [x] Local-only `ModelContainer` (`cloudKitDatabase: .none`)
 - [x] Navigation shell: tab bar on iPhone, sidebar on iPad/Mac (Backlog · Today · Plan)
-- [ ] Derived state: backlog query (open tasks with no open block on today or later)
-- [ ] Derived state: unreviewed days (past days, plus today in the evening session, with blocks but no `DayReview`)
+- [x] Derived state: backlog query (open tasks with no open block on today or later)
+- [x] Derived state: unreviewed days (past days, plus today in the evening session, with blocks but no `DayReview`)
+- [ ] Views refresh derived state at midnight and on foreground (Backlog, Today, evening session)
 
 ## 1. Backlog (capture)
 
@@ -46,6 +47,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] Day summary: estimate accuracy for the day ("tasks took 1.3× your estimates")
 - [ ] Day summary: running 14-day average of estimate accuracy
 - [ ] Save a `DayReview` when a day's review is finished
+- [ ] Decide how blocks added to a day after its review get reviewed
 
 ### Step 2: Plan tomorrow
 
@@ -65,4 +67,5 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 
 ## Sync
 
+- [ ] Store days time-zone independently (before the CloudKit switch): `Block.day`/`DayReview.day` are local-midnight instants that shift a day when the time zone changes
 - [ ] Switch to CloudKit (`.automatic`) and add iCloud/CloudKit entitlements once the Apple Developer account exists
