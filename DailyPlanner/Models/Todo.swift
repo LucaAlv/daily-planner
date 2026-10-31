@@ -59,3 +59,33 @@ extension Todo {
             .sorted { ($0.backlogSortIndex, $0.createdAt) < ($1.backlogSortIndex, $1.createdAt) }
     }
 }
+
+// MARK: - Capture
+
+extension Todo {
+    /// Creates and saves a backlog todo from quick entry. Returns nil (and
+    /// changes nothing) when the title is blank after trimming. The new todo
+    /// goes after every open todo, scheduled ones included. If the save fails,
+    /// the todo is removed from the context again and the error is rethrown,
+    /// so the caller can keep the typed text.
+    @discardableResult
+    static func capture(title rawTitle: String, in context: ModelContext) throws -> Todo? {
+        let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return nil }
+
+        var highestOpen = openDescriptor
+        highestOpen.sortBy = [SortDescriptor(\.backlogSortIndex, order: .reverse)]
+        highestOpen.fetchLimit = 1
+        let sortIndex = try context.fetch(highestOpen).first.map { $0.backlogSortIndex + 1 } ?? 0
+
+        let todo = Todo(title: title, backlogSortIndex: sortIndex)
+        context.insert(todo)
+        do {
+            try context.save()
+        } catch {
+            context.delete(todo)
+            throw error
+        }
+        return todo
+    }
+}
