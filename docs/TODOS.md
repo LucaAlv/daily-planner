@@ -22,7 +22,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 
 ## 2. Today (timeline)
 
-- [ ] Vertical timeline with the hour range from Settings (default 06:00–24:00)
+- [x] Vertical timeline with the hour range from Settings (default 06:00–24:00)
 - [ ] Red now-line that moves with the current time; scroll to it on open
 - [ ] Anytime strip above the timeline
 - [ ] Block height matches planned duration
@@ -58,7 +58,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 
 ## Settings
 
-- [ ] Timeline hour range
+- [ ] Timeline hour range (UI must only write valid pairs: start 0–23, end 1–24, end > start; `TimelineHours` falls back to 6–24 as a safety net)
 - [ ] Evening reminder (off by default): daily notification at a chosen time that opens the evening session
 
 ## Device & input
