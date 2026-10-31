@@ -55,6 +55,12 @@ extension Block {
         startMinute.map { $0 + max(plannedMinutes, 1) }
     }
 
+    /// `startMinute..<endMinute`; nil for anytime blocks.
+    var minuteSpan: Range<Int>? {
+        guard let startMinute, let endMinute else { return nil }
+        return startMinute..<endMinute
+    }
+
     /// Open and ended at or before `nowMinute`. Never past when `nowMinute` is
     /// nil (the timeline isn't showing today).
     func isPast(nowMinute: Int?) -> Bool {
