@@ -1,26 +1,9 @@
 import SwiftData
 import SwiftUI
 
-// Placeholders for the v1 screens not built yet; each gets its own file once built.
-// They already derive their state from `DayClock.today`, so it refreshes at
-// midnight and on foreground.
-
-struct BacklogView: View {
-    @Environment(DayClock.self) private var clock
-    @Query(Todo.openDescriptor) private var openTodos: [Todo]
-
-    var body: some View {
-        let backlog = Todo.backlog(from: openTodos, today: clock.today)
-        Group {
-            if backlog.isEmpty {
-                ContentUnavailableView("Backlog", systemImage: "tray", description: Text("Quick capture comes here."))
-            } else {
-                List(backlog) { Text($0.title) }
-            }
-        }
-        .navigationTitle("Backlog")
-    }
-}
+// Placeholder for the Plan screen; it gets its own file once built. It already
+// derives its state from `DayClock.today`, so it refreshes at midnight and on
+// foreground.
 
 struct PlanView: View {
     @Environment(DayClock.self) private var clock
