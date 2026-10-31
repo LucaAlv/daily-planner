@@ -32,8 +32,11 @@ struct Store {
     }
 
     @discardableResult
-    func block(_ todo: Todo, day offset: Int, startMinute: Int? = 9 * 60, outcome: Block.Outcome? = nil) -> Block {
-        let block = Block(todo: todo, day: day(offset), startMinute: startMinute, plannedMinutes: 30)
+    func block(
+        _ todo: Todo, day offset: Int, startMinute: Int? = 9 * 60, plannedMinutes: Int = 30,
+        outcome: Block.Outcome? = nil
+    ) -> Block {
+        let block = Block(todo: todo, day: day(offset), startMinute: startMinute, plannedMinutes: plannedMinutes)
         block.outcome = outcome
         context.insert(block)
         return block
