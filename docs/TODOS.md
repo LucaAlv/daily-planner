@@ -50,6 +50,8 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] Day summary: running 14-day average of estimate accuracy
 - [ ] Save a `DayReview` when a day's review is finished
 - [ ] Decide how blocks added to a day after its review get reviewed
+- [ ] Morning gate: decide Tomorrow's target day for reviews finished after midnight (the evening session passes `today + 1`)
+- [ ] Catch-up shortcut: send a day's remaining not-done blocks to Backlog in one tap, if long catch-up reviews prove tedious
 
 ### Step 2: Plan tomorrow
 
