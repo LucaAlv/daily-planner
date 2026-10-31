@@ -45,3 +45,67 @@ final class Block {
     /// know (e.g. synced from a newer version) still counts as closed.
     var isOpen: Bool { outcomeRaw == nil }
 }
+
+// MARK: - Today timeline
+
+extension Block {
+    /// Minutes after midnight when the block ends; nil for anytime blocks. A
+    /// duration below one minute counts as one, so a corrupt block still draws.
+    var endMinute: Int? {
+        startMinute.map { $0 + max(plannedMinutes, 1) }
+    }
+
+    /// `startMinute..<endMinute`; nil for anytime blocks.
+    var minuteSpan: Range<Int>? {
+        guard let startMinute, let endMinute else { return nil }
+        return startMinute..<endMinute
+    }
+
+    /// Open and ended at or before `nowMinute`. Never past when `nowMinute` is
+    /// nil (the timeline isn't showing today).
+    func isPast(nowMinute: Int?) -> Bool {
+        guard isOpen, let nowMinute, let endMinute else { return false }
+        return endMinute <= nowMinute
+    }
+
+    /// Open and running at `nowMinute`.
+    func isCurrent(nowMinute: Int?) -> Bool {
+        guard isOpen, let nowMinute, let startMinute, let endMinute else { return false }
+        return startMinute <= nowMinute && nowMinute < endMinute
+    }
+
+    /// Marks the block done. The todo counts as completed once any of its
+    /// blocks is done, so an earlier completion date is kept.
+    func markDone(at date: Date) {
+        outcome = .done
+        completedAt = date
+        if let todo, todo.completedAt == nil { todo.completedAt = date }
+    }
+
+    /// Exact undo of `markDone`. The todo stays completed while another of
+    /// its blocks is done.
+    func reopen() {
+        outcome = nil
+        completedAt = nil
+        guard let todo else { return }
+        if !(todo.blocks ?? []).contains(where: { $0 !== self && $0.outcome == .done }) {
+            todo.completedAt = nil
+        }
+    }
+
+    /// The blocks the Today timeline draws, by start time: timed blocks on
+    /// `day` that are open or done. Reviewed outcomes (moved, backlog,
+    /// dropped, or unknown to this build) are hidden because the task lives
+    /// elsewhere now; anytime blocks wait for the anytime strip. Blocks without
+    /// a todo are skipped, since CloudKit can deliver a block before its todo.
+    static func timeline(on day: Date, from blocks: [Block]) -> [Block] {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: day)
+        return blocks
+            .filter {
+                $0.todo != nil && !$0.isAnytime && ($0.isOpen || $0.outcome == .done)
+                    && calendar.startOfDay(for: $0.day) == start
+            }
+            .sorted { ($0.startMinute ?? 0, $0.id.uuidString) < ($1.startMinute ?? 0, $1.id.uuidString) }
+    }
+}

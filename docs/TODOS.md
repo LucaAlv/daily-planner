@@ -10,6 +10,8 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Derived state: backlog query (open tasks with no open block on today or later)
 - [x] Derived state: unreviewed days (past days, plus today in the evening session, with blocks but no `DayReview`)
 - [x] Views refresh derived state at midnight and on foreground (Backlog, Today, evening session)
+- [ ] Remove the `-seedToday` debug seed (`Support/DebugSeed.swift`) once Plan Tomorrow can create blocks
+- [ ] Create DESIGN.md (run /design-consultation) once Backlog capture and Plan Tomorrow have UI; fold the `TimelineStyle` values into it
 
 ## 1. Backlog (capture)
 
@@ -23,15 +25,15 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 ## 2. Today (timeline)
 
 - [x] Vertical timeline with the hour range from Settings (default 06:00–24:00)
-- [ ] Red now-line that moves with the current time; scroll to it on open
+- [x] Red now-line that moves with the current time; scroll to it on open
 - [ ] Anytime strip above the timeline
-- [ ] Block height matches planned duration
-- [ ] Overlapping blocks laid out side by side in columns
-- [ ] Tick a block's checkbox to mark it done
+- [x] Block height matches planned duration
+- [x] Overlapping blocks laid out side by side in columns
+- [x] Tick a block's checkbox to mark it done
 - [ ] Drag a block to move it (snaps to 15 minutes)
 - [ ] Drag a block's bottom edge to change its length
 - [ ] Tap a block to open the task and its checklist
-- [ ] Muted, highlighted style for past blocks that aren't done
+- [x] Muted, highlighted style for past blocks that aren't done
 - [ ] Apple Calendar events as read-only, greyed blocks (EventKit)
 
 ## 3. Review + Plan Tomorrow (evening session)
