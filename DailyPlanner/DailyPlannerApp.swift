@@ -17,6 +17,15 @@ struct DailyPlannerApp: App {
         } catch {
             fatalError("Could not create ModelContainer: \(error)")
         }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains(DebugSeed.launchArgument) {
+            do {
+                try DebugSeed.seedTodayIfEmpty(in: container.mainContext, now: .now)
+            } catch {
+                print("Debug seed failed: \(error)")
+            }
+        }
+        #endif
     }
 
     var body: some Scene {

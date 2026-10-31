@@ -71,3 +71,83 @@ struct TimelineGeometryTests {
         #expect(half.y(forMinute: 420) == 30)
     }
 }
+
+struct TimelineRangeTests {
+    let workday = TimelineHours(start: 9, end: 17)
+
+    @Test func spansInsideTheRangeLeaveItUnchanged() {
+        #expect(workday.widened(toFit: [540..<570, 960..<1020]) == workday)
+        #expect(workday.widened(toFit: []) == workday)
+    }
+
+    @Test func rangeWidensToTheFloorAndCeilingHours() {
+        // 8:30–9:00 and 16:45–17:15.
+        #expect(workday.widened(toFit: [510..<540, 1005..<1035]) == TimelineHours(start: 8, end: 18))
+    }
+
+    /// 23:30 + 60 min ends at 24:30; the range stops at 24 instead of falling
+    /// back to the 6–24 default, which an end of 25 would trigger.
+    @Test func rangeStopsAtMidnight() {
+        #expect(workday.widened(toFit: [1410..<1470]) == TimelineHours(start: 9, end: 24))
+        #expect(workday.widened(toFit: [0..<15]) == TimelineHours(start: 0, end: 17))
+    }
+
+    @Test func minuteLabelsFollowTheLocale() {
+        let de = Locale(identifier: "de_DE")
+        #expect(TimelineHours.label(forMinute: 14 * 60 + 10, locale: de) == "14:10")
+        #expect(TimelineHours.label(forMinute: 9 * 60 + 5, locale: de) == "9:05")
+    }
+}
+
+struct TimelineNowTests {
+    let geometry = TimelineGeometry(hours: .default, pointsPerHour: 60)
+
+    /// The minute must come from wall-clock components. On 2026-03-29 in Berlin
+    /// the clock jumps from 02:00 to 03:00, so 03:00 is only 2 hours after
+    /// midnight, and `now - startOfDay` would give 120 instead of 180.
+    @Test func minuteOfDayIsWallClockAcrossDST() {
+        var berlin = Calendar(identifier: .gregorian)
+        berlin.timeZone = TimeZone(identifier: "Europe/Berlin")!
+        let threeAM = berlin.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: 3))!
+        // The fixture really crosses the change.
+        #expect(threeAM.timeIntervalSince(berlin.startOfDay(for: threeAM)) == 2 * 3600)
+        #expect(TimelineGeometry.minute(of: threeAM, calendar: berlin) == 180)
+    }
+
+    @Test func minuteIfTodayIsNilOnAnotherDay() {
+        let calendar = Calendar.current
+        let today = calendar.date(from: DateComponents(year: 2026, month: 3, day: 28))!
+        let sameDay = calendar.date(from: DateComponents(year: 2026, month: 3, day: 28, hour: 14, minute: 10))!
+        // Just after midnight, before `DayClock.refresh()` has moved `today`.
+        let nextDay = calendar.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: 0, minute: 1))!
+        #expect(TimelineGeometry.minuteIfToday(now: sameDay, today: today) == 850)
+        #expect(TimelineGeometry.minuteIfToday(now: nextDay, today: today) == nil)
+    }
+
+    @Test func visibleSpanClipsToTheRange() {
+        let workday = TimelineGeometry(hours: TimelineHours(start: 9, end: 17))
+        #expect(workday.visibleSpan(start: 510, minutes: 60) == 540..<570)
+        #expect(workday.visibleSpan(start: 1005, minutes: 30) == 1005..<1020)
+        #expect(workday.visibleSpan(start: 600, minutes: 30) == 600..<630)
+    }
+
+    @Test func visibleSpanIsNilWhenFullyOutside() {
+        let workday = TimelineGeometry(hours: TimelineHours(start: 9, end: 17))
+        #expect(workday.visibleSpan(start: 480, minutes: 60) == nil)
+        #expect(workday.visibleSpan(start: 1020, minutes: 30) == nil)
+    }
+
+    @Test func visibleSpanClipsAtMidnight() {
+        #expect(geometry.visibleSpan(start: 1410, minutes: 60) == 1410..<1440)
+    }
+
+    @Test func visibleSpanCountsNonPositiveDurationsAsOneMinute() {
+        #expect(geometry.visibleSpan(start: 600, minutes: 0) == 600..<601)
+        #expect(geometry.visibleSpan(start: 600, minutes: -15) == 600..<601)
+    }
+
+    @Test func heightScalesWithPointsPerHour() {
+        #expect(geometry.height(forMinutes: 15) == 15)
+        #expect(TimelineGeometry(hours: .default, pointsPerHour: 90).height(forMinutes: 40) == 60)
+    }
+}

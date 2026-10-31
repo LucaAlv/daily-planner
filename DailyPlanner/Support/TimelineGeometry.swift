@@ -24,4 +24,31 @@ nonisolated struct TimelineGeometry: Equatable, Sendable {
     func y(forMinute minute: Int) -> CGFloat {
         CGFloat(minute - hours.startMinute) * pointsPerHour / 60
     }
+
+    func height(forMinutes minutes: Int) -> CGFloat {
+        CGFloat(minutes) * pointsPerHour / 60
+    }
+
+    /// The part of a block inside the hour range, in wall-clock minutes, or nil
+    /// when none of it is. A duration below one minute counts as one, so a
+    /// corrupt block stays visible.
+    func visibleSpan(start: Int, minutes: Int) -> Range<Int>? {
+        let lower = max(start, hours.startMinute)
+        let upper = min(start + max(minutes, 1), hours.endMinute)
+        return lower < upper ? lower..<upper : nil
+    }
+
+    /// Wall-clock minutes after midnight, from the calendar's hour and minute.
+    static func minute(of date: Date, calendar: Calendar = .current) -> Int {
+        let components = calendar.dateComponents([.hour, .minute], from: date)
+        return (components.hour ?? 0) * 60 + (components.minute ?? 0)
+    }
+
+    /// `minute(of: now)` when `now` falls on `today`, else nil. Just after
+    /// midnight `now` is already tomorrow while `DayClock.today` waits for its
+    /// refresh, and the now-line must not draw tomorrow's time on today.
+    static func minuteIfToday(now: Date, today: Date, calendar: Calendar = .current) -> Int? {
+        guard calendar.startOfDay(for: now) == calendar.startOfDay(for: today) else { return nil }
+        return minute(of: now, calendar: calendar)
+    }
 }

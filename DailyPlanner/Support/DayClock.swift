@@ -20,6 +20,11 @@ final class DayClock {
 
     private let now: () -> Date
 
+    /// The current instant from the same injectable clock as `today`, so the
+    /// now-line and "past" styling agree with the day in previews and tests.
+    /// Not observed: read it inside a `TimelineView` to redraw as time passes.
+    var currentDate: Date { now() }
+
     init(now: @escaping () -> Date = { .now }, notificationCenter: NotificationCenter = .default) {
         self.now = now
         today = Calendar.current.startOfDay(for: now())
