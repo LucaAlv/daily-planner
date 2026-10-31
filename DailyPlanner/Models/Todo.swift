@@ -34,4 +34,28 @@ final class Todo {
     var sortedChecklist: [ChecklistItem] {
         (checklist ?? []).sorted { $0.sortIndex < $1.sortIndex }
     }
+
+    func hasOpenBlock(onOrAfter day: Date) -> Bool {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: day)
+        return (blocks ?? []).contains { $0.isOpen && calendar.startOfDay(for: $0.day) >= start }
+    }
+}
+
+// MARK: - Backlog
+
+extension Todo {
+    /// Open todos, for `@Query`. SwiftData predicates can't filter on the
+    /// optional to-many `blocks`, so pass the result through `backlog(from:today:)`.
+    static var openDescriptor: FetchDescriptor<Todo> {
+        FetchDescriptor(predicate: #Predicate { $0.completedAt == nil && $0.cancelledAt == nil })
+    }
+
+    /// Open todos with no open block today or later, in backlog order.
+    /// A todo whose only open block is in the past is back in the backlog.
+    static func backlog(from todos: [Todo], today: Date) -> [Todo] {
+        todos
+            .filter { $0.isOpen && !$0.hasOpenBlock(onOrAfter: today) }
+            .sorted { ($0.backlogSortIndex, $0.createdAt) < ($1.backlogSortIndex, $1.createdAt) }
+    }
 }
