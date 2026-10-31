@@ -29,6 +29,7 @@ enum TimelineStyle {
     /// Title plus the time range needs this much room at the default text
     /// size; `BlockContent` scales it with Dynamic Type.
     static let fullContentMinHeight: CGFloat = 44
+    /// Like the height, `BlockContent` scales both widths with Dynamic Type.
     static let fullContentMinWidth: CGFloat = 120
     /// Narrower columns show only the checkbox.
     static let titleMinWidth: CGFloat = 64
@@ -43,12 +44,15 @@ enum TimelineStyle {
 
     // MARK: States
 
-    static func fill(_ state: BlockState) -> Color {
-        switch state {
-        case .upcoming: .accentColor.opacity(0.14)
-        case .current: .accentColor.opacity(0.24)
-        case .missed: .secondary.opacity(0.12)
-        case .done: .secondary.opacity(0.08)
+    /// Dark mode needs about twice the opacity: the same tint on black is
+    /// barely visible and done and missed blend together.
+    static func fill(_ state: BlockState, in colorScheme: ColorScheme) -> Color {
+        let dark = colorScheme == .dark
+        return switch state {
+        case .upcoming: .accentColor.opacity(dark ? 0.28 : 0.14)
+        case .current: .accentColor.opacity(dark ? 0.42 : 0.24)
+        case .missed: .secondary.opacity(dark ? 0.26 : 0.12)
+        case .done: .secondary.opacity(dark ? 0.14 : 0.08)
         }
     }
 

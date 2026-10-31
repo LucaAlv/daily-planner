@@ -39,9 +39,14 @@ enum BlockState {
 struct BlockFill: View {
     let state: BlockState
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         TimelineStyle.shape
-            .fill(TimelineStyle.fill(state))
+            .fill(TimelineStyle.fill(state, in: colorScheme))
+            // The tint is translucent; the opaque base keeps the hour lines
+            // from showing through and striking out the text.
+            .background(.background, in: TimelineStyle.shape)
             .overlay(alignment: .leading) {
                 Rectangle()
                     .fill(TimelineStyle.bar(state))
@@ -64,19 +69,22 @@ struct BlockContent: View {
     /// Scales like the hour height and the text, so a block gets the same
     /// layout at every text size instead of overflowing at large ones.
     @ScaledMetric(relativeTo: .subheadline) private var fullContentMinHeight = TimelineStyle.fullContentMinHeight
+    @ScaledMetric(relativeTo: .subheadline) private var fullContentMinWidth = TimelineStyle.fullContentMinWidth
+    @ScaledMetric(relativeTo: .subheadline) private var titleMinWidth = TimelineStyle.titleMinWidth
 
     private enum Layout {
         /// Title on up to two lines with the time range below.
         case full
-        /// Checkbox and a one-line title.
+        /// Checkbox and the title alone: one line, or two if the block is tall
+        /// enough, so a narrow column keeps more of the title.
         case compact
         /// Checkbox only; the title is in the VoiceOver label and the Mac tooltip.
         case checkboxOnly
     }
 
     private var layout: Layout {
-        if size.width < TimelineStyle.titleMinWidth { return .checkboxOnly }
-        if size.height >= fullContentMinHeight, size.width >= TimelineStyle.fullContentMinWidth {
+        if size.width < titleMinWidth { return .checkboxOnly }
+        if size.height >= fullContentMinHeight, size.width >= fullContentMinWidth {
             return .full
         }
         return .compact
@@ -100,7 +108,7 @@ struct BlockContent: View {
                     Text(title)
                         .font(isShort ? TimelineStyle.shortTitleFont : TimelineStyle.titleFont)
                         .foregroundStyle(isDone ? .secondary : .primary)
-                        .lineLimit(layout == .full ? 2 : 1)
+                        .lineLimit(size.height >= fullContentMinHeight ? 2 : 1)
                     if layout == .full {
                         Text("\(start) – \(end)")
                             .font(TimelineStyle.timeFont)
