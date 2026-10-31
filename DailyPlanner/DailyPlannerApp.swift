@@ -11,8 +11,21 @@ struct DailyPlannerApp: App {
         let schema = Schema([Todo.self, ChecklistItem.self, Block.self, DayReview.self])
         // Local-only until the Apple Developer account exists; then switch to
         // `.automatic` and add the iCloud/CloudKit entitlements.
-        let config = ModelConfiguration(schema: schema, cloudKitDatabase: .none)
         do {
+            #if os(macOS)
+            // The Mac app is unsandboxed, so the default URL is the shared
+            // ~/Library/Application Support/default.store that other apps use too.
+            let directory = URL.applicationSupportDirectory
+                .appending(path: "de.lucaveh.DailyPlanner", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let config = ModelConfiguration(
+                schema: schema,
+                url: directory.appending(path: "DailyPlanner.store"),
+                cloudKitDatabase: .none
+            )
+            #else
+            let config = ModelConfiguration(schema: schema, cloudKitDatabase: .none)
+            #endif
             container = try ModelContainer(for: schema, configurations: config)
         } catch {
             fatalError("Could not create ModelContainer: \(error)")
