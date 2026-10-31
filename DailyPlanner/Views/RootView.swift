@@ -26,5 +26,6 @@ struct RootView: View {
 
 #Preview {
     RootView()
+        .environment(DayClock())
         .modelContainer(for: [Todo.self, ChecklistItem.self, Block.self, DayReview.self], inMemory: true)
 }

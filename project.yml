@@ -34,7 +34,7 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait"
     scheme:
       testTargets: [DailyPlannerTests]
-  # Hostless: compiles the models directly instead of launching the app, so the
+  # Hostless: compiles the models and support code directly instead of launching the app, so the
   # tests need no test host and run on both iOS and macOS.
   DailyPlannerTests:
     type: bundle.unit-test
@@ -42,6 +42,7 @@ targets:
     sources:
       - path: DailyPlannerTests
       - path: DailyPlanner/Models
+      - path: DailyPlanner/Support
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.lucaveh.DailyPlannerTests
