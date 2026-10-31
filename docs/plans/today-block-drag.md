@@ -1014,16 +1014,236 @@ None from the eng review. Routed to /plan-design-review, which runs next: plan D
 - Parallelization: 2 lanes, 2 parallel / 3 sequential
 - Lake Score: 1/9 (D9 only picked a 10/10 option; D3–D8, D10, D11 picked a 7–9/10 option)
 
+---
+
+# Design review (/plan-design-review, 2026-10-31)
+
+Target: `docs/plans/today-block-drag.md` (the original plan plus the eng "Amended plan"). Build from the eng **Amended plan** plus the **Design spec (approved)** below. Where they disagree, the design spec wins for visuals and feedback, and the eng amendments win for mechanism. Design questions are numbered D1–D17 here, separately from the eng D1–D11; the summary says "design D…" for them.
+
+System audit: there is no DESIGN.md, deliberately (TODOS: create it once Backlog and Plan have UI). `Views/TimelineStyle.swift` and the previous slice's approved design spec (`docs/plans/today-timeline-blocks.md`, design D1–D17) serve as the design system. UI scope: Today timeline drag interactions on iPhone, iPad and Mac. Mockups: the designer binary is installed, but generation failed with "No OpenAI API key found", so this review is text-only (run `$D setup` to enable mockups).
+
+Step 0: initial impression 5/10. The interaction model and zones were named, but the visual and touch decisions were open (plan D4, D5, D7). Focus: all 7 passes (design D1, auto). Outside voices: yes (design D2, auto). Codex was not run because the sandbox blocked its app-server earlier this session. A Claude design subagent (opus) completed with 2 Critical, 5 High and 11 Medium findings, all folded into the passes below.
+
+## Design spec (approved, what to implement)
+
+All values live in `Views/TimelineStyle.swift` (prior design D13).
+
+| Element | Spec | Decision |
+| --- | --- | --- |
+| Time readout | During every drag, an accent `Capsule` sits in the gutter: `nowLabelFont`, white text, padding h4 v1, trailing-aligned, centred on the moving edge (start for a move, end for a resize). Hour labels within 10 min fade to 0 (`nowLabelClearance`). Near now, the drag pill draws on top and the now pill fades to 0. The ghost's own time row, when its layout shows one, shows the full preview range. White-on-accent contrast is accepted at parity with the now pill | D3 |
+| Origin during a move | The original `BlockFill` stays at opacity 0.35 with no content. During a resize the block doesn't detach, so there is no origin placeholder | D4, D12 |
+| Drop | The dropped block renders at its new frame from the first frame: its own change is committed with `disablesAnimations`. Only the other blocks' column reflow animates, with `dropAnimation` (`.snappy(duration: 0.2)`). The ghost shadow fades out over 0.15 s | D5 |
+| Cancel / no-op drop | The ghost cross-fades out and the origin fades back in over 0.2 s. No fly-back | D5 |
+| Pressed (before the 0.3 s hold) | No visual change | D6 |
+| Stepping | Each 15-minute snap animates with `.snappy(duration: 0.12)`; under Reduce Motion it jumps | D6 |
+| Clamped (range bound, 15-minute minimum) | The ghost stops. No rubber-banding | D6 |
+| Done blocks | No lift and no resize. On Mac, the arrow cursor only | D6 |
+| Ghost state colour | `BlockState` is computed from the preview span against `nowMinute`. A missed block dragged past now draws as upcoming (current if it spans now); fill and bar follow. It changes only at 15-minute snaps | D8 |
+| Neighbours | They stay in their stored columns during the drag. The ghost keeps its stored column x and width, and an opaque ghost may cover a neighbour. Columns re-lay out on drop. The ghost's content may switch layout mid-resize (compact ↔ full) | D9 |
+| Lift look | No scale on any platform. Shadow, light: `.black.opacity(0.16)`, radius 6, y 2. Shadow, dark: `.black.opacity(0.45)`, radius 6, y 2, plus a 0.5 pt stroke `.white.opacity(0.12)`. Fill: the target-state fill (D8) plus 0.06 opacity (light) / 0.08 (dark), keeping the opaque `.background` base. The shadow fades in with `.snappy(duration: 0.15)` when the hold is recognised; instant under Reduce Motion. The ghost draws above the now-line (last in the ZStack) | D11 |
+| Mode cue | Move: the whole ghost lifts and the faded origin shows. Resize: same shadow, no origin, plus a 24×3 pt `Capsule` grabber in `.secondary`, centred 3 pt above the bottom edge | D12 |
+| Resize target | Touch: the bottom 12 pt, only on blocks ≥ 30 pt tall (scaled height). Shorter blocks move only and resize through the accessibility actions. Mac: the bottom `min(6 pt, height / 3)`. Both exclude the leading 44 pt checkbox column. Zone sizes are fixed points (no Dynamic Type scaling) | D13 |
+| Checkbox vs hold | A tap or click in the checkbox column toggles done. A long-press anywhere on a reschedulable block, checkbox column included, lifts it. Hold-and-release without movement never toggles and writes nothing | D14 |
+| Haptics (iOS only) | Lift: `.impact(weight: .medium)` on recognition. Each step: `.selection`. Arriving at a bound: `.impact(flexibility: .rigid, intensity: 0.5)`, once. Drop: `.impact(weight: .light)`, only when `commit` returns true. Nothing on a cancel or no-op drop | D7 |
+| VoiceOver | After each action, post `AccessibilityNotification.Announcement`: "Moved to <start> to <end>" (move) or "Ends at <end>" (resize), in locale short time. Action order: Mark done, Move 15 minutes earlier, Move 15 minutes later, Make 15 minutes longer, Make 15 minutes shorter. Actions that would change nothing are omitted. Focus stays on the block even though its sort priority changes | D15 |
+| Mac pointer | Body at rest: arrow. While moving: `.grabActive`. Over the resize zone and while resizing: `.frameResize(position: .bottom)`. Checkbox column and done blocks: arrow. `#if os(macOS)`; `grabActive` verified in the MacOSX26.2 SDK (same `PointerStyle` extension as `frameResize`, macOS 15) | D16 |
+
+### Screen structure during a move (iPhone)
+
+```
+┌ Today ─────────────────────────── ┐
+│ 13:00 ─────────────────────────── │
+│       ▌○ Write weekly review  (missed)
+│ 14:00 ░░░░░░░░░░░░░░░░░░░░░░░░░░░ │  faded origin (0.35, no text)        D4
+│ (14:10)━━━━━━━━━━━━━━━━━━━━━━━━━━ │  now pill fades if the drag pill is near
+│ 15:00 ─────────────────────────── │
+│ (15:15)╔══════════════════════╗   │  accent drag pill on the moving edge   D3
+│       ║▌○ Draft proposal      ║   │  ghost: shadow, upcoming colour        D8, D11
+│ 16:00 ║  15:15 – 16:15        ║▌○ Groceries (stays put, partly covered) D9
+│       ╚══════════════════════╝   │
+└────────────────────────────────── ┘
+Hierarchy: ghost > drag pill > faded origin > grid, neighbours, now-line
+```
+
+### Interaction states
+
+| Feature | Idle | Pressed (< 0.3 s) | Lifted / dragging | Clamped | Drop | Cancel | Not draggable |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Move | block as today | no change | ghost + drag pill + faded origin, 0.12 s steps, selection haptic | stops, rigid tap once | lands in place, neighbours reflow, light tap if saved | ghost fades, origin returns | done: nothing happens |
+| Resize | grabber hidden | no change | ghost + grabber + pill at the end edge, no origin | stops at 15 min / range end | same as move | same as move | done or < 30 pt tall (touch): no resize zone |
+| Checkbox | as today | as today | n/a (a hold lifts instead, D14) | n/a | n/a | n/a | done: toggles back as today |
+| VoiceOver | five actions | n/a | n/a | the action is omitted | announcement | n/a | done: Mark not done only |
+| Save failure | n/a | n/a | n/a | n/a | logged, change kept in memory (eng R2, prior slice) | n/a | n/a |
+
+### Journey storyboard
+
+| Step | User does | User feels | Plan specifies |
+| --- | --- | --- | --- |
+| 1 | Opens Today and sees a missed block | aware, not scolded | missed style (prior D10) |
+| 2 | Holds the block | "it picked up" | quiet press (D6), lift shadow and haptic (D11, D7) |
+| 3 | Drags down | in control, precise | 0.12 s steps with ticks (D6, D7); drag pill shows the start (D3); faded origin (D4) |
+| 4 | Crosses the now-line | "it's back on the plan" | ghost turns upcoming blue (D8) |
+| 5 | Hits the end of the day | clear limit | stops, one rigid tap (D6, D7) |
+| 6 | Lets go | done, trusted | lands in place, neighbours settle, light tap (D5, D7) |
+| 7 | Changes their mind mid-drag | safe | release without moving or cancel: nothing saved, origin returns (D5, D14) |
+
+5 seconds: the lift and the drag pill. 5 minutes: drops are exact, and cancels and no-ops are harmless. Long term: the timeline never lies about times (no scale, D11; land in place, D5).
+
+## Design decision log
+
+| # | Pass | Question | Answer | How |
+| --- | --- | --- | --- | --- |
+| D1 | Step 0 | Focus areas | All 7 passes | auto-decided |
+| D2 | Step 0 | Outside design voices | Yes (Claude subagent; Codex blocked by sandbox) | auto-decided |
+| D3 | 1 IA | Time readout | Gutter pill on every drag | auto-decided |
+| D4 | 1 IA | Origin during move | Faded original fill 0.35 | auto-decided |
+| D5 | 2 States | Drop / cancel handoff | Land in place, fade on cancel | auto-decided |
+| D6 | 2 States | Pressed, step, clamp, done | Quiet state table | auto-decided |
+| D7 | 2 States | Haptic map | Full map | auto-decided |
+| D8 | 2 States | Ghost state colour | Live state colour | auto-decided |
+| D9 | 2 States | Live reflow (plan D5) | No live reflow | auto-decided |
+| D10 | 3 Journey | Long-press discoverability | Convention now, TipKit TODO | auto-decided |
+| D11 | 4 Slop | Lift values (plan D7) | Spec'd lift, no scale | auto-decided |
+| D12 | 4 Slop | Move vs resize cue | Grabber when resizing | auto-decided |
+| D13 | 6 A11y | Touch resize target (plan D4, eng O-H3) | 12 pt zone on 30 pt+ blocks; handles TODO | auto-decided |
+| D14 | 6 A11y | Checkbox vs hold | Hold lifts everywhere | auto-decided |
+| D15 | 6 A11y | VoiceOver feedback | Announce each change | auto-decided |
+| D16 | 6 A11y | Mac pointer | Arrow, grab while moving, resize at edge | auto-decided |
+| D17 | 6 A11y | Keyboard move/resize | TODO for later | auto-decided |
+
+All "auto-decided" answers came from the plan-tune adjudicator, which the user delegated to. Each picked the recommended option.
+
+## Design outside voices
+
+`CLAUDE SUBAGENT (design completeness)`, single-model (Codex not run: the sandbox blocked its app-server init earlier this session). Findings and how they landed:
+- C1 drop handoff → D5.
+- C2 touch resize target → D13.
+- H1 time readout → D3.
+- H2 checkbox vs hold → D14.
+- H3 ghost state → D8.
+- H4 lift values → D11.
+- H5 mode cue → D12.
+- M1 origin → D4.
+- M2–M4 step, clamp, press, done → D6.
+- M5 drop haptic → D7.
+- M6 Mac pointer → D16.
+- M7 VoiceOver → D15.
+- M8 keyboard → D17.
+- M9 discoverability → D10.
+- M10 reflow → D9.
+- M11 Dynamic Type → folded into D13 (fixed-point zones; the 30 pt threshold uses the scaled height).
+
+```
+DESIGN OUTSIDE VOICES — LITMUS SCORECARD:
+  Check                                    Claude        Codex   Consensus
+  1. Product purpose unmistakable?          YES           —       single-model
+  2. One strong visual anchor?              NOT SPEC'D → YES after D3, D11
+  3. Scannable?                             YES           —       single-model
+  4. Each element has one job?              YES           —       single-model
+  5. Cards/containers necessary?            YES           —       single-model
+  6. Motion improves hierarchy?             NOT SPEC'D → YES after D5, D6
+  7. Premium without decorative shadows?    YES (one functional shadow, D11)
+  Hard rejections triggered:                none
+```
+
+## NOT in scope (design)
+
+- Calendar-style selection handles for finger-resizing 15-minute blocks: D13 TODO.
+- One-time TipKit hint for long-press: D10 TODO.
+- Keyboard move and resize (⌥↑/⌥↓, ⌥⇧↑/⌥⇧↓): D17 TODO.
+- iPad trackpad pointer styles (`pointerStyle` is unavailable on iOS). iPad trackpad users use the touch path (long-click and drag).
+- Edge auto-scroll and undo: eng R5/R6 TODOs.
+- Mockups: the designer had no OpenAI key. Run `/plan-design-review` again after `$D setup` if visuals are wanted before building.
+
+## What already exists (design)
+
+- The now pill (`NowLine`, `TimelineStyle.nowLabelFont`, `nowLabelClearance`): reused for the drag pill and its label fading. `Views/DayTimeline.swift:245-269`
+- `BlockState` and `TimelineStyle.fill`/`bar`: reused for the ghost's live state. `Views/BlockView.swift:4-33`, `Views/TimelineStyle.swift:49-65`
+- `BlockFill`'s opaque `.background` base: kept so the ghost covers what it passes over. `Views/BlockView.swift:39-57`
+- `doneFeedback` / `.sensoryFeedback` pattern: extended for the haptic map. `Views/BlockView.swift:142-151`
+- `tickAnimation` / `reducedTickAnimation`: the model for `dropAnimation` and the Reduce Motion variants. `Views/TimelineStyle.swift:77-79`
+- The 44 pt `checkboxHitWidth`: the resize zone excludes it. `Views/TimelineStyle.swift:37`
+
+## TODOS.md updates (design)
+
+These come from approved answers, so no separate TODO question was asked:
+- D10 → under "2. Today": "One-time TipKit hint: 'Hold a block to move it. Drag its bottom edge to change its length.' anchored to the first missed block".
+- D13 → under "2. Today": "Calendar-style selection handles (44 pt grabber that can extend past the edge) for resizing short blocks on touch".
+- D17 → under "Device & input": "⌥↑/⌥↓ move and ⌥⇧↑/⌥⇧↓ resize the focused block via .onKeyPress, using BlockDrag.stepped*".
+
+## Design implementation tasks
+
+These extend the eng tasks; T1 and T4 there gain the specs below.
+
+- [ ] **DT1 (P1, human: ~1h / CC: ~10min)** — Views — Add the T1 spike checks for the checkbox rules
+  - Surfaced by: D14
+  - Files: DailyPlanner/Views/DayTimeline.swift, DailyPlanner/Views/BlockView.swift
+  - Verify: simulator: a hold on the checkbox column of a narrow block lifts it; hold-and-release without moving doesn't tick; a quick tap still ticks
+- [ ] **DT2 (P1, human: ~3h / CC: ~20min)** — Views — Ghost, drag pill, faded origin, grabber, lift values, live state colour
+  - Surfaced by: D3, D4, D8, D11, D12
+  - Files: DailyPlanner/Views/DayTimeline.swift, DailyPlanner/Views/BlockView.swift, DailyPlanner/Views/TimelineStyle.swift
+  - Verify: the "Drag" preview in light, dark and accessibility1; a missed block turns blue past now; no scale
+- [ ] **DT3 (P1, human: ~2h / CC: ~15min)** — Views — Drop, cancel and step motion, plus the haptic map
+  - Surfaced by: D5, D6, D7, D9
+  - Files: DailyPlanner/Views/DayTimeline.swift, DailyPlanner/Views/TodayView.swift, DailyPlanner/Views/TimelineStyle.swift
+  - Verify: drop a block 3 h away; no frame shows it at its origin; cancel fades back; a no-op drop gives no haptic; Reduce Motion jumps
+- [ ] **DT4 (P1, human: ~1h / CC: ~10min)** — Views — Resize zones per platform, checkbox-column exclusion, Mac pointer styles
+  - Surfaced by: D13, D16
+  - Files: DailyPlanner/Views/DayTimeline.swift, DailyPlanner/Views/BlockView.swift
+  - Verify: touch: no resize on a 15-minute block, a 12 pt zone on a 30-minute block; Mac: resize cursor at the edge, `grabActive` while moving, arrow on the checkbox
+- [ ] **DT5 (P1, human: ~1h / CC: ~10min)** — Views — VoiceOver actions in order, with announcements
+  - Surfaced by: D15
+  - Files: DailyPlanner/Views/BlockView.swift, DailyPlanner/Views/TodayView.swift
+  - Verify: VoiceOver on the simulator: the five actions in order, the new time spoken after each, focus stays
+- [ ] **DT6 (P2, human: ~10min / CC: ~2min)** — Docs — Add the three design TODOs
+  - Surfaced by: D10, D13, D17
+  - Files: docs/TODOS.md
+  - Verify: the diff shows the three items
+
+Effort ratios assumed: features ~30x.
+
+## Design Review Completion Summary
+
+```
+  +====================================================================+
+  |         DESIGN PLAN REVIEW — COMPLETION SUMMARY                    |
+  +====================================================================+
+  | System Audit         | no DESIGN.md (deferred by TODO); TimelineStyle + prior spec; UI scope: Today drag |
+  | Step 0               | 5/10 initial; all 7 passes                  |
+  | Pass 1  (Info Arch)  | 4/10 → 9/10 after fixes                    |
+  | Pass 2  (States)     | 3/10 → 9/10 after fixes                    |
+  | Pass 3  (Journey)    | 5/10 → 8/10 after fixes                    |
+  | Pass 4  (AI Slop)    | 7/10 → 9/10 after fixes                    |
+  | Pass 5  (Design Sys) | 6/10 → 8/10 after fixes                    |
+  | Pass 6  (Responsive) | 4/10 → 8/10 after fixes                    |
+  | Pass 7  (Decisions)  | 15 resolved, 0 deferred                     |
+  +--------------------------------------------------------------------+
+  | NOT in scope         | written (6 items)                           |
+  | What already exists  | written                                     |
+  | TODOS.md updates     | 3 items proposed (from approved answers)    |
+  | Approved Mockups     | 0 generated (no OpenAI key), 0 approved     |
+  | Decisions made       | 15 added to plan (D3–D17)                   |
+  | Decisions deferred   | 0                                           |
+  | Overall design score | 3/10 → 8/10                                 |
+  +====================================================================+
+```
+
+Plan is design-complete (every rated pass 8+). What keeps passes below 10: no mockups (Pass 4), no DESIGN.md (Pass 5), and the deferred short-block finger resize, keyboard shortcuts (Pass 6) and discoverability hint (Pass 3). All are tracked as TODOs.
+
+### Unresolved Decisions
+
+None.
+
 ## GSTACK REVIEW REPORT
 
 | Review | Trigger | Why | Runs | Status | Findings |
 |--------|---------|-----|------|--------|----------|
 | CEO Review | `/plan-ceo-review` | Scope & strategy | 0 | — | — |
-| Outside Review | `/plan-eng-review` outside voice (codex → native Claude subagent fallback) | Independent 2nd opinion | 1 | unavailable (codex); native fallback issues_found | 15 findings: 3 High, 6 Medium, 6 Low |
+| Outside Review | eng outside voice (codex → native Claude subagent); design outside voice (Claude subagent) | Independent 2nd opinion | 2 | codex unavailable (sandbox) both times; native fallbacks completed | eng: 15 findings (3 High); design: 18 findings (2 Critical, 5 High) |
 | Eng Review | `/plan-eng-review` | Architecture & tests (required) | 1 | issues_open (PLAN) | 5 issues, 0 critical gaps |
-| Design Review | `/plan-design-review` | UI/UX gaps | 0 | — | — |
+| Design Review | `/plan-design-review` | UI/UX gaps | 1 | clean (FULL) | score: 3/10 → 8/10, 15 decisions |
 | DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
 
-- **OUTSIDE COVERAGE:** codex, plan-review phase, unavailable (sandbox: "failed to initialize in-process app-server client: Operation not permitted"). The native Claude subagent fallback completed (source in-host) with 15 findings. It does not count as outside coverage.
-- **VERDICT:** no review CLEAR yet. Eng review issues are mapped to tasks T1–T5, with no open eng decisions. Design review required next for the resize zone, reflow and drag visuals. eng review required
+- **OUTSIDE COVERAGE:** codex, eng plan-review phase: unavailable (sandbox blocked app-server init). Codex, design phase: not run, same cause. Both native Claude subagents completed (source in-host). Neither counts as outside coverage.
+- **VERDICT:** DESIGN CLEARED. Eng review is ISSUES OPEN: 5 mapped issues and no open decisions, so it's ready to implement against T1–T5 and DT1–DT6. eng review required
 NO UNRESOLVED DECISIONS
