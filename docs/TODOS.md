@@ -9,7 +9,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Navigation shell: tab bar on iPhone, sidebar on iPad/Mac (Backlog · Today · Plan)
 - [x] Derived state: backlog query (open tasks with no open block on today or later)
 - [x] Derived state: unreviewed days (past days, plus today in the evening session, with blocks but no `DayReview`)
-- [ ] Views refresh derived state at midnight and on foreground (Backlog, Today, evening session)
+- [x] Views refresh derived state at midnight and on foreground (Backlog, Today, evening session)
 
 ## 1. Backlog (capture)
 
@@ -67,5 +67,5 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 
 ## Sync
 
-- [ ] Store days time-zone independently (before the CloudKit switch): `Block.day`/`DayReview.day` are local-midnight instants that shift a day when the time zone changes
+- [ ] Store days time-zone independently (before the CloudKit switch): `Block.day`/`DayReview.day` are local-midnight instants that shift a day when the time zone changes. Also: `DayClock` only redraws views when the start of today moves, so switching between zones that agree today but differed in the past can leave past-day grouping stale until the next redraw
 - [ ] Switch to CloudKit (`.automatic`) and add iCloud/CloudKit entitlements once the Apple Developer account exists
