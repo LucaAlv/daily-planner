@@ -15,7 +15,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 
 ## 1. Backlog (capture)
 
-- [ ] Always-visible quick-entry field: type a title, press return, task is saved
+- [x] Always-visible quick-entry field: type a title, press return, task is saved
 - [ ] Duration buttons when adding a task: 15m · 30m · 1h · 2h · custom
 - [ ] Task detail view with notes
 - [ ] Checklist in task detail: add, check off and reorder items
