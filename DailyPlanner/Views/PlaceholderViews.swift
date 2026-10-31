@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-// Placeholders for the three v1 screens; each gets its own file once built.
+// Placeholders for the v1 screens not built yet; each gets its own file once built.
 // They already derive their state from `DayClock.today`, so it refreshes at
 // midnight and on foreground.
 
@@ -19,19 +19,6 @@ struct BacklogView: View {
             }
         }
         .navigationTitle("Backlog")
-    }
-}
-
-struct TodayView: View {
-    @Environment(DayClock.self) private var clock
-
-    var body: some View {
-        ContentUnavailableView {
-            Label("Today", systemImage: "calendar.day.timeline.left")
-        } description: {
-            Text("\(clock.today.formatted(date: .complete, time: .omitted))\nThe timeline comes here.")
-        }
-        .navigationTitle("Today")
     }
 }
 
