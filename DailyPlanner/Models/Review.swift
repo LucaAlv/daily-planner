@@ -1,0 +1,197 @@
+import Foundation
+import SwiftData
+
+// The evening review: which blocks a day's review shows, the choices made for
+// them, and applying those choices when the day is finished.
+
+// MARK: - Blocks in a review
+
+extension Block {
+    /// Every block on `day` with a todo, whatever its outcome: timed blocks by
+    /// start, then anytime blocks. Unlike `timeline`, anytime blocks count
+    /// (they make a day unreviewed too) and closed blocks stay, so a re-review
+    /// shows the whole day. Blocks without a todo are skipped, since CloudKit
+    /// can deliver a block before its todo.
+    static func review(on day: Date, from blocks: [Block]) -> [Block] {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: day)
+        return blocks
+            .filter { $0.todo != nil && calendar.startOfDay(for: $0.day) == start }
+            .sorted {
+                ($0.isAnytime ? 1 : 0, $0.startMinute ?? 0, $0.id.uuidString)
+                    < ($1.isAnytime ? 1 : 0, $1.startMinute ?? 0, $1.id.uuidString)
+            }
+    }
+
+    /// Still needs a review: open, or done without a confirmed actual time.
+    var isUndecided: Bool {
+        isOpen || (outcome == .done && actualMinutes == nil)
+    }
+
+    /// Moved, sent to the backlog, dropped, or an outcome this build doesn't
+    /// know. A review shows it but can't change it: undoing Tomorrow would mean
+    /// deleting a block that may have been rearranged since.
+    var isReviewLocked: Bool {
+        !isOpen && outcome != .done
+    }
+}
+
+// MARK: - Choices
+
+nonisolated enum ReviewChoice: Equatable, Sendable {
+    case done(actualMinutes: Int)
+    case tomorrow
+    case backlog
+    case drop
+
+    /// Wider than an estimate's range: "took 5 minutes" is a real answer.
+    static let actualMinutesRange = 5...1440
+
+    /// `minutes` changed by `delta`, kept within `actualMinutesRange`.
+    static func adjusted(_ minutes: Int, by delta: Int) -> Int {
+        min(max(minutes + delta, actualMinutesRange.lowerBound), actualMinutesRange.upperBound)
+    }
+}
+
+/// The choices made while reviewing one day, held in memory until Finish.
+///
+/// Each choice remembers whether its block was open or done when it was made.
+/// Blocks can change underneath the review (ticked or unticked on Today, closed
+/// by another day's Drop), so a choice only counts while its block is unlocked
+/// and still in that state; otherwise the block needs a fresh choice.
+/// `nonisolated` like the models, which apply it in `DayReview.finish`.
+nonisolated struct ReviewDraft: Sendable {
+    private enum Basis {
+        case open, done
+
+        init?(_ block: Block) {
+            if block.isOpen {
+                self = .open
+            } else if block.outcome == .done {
+                self = .done
+            } else {
+                return nil
+            }
+        }
+    }
+
+    private var entries: [UUID: (choice: ReviewChoice, basis: Basis)] = [:]
+
+    /// Prefills done blocks whose actual time was already confirmed, e.g. in an
+    /// earlier review of the same day.
+    init(blocks: [Block]) {
+        for block in blocks where block.outcome == .done {
+            if let actualMinutes = block.actualMinutes {
+                entries[block.id] = (.done(actualMinutes: actualMinutes), .done)
+            }
+        }
+    }
+
+    /// The choice that applies to `block` now, or nil if it needs one.
+    func choice(for block: Block) -> ReviewChoice? {
+        guard let entry = entries[block.id], entry.basis == Basis(block) else { return nil }
+        return entry.choice
+    }
+
+    /// Records `choice` against the block's current state; nil clears it.
+    /// Locked blocks take no choice.
+    mutating func setChoice(_ choice: ReviewChoice?, for block: Block) {
+        guard let basis = Basis(block), let choice else {
+            entries[block.id] = nil
+            return
+        }
+        entries[block.id] = (choice, basis)
+    }
+
+    /// Every unlocked block in `blocks` has a choice that applies.
+    func isComplete(for blocks: [Block]) -> Bool {
+        blocks.allSatisfy { $0.isReviewLocked || choice(for: $0) != nil }
+    }
+}
+
+// MARK: - Finishing a day
+
+extension DayReview {
+    /// Applies the draft to `day`'s blocks and marks the day reviewed, with one
+    /// save. On failure the context is rolled back and the error rethrown, so
+    /// the caller can keep the draft and retry.
+    ///
+    /// Drops run last and close every open block of their todo, including one
+    /// this call just created for Tomorrow, so a dropped task never keeps an
+    /// open block whatever order the rows are in. Blocks given Tomorrow,
+    /// Backlog or Drop lose their actual time, so only done blocks carry one.
+    /// `targetDay` is where Tomorrow puts blocks (the evening session passes
+    /// today + 1).
+    ///
+    /// Call it when `draft.isComplete(for:)`; a block left undecided keeps the
+    /// day in `unreviewedDays` anyway.
+    static func finish(
+        day: Date, blocks: [Block], draft: ReviewDraft, targetDay: Date, now: Date, in context: ModelContext
+    ) throws {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: day)
+        let target = calendar.startOfDay(for: targetDay)
+        // Fetched before any change, so a failing fetch leaves nothing to undo.
+        let end = calendar.date(byAdding: .day, value: 1, to: start)!
+        let existing = try context.fetch(
+            FetchDescriptor<DayReview>(predicate: #Predicate { $0.day >= start && $0.day < end })
+        )
+
+        var drops: [Block] = []
+        for block in Block.review(on: start, from: blocks) {
+            guard let choice = draft.choice(for: block), let todo = block.todo else { continue }
+            switch choice {
+            case .done(let actualMinutes):
+                if block.isOpen { block.markDone(at: now) }
+                block.actualMinutes = actualMinutes
+            case .tomorrow:
+                close(block, as: .moved)
+                let alreadyPlanned = (todo.blocks ?? []).contains {
+                    $0.isOpen && calendar.startOfDay(for: $0.day) == target
+                }
+                if !alreadyPlanned {
+                    let moved = Block(
+                        todo: todo, day: target, startMinute: block.startMinute, plannedMinutes: block.plannedMinutes
+                    )
+                    context.insert(moved)
+                }
+            case .backlog:
+                close(block, as: .backlog)
+            case .drop:
+                drops.append(block)
+            }
+        }
+        for block in drops {
+            close(block, as: .dropped)
+            guard let todo = block.todo else { continue }
+            todo.cancelledAt = now
+            for other in todo.blocks ?? [] where other.isOpen {
+                other.outcome = .dropped
+                other.actualMinutes = nil
+            }
+        }
+
+        if existing.isEmpty {
+            let review = DayReview(day: start)
+            review.reviewedAt = now
+            context.insert(review)
+        } else {
+            // CloudKit can duplicate reviews, so touch every one.
+            for review in existing { review.reviewedAt = now }
+        }
+
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
+
+    /// Gives a block a not-done outcome, undoing a done tick first.
+    private static func close(_ block: Block, as outcome: Block.Outcome) {
+        if block.outcome == .done { block.reopen() }
+        block.outcome = outcome
+        block.actualMinutes = nil
+    }
+}

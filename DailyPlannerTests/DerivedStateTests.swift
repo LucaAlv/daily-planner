@@ -138,9 +138,24 @@ struct UnreviewedDaysTests {
     }
 
     @Test func reviewedDayIsNotListed() throws {
-        store.block(store.todo(), day: -1)
+        store.block(store.todo(), day: -1, outcome: .done).actualMinutes = 30
+        store.block(store.todo(), day: -1, outcome: .backlog)
         store.review(day: -1)
         #expect(try unreviewed().isEmpty)
+    }
+
+    /// A block added or unticked after the review brings the day back.
+    @Test func reviewedDayWithAnOpenBlockIsListed() throws {
+        store.block(store.todo(), day: -1, outcome: .backlog)
+        store.block(store.todo(), day: -1)
+        store.review(day: -1)
+        #expect(try unreviewed() == [startOfDay(-1)])
+    }
+
+    @Test func reviewedDayWithADoneBlockWithoutActualTimeIsListed() throws {
+        store.block(store.todo(), day: -1, outcome: .done)
+        store.review(day: -1)
+        #expect(try unreviewed() == [startOfDay(-1)])
     }
 
     @Test func todayIsListedOnlyDuringTheEveningSession() throws {
@@ -158,7 +173,7 @@ struct UnreviewedDaysTests {
         let todo = store.todo()
         store.block(todo, day: -2)
         store.block(todo, day: -2, startMinute: nil)
-        store.block(todo, day: -1)
+        store.block(todo, day: -1, outcome: .moved)
         store.review(day: -1)
         store.review(day: -1)
         #expect(try unreviewed() == [startOfDay(-2)])

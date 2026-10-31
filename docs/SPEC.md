@@ -152,7 +152,9 @@ Derived state:
 - **Backlog** = open tasks (not completed, not cancelled) with no open block on
   today or later.
 - **Unreviewed days** = past days (and today, during the evening session) that
-  have blocks but no `DayReview`.
+  have blocks and either no `DayReview` or a block that is still undecided (open,
+  or done without an actual time), so a block added after a review gets reviewed
+  too.
 
 ## Tech stack
 

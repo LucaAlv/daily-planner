@@ -1074,15 +1074,15 @@ Synthesized from this review's findings. Each task derives from a specific
 finding above. Run with Claude Code or Codex; checkbox as you ship.
 Effort assumption: tests ~50x, features ~30x human ÷ CC.
 
-- [ ] **T1 (P1, human: ~3h / CC: ~10min)** — Models — Add `Block.review(on:from:)`, `ReviewChoice` + `adjusted`, `ReviewDraft` with per-entry block state
+- [x] **T1 (P1, human: ~3h / CC: ~10min)** — Models — Add `Block.review(on:from:)`, `ReviewChoice` + `adjusted`, `ReviewDraft` with per-entry block state
   - Surfaced by: Section 1 #1 (R7), Outside voice O1 (R8), Scope finding 6 (R6)
   - Files: `DailyPlanner/Models/Review.swift`, `DailyPlannerTests/ReviewTests.swift`
   - Verify: `xcodebuild test -scheme DailyPlanner -destination platform=macOS CODE_SIGNING_ALLOWED=NO`
-- [ ] **T2 (P1, human: ~4h / CC: ~15min)** — Models — Implement `DayReview.finish` in the amended order
+- [x] **T2 (P1, human: ~4h / CC: ~15min)** — Models — Implement `DayReview.finish` in the amended order
   - Surfaced by: Scope findings 2–5 (R2, R3, R4, R5), Outside voice O2 (R9)
   - Files: `DailyPlanner/Models/Review.swift`, `DailyPlannerTests/ReviewTests.swift`
   - Verify: same test command; all amended-plan item 7 `ReviewTests` cases pass
-- [ ] **T3 (P1, human: ~1h / CC: ~5min)** — Models — Re-review rule in `unreviewedDays` and its regression tests
+- [x] **T3 (P1, human: ~1h / CC: ~5min)** — Models — Re-review rule in `unreviewedDays` and its regression tests
   - Surfaced by: Scope finding 1 (R1, R1b)
   - Files: `DailyPlanner/Models/DayReview.swift`, `DailyPlannerTests/DerivedStateTests.swift`, `docs/SPEC.md`
   - Verify: same test command; rewritten and new `UnreviewedDaysTests` pass
