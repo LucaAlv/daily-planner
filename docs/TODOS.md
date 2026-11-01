@@ -11,16 +11,18 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Derived state: unreviewed days (past days, plus today in the evening session, with blocks but no `DayReview`)
 - [x] Views refresh derived state at midnight and on foreground (Backlog, Today, evening session)
 - [ ] Remove the `-seedToday` debug seed (`Support/DebugSeed.swift`) once Plan Tomorrow can create blocks
+- [ ] Unify the 15-minute grid once both are on main: `BlockDrag.snapMinutes` (block drag) and `Estimate.step` (estimate buttons) are the same grid
 - [ ] Create DESIGN.md (run /design-consultation) once Backlog capture and Plan Tomorrow have UI; fold the `TimelineStyle` values into it
 
 ## 1. Backlog (capture)
 
 - [x] Always-visible quick-entry field: type a title, press return, task is saved
-- [ ] Duration buttons when adding a task: 15m · 30m · 1h · 2h · custom
+- [x] Duration buttons when adding a task: 15m · 30m · 1h · 2h · custom
 - [ ] Task detail view with notes
 - [ ] Checklist in task detail: add, check off and reorder items
 - [ ] Manual drag-to-reorder of backlog tasks (`backlogSortIndex`)
-- [ ] Subtle marker on tasks without an estimate
+- [x] Subtle marker on tasks without an estimate
+- [ ] Show an inline message when saving a captured task fails (currently silent, logged only)
 
 ## 2. Today (timeline)
 
