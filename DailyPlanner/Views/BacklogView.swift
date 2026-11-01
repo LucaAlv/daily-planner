@@ -158,18 +158,14 @@ private struct QuickEntryField: View {
     }
     #else
     @FocusState private var isFocused: Bool
-    @State private var selection: TextSelection?
 
+    // No `selection:` binding: SwiftUI keeps the caret's `String.Index` and
+    // applies it to the cleared draft after a capture, which traps.
     private var field: some View {
-        TextField("New task", text: $text, selection: $selection)
+        TextField("New task", text: $text)
             .focused($isFocused)
             .submitLabel(.done)
-            .onSubmit {
-                // The field writes its caret into `selection`, so after a capture
-                // clears the draft it would point past the end and crash.
-                selection = nil
-                isFocused = onReturn()
-            }
+            .onSubmit { isFocused = onReturn() }
             .textFieldStyle(.roundedBorder)
     }
 
@@ -179,9 +175,10 @@ private struct QuickEntryField: View {
         guard !isFocused else { return }
         isFocused = true
         // Gaining focus selects the whole draft, so put the caret at its end a
-        // turn later; otherwise the next keystroke would replace the draft.
+        // turn later; otherwise the next keystroke would replace the draft. By
+        // then the field's editor is the window's first responder.
         DispatchQueue.main.async {
-            selection = TextSelection(insertionPoint: text.endIndex)
+            (NSApp.keyWindow?.firstResponder as? NSTextView)?.moveToEndOfDocument(nil)
         }
     }
     #endif
