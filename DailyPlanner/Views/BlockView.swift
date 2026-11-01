@@ -122,6 +122,8 @@ struct BlockContent: View {
         .padding(.trailing, TimelineStyle.horizontalPadding)
         .padding(.vertical, isShort ? TimelineStyle.shortVerticalPadding : TimelineStyle.verticalPadding)
         .frame(width: size.width, height: size.height, alignment: .topLeading)
+        // The whole block, not just its text, takes the move gesture.
+        .contentShape(TimelineStyle.shape)
         .overlay(alignment: .leading) {
             Button(action: onToggle) {
                 Color.clear
