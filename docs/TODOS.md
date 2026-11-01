@@ -11,7 +11,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Derived state: unreviewed days (past days, plus today in the evening session, with blocks but no `DayReview`)
 - [x] Views refresh derived state at midnight and on foreground (Backlog, Today, evening session)
 - [ ] Remove the `-seedToday` debug seed (`Support/DebugSeed.swift`) once Plan Tomorrow can create blocks
-- [ ] Unify the 15-minute grid once both are on main: `BlockDrag.snapMinutes` (block drag) and `Estimate.step` (estimate buttons) are the same grid
+- [x] Unify the 15-minute grid: block drag snapping and the estimate stepper share `TimeGrid.step`
 - [ ] Create DESIGN.md (run /design-consultation) once Backlog capture and Plan Tomorrow have UI; fold the `TimelineStyle` values into it
 
 ## 1. Backlog (capture)

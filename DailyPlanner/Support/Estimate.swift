@@ -6,7 +6,6 @@ nonisolated enum Estimate {
     static let presets = [15, 30, 60, 120]
     /// Custom starts here when no preset is selected: the first value no preset covers.
     static let customDefault = 45
-    static let step = 15
     /// A UI limit for the custom stepper; the model stores any positive estimate.
     static let range = 15...720
 

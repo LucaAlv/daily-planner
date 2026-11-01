@@ -281,12 +281,9 @@ private struct TimelineContent: View {
     }
     #endif
 
-    /// Drags move in steps of this many minutes.
-    nonisolated private static let snapMinutes = 15
-
+    /// Drags move in steps of the time grid.
     nonisolated private static func snappedMinutes(forHeight height: CGFloat, pointsPerHour: CGFloat) -> Int {
-        let minutes = height * 60 / pointsPerHour
-        return Int((minutes / Double(snapMinutes)).rounded()) * snapMinutes
+        TimeGrid.snapped(height * 60 / pointsPerHour)
     }
 
     private func isDragged(_ block: Block) -> Bool {
