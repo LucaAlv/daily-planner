@@ -243,7 +243,7 @@ private struct EstimatePicker: View {
             get: { choice.customMinutes ?? Estimate.customDefault },
             set: { change(to: choice.settingCustom($0), proxy: proxy) }
         )
-        return Stepper(value: value, in: Estimate.range, step: Estimate.step) {
+        return Stepper(value: value, in: Estimate.range, step: TimeGrid.step) {
             Text(Estimate.short(minutes: minutes))
                 .monospacedDigit()
                 .frame(minWidth: stepperValueWidth, alignment: .trailing)
