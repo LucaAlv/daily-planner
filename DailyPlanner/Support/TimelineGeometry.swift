@@ -29,6 +29,12 @@ nonisolated struct TimelineGeometry: Equatable, Sendable {
         CGFloat(minutes) * pointsPerHour / 60
     }
 
+    /// The inverse of `height(forMinutes:)`, unrounded, e.g. for a drag's
+    /// translation. Snapping is up to `BlockDrag`.
+    func minutes(forHeight height: CGFloat) -> Double {
+        Double(height * 60 / pointsPerHour)
+    }
+
     /// The part of a block inside the hour range, in wall-clock minutes, or nil
     /// when none of it is. A duration below one minute counts as one, so a
     /// corrupt block stays visible.

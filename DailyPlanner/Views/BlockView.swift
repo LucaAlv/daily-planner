@@ -22,6 +22,18 @@ enum BlockState {
         }
     }
 
+    /// The state an open block would have at `span`, e.g. a drag's preview:
+    /// a missed block dragged past now draws as upcoming.
+    init(openAt span: Range<Int>, nowMinute: Int?) {
+        if let nowMinute, span.contains(nowMinute) {
+            self = .current
+        } else if let nowMinute, span.upperBound <= nowMinute {
+            self = .missed
+        } else {
+            self = .upcoming
+        }
+    }
+
     var spokenName: String {
         switch self {
         case .current: "current"
@@ -38,12 +50,14 @@ enum BlockState {
 /// it, so the line shows through the fill but never crosses the text.
 struct BlockFill: View {
     let state: BlockState
+    /// A lifted block's fill is a little stronger.
+    var isLifted = false
 
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         TimelineStyle.shape
-            .fill(TimelineStyle.fill(state, in: colorScheme))
+            .fill(TimelineStyle.fill(state, in: colorScheme, isLifted: isLifted))
             // The tint is translucent; the opaque base keeps the hour lines
             // from showing through and striking out the text.
             .background(.background, in: TimelineStyle.shape)
@@ -63,7 +77,20 @@ struct BlockContent: View {
     let size: CGSize
     /// Drawn duration in minutes (after clipping to the hour range).
     let minutes: Int
+    /// The times shown: the stored ones, or a drag's preview on the ghost.
+    let span: Range<Int>
     let onToggle: () -> Void
+    /// Set on reschedulable blocks, for the VoiceOver move and resize actions.
+    var reschedule: Reschedule?
+
+    struct Reschedule {
+        /// The drawn hour range, which a step never leaves.
+        let bounds: Range<Int>
+        /// The new start; returns whether it saved a change.
+        let onMove: (Int) -> Bool
+        /// The new length; returns whether it saved a change.
+        let onResize: (Int) -> Bool
+    }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Scales like the hour height and the text, so a block gets the same
@@ -94,8 +121,8 @@ struct BlockContent: View {
     private var isDone: Bool { state == .done }
     private var title: String { block.todo?.title ?? "" }
 
-    private var start: String { TimelineHours.label(forMinute: block.startMinute ?? 0) }
-    private var end: String { TimelineHours.label(forMinute: block.endMinute ?? 0) }
+    private var start: String { TimelineHours.label(forMinute: span.lowerBound) }
+    private var end: String { TimelineHours.label(forMinute: span.upperBound) }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: TimelineStyle.contentSpacing) {
@@ -136,8 +163,52 @@ struct BlockContent: View {
         .doneFeedback(isDone: isDone)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title), \(start) to \(end), \(state.spokenName)")
-        .accessibilityAction(named: isDone ? "Mark not done" : "Mark done", onToggle)
+        .accessibilityActions {
+            Button(isDone ? "Mark not done" : "Mark done", action: onToggle)
+            rescheduleActions
+        }
         .accessibilitySortPriority(Double(24 * 60 - (block.startMinute ?? 0)))
+    }
+
+    /// VoiceOver can't drag, so each 15-minute step is an action. Steps that
+    /// would change nothing (at a bound, or at the minimum length) are left out.
+    @ViewBuilder
+    private var rescheduleActions: some View {
+        if let reschedule, let startMinute = block.startMinute {
+            let minutes = block.plannedMinutes
+            let step = TimeGrid.step
+            let earlier = BlockDrag.steppedStart(start: startMinute, minutes: minutes, by: -1, bounds: reschedule.bounds)
+            let later = BlockDrag.steppedStart(start: startMinute, minutes: minutes, by: 1, bounds: reschedule.bounds)
+            let longer = BlockDrag.steppedMinutes(start: startMinute, minutes: minutes, by: 1, bounds: reschedule.bounds)
+            let shorter = BlockDrag.steppedMinutes(start: startMinute, minutes: minutes, by: -1, bounds: reschedule.bounds)
+            if earlier != startMinute {
+                Button("Move \(step) minutes earlier") { move(to: earlier, with: reschedule) }
+            }
+            if later != startMinute {
+                Button("Move \(step) minutes later") { move(to: later, with: reschedule) }
+            }
+            if longer != minutes {
+                Button("Make \(step) minutes longer") { resize(to: longer, from: startMinute, with: reschedule) }
+            }
+            if shorter != minutes {
+                Button("Make \(step) minutes shorter") { resize(to: shorter, from: startMinute, with: reschedule) }
+            }
+        }
+    }
+
+    private func move(to newStart: Int, with reschedule: Reschedule) {
+        guard reschedule.onMove(newStart) else { return }
+        let newEnd = newStart + max(block.plannedMinutes, 1)
+        announce("Moved to \(TimelineHours.label(forMinute: newStart)) to \(TimelineHours.label(forMinute: newEnd))")
+    }
+
+    private func resize(to newMinutes: Int, from startMinute: Int, with reschedule: Reschedule) {
+        guard reschedule.onResize(newMinutes) else { return }
+        announce("Ends at \(TimelineHours.label(forMinute: startMinute + newMinutes))")
+    }
+
+    private func announce(_ message: String) {
+        AccessibilityNotification.Announcement(message).post()
     }
 }
 

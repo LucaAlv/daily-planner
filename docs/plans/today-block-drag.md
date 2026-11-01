@@ -980,26 +980,41 @@ finding above. Run with Claude Code or Codex; checkbox as you ship.
   - Status: every iOS check passed. Mac: builds and tests pass, but the drag and checkbox click weren't driven (no computer use in that session). Ticked at the user's call without the Mac hand check; recheck the Mac drag and checkbox click during T4's manual verification.
   - Code review follow-up: A2 assumed the preview "resets by itself", which holds only for the Mac's `@GestureState`. If a block leaves `blocks` mid-drag, its recognizer goes with it and may never report `.cancelled`, leaving `recognizerPreview` set and the timeline unscrollable. `TimelineContent` now clears `recognizerPreview` when its block leaves `blocks`. Builds for iOS and macOS; not driven on the simulator. T4's commit path still needs A2's identity check.
   - Ship review (/ship, 2026-10-31): each platform now keeps only its own preview (`recognizerPreview` on iOS, `gesturePreview` on the Mac, both read as `preview`), and the leave-`blocks` cleanup is iOS-only. One block lifts at a time on iOS: `updateRecognizerPreview` turns down a hold that begins while another block is lifted, and `BlockHoldDrag`'s coordinator (`isLifting`) keeps a turned-down recognizer silent until it ends, so a second finger can't take over or clear the lift. The 15-minute step is `TimelineContent.snapMinutes` until T2. Re-driven on an iOS 26 simulator: hold-then-drag lifts by whole hours, swipes starting on open and done blocks scroll, a quick checkbox tap ticks, and hold-and-release on the checkbox doesn't tick. A two-finger hold wasn't driven.
-- [ ] **T2 (P1, human: ~2h / CC: ~10min)** — Support — `BlockDrag` grid snapping, clamping and accessibility steps; `TimelineGeometry.minutes(forHeight:)`
+- [x] **T2 (P1, human: ~2h / CC: ~10min)** — Support — `BlockDrag` grid snapping, clamping and accessibility steps; `TimelineGeometry.minutes(forHeight:)`
   - Surfaced by: R1 (D3), O-L1, O-L2, Section 3 additions
   - Files: DailyPlanner/Support/BlockDrag.swift, DailyPlanner/Support/TimelineGeometry.swift, DailyPlannerTests/BlockDragTests.swift, DailyPlannerTests/TimelineTests.swift
   - Replace T1's interim `TimelineContent.snapMinutes` and `snappedMinutes(forHeight:pointsPerHour:)` in DayTimeline.swift with `BlockDrag`, so the step lives in one place.
   - Verify: `xcodegen generate`, then `xcodebuild test -scheme DailyPlanner -destination platform=macOS CODE_SIGNING_ALLOWED=NO`
-- [ ] **T3 (P1, human: ~1h / CC: ~10min)** — Models — `isReschedulable`, `move`, `resize` with the day-bounds guard; scope the header comment
+  - Status (2026-11-01): built as planned. `DragPreview` now carries the snapped `startMinute` instead of a delta, so the drag already lands on grid lines and stops at the drawn hour range; both platforms go through `TimelineContent.movedStart`, which passes `block.startMinute`/`plannedMinutes` and `geometry.hours` as the bounds. `BlockDrag` snaps with `TimeGrid` (#13) and has no step constant of its own. macOS tests pass (140); the iOS Simulator build succeeds. The drag wasn't driven on the simulator or the Mac.
+  - Decisions made while building: a move clamped at the range end sits flush with it, even when that start is off the grid (a 50-minute block stops at 23:10). The range end wins over the 15-minute minimum (a block at 23:50 stays 10 minutes long). An accessibility step never moves against its direction: on a block clipped at midnight, "later" and "longer" do nothing, so the view can omit them. A duration below one minute counts as one when clamping a move, to match R7's `max(plannedMinutes, 1)`.
+  - Carried to T4: O-L1's zero-delta rule is exact (`deltaMinutes == 0`). The simulator's mouse releases at exactly 0 pt, but a finger rarely does, so under the grid rule an off-grid block that's held and released with a little jitter would snap and be written, against design D14. T4's commit needs a movement threshold (for example, no commit unless the translation passed a few points) before calling `move`/`resize`.
+- [x] **T3 (P1, human: ~1h / CC: ~10min)** — Models — `isReschedulable`, `move`, `resize` with the day-bounds guard; scope the header comment
   - Surfaced by: R2 (D4), R3 (D5), R7 (D9), O-L6
   - Files: DailyPlanner/Models/Block.swift, DailyPlannerTests/TodayBlocksTests.swift
   - Verify: the same test command; R7 rows leave the block unchanged; `estimateMinutes` untouched
-- [ ] **T4 (P1, human: ~4h / CC: ~30min)** — Views — Preview rendering (ghost layer), `resetTransaction`, shared `commit`, resize zone, Mac pointer style, haptics, accessibility actions, gutter pill, R9 comment
+  - Status (2026-11-01): built as planned. `Block.isReschedulable`, `move(toStartMinute:)` and `resize(toMinutes:)` sit next to `markDone`/`reopen`, and the header comment now limits "creates a new block" to rescheduling to another day. R7's guard is written as `start >= 0 && start + max(plannedMinutes, 1) <= 1440` instead of building the `0...(1440 - …)` range, which would trap on a corrupt block longer than the day; such a block can't be moved. `DayTimeline`'s private `isMovable` (the same rule) is replaced by `isReschedulable`. Nothing calls `move`/`resize` yet; T4's commit does. macOS tests pass (152); the iOS Simulator build succeeds.
+- [x] **T4 (P1, human: ~4h / CC: ~30min)** — Views — Preview rendering (ghost layer), `resetTransaction`, shared `commit`, resize zone, Mac pointer style, haptics, accessibility actions, gutter pill, R9 comment
   - Surfaced by: O-M3, O-L5, A2, R9 (D11), plan "Feedback while dragging" and "Accessibility", plus the design review's resize zone, reflow and visual values
   - Files: DailyPlanner/Views/DayTimeline.swift, DailyPlanner/Views/BlockView.swift, DailyPlanner/Views/TimelineStyle.swift, DailyPlanner/Views/TodayView.swift
   - Verify: the manual checks in "Verification" plus the test plan artifact's edge cases; relaunch persists moves and resizes
   - Mac recheck carried from T1 (ship review, red team): a drag that starts on the checkbox column moves the block, a drag on a block narrower than `titleMinWidth` (all checkbox `Button`) moves it, and a click on the checkbox still ticks. The Mac's `DragGesture` has no equivalent of the iOS delegate, so the child `Button` may win; if it does, try `.simultaneousGesture` on macOS and recheck the click.
   - Carried from the T1 ship review: `BlockHoldDrag` reports one `nil` for ended, cancelled and failed, so the commit can't tell a drop from a cancel or see the final translation. Report them apart (for example began / moved / ended(translation) / cancelled) and commit only on the lifting recognizer's ended. Also, since one block lifts at a time, a `recognizerPreview` left set by a recognizer that vanished without reporting its end (its block still in `blocks` but no longer placed, e.g. outside the hour range) turns every other hold down and keeps scrolling off; clear the slot when its block leaves the placed, movable set, not just `blocks`.
   - Carried from the second T1 ship review (2026-11-01): skip equal preview writes (`if recognizerPreview != new`, and the same on the Mac's `.updating`), since every touch sample now re-runs `TimelineContent.body` although the snapped step changes only every 15 minutes. Name the 0.3 s hold and the Mac's 3 pt drag threshold in `TimelineStyle`. The lift rules (one block at a time, reset on end, cancel and removal) are untested because they live in the view; pull them into Support with tests when the commit path lands. The Mac drag and checkbox click were again not driven.
-- [ ] **T5 (P2, human: ~10min / CC: ~2min)** — Docs — Tick the two TODOs and add the four approved TODOs
+  - Status (2026-11-01): built. Ticked once the user reported the Mac and VoiceOver checks done (see "Mac and VoiceOver" below).
+    - Lift rules moved to Support as `BlockLift` (tested): one block at a time, a drop only on change, release when the block leaves the placed movable set, and a 3 pt movement threshold before the preview leaves the stored times. The threshold closes T2's carried jitter case (D14). `BlockLift.Kind.at` picks move or resize from the press point.
+    - `BlockHoldDrag` reports began / changed / ended / cancelled. Both platforms feed one `@State lift`; the Mac's `@GestureState isMacDragging` only clears it on cancel, and `onEnded` rebuilds the drop with `BlockLift.drop` if the clear ran first, so the order of the two doesn't matter. Equal preview writes are skipped. The 0.3 s hold and the Mac's 3 pt threshold are named in `TimelineStyle`.
+    - Drawing as in the design spec (D3–D9, D11, D12). The dropped block skips animation through a per-view `.transaction` keyed on `droppedID`, so only the neighbours' reflow animates. `TodayView.commit` serves tick, move and resize; tick keeps its animation and Reduce Motion choice.
+    - Passed on the iPhone 17 Pro simulator (iOS 26.2) with `-seedToday`: hold-then-drag moves in 15-minute steps and drops; the bottom zone resizes; the ghost shows the faded origin, live state colour, shadow and accent pill (move: start edge; resize: end edge with the grabber); a missed block dropped where it is still past stays grey; with the drop and ghost animations slowed to 2 s, no frame shows the dropped block at its origin while the neighbours slide to their new columns; a hold released in place changes nothing; a quick checkbox tap ticks; a swipe starting on a block scrolls; moves, resizes and ticks survive a relaunch.
+    - Mac and VoiceOver: computer use wasn't available in this session, so the user ran them by hand and reported them done: drag with the grab pointer, the bottom-edge resize pointer and resize, a checkbox click that ticks, the T1 carry-overs (a drag from the checkbox column and on a block narrower than `titleMinWidth`), and VoiceOver's actions in order with announcements.
+    - Not checked: Haptics can't be felt on the simulator. A cancel mid-drag (Control Center) and Reduce Motion weren't re-driven. The off-grid jitter case is covered by `BlockLiftTests` only, since the simulator releases at exactly 0 pt.
+    - Also not checked: accessibility1 text size for the ghost, and a minute tick mid-drag (T1 checked it on the old preview state; T4 replaced that state model). Dark mode passed: the ghost's stroke, shadow and grabber show on black.
+    - Open observation: one resize, started right after switching the simulator to dark mode, wasn't saved (the ghost faded back as on a cancel). Repeating the same gesture three times saved every time. Likely the appearance change interrupting the recognizer; recheck if it shows up again.
+    - Ship fix: `droppedID` (which keeps the dropped block from animating) is cleared at the start of every other write through the timeline (tick and the VoiceOver steps), so a later tick on a dropped block animates again. Clearing it on a timer could race the drop's render.
+- [x] **T5 (P2, human: ~10min / CC: ~2min)** — Docs — Tick the two TODOs and add the four approved TODOs
   - Surfaced by: R3, R5, R6, R8
   - Files: docs/TODOS.md
   - Verify: diff shows two items ticked and four added
+  - Done (2026-11-01): the four TODOs went in with T4's docs commit; the two drag items are ticked after the user's Mac and VoiceOver checks.
 
 Effort ratios assumed: features ~30x, tests ~50x, spike/research ~8x.
 
@@ -1190,26 +1205,27 @@ These extend the eng tasks; T1 and T4 there gain the specs below.
   - Files: DailyPlanner/Views/DayTimeline.swift, DailyPlanner/Views/BlockView.swift
   - Verify: simulator: a hold on the checkbox column of a narrow block lifts it; hold-and-release without moving doesn't tick; a quick tap still ticks
   - Passed on the iOS 26 simulator ("Call the bank", the narrow column) once `BlockHoldDrag`'s delegate made the checkbox `Button` wait for the hold to fail (see T1). Without it, a hold on the checkbox ticked and never lifted.
-- [ ] **DT2 (P1, human: ~3h / CC: ~20min)** — Views — Ghost, drag pill, faded origin, grabber, lift values, live state colour
+- [x] **DT2 (P1, human: ~3h / CC: ~20min)** — Views — Ghost, drag pill, faded origin, grabber, lift values, live state colour
   - Surfaced by: D3, D4, D8, D11, D12
   - Files: DailyPlanner/Views/DayTimeline.swift, DailyPlanner/Views/BlockView.swift, DailyPlanner/Views/TimelineStyle.swift
   - Verify: the "Drag" preview in light, dark and accessibility1; a missed block turns blue past now; no scale
-- [ ] **DT3 (P1, human: ~2h / CC: ~15min)** — Views — Drop, cancel and step motion, plus the haptic map
+- [x] **DT3 (P1, human: ~2h / CC: ~15min)** — Views — Drop, cancel and step motion, plus the haptic map
   - Surfaced by: D5, D6, D7, D9
   - Files: DailyPlanner/Views/DayTimeline.swift, DailyPlanner/Views/TodayView.swift, DailyPlanner/Views/TimelineStyle.swift
   - Verify: drop a block 3 h away; no frame shows it at its origin; cancel fades back; a no-op drop gives no haptic; Reduce Motion jumps
-- [ ] **DT4 (P1, human: ~1h / CC: ~10min)** — Views — Resize zones per platform, checkbox-column exclusion, Mac pointer styles
+- [x] **DT4 (P1, human: ~1h / CC: ~10min)** — Views — Resize zones per platform, checkbox-column exclusion, Mac pointer styles
   - Surfaced by: D13, D16
   - Files: DailyPlanner/Views/DayTimeline.swift, DailyPlanner/Views/BlockView.swift
   - Verify: touch: no resize on a 15-minute block, a 12 pt zone on a 30-minute block; Mac: resize cursor at the edge, `grabActive` while moving, arrow on the checkbox
-- [ ] **DT5 (P1, human: ~1h / CC: ~10min)** — Views — VoiceOver actions in order, with announcements
+- [x] **DT5 (P1, human: ~1h / CC: ~10min)** — Views — VoiceOver actions in order, with announcements
   - Surfaced by: D15
   - Files: DailyPlanner/Views/BlockView.swift, DailyPlanner/Views/TodayView.swift
   - Verify: VoiceOver on the simulator: the five actions in order, the new time spoken after each, focus stays
-- [ ] **DT6 (P2, human: ~10min / CC: ~2min)** — Docs — Add the three design TODOs
+- [x] **DT6 (P2, human: ~10min / CC: ~2min)** — Docs — Add the three design TODOs
   - Surfaced by: D10, D13, D17
   - Files: docs/TODOS.md
   - Verify: the diff shows the three items
+  - Done (2026-11-01) with T4's docs commit.
 
 Effort ratios assumed: features ~30x.
 
