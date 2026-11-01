@@ -65,11 +65,15 @@ extension Todo {
 extension Todo {
     /// Creates and saves a backlog todo from quick entry. Returns nil (and
     /// changes nothing) when the title is blank after trimming. The new todo
-    /// goes after every open todo, scheduled ones included. If the save fails,
-    /// the todo is removed from the context again and the error is rethrown,
-    /// so the caller can keep the typed text.
+    /// goes after every open todo, scheduled ones included. A non-positive
+    /// estimate is stored as none; larger ones aren't clamped, since the
+    /// stepper's range is only a UI limit. If the save fails, the todo is
+    /// removed from the context again and the error is rethrown, so the caller
+    /// can keep the typed text.
     @discardableResult
-    static func capture(title rawTitle: String, in context: ModelContext) throws -> Todo? {
+    static func capture(
+        title rawTitle: String, estimateMinutes: Int? = nil, in context: ModelContext
+    ) throws -> Todo? {
         let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return nil }
 
@@ -78,7 +82,8 @@ extension Todo {
         highestOpen.fetchLimit = 1
         let sortIndex = try context.fetch(highestOpen).first.map { $0.backlogSortIndex + 1 } ?? 0
 
-        let todo = Todo(title: title, backlogSortIndex: sortIndex)
+        let estimate = estimateMinutes.flatMap { $0 > 0 ? $0 : nil }
+        let todo = Todo(title: title, estimateMinutes: estimate, backlogSortIndex: sortIndex)
         context.insert(todo)
         do {
             try context.save()
