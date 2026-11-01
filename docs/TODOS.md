@@ -42,16 +42,18 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 
 ### Step 1: Review
 
-- [ ] Review covers every unreviewed past day plus today
+- [x] Review covers every unreviewed past day plus today
 - [ ] Morning gate: on first launch after a skipped evening, review unreviewed days before showing Today
-- [ ] Done blocks: confirm actual time with one tap (defaults to planned, −/+ 15m · 30m · 1h · 2h · custom)
-- [ ] Not-done blocks: outcome picker (Tomorrow · Backlog · Drop)
+- [x] Done blocks: confirm actual time with one tap (defaults to planned, −/+ 15m · 30m · 1h · 2h · custom)
+- [x] Not-done blocks: outcome picker (Tomorrow · Backlog · Drop)
 - [ ] Day summary: planned vs. actual time
 - [ ] Day summary: blocks done vs. planned
 - [ ] Day summary: estimate accuracy for the day ("tasks took 1.3× your estimates")
 - [ ] Day summary: running 14-day average of estimate accuracy
-- [ ] Save a `DayReview` when a day's review is finished
-- [ ] Decide how blocks added to a day after its review get reviewed
+- [x] Save a `DayReview` when a day's review is finished
+- [x] Decide how blocks added to a day after its review get reviewed
+- [ ] Morning gate: decide Tomorrow's target day for reviews finished after midnight (the evening session passes `today + 1`)
+- [ ] Catch-up shortcut: send a day's remaining not-done blocks to Backlog in one tap, if long catch-up reviews prove tedious
 
 ### Step 2: Plan tomorrow
 

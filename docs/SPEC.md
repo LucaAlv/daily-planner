@@ -129,7 +129,7 @@ Block                                 // one placement of a task on a day
   startMinute: Int?                   // minutes after midnight; nil = anytime
   plannedMinutes: Int = 30            // copied from the estimate, adjustable
   outcome: String?                    // nil (open) | done | moved | backlog | dropped
-  actualMinutes: Int?                 // entered in review
+  actualMinutes: Int?                 // entered in review; cleared when a done block is unticked
   completedAt: Date?
   todo: Todo?
 
@@ -152,7 +152,9 @@ Derived state:
 - **Backlog** = open tasks (not completed, not cancelled) with no open block on
   today or later.
 - **Unreviewed days** = past days (and today, during the evening session) that
-  have blocks but no `DayReview`.
+  have blocks and either no `DayReview` or a block that is still undecided (open,
+  or done without an actual time), so a block added after a review gets reviewed
+  too.
 
 ## Tech stack
 
