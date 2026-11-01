@@ -174,8 +174,8 @@ private struct TimelineContent: View {
 
     struct DragPreview: Equatable {
         let blockID: ObjectIdentifier
-        /// The drag's translation in minutes, rounded to `snapMinutes`.
-        let deltaMinutes: Int
+        /// Where the block would start if dropped now, snapped and clamped by `BlockDrag`.
+        let startMinute: Int
     }
 
     /// A block with its frame in the "timeline" space.
@@ -260,11 +260,14 @@ private struct TimelineContent: View {
     /// pointer doesn't feed back into it.
     private func moveGesture(for block: Block) -> some Gesture {
         let blockID = ObjectIdentifier(block)
-        let pointsPerHour = geometry.pointsPerHour
+        let start = block.startMinute
+        let minutes = block.plannedMinutes
+        let geometry = geometry
         return DragGesture(minimumDistance: 3, coordinateSpace: .named("timeline"))
             .updating($gesturePreview) { value, preview, _ in
-                let delta = Self.snappedMinutes(forHeight: value.translation.height, pointsPerHour: pointsPerHour)
-                preview = DragPreview(blockID: blockID, deltaMinutes: delta)
+                guard let start else { return }
+                let moved = Self.movedStart(start: start, minutes: minutes, height: value.translation.height, geometry: geometry)
+                preview = DragPreview(blockID: blockID, startMinute: moved)
             }
     }
     #else
@@ -274,19 +277,25 @@ private struct TimelineContent: View {
     private func updateRecognizerPreview(for block: Block, translation: CGFloat?) -> Bool {
         let blockID = ObjectIdentifier(block)
         if let current = recognizerPreview, current.blockID != blockID { return false }
-        recognizerPreview = translation.map {
-            DragPreview(blockID: blockID, deltaMinutes: Self.snappedMinutes(forHeight: $0, pointsPerHour: geometry.pointsPerHour))
+        guard let translation else {
+            recognizerPreview = nil
+            return true
         }
+        guard let start = block.startMinute else { return false }
+        recognizerPreview = DragPreview(
+            blockID: blockID,
+            startMinute: Self.movedStart(start: start, minutes: block.plannedMinutes, height: translation, geometry: geometry)
+        )
         return true
     }
     #endif
 
-    /// Drags move in steps of this many minutes.
-    nonisolated private static let snapMinutes = 15
-
-    nonisolated private static func snappedMinutes(forHeight height: CGFloat, pointsPerHour: CGFloat) -> Int {
-        let minutes = height * 60 / pointsPerHour
-        return Int((minutes / Double(snapMinutes)).rounded()) * snapMinutes
+    /// The drop start for a drag of `height` points, inside the drawn hour range.
+    nonisolated private static func movedStart(start: Int, minutes: Int, height: CGFloat, geometry: TimelineGeometry) -> Int {
+        BlockDrag.movedStart(
+            start: start, minutes: minutes, deltaMinutes: geometry.minutes(forHeight: height),
+            bounds: geometry.hours.startMinute..<geometry.hours.endMinute
+        )
     }
 
     private func isDragged(_ block: Block) -> Bool {
@@ -294,8 +303,8 @@ private struct TimelineContent: View {
     }
 
     private func dragOffset(_ block: Block) -> CGFloat {
-        guard let preview, preview.blockID == ObjectIdentifier(block) else { return 0 }
-        return geometry.height(forMinutes: preview.deltaMinutes)
+        guard let preview, preview.blockID == ObjectIdentifier(block), let start = block.startMinute else { return 0 }
+        return geometry.height(forMinutes: preview.startMinute - start)
     }
 
     /// Frames from the visible part of each block and its column. Columns
