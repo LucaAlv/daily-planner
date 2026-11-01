@@ -22,7 +22,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Checklist in task detail: add, check off and reorder items
 - [ ] Manual drag-to-reorder of backlog tasks (`backlogSortIndex`)
 - [x] Subtle marker on tasks without an estimate
-- [ ] Show an inline message when saving a captured task fails (currently silent, logged only)
+- [x] Show an inline message when saving a captured task fails (currently silent, logged only)
 
 ## 2. Today (timeline)
 
