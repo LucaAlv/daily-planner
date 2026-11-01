@@ -9,8 +9,8 @@ struct CaptureTests {
     init() throws { store = try Store() }
 
     @discardableResult
-    func capture(_ title: String) throws -> Todo? {
-        try Todo.capture(title: title, in: store.context)
+    func capture(_ title: String, estimate: Int? = nil) throws -> Todo? {
+        try Todo.capture(title: title, estimateMinutes: estimate, in: store.context)
     }
 
     @Test(arguments: ["", "   ", "\n", " \t\n "])
@@ -33,6 +33,17 @@ struct CaptureTests {
         let todos = try store.fetch(Todo.openDescriptor)
         #expect(todos.map(\.title) == ["Buy milk"])
         #expect(todos.first?.estimateMinutes == nil)
+    }
+
+    @Test func estimateIsStoredAndSaved() throws {
+        try capture("Call the bank", estimate: 30)
+        #expect(!store.context.hasChanges)
+        #expect(try store.fetch(Todo.openDescriptor).first?.estimateMinutes == 30)
+    }
+
+    @Test(arguments: [0, -15])
+    func nonPositiveEstimateIsStoredAsNone(estimate: Int) throws {
+        #expect(try capture("Call the bank", estimate: estimate)?.estimateMinutes == nil)
     }
 
     @Test func firstTodoGetsIndexZero() throws {
