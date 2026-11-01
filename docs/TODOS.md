@@ -32,8 +32,8 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Block height matches planned duration
 - [x] Overlapping blocks laid out side by side in columns
 - [x] Tick a block's checkbox to mark it done
-- [ ] Drag a block to move it (snaps to 15 minutes)
-- [ ] Drag a block's bottom edge to change its length
+- [x] Drag a block to move it (snaps to 15 minutes)
+- [x] Drag a block's bottom edge to change its length
 - [ ] Auto-scroll the timeline while dragging a block near the top or bottom edge
 - [ ] One-time TipKit hint: "Hold a block to move it. Drag its bottom edge to change its length." anchored to the first missed block
 - [ ] Calendar-style selection handles (44 pt grabber that can extend past the edge) for resizing short blocks on touch
