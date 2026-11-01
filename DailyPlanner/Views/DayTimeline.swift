@@ -50,6 +50,8 @@ private struct TimelineScroller: View {
     /// The day scroll-to-now last ran for; after that, the user's scrolling wins.
     @State private var scrolledDay: Date?
     @State private var isNowVisible = true
+    /// A block is lifted, so the finger or pointer moves it instead of the timeline.
+    @State private var isDragging = false
 
     /// What the scroll math needs from the scroll view, in content coordinates.
     struct Viewport: Equatable {
@@ -86,9 +88,10 @@ private struct TimelineScroller: View {
         ScrollView(.vertical) {
             TimelineContent(
                 geometry: geometry, gutterWidth: gutterWidth, verticalInset: verticalInset,
-                blocks: blocks, nowMinute: visibleNowMinute, onToggle: onToggle
+                blocks: blocks, nowMinute: visibleNowMinute, onToggle: onToggle, isDragging: $isDragging
             )
         }
+        .scrollDisabled(isDragging)
         .scrollPosition($position)
         .onScrollGeometryChange(for: Viewport.self) { scroll in
             Viewport(
@@ -153,6 +156,27 @@ private struct TimelineContent: View {
     /// Only set when inside the hour range.
     let nowMinute: Int?
     let onToggle: (Block) -> Void
+    @Binding var isDragging: Bool
+
+    #if os(iOS)
+    /// The lifted block and how far it has moved, from the touch recognizer
+    /// (`BlockHoldDrag`), which resets it on end and cancel. Also reset when
+    /// its block leaves `blocks`.
+    @State private var recognizerPreview: DragPreview?
+    private var preview: DragPreview? { recognizerPreview }
+    #else
+    /// The lifted block and how far it has moved, from the Mac's drag. A
+    /// `@GestureState`, so it resets on its own when the gesture ends or is
+    /// cancelled.
+    @GestureState private var gesturePreview: DragPreview?
+    private var preview: DragPreview? { gesturePreview }
+    #endif
+
+    struct DragPreview: Equatable {
+        let blockID: ObjectIdentifier
+        /// The drag's translation in minutes, rounded to `snapMinutes`.
+        let deltaMinutes: Int
+    }
 
     /// A block with its frame in the "timeline" space.
     struct Placement: Identifiable {
@@ -174,7 +198,8 @@ private struct TimelineContent: View {
                     ForEach(placements) { placement in
                         BlockFill(state: placement.state)
                             .frame(width: placement.frame.width, height: placement.frame.height)
-                            .offset(x: placement.frame.minX, y: placement.frame.minY)
+                            .offset(x: placement.frame.minX, y: placement.frame.minY + dragOffset(placement.block))
+                            .zIndex(isDragged(placement.block) ? 1 : 0)
                     }
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -189,11 +214,29 @@ private struct TimelineContent: View {
                             block: placement.block, state: placement.state, size: placement.frame.size,
                             minutes: placement.minutes, onToggle: { onToggle(placement.block) }
                         )
-                        .offset(x: placement.frame.minX, y: placement.frame.minY)
+                        // Done blocks keep their slot, and their checkbox keeps working.
+                        #if os(iOS)
+                        .gesture(BlockHoldDrag(isEnabled: isMovable(placement.block)) { translation in
+                            updateRecognizerPreview(for: placement.block, translation: translation)
+                        })
+                        #else
+                        .gesture(moveGesture(for: placement.block), including: isMovable(placement.block) ? .all : .subviews)
+                        #endif
+                        .offset(x: placement.frame.minX, y: placement.frame.minY + dragOffset(placement.block))
+                        .zIndex(isDragged(placement.block) ? 1 : 0)
                     }
                 }
             }
         }
+        .onChange(of: preview != nil) { _, dragging in isDragging = dragging }
+        #if os(iOS)
+        // A block that leaves mid-drag (midnight, sync) takes its recognizer
+        // with it, which may never report the cancel; without this the
+        // timeline would stay unscrollable.
+        .onChange(of: blocks.map(ObjectIdentifier.init)) { _, ids in
+            if let id = recognizerPreview?.blockID, !ids.contains(id) { recognizerPreview = nil }
+        }
+        #endif
         .frame(
             maxWidth: .infinity,
             minHeight: geometry.contentHeight, maxHeight: geometry.contentHeight,
@@ -204,6 +247,55 @@ private struct TimelineContent: View {
         .coordinateSpace(.named("timeline"))
         .padding(.vertical, verticalInset)
         .padding(.leading, 8)
+    }
+
+    /// Open, timed blocks move; done blocks keep their slot.
+    private func isMovable(_ block: Block) -> Bool {
+        block.isOpen && !block.isAnytime
+    }
+
+    #if os(macOS)
+    /// A plain drag: a wheel or trackpad scroll doesn't compete with it. The
+    /// translation is in the "timeline" space, so the block moving under the
+    /// pointer doesn't feed back into it.
+    private func moveGesture(for block: Block) -> some Gesture {
+        let blockID = ObjectIdentifier(block)
+        let pointsPerHour = geometry.pointsPerHour
+        return DragGesture(minimumDistance: 3, coordinateSpace: .named("timeline"))
+            .updating($gesturePreview) { value, preview, _ in
+                let delta = Self.snappedMinutes(forHeight: value.translation.height, pointsPerHour: pointsPerHour)
+                preview = DragPreview(blockID: blockID, deltaMinutes: delta)
+            }
+    }
+    #else
+    /// One block lifts at a time: a hold that begins while another block is
+    /// lifted is turned down, and its recognizer then stays silent until it
+    /// ends, so it can neither take over the lift nor clear it.
+    private func updateRecognizerPreview(for block: Block, translation: CGFloat?) -> Bool {
+        let blockID = ObjectIdentifier(block)
+        if let current = recognizerPreview, current.blockID != blockID { return false }
+        recognizerPreview = translation.map {
+            DragPreview(blockID: blockID, deltaMinutes: Self.snappedMinutes(forHeight: $0, pointsPerHour: geometry.pointsPerHour))
+        }
+        return true
+    }
+    #endif
+
+    /// Drags move in steps of this many minutes.
+    nonisolated private static let snapMinutes = 15
+
+    nonisolated private static func snappedMinutes(forHeight height: CGFloat, pointsPerHour: CGFloat) -> Int {
+        let minutes = height * 60 / pointsPerHour
+        return Int((minutes / Double(snapMinutes)).rounded()) * snapMinutes
+    }
+
+    private func isDragged(_ block: Block) -> Bool {
+        preview?.blockID == ObjectIdentifier(block)
+    }
+
+    private func dragOffset(_ block: Block) -> CGFloat {
+        guard let preview, preview.blockID == ObjectIdentifier(block) else { return 0 }
+        return geometry.height(forMinutes: preview.deltaMinutes)
     }
 
     /// Frames from the visible part of each block and its column. Columns
@@ -239,6 +331,72 @@ private struct TimelineContent: View {
         }
     }
 }
+
+#if os(iOS)
+/// The touch move gesture: hold for 0.3 s, then drag, like Calendar. A UIKit
+/// long press rather than SwiftUI's `LongPressGesture.sequenced(before:
+/// DragGesture)`, which on iOS 26 keeps a swipe that starts on a block from
+/// scrolling the timeline. Until the hold is recognised, moving the finger
+/// fails the long press and the scroll view takes the swipe.
+///
+/// Reports the vertical translation since recognition, in the "timeline"
+/// space, then nil when the gesture ends or is cancelled.
+private struct BlockHoldDrag: UIGestureRecognizerRepresentable {
+    var isEnabled: Bool
+    /// Returns whether this hold may lift its block; one turned down at
+    /// recognition gets no further calls.
+    let onChange: (CGFloat?) -> Bool
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        /// Where the hold was recognised; translations are measured from it.
+        var startY: CGFloat = 0
+        /// Whether `onChange` accepted the hold at recognition.
+        var isLifting = false
+
+        /// SwiftUI's own recognizers on the block, the checkbox `Button`
+        /// among them, wait for the hold to fail. Otherwise the checkbox
+        /// wins as the child gesture, and a hold on it ticks instead of
+        /// lifting. A quick tap fails the hold at touch-up, so it still ticks
+        /// at once. The scroll view's pan sits on another view and keeps its
+        /// own rules.
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldBeRequiredToFailBy other: UIGestureRecognizer
+        ) -> Bool {
+            other.view === gestureRecognizer.view
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let recognizer = UILongPressGestureRecognizer()
+        recognizer.minimumPressDuration = 0.3
+        recognizer.delegate = context.coordinator
+        return recognizer
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        recognizer.isEnabled = isEnabled
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        let y = context.converter.location(in: .named("timeline")).y
+        switch recognizer.state {
+        case .began:
+            context.coordinator.startY = y
+            context.coordinator.isLifting = onChange(0)
+        case .changed:
+            if context.coordinator.isLifting { _ = onChange(y - context.coordinator.startY) }
+        default:
+            if context.coordinator.isLifting { _ = onChange(nil) }
+            context.coordinator.isLifting = false
+        }
+    }
+}
+#endif
 
 /// The red now-line from the gutter edge to the trailing edge, with the time
 /// in a pill in the gutter. Decorative: the grid summary carries the time.
