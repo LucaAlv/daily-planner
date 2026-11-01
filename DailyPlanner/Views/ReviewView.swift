@@ -1,0 +1,602 @@
+import os
+import SwiftData
+import SwiftUI
+
+/// One day's review: every block gets an outcome, done blocks get a confirmed
+/// actual time, and Finish applies it all with one save. Until then the
+/// choices live in a `ReviewDraft`, so every tap is reversible.
+///
+/// `blocks` is live (`Block.review(on: day)`), so a tick on Today mid-review
+/// moves the row and asks for a fresh choice. Give the view `.id(day)` so the
+/// draft starts over for each day. The navigation title is the caller's.
+struct ReviewView: View {
+    let day: Date
+    let blocks: [Block]
+    /// Where Tomorrow puts blocks.
+    let targetDay: Date
+    /// Called after a successful save; the day then leaves `unreviewedDays`.
+    let onFinished: () -> Void
+
+    @Environment(DayClock.self) private var clock
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var draft: ReviewDraft
+    /// Rows moved between Done and Not done with Mark as Done / Not Done, with
+    /// whether the block was open then. Like a draft choice, a move only
+    /// counts while that still holds, so a tick on Today undoes it.
+    @State private var moved: [UUID: Bool] = [:]
+    /// What an unconfirmed done row shows after being un-confirmed, so tapping
+    /// again confirms the same time.
+    @State private var unconfirmedMinutes: [UUID: Int] = [:]
+    @State private var showsSaveError = false
+
+    private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Review")
+
+    init(day: Date, blocks: [Block], targetDay: Date, onFinished: @escaping () -> Void) {
+        self.day = day
+        self.blocks = blocks
+        self.targetDay = targetDay
+        self.onFinished = onFinished
+        _draft = State(initialValue: ReviewDraft(blocks: blocks))
+    }
+
+    var body: some View {
+        let remaining = blocks.filter { !$0.isReviewLocked && draft.choice(for: $0) == nil }.count
+        // Redraws every minute so "Later today" turns into a missed block.
+        TimelineView(.everyMinute) { _ in
+            list(nowMinute: day == clock.today
+                ? TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today) : nil)
+        }
+        .safeAreaInset(edge: .bottom) { finishBar(remaining: remaining) }
+        .alert("Couldn't save this review", isPresented: $showsSaveError) {
+            // In a Task, so the alert has finished dismissing before a second
+            // failure presents it again.
+            Button("Try Again") { Task { finish() } }
+                .keyboardShortcut(.defaultAction)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Your choices are still here.")
+        }
+    }
+
+    // MARK: List
+
+    private func list(nowMinute: Int?) -> some View {
+        let rows = blocks.map { row(for: $0, nowMinute: nowMinute) }
+        return List {
+            section("Done", rows.filter { if case .done = $0.kind { true } else { false } })
+            section("Not done", rows.filter { if case .notDone = $0.kind { true } else { false } })
+            section("Already decided", rows.filter { if case .decided = $0.kind { true } else { false } })
+        }
+        #if os(iOS)
+        .listStyle(.insetGrouped)
+        #else
+        .listStyle(.inset)
+        #endif
+    }
+
+    @ViewBuilder
+    private func section(_ title: String, _ rows: [ReviewRow.Model]) -> some View {
+        if !rows.isEmpty {
+            Section(title) {
+                ForEach(rows, id: \.block.id) { model in
+                    ReviewRow(model: model) { perform($0, on: model.block) }
+                }
+            }
+        }
+    }
+
+    private func row(for block: Block, nowMinute: Int?) -> ReviewRow.Model {
+        var isLaterToday = false
+        if let nowMinute, let startMinute = block.startMinute {
+            isLaterToday = block.isOpen && startMinute > nowMinute
+        }
+        let kind: ReviewRow.Kind
+        if block.isReviewLocked {
+            kind = .decided(outcome: block.outcome, movedTo: block.outcome == .moved ? movedDay(of: block) : nil)
+        } else if isShownDone(block) {
+            if case .done(let minutes) = draft.choice(for: block) {
+                kind = .done(minutes: minutes, isConfirmed: true)
+            } else {
+                let minutes = unconfirmedMinutes[block.id] ?? block.actualMinutes ?? block.plannedMinutes
+                kind = .done(minutes: ReviewChoice.adjusted(minutes, by: 0), isConfirmed: false)
+            }
+        } else {
+            kind = .notDone(ReviewRow.Outcome(draft.choice(for: block)), isLaterToday: isLaterToday)
+        }
+        return ReviewRow.Model(block: block, day: day, kind: kind, hint: block.isReviewLocked ? nil : hint(for: block))
+    }
+
+    /// A done choice puts the row in Done and a not-done choice in Not done;
+    /// without a choice, the block's own state decides, flipped by a move.
+    private func isShownDone(_ block: Block) -> Bool {
+        switch draft.choice(for: block) {
+        case .done: return true
+        case .tomorrow, .backlog, .drop: return false
+        case nil:
+            let isDone = block.outcome == .done
+            return moved[block.id] == block.isOpen ? !isDone : isDone
+        }
+    }
+
+    /// "Also planned Thu" when the task has an open block after this day, else
+    /// "Done Mon" when another of its blocks completed it.
+    private func hint(for block: Block) -> ReviewRow.Hint? {
+        let calendar = Calendar.current
+        let others = (block.todo?.blocks ?? []).filter { $0 !== block }
+        if let later = others.filter({ $0.isOpen && calendar.startOfDay(for: $0.day) > day }).map(\.day).min() {
+            return .alsoPlanned(later)
+        }
+        if block.todo?.completedAt != nil, let done = others.filter({ $0.outcome == .done }).map(\.day).min() {
+            return .done(done)
+        }
+        return nil
+    }
+
+    /// A moved block has no link to its new block, so this is the task's
+    /// earliest block after this day.
+    private func movedDay(of block: Block) -> Date? {
+        let calendar = Calendar.current
+        return (block.todo?.blocks ?? []).map(\.day).filter { calendar.startOfDay(for: $0) > day }.min()
+    }
+
+    // MARK: Actions
+
+    private func perform(_ action: ReviewRow.Action, on block: Block) {
+        withAnimation(ReviewStyle.choiceAnimation(reduceMotion: reduceMotion)) {
+            switch action {
+            case .outcome(let outcome):
+                draft.setChoice(outcome?.choice, for: block)
+            case .toggleDone:
+                // Back to the block's own section if moved, else across.
+                if moved[block.id] == block.isOpen {
+                    moved[block.id] = nil
+                } else {
+                    moved[block.id] = block.isOpen
+                }
+                draft.setChoice(nil, for: block)
+                unconfirmedMinutes[block.id] = nil
+            case .confirm(let minutes):
+                draft.setChoice(.done(actualMinutes: minutes), for: block)
+            case .unconfirm(let minutes):
+                draft.setChoice(nil, for: block)
+                unconfirmedMinutes[block.id] = minutes
+            }
+        }
+    }
+
+    private func finish() {
+        do {
+            try DayReview.finish(
+                day: day, blocks: blocks, draft: draft, targetDay: targetDay, now: clock.currentDate, in: modelContext
+            )
+            onFinished()
+        } catch {
+            // `finish` rolled back, and the draft is untouched for a retry.
+            Self.logger.error("Finishing a day's review failed: \(error.localizedDescription)")
+            showsSaveError = true
+        }
+    }
+
+    // MARK: Finish
+
+    /// "Finish Today", else "Finish Thursday" (also for yesterday).
+    private var finishTitle: String {
+        day == clock.today ? "Finish Today" : "Finish \(day.formatted(.dateTime.weekday(.wide)))"
+    }
+
+    private func finishBar(remaining: Int) -> some View {
+        HStack {
+            if remaining > 0 {
+                Text("\(remaining) left")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    // Read as the button's value instead.
+                    .accessibilityHidden(true)
+            }
+            Spacer()
+            Button(finishTitle, action: finish)
+                .buttonStyle(.borderedProminent)
+                #if os(iOS)
+                .controlSize(.large)
+                #endif
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(remaining > 0)
+                .accessibilityValue(remaining > 0 ? "\(remaining) left" : "")
+        }
+        .padding()
+        .background(.bar)
+    }
+}
+
+/// One block in a review: glyph, title, time and hint, and the controls for
+/// its section. Reports every change through `onAction` and holds no choice
+/// itself, apart from the Custom… editor while it's open.
+private struct ReviewRow: View {
+    enum Outcome: CaseIterable, Hashable {
+        case tomorrow, backlog, drop
+
+        init?(_ choice: ReviewChoice?) {
+            switch choice {
+            case .tomorrow: self = .tomorrow
+            case .backlog: self = .backlog
+            case .drop: self = .drop
+            case .done, nil: return nil
+            }
+        }
+
+        var choice: ReviewChoice {
+            switch self {
+            case .tomorrow: .tomorrow
+            case .backlog: .backlog
+            case .drop: .drop
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .tomorrow: "Tomorrow"
+            case .backlog: "Backlog"
+            case .drop: "Drop"
+            }
+        }
+    }
+
+    enum Kind: Equatable {
+        case done(minutes: Int, isConfirmed: Bool)
+        /// A block still to come today gets "Later today" and the upcoming bar.
+        case notDone(Outcome?, isLaterToday: Bool)
+        /// Moved, Backlog, Dropped, or nil for an outcome this build doesn't know.
+        case decided(outcome: Block.Outcome?, movedTo: Date?)
+    }
+
+    enum Hint: Equatable {
+        case alsoPlanned(Date)
+        case done(Date)
+    }
+
+    enum Action {
+        case outcome(Outcome?)
+        /// Mark as Done / Mark as Not Done.
+        case toggleDone
+        case confirm(Int)
+        case unconfirm(Int)
+    }
+
+    struct Model {
+        let block: Block
+        /// The day under review, for the hint's wording.
+        let day: Date
+        let kind: Kind
+        let hint: Hint?
+    }
+
+    let model: Model
+    let onAction: (Action) -> Void
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric private var glyphWidth = ReviewStyle.glyphWidth
+    @State private var editsCustomTime = false
+
+    private var block: Block { model.block }
+    private var title: String { block.todo?.title ?? "" }
+    private var isLarge: Bool { dynamicTypeSize.isAccessibilitySize }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: ReviewStyle.rowSpacing) {
+            glyph
+            VStack(alignment: .leading, spacing: ReviewStyle.lineSpacing) {
+                HStack(alignment: .firstTextBaseline, spacing: ReviewStyle.rowSpacing) {
+                    titleAndTime
+                    if keepsTrailingInline { trailing }
+                }
+                if let hint = model.hint {
+                    Text(hintText(hint, spoken: false))
+                        .font(ReviewStyle.hintFont)
+                        .foregroundStyle(.secondary)
+                }
+                if case .notDone(let outcome, _) = model.kind {
+                    outcomePicker(outcome)
+                } else if !keepsTrailingInline {
+                    HStack { trailing }
+                }
+            }
+        }
+        .padding(.leading, barColor == nil ? 0 : ReviewStyle.barWidth + ReviewStyle.rowSpacing)
+        .overlay(alignment: .leading) {
+            if let barColor {
+                Capsule()
+                    .fill(barColor)
+                    .frame(width: ReviewStyle.barWidth)
+            }
+        }
+        .popover(isPresented: $editsCustomTime) {
+            if case .done(let minutes, _) = model.kind {
+                CustomTimeEditor(minutes: minutes) { editsCustomTime = false } onDone: {
+                    editsCustomTime = false
+                    onAction(.confirm($0))
+                }
+                .presentationDetents([.medium])
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityActions { accessibilityActions }
+    }
+
+    /// At accessibility sizes the done controls and the decided caption move
+    /// under the title, which would otherwise be squeezed to a few letters.
+    /// The ⋯ menu is small enough to stay.
+    private var keepsTrailingInline: Bool {
+        if case .notDone = model.kind { return true }
+        return !isLarge
+    }
+
+    private var barColor: Color? {
+        if case .notDone(_, let isLaterToday) = model.kind { ReviewStyle.bar(isLaterToday: isLaterToday) } else { nil }
+    }
+
+    // MARK: Content
+
+    private var glyph: some View {
+        Group {
+            switch model.kind {
+            case .done:
+                Image(systemName: ReviewStyle.doneGlyph).foregroundStyle(.tint)
+            case .notDone:
+                Image(systemName: ReviewStyle.notDoneGlyph).foregroundStyle(.tint)
+            case .decided(let outcome, _):
+                Image(systemName: decidedGlyph(outcome)).foregroundStyle(.secondary)
+            }
+        }
+        .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
+        .frame(width: glyphWidth)
+        .accessibilityHidden(true)
+    }
+
+    /// Decided rows show their outcome where the time would be: the time no
+    /// longer matters once the task lives elsewhere.
+    @ViewBuilder private var titleAndTime: some View {
+        let titleText = Text(title)
+            .lineLimit(2)
+            .foregroundStyle(isDecided ? .secondary : .primary)
+        let timeText = Text(time)
+            .font(ReviewStyle.timeFont)
+            .foregroundStyle(.secondary)
+        if isDecided {
+            titleText.frame(maxWidth: .infinity, alignment: .leading)
+        } else if isLarge {
+            VStack(alignment: .leading, spacing: ReviewStyle.lineSpacing) {
+                titleText
+                timeText
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            titleText.frame(maxWidth: .infinity, alignment: .leading)
+            timeText.fixedSize()
+        }
+    }
+
+    @ViewBuilder private var trailing: some View {
+        switch model.kind {
+        case .done(let minutes, let isConfirmed):
+            confirmButton(minutes: minutes, isConfirmed: isConfirmed)
+            adjustMenu(minutes: minutes)
+        case .notDone:
+            Menu {
+                Button("Mark as Done", systemImage: ReviewStyle.doneGlyph) { onAction(.toggleDone) }
+            } label: {
+                menuLabel("ellipsis.circle", accessibilityLabel: "More")
+            }
+            .menuStyle(.button)
+            .buttonStyle(.borderless)
+            .menuIndicator(.hidden)
+            .fixedSize()
+        case .decided(let outcome, let movedTo):
+            Text(decidedText(outcome, movedTo: movedTo))
+                .font(ReviewStyle.hintFont)
+                .foregroundStyle(.secondary)
+                .fixedSize()
+        }
+    }
+
+    /// The actual time: tinted until confirmed, then filled with a tick.
+    /// Tapping toggles.
+    private func confirmButton(minutes: Int, isConfirmed: Bool) -> some View {
+        Button {
+            onAction(isConfirmed ? .unconfirm(minutes) : .confirm(minutes))
+        } label: {
+            HStack(spacing: ReviewStyle.timeButtonIconSpacing) {
+                if isConfirmed { Image(systemName: "checkmark") }
+                Text(Estimate.short(minutes: minutes))
+            }
+        }
+        .buttonStyle(ActualTimeButtonStyle(isConfirmed: isConfirmed))
+        .fixedSize()
+    }
+
+    /// −15m … +2h and Custom…, each confirming. Mark as Not Done sits here
+    /// too, so a done row needs only two controls beside the title.
+    private func adjustMenu(minutes: Int) -> some View {
+        Menu {
+            ForEach(ReviewStyle.adjustments, id: \.self) { delta in
+                Button(deltaTitle(delta)) { onAction(.confirm(ReviewChoice.adjusted(minutes, by: delta))) }
+            }
+            Button("Custom…") { editsCustomTime = true }
+            Divider()
+            Button("Mark as Not Done", systemImage: ReviewStyle.notDoneGlyph) { onAction(.toggleDone) }
+        } label: {
+            menuLabel("plusminus.circle", accessibilityLabel: "Adjust")
+        }
+        .menuStyle(.button)
+        .buttonStyle(.borderless)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+
+    private func menuLabel(_ systemImage: String, accessibilityLabel: String) -> some View {
+        Image(systemName: systemImage)
+            .font(ReviewStyle.menuFont)
+            .frame(width: ReviewStyle.menuSize, height: ReviewStyle.menuSize)
+            .contentShape(Rectangle())
+            .accessibilityLabel(accessibilityLabel)
+    }
+
+    /// Nothing selected until tapped. At accessibility sizes the segments
+    /// don't fit, so a menu takes their place.
+    @ViewBuilder
+    private func outcomePicker(_ outcome: Outcome?) -> some View {
+        let selection = Binding<Outcome?>(get: { outcome }, set: { onAction(.outcome($0)) })
+        if isLarge {
+            Picker("Outcome", selection: selection) {
+                Text("Choose").tag(Outcome?.none)
+                ForEach(Outcome.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+            }
+            .pickerStyle(.menu)
+        } else {
+            Picker("Outcome", selection: selection) {
+                ForEach(Outcome.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        }
+    }
+
+    // MARK: Text
+
+    private var isDecided: Bool {
+        if case .decided = model.kind { true } else { false }
+    }
+
+    private var startLabel: String { TimelineHours.label(forMinute: block.startMinute ?? 0) }
+    private var endLabel: String { TimelineHours.label(forMinute: block.endMinute ?? 0) }
+
+    private var time: String {
+        if case .notDone(_, true) = model.kind { return "Later today" }
+        return block.isAnytime ? "Anytime" : "\(startLabel) – \(endLabel)"
+    }
+
+    private var spokenTime: String {
+        let range = block.isAnytime ? "anytime" : "\(startLabel) to \(endLabel)"
+        if case .notDone(_, true) = model.kind { return "later today, \(range)" }
+        return range
+    }
+
+    private func deltaTitle(_ delta: Int) -> String {
+        "\(delta < 0 ? "−" : "+")\(Estimate.short(minutes: abs(delta)))"
+    }
+
+    private func spokenDelta(_ delta: Int) -> String {
+        "\(delta < 0 ? "Subtract" : "Add") \(Estimate.spoken(minutes: abs(delta)))"
+    }
+
+    private func decidedGlyph(_ outcome: Block.Outcome?) -> String {
+        switch outcome {
+        case .moved: ReviewStyle.movedGlyph
+        case .backlog: ReviewStyle.backlogGlyph
+        case .dropped: ReviewStyle.droppedGlyph
+        case .done, nil: ReviewStyle.unknownGlyph
+        }
+    }
+
+    private func decidedText(_ outcome: Block.Outcome?, movedTo: Date?) -> String {
+        switch outcome {
+        case .moved: movedTo.map { "Moved to \($0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))" }
+            ?? "Moved"
+        case .backlog: "In Backlog"
+        case .dropped: "Dropped"
+        case .done, nil: "Decided"
+        }
+    }
+
+    /// The weekday when the date is within a week of the reviewed day, else
+    /// the weekday and date.
+    private func hintText(_ hint: Hint, spoken: Bool) -> String {
+        let (prefix, date) = switch hint {
+        case .alsoPlanned(let date): ("Also planned", date)
+        case .done(let date): ("Done", date)
+        }
+        let weekday = Date.FormatStyle.dateTime.weekday(spoken ? .wide : .abbreviated)
+        let days = Calendar.current.dateComponents([.day], from: model.day, to: date).day ?? 0
+        let format = abs(days) < 7 ? weekday : weekday.day().month(spoken ? .wide : .abbreviated)
+        return "\(prefix) \(date.formatted(format))"
+    }
+
+    // MARK: VoiceOver
+
+    /// "Call the bank, 11:00 to 11:30, not decided, also planned Sunday".
+    private var accessibilityLabel: String {
+        let state = switch model.kind {
+        case .done(let minutes, let isConfirmed):
+            "done \(Estimate.spoken(minutes: minutes))\(isConfirmed ? "" : ", not confirmed")"
+        case .notDone(let outcome, _):
+            outcome?.title ?? "not decided"
+        case .decided(let outcome, let movedTo):
+            decidedText(outcome, movedTo: movedTo)
+        }
+        let hint = model.hint.map { ", \(hintText($0, spoken: true).lowercased())" } ?? ""
+        return "\(title), \(spokenTime), \(state)\(hint)"
+    }
+
+    /// Every control again, since the row is one element.
+    @ViewBuilder private var accessibilityActions: some View {
+        switch model.kind {
+        case .done(let minutes, let isConfirmed):
+            if isConfirmed {
+                Button("Unconfirm") { onAction(.unconfirm(minutes)) }
+            } else {
+                Button("Confirm") { onAction(.confirm(minutes)) }
+            }
+            ForEach(ReviewStyle.adjustments, id: \.self) { delta in
+                Button(spokenDelta(delta)) { onAction(.confirm(ReviewChoice.adjusted(minutes, by: delta))) }
+            }
+            Button("Custom time") { editsCustomTime = true }
+            Button("Mark as Not Done") { onAction(.toggleDone) }
+        case .notDone:
+            ForEach(Outcome.allCases, id: \.self) { outcome in
+                Button(outcome.title) { onAction(.outcome(outcome)) }
+            }
+            Button("Mark as Done") { onAction(.toggleDone) }
+        case .decided:
+            EmptyView()
+        }
+    }
+}
+
+/// Custom…: a Stepper in 5-minute steps from the current time. Cancel keeps
+/// the previous value; Done confirms the new one.
+private struct CustomTimeEditor: View {
+    @State var minutes: Int
+    let onCancel: () -> Void
+    let onDone: (Int) -> Void
+
+    @ScaledMetric(relativeTo: .title2) private var valueWidth = ReviewStyle.customValueWidth
+
+    var body: some View {
+        VStack(spacing: ReviewStyle.customPadding) {
+            Text("Actual time")
+                .font(.headline)
+            Stepper(value: $minutes, in: ReviewChoice.actualMinutesRange, step: ReviewStyle.customStep) {
+                Text(Estimate.short(minutes: minutes))
+                    .font(ReviewStyle.customValueFont)
+                    .frame(minWidth: valueWidth, alignment: .leading)
+                    .contentTransition(.numericText())
+            }
+            .accessibilityLabel("Actual time")
+            .accessibilityValue(Estimate.spoken(minutes: minutes))
+            HStack {
+                Button("Cancel", role: .cancel, action: onCancel)
+                    .keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Done") { onDone(minutes) }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(ReviewStyle.customPadding)
+        .frame(minWidth: ReviewStyle.customMinWidth)
+    }
+}

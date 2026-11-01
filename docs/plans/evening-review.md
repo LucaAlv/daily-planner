@@ -54,6 +54,9 @@ every block an outcome, record how long done blocks took, and save a
 - **Saves.** Today saves after every tick (today-timeline-blocks R2), so the
   main context has no unrelated pending changes when Review finishes a day;
   `rollback()` on failure is safe.
+- **Blocks only come from the seed (R10).** Until Plan Tomorrow step 2 lands,
+  nothing in the app creates blocks except `-seedToday`, so Review is
+  reachable only through the seed. Plan Tomorrow step 2 is the next slice.
 
 ## Design
 
@@ -1086,11 +1089,11 @@ Effort assumption: tests ~50x, features ~30x human ÷ CC.
   - Surfaced by: Scope finding 1 (R1, R1b)
   - Files: `DailyPlanner/Models/DayReview.swift`, `DailyPlannerTests/DerivedStateTests.swift`, `docs/SPEC.md`
   - Verify: same test command; rewritten and new `UnreviewedDaysTests` pass
-- [ ] **T4 (P2, human: ~1 day / CC: ~20min)** — Views — `PlanView.swift`, `ReviewView.swift`; delete `PlaceholderViews.swift`; `xcodegen generate` (unsandboxed)
+- [x] **T4 (P2, human: ~1 day / CC: ~20min)** — Views — `PlanView.swift`, `ReviewView.swift`; delete `PlaceholderViews.swift`; `xcodegen generate` (unsandboxed)
   - Surfaced by: Scope record (eng D2), Section 3 user flows
   - Files: `DailyPlanner/Views/PlanView.swift`, `DailyPlanner/Views/ReviewView.swift`, `DailyPlanner/Views/PlaceholderViews.swift`
   - Verify: previews on iPhone and Mac widths, light and dark; run with `-seedToday` and finish today's review
-- [ ] **T5 (P2, human: ~10min / CC: ~1min)** — Docs — Tick the five Step 1 items; add the R10 note to Constraints
+- [x] **T5 (P2, human: ~10min / CC: ~1min)** — Docs — Tick the five Step 1 items; add the R10 note to Constraints
   - Surfaced by: R10, plan Goal
   - Files: `docs/TODOS.md`, `docs/plans/evening-review.md`
   - Verify: `git diff docs/TODOS.md` touches section 3 only
@@ -1237,10 +1240,10 @@ Pass ratings: 1 Info architecture 5→8, 2 States 4→8, 3 Journey 5→8, 4 Gene
 
 ## Design implementation tasks
 
-- [ ] **DT1 (P2, human: ~1 day / CC: ~25min)** — Views — Build `ReviewView` rows, controls and Finish bar per the design spec (D3, D4, D9–D18); `Views/ReviewStyle.swift`
+- [x] **DT1 (P2, human: ~1 day / CC: ~25min)** — Views — Build `ReviewView` rows, controls and Finish bar per the design spec (D3, D4, D9–D18); `Views/ReviewStyle.swift`
   - Files: `DailyPlanner/Views/ReviewView.swift`, `DailyPlanner/Views/ReviewStyle.swift`, `DailyPlanner/Views/PlanView.swift`
   - Verify: previews: confirmed/unconfirmed done rows, undecided/decided not-done rows, later-today row, hint row, decided section, accessibility3 text size, iPhone and Mac widths, light and dark
-- [ ] **DT2 (P2, human: ~2h / CC: ~5min)** — Views — Finish transition, haptic, error alert, All-reviewed state (D5, D6, D7)
+- [x] **DT2 (P2, human: ~2h / CC: ~5min)** — Views — Finish transition, haptic, error alert, All-reviewed state (D5, D6, D7)
   - Files: `DailyPlanner/Views/PlanView.swift`, `DailyPlanner/Views/ReviewView.swift`
   - Verify: run with `-seedToday`, finish today's review, see the slide and "All reviewed"; Reduce Motion on gives a crossfade
 - [ ] **DT3 (P3, human: ~2min / CC: ~1min)** — Docs — TODO for the catch-up shortcut (D8). Done during this review.
