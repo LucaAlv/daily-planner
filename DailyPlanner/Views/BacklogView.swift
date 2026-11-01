@@ -164,7 +164,12 @@ private struct QuickEntryField: View {
         TextField("New task", text: $text, selection: $selection)
             .focused($isFocused)
             .submitLabel(.done)
-            .onSubmit { isFocused = onReturn() }
+            .onSubmit {
+                // The field writes its caret into `selection`, so after a capture
+                // clears the draft it would point past the end and crash.
+                selection = nil
+                isFocused = onReturn()
+            }
             .textFieldStyle(.roundedBorder)
     }
 
