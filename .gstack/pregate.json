@@ -1,6 +1,9 @@
 {
   "dependencies": {
-    "DailyPlanner/Views/**": []
+    "DailyPlanner/Views/**": [],
+    "DailyPlanner/Models/**": [],
+    "DailyPlanner/Support/**": [],
+    "DailyPlannerTests/**": []
   },
   "guards": [
     {
