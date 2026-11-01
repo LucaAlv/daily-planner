@@ -16,10 +16,10 @@ struct EstimateFormatTests {
         #expect(Estimate.spoken(minutes: minutes) == expected)
     }
 
-    @Test func presetsSitOnTheStepGridInsideTheRange() {
+    @Test func presetsSitOnTheTimeGridInsideTheRange() {
         for preset in Estimate.presets {
             #expect(Estimate.range.contains(preset))
-            #expect(preset % Estimate.step == 0)
+            #expect(preset % TimeGrid.step == 0)
         }
         #expect(!Estimate.presets.contains(Estimate.customDefault))
     }

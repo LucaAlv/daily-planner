@@ -80,11 +80,11 @@ Nothing is written to SwiftData until the finger lifts. One write, one save.
 ### Snapping and clamping (`Support/BlockDrag.swift`, new)
 
 A `nonisolated enum BlockDrag` with pure `Int` functions, so tests need no
-views:
+views. It snaps to the shared `TimeGrid.step` (`Support/TimeGrid.swift`), the
+grid estimates also step along, rather than keeping its own constant:
 
 ```swift
-static let snapMinutes = 15
-static let minimumMinutes = 15
+static let minimumMinutes = TimeGrid.step
 
 /// New start for a move: start + delta, rounded to the nearest 15-minute
 /// grid line, clamped so the whole block stays inside `bounds`.
