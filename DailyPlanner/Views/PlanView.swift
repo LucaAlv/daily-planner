@@ -31,7 +31,7 @@ struct PlanView: View {
                     blocks: Block.review(on: day, from: allBlocks),
                     // From the clock, never `day + 1`: a past day's Tomorrow
                     // still means the day after today.
-                    targetDay: Calendar.current.date(byAdding: .day, value: 1, to: clock.today)!,
+                    targetDay: clock.tomorrow,
                     onFinished: { finishedCount += 1 }
                 )
                 // A fresh draft for every day.

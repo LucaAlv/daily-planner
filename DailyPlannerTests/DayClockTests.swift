@@ -51,6 +51,30 @@ struct DayClockTests {
         #expect(clock.today == Calendar.current.startOfDay(for: fakeNow.date))
     }
 
+    @Test func tomorrowIsTheNextCalendarDay() {
+        let calendar = Calendar.current
+        #expect(clock.tomorrow == calendar.date(from: DateComponents(year: 2026, month: 3, day: 29)))
+    }
+
+    /// 28 → 29 March 2026 is the EU DST change: the day after the 29th starts
+    /// 23 hours after it, and 24 hours would land on the wrong instant.
+    @Test func tomorrowFollowsRefreshAcrossTheDstChange() {
+        let calendar = Calendar.current
+        advance(days: 1)
+        clock.refresh()
+        #expect(clock.today == calendar.date(from: DateComponents(year: 2026, month: 3, day: 29)))
+        #expect(clock.tomorrow == calendar.date(from: DateComponents(year: 2026, month: 3, day: 30)))
+        #expect(calendar.dateComponents([.day, .hour], from: clock.tomorrow).hour == 0)
+    }
+
+    @Test func tomorrowInvalidatesWithToday() {
+        let fired = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking { _ = clock.tomorrow } onChange: { fired.withLock { $0 = true } }
+        advance(days: 1)
+        clock.refresh()
+        #expect(fired.withLock { $0 })
+    }
+
     @Test(arguments: [Notification.Name.NSCalendarDayChanged, .NSSystemTimeZoneDidChange])
     func notificationsRefresh(name: Notification.Name) {
         advance(days: 1)

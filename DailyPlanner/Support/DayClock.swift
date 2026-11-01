@@ -18,6 +18,14 @@ final class DayClock {
     /// so the clock and `Block.day` always agree on day boundaries.
     private(set) var today: Date
 
+    /// Start of the day after `today`: where the evening session plans, and
+    /// where Review's Tomorrow outcome puts blocks. Derived from `today`, so it
+    /// rolls over with it. Added by calendar day, never `+ 86400`, which is
+    /// wrong across a DST change.
+    var tomorrow: Date {
+        Calendar.current.date(byAdding: .day, value: 1, to: today)!
+    }
+
     private let now: () -> Date
 
     /// The current instant from the same injectable clock as `today`, so the
