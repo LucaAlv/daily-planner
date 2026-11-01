@@ -11,9 +11,11 @@ struct TodoDetailView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
-    /// Title and notes are drafts, written on return, focus loss or leaving
-    /// the view, so nothing saves per keystroke and a blank title can revert.
+    /// Title and notes are drafts, written on return, focus loss, leaving the
+    /// view or the scene going inactive, so nothing saves per keystroke and a
+    /// blank title can revert.
     @State private var titleDraft: String
     @State private var notesDraft: String
     @State private var newItemDraft = ""
@@ -81,16 +83,34 @@ struct TodoDetailView: View {
             case .newItem, nil: break
             }
         }
-        .onDisappear {
-            commitTitle()
-            commitNotes()
+        // Another window on the same todo may save first. An untouched draft
+        // still equals the old value, so it follows the store; otherwise
+        // leaving this view would write the stale text back.
+        .onChange(of: todo.title) { old, new in
+            if titleDraft == old { titleDraft = new }
         }
+        .onChange(of: todo.notes) { old, new in
+            if notesDraft == old { notesDraft = new }
+        }
+        // A focused field gets no focus loss when the user switches apps, and
+        // the system may end a backgrounded app without `onDisappear`.
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { commitDrafts() }
+        }
+        .onDisappear(perform: commitDrafts)
     }
 
     // MARK: Writes
 
-    /// A blank title reverts; either way the field shows what's stored.
+    private func commitDrafts() {
+        commitTitle()
+        commitNotes()
+    }
+
+    /// A blank title reverts; either way the field shows what's stored. An
+    /// untouched draft writes nothing, so it can't clobber another window.
     private func commitTitle() {
+        guard titleDraft != todo.title else { return }
         todo.rename(to: titleDraft)
         titleDraft = todo.title
         save("title")
