@@ -199,6 +199,18 @@ private struct TodayPreview: View {
     ])
 }
 
+/// Hold and drag to try moving and resizing: a short block (no touch resize
+/// zone), a long one, a missed one that turns blue past now, and a done one
+/// that doesn't lift.
+#Preview("Drag") {
+    TodayPreview(hour: 14, minute: 10, blocks: [
+        ("Water the plants", 9 * 60, 15, nil),
+        ("Write weekly review", 12 * 60, 60, nil),
+        ("Gym", 13 * 60, 45, .done),
+        ("Draft proposal", 15 * 60, 120, nil),
+    ])
+}
+
 #Preview("Empty day") {
     TodayPreview(hour: 14, minute: 10, blocks: [])
 }

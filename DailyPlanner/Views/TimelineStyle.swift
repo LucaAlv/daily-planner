@@ -45,14 +45,16 @@ enum TimelineStyle {
     // MARK: States
 
     /// Dark mode needs about twice the opacity: the same tint on black is
-    /// barely visible and done and missed blend together.
-    static func fill(_ state: BlockState, in colorScheme: ColorScheme) -> Color {
+    /// barely visible and done and missed blend together. A lifted block
+    /// adds a little on top.
+    static func fill(_ state: BlockState, in colorScheme: ColorScheme, isLifted: Bool = false) -> Color {
         let dark = colorScheme == .dark
+        let lift = isLifted ? (dark ? 0.08 : 0.06) : 0
         return switch state {
-        case .upcoming: .accentColor.opacity(dark ? 0.28 : 0.14)
-        case .current: .accentColor.opacity(dark ? 0.42 : 0.24)
-        case .missed: .secondary.opacity(dark ? 0.26 : 0.12)
-        case .done: .secondary.opacity(dark ? 0.14 : 0.08)
+        case .upcoming: .accentColor.opacity((dark ? 0.28 : 0.14) + lift)
+        case .current: .accentColor.opacity((dark ? 0.42 : 0.24) + lift)
+        case .missed: .secondary.opacity((dark ? 0.26 : 0.12) + lift)
+        case .done: .secondary.opacity((dark ? 0.14 : 0.08) + lift)
         }
     }
 
@@ -100,4 +102,24 @@ enum TimelineStyle {
     static let dropAnimation = Animation.snappy(duration: 0.2)
     /// A cancelled or in-place drag fading back.
     static let cancelAnimation = Animation.easeInOut(duration: 0.2)
+    /// The ghost's shadow fading out over the dropped block.
+    static let ghostFadeAnimation = Animation.easeOut(duration: 0.15)
+    /// The lift shadow fading in once the hold is recognised.
+    static let liftAnimation = Animation.snappy(duration: 0.15)
+    /// Each 15-minute step of the ghost.
+    static let stepAnimation = Animation.snappy(duration: 0.12)
+
+    /// The block left behind during a move.
+    static let originOpacity = 0.35
+    static let liftShadowRadius: CGFloat = 6
+    static let liftShadowY: CGFloat = 2
+    static func liftShadow(in colorScheme: ColorScheme) -> Color {
+        .black.opacity(colorScheme == .dark ? 0.45 : 0.16)
+    }
+    /// Dark mode only: the shadow alone barely shows on black.
+    static let liftStroke = Color.white.opacity(0.12)
+    static let liftStrokeWidth: CGFloat = 0.5
+    /// The resize cue, centred just above the ghost's bottom edge.
+    static let grabberSize = CGSize(width: 24, height: 3)
+    static let grabberInset: CGFloat = 3
 }
