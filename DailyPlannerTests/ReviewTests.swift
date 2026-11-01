@@ -66,13 +66,16 @@ struct ReviewTests {
         let open = store.block(store.todo(), day: -1)
         let unconfirmed = doneBlock(store.todo(), day: -1)
         let confirmed = doneBlock(store.todo(), day: -1, actual: 40)
-        let moved = store.block(store.todo(), day: -1, outcome: .moved)
+        let closed = [Block.Outcome.moved, .backlog, .dropped].map { store.block(store.todo(), day: -1, outcome: $0) }
         let draft = ReviewDraft(blocks: try blocks(on: -1))
         #expect(draft.choice(for: open) == nil)
         #expect(draft.choice(for: unconfirmed) == nil)
         #expect(draft.choice(for: confirmed) == .done(actualMinutes: 40))
-        #expect(draft.choice(for: moved) == nil)
-        #expect(moved.isReviewLocked)
+        for block in closed {
+            #expect(draft.choice(for: block) == nil)
+            #expect(block.isReviewLocked)
+        }
+        #expect(!open.isReviewLocked && !unconfirmed.isReviewLocked && !confirmed.isReviewLocked)
     }
 
     @Test func draftIsCompleteOnlyWhenEveryUnlockedBlockHasAChoice() throws {
@@ -205,6 +208,17 @@ struct ReviewTests {
         #expect(block.actualMinutes == nil)
         #expect(block.completedAt == nil)
         #expect(block.todo?.completedAt == nil)
+    }
+
+    /// The task was done through another block, so it stays completed.
+    @Test func backlogOnADoneBlockKeepsCompletionFromAnotherDoneBlock() throws {
+        let todo = store.todo()
+        doneBlock(todo, day: -2, actual: 30)
+        let block = doneBlock(todo, day: -1, actual: 20)
+        try finish(day: -1, try draft([(block, .backlog)], day: -1))
+        #expect(block.outcome == .backlog)
+        #expect(block.completedAt == nil)
+        #expect(todo.completedAt == store.day(-2))
     }
 
     @Test func dropCancelsTheTodoAndClosesItsOtherOpenBlocks() throws {

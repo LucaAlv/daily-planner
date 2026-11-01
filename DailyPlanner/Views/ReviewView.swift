@@ -22,10 +22,9 @@ struct ReviewView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var draft: ReviewDraft
-    /// Rows moved between Done and Not done with Mark as Done / Not Done, with
-    /// whether the block was open then. Like a draft choice, a move only
-    /// counts while that still holds, so a tick on Today undoes it.
-    @State private var moved: [UUID: Bool] = [:]
+    /// Open blocks moved into Done with Mark as Done. A mark only counts while
+    /// the block stays open, so a tick on Today takes over.
+    @State private var markedDone: Set<UUID> = []
     /// What an unconfirmed done row shows after being un-confirmed, so tapping
     /// again confirms the same time.
     @State private var unconfirmedMinutes: [UUID: Int] = [:]
@@ -105,18 +104,20 @@ struct ReviewView: View {
         } else {
             kind = .notDone(ReviewRow.Outcome(draft.choice(for: block)), isLaterToday: isLaterToday)
         }
-        return ReviewRow.Model(block: block, day: day, kind: kind, hint: block.isReviewLocked ? nil : hint(for: block))
+        return ReviewRow.Model(
+            block: block, day: day, kind: kind,
+            hint: block.isReviewLocked ? nil : hint(for: block),
+            isMarkedDone: block.isOpen && isShownDone(block)
+        )
     }
 
     /// A done choice puts the row in Done and a not-done choice in Not done;
-    /// without a choice, the block's own state decides, flipped by a move.
+    /// without a choice, the block's own state decides, or Mark as Done.
     private func isShownDone(_ block: Block) -> Bool {
         switch draft.choice(for: block) {
         case .done: return true
         case .tomorrow, .backlog, .drop: return false
-        case nil:
-            let isDone = block.outcome == .done
-            return moved[block.id] == block.isOpen ? !isDone : isDone
+        case nil: return block.outcome == .done || (block.isOpen && markedDone.contains(block.id))
         }
     }
 
@@ -149,12 +150,8 @@ struct ReviewView: View {
             case .outcome(let outcome):
                 draft.setChoice(outcome?.choice, for: block)
             case .toggleDone:
-                // Back to the block's own section if moved, else across.
-                if moved[block.id] == block.isOpen {
-                    moved[block.id] = nil
-                } else {
-                    moved[block.id] = block.isOpen
-                }
+                // Back to Not done if marked, else into Done.
+                if markedDone.remove(block.id) == nil { markedDone.insert(block.id) }
                 draft.setChoice(nil, for: block)
                 unconfirmedMinutes[block.id] = nil
             case .confirm(let minutes):
@@ -271,6 +268,8 @@ private struct ReviewRow: View {
         let day: Date
         let kind: Kind
         let hint: Hint?
+        /// In Done through Mark as Done, so its ⋯ menu offers Mark as Not Done.
+        let isMarkedDone: Bool
     }
 
     let model: Model
@@ -329,7 +328,7 @@ private struct ReviewRow: View {
 
     /// At accessibility sizes the done controls and the decided caption move
     /// under the title, which would otherwise be squeezed to a few letters.
-    /// The ⋯ menu is small enough to stay.
+    /// A not-done row's lone ⋯ menu is small enough to stay.
     private var keepsTrailingInline: Bool {
         if case .notDone = model.kind { return true }
         return !isLarge
@@ -385,16 +384,11 @@ private struct ReviewRow: View {
         case .done(let minutes, let isConfirmed):
             confirmButton(minutes: minutes, isConfirmed: isConfirmed)
             adjustMenu(minutes: minutes)
-        case .notDone:
-            Menu {
-                Button("Mark as Done", systemImage: ReviewStyle.doneGlyph) { onAction(.toggleDone) }
-            } label: {
-                menuLabel("ellipsis.circle", accessibilityLabel: "More")
+            if model.isMarkedDone {
+                moreMenu("Mark as Not Done", systemImage: ReviewStyle.notDoneGlyph)
             }
-            .menuStyle(.button)
-            .buttonStyle(.borderless)
-            .menuIndicator(.hidden)
-            .fixedSize()
+        case .notDone:
+            moreMenu("Mark as Done", systemImage: ReviewStyle.doneGlyph)
         case .decided(let outcome, let movedTo):
             Text(decidedText(outcome, movedTo: movedTo))
                 .font(ReviewStyle.hintFont)
@@ -418,18 +412,29 @@ private struct ReviewRow: View {
         .fixedSize()
     }
 
-    /// −15m … +2h and Custom…, each confirming. Mark as Not Done sits here
-    /// too, so a done row needs only two controls beside the title.
+    /// −15m … +2h and Custom…, each confirming.
     private func adjustMenu(minutes: Int) -> some View {
         Menu {
             ForEach(ReviewStyle.adjustments, id: \.self) { delta in
                 Button(deltaTitle(delta)) { onAction(.confirm(ReviewChoice.adjusted(minutes, by: delta))) }
             }
             Button("Custom…") { editsCustomTime = true }
-            Divider()
-            Button("Mark as Not Done", systemImage: ReviewStyle.notDoneGlyph) { onAction(.toggleDone) }
         } label: {
             menuLabel("plusminus.circle", accessibilityLabel: "Adjust")
+        }
+        .menuStyle(.button)
+        .buttonStyle(.borderless)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+
+    /// ⋯ with Mark as Done on not-done rows, and Mark as Not Done on rows it
+    /// moved into Done.
+    private func moreMenu(_ title: String, systemImage: String) -> some View {
+        Menu {
+            Button(title, systemImage: systemImage) { onAction(.toggleDone) }
+        } label: {
+            menuLabel("ellipsis.circle", accessibilityLabel: "More")
         }
         .menuStyle(.button)
         .buttonStyle(.borderless)
@@ -554,7 +559,9 @@ private struct ReviewRow: View {
                 Button(spokenDelta(delta)) { onAction(.confirm(ReviewChoice.adjusted(minutes, by: delta))) }
             }
             Button("Custom time") { editsCustomTime = true }
-            Button("Mark as Not Done") { onAction(.toggleDone) }
+            if model.isMarkedDone {
+                Button("Mark as Not Done") { onAction(.toggleDone) }
+            }
         case .notDone:
             ForEach(Outcome.allCases, id: \.self) { outcome in
                 Button(outcome.title) { onAction(.outcome(outcome)) }
