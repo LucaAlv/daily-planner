@@ -107,6 +107,13 @@ struct BacklogTests {
         #expect(Todo.backlog(from: todos, today: store.now).map(\.title) == ["A", "B", "C", "D"])
     }
 
+    @Test func equalIndexAndCreationAreOrderedById() {
+        let todos = ["A", "B", "C"].map { store.todo($0, sortIndex: 1, createdAt: store.now) }
+        let byID = todos.sorted { $0.id.uuidString < $1.id.uuidString }.map(\.title)
+        #expect(Todo.backlog(from: todos, today: store.now).map(\.title) == byID)
+        #expect(Todo.backlog(from: todos.reversed(), today: store.now).map(\.title) == byID)
+    }
+
     @Test func openDescriptorFetchesExactlyTheOpenTodos() throws {
         store.todo("Open")
         store.todo("Done").completedAt = store.now

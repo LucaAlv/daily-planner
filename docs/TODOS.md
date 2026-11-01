@@ -20,7 +20,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Duration buttons when adding a task: 15m · 30m · 1h · 2h · custom
 - [x] Task detail view with notes
 - [x] Checklist in task detail: add, check off and reorder items
-- [ ] Manual drag-to-reorder of backlog tasks (`backlogSortIndex`)
+- [x] Manual drag-to-reorder of backlog tasks (`backlogSortIndex`)
 - [x] Subtle marker on tasks without an estimate
 - [ ] Show an inline message when saving a captured task fails (currently silent, logged only)
 

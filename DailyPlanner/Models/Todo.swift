@@ -51,12 +51,58 @@ extension Todo {
         FetchDescriptor(predicate: #Predicate { $0.completedAt == nil && $0.cancelledAt == nil })
     }
 
+    /// The one backlog order: by index, then creation, then id, so rows with
+    /// equal index and creation time sort the same way everywhere (as in
+    /// `Block.timeline`) and the view and `moveBacklog` can't disagree.
+    static func isInBacklogOrder(_ lhs: Todo, _ rhs: Todo) -> Bool {
+        (lhs.backlogSortIndex, lhs.createdAt, lhs.id.uuidString)
+            < (rhs.backlogSortIndex, rhs.createdAt, rhs.id.uuidString)
+    }
+
     /// Open todos with no open block today or later, in backlog order.
     /// A todo whose only open block is in the past is back in the backlog.
     static func backlog(from todos: [Todo], today: Date) -> [Todo] {
         todos
             .filter { $0.isOpen && !$0.hasOpenBlock(onOrAfter: today) }
-            .sorted { ($0.backlogSortIndex, $0.createdAt) < ($1.backlogSortIndex, $1.createdAt) }
+            .sorted(by: isInBacklogOrder)
+    }
+}
+
+// MARK: - Reorder
+
+extension Todo {
+    /// Moves backlog rows with `List.onMove` semantics. `rendered` is the ids
+    /// of the rows the view drew; if the backlog no longer matches (it changed
+    /// between render and drop), or the offsets are out of range, nothing is
+    /// written.
+    ///
+    /// The order is global across every open todo, so hidden (scheduled) todos
+    /// keep their slots: the moved rows trade the slots the visible rows held,
+    /// then every open todo is renumbered 0..<n, writing only the values that
+    /// changed. Renumbering just the visible rows would collide with the hidden
+    /// todos' indices. Fetches the open todos itself, like `capture`, so no
+    /// caller can leave hidden ones out. Doesn't save.
+    static func moveBacklog(
+        fromOffsets source: IndexSet, toOffset destination: Int,
+        rendered: [UUID], today: Date, in context: ModelContext
+    ) throws {
+        let global = try context.fetch(openDescriptor).sorted(by: isInBacklogOrder)
+        let visible = backlog(from: global, today: today)
+        guard visible.map(\.id) == rendered,
+              source.allSatisfy({ visible.indices.contains($0) }),
+              (0...visible.count).contains(destination)
+        else { return }
+
+        let reordered = visible.reordered(fromOffsets: source, toOffset: destination)
+        guard reordered.map(\.id) != rendered else { return }
+
+        let visibleIDs = Set(rendered)
+        let slots = global.indices.filter { visibleIDs.contains(global[$0].id) }
+        var arranged = global
+        for (slot, todo) in zip(slots, reordered) { arranged[slot] = todo }
+        for (index, todo) in arranged.enumerated() where todo.backlogSortIndex != Double(index) {
+            todo.backlogSortIndex = Double(index)
+        }
     }
 }
 
@@ -132,13 +178,9 @@ extension Todo {
 
     /// Moves items within `sortedChecklist`, with `List.onMove` semantics, and
     /// renumbers every item 0..<n so equal indices can't leave the order
-    /// ambiguous. By hand, because `move(fromOffsets:toOffset:)` is SwiftUI's.
+    /// ambiguous.
     func moveChecklistItems(fromOffsets source: IndexSet, toOffset destination: Int) {
-        var items = sortedChecklist
-        let moving = source.map { items[$0] }
-        for offset in source.reversed() { items.remove(at: offset) }
-        let insertion = destination - source.count(in: 0..<destination)
-        items.insert(contentsOf: moving, at: insertion)
+        let items = sortedChecklist.reordered(fromOffsets: source, toOffset: destination)
         for (index, item) in items.enumerated() where item.sortIndex != Double(index) {
             item.sortIndex = Double(index)
         }
