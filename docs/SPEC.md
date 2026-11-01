@@ -129,7 +129,7 @@ Block                                 // one placement of a task on a day
   startMinute: Int?                   // minutes after midnight; nil = anytime
   plannedMinutes: Int = 30            // copied from the estimate, adjustable
   outcome: String?                    // nil (open) | done | moved | backlog | dropped
-  actualMinutes: Int?                 // entered in review
+  actualMinutes: Int?                 // entered in review; cleared when a done block is unticked
   completedAt: Date?
   todo: Todo?
 
