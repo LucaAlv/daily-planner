@@ -290,16 +290,19 @@ private struct TimelineContent: View {
     private func content(for placement: Placement) -> some View {
         let block = placement.block
         let bounds = geometry.hours.startMinute..<geometry.hours.endMinute
+        // Every other write first ends the dropped block's no-animation
+        // override, in the same event as its change, so ticks and VoiceOver
+        // steps on it animate again.
         let reschedule = block.isReschedulable
             ? BlockContent.Reschedule(
                 bounds: bounds,
-                onMove: { onMove(block, $0) },
-                onResize: { onResize(block, $0) }
+                onMove: { droppedID = nil; return onMove(block, $0) },
+                onResize: { droppedID = nil; return onResize(block, $0) }
             )
             : nil
         let content = BlockContent(
             block: block, state: placement.state, size: placement.frame.size, minutes: placement.minutes,
-            span: block.minuteSpan ?? 0..<0, onToggle: { onToggle(block) }, reschedule: reschedule
+            span: block.minuteSpan ?? 0..<0, onToggle: { droppedID = nil; onToggle(block) }, reschedule: reschedule
         )
         #if os(iOS)
         content
