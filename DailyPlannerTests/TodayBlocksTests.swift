@@ -134,6 +134,95 @@ struct TodayBlocksTests {
         #expect(todo.isOpen)
         #expect(try backlog().isEmpty)
     }
+
+    // MARK: Move and resize
+
+    @Test func openTimedBlocksAreReschedulable() {
+        #expect(store.block(store.todo(), day: 0).isReschedulable)
+        #expect(!store.block(store.todo(), day: 0, startMinute: nil).isReschedulable)
+        let unknown = store.block(store.todo(), day: 0)
+        unknown.outcomeRaw = "postponed"
+        #expect(!unknown.isReschedulable)
+    }
+
+    @Test(arguments: [Block.Outcome.done, .moved, .backlog, .dropped])
+    func closedBlocksAreNotReschedulable(outcome: Block.Outcome) {
+        #expect(!store.block(store.todo(), day: 0, outcome: outcome).isReschedulable)
+    }
+
+    @Test func moveAndResizeChangeTheBlock() {
+        let block = store.block(store.todo(), day: 0, startMinute: 540, plannedMinutes: 30)
+        #expect(block.move(toStartMinute: 600))
+        #expect(block.startMinute == 600)
+        #expect(block.resize(toMinutes: 45))
+        #expect(block.plannedMinutes == 45)
+    }
+
+    @Test func unchangedValuesReturnFalse() {
+        let block = store.block(store.todo(), day: 0, startMinute: 540, plannedMinutes: 30)
+        #expect(!block.move(toStartMinute: 540))
+        #expect(!block.resize(toMinutes: 30))
+    }
+
+    @Test func doneAndAnytimeBlocksDontChange() {
+        let done = store.block(store.todo(), day: 0, startMinute: 540, plannedMinutes: 30, outcome: .done)
+        #expect(!done.move(toStartMinute: 600))
+        #expect(!done.resize(toMinutes: 45))
+        #expect(done.startMinute == 540)
+        #expect(done.plannedMinutes == 30)
+
+        let anytime = store.block(store.todo(), day: 0, startMinute: nil, plannedMinutes: 30)
+        #expect(!anytime.move(toStartMinute: 600))
+        #expect(!anytime.resize(toMinutes: 45))
+        #expect(anytime.startMinute == nil)
+        #expect(anytime.plannedMinutes == 30)
+    }
+
+    @Test func moveStaysWithinTheDay() {
+        let block = store.block(store.todo(), day: 0, startMinute: 540, plannedMinutes: 60)
+        #expect(!block.move(toStartMinute: 1381))
+        #expect(!block.move(toStartMinute: -15))
+        #expect(block.startMinute == 540)
+        #expect(block.move(toStartMinute: 1380))
+        #expect(block.move(toStartMinute: 0))
+    }
+
+    @Test func moveCountsNonPositiveDurationsAsOneMinute() {
+        let corrupt = store.block(store.todo(), day: 0, startMinute: 540, plannedMinutes: 0)
+        #expect(!corrupt.move(toStartMinute: 1440))
+        #expect(corrupt.move(toStartMinute: 1439))
+    }
+
+    @Test func moveRejectsABlockLongerThanTheDay() {
+        let block = store.block(store.todo(), day: 0, startMinute: 0, plannedMinutes: 1500)
+        #expect(!block.move(toStartMinute: 60))
+        #expect(block.startMinute == 0)
+    }
+
+    @Test func resizeStaysWithinTheDay() {
+        let block = store.block(store.todo(), day: 0, startMinute: 1380, plannedMinutes: 30)
+        #expect(!block.resize(toMinutes: 0))
+        #expect(!block.resize(toMinutes: -15))
+        #expect(!block.resize(toMinutes: 61))
+        #expect(block.plannedMinutes == 30)
+        #expect(block.resize(toMinutes: 60))
+        #expect(block.resize(toMinutes: 1))
+    }
+
+    @Test func resizeLeavesTheEstimateAlone() {
+        let todo = store.todo()
+        todo.estimateMinutes = 30
+        let block = store.block(todo, day: 0, plannedMinutes: 30)
+        #expect(block.resize(toMinutes: 90))
+        #expect(todo.estimateMinutes == 30)
+    }
+
+    @Test func movedBlockStaysOnTheTimelineInItsNewOrder() throws {
+        let first = store.block(store.todo("First"), day: 0, startMinute: 540)
+        store.block(store.todo("Second"), day: 0, startMinute: 600)
+        #expect(first.move(toStartMinute: 660))
+        #expect(try timelineTitles() == ["Second", "First"])
+    }
 }
 
 #if DEBUG

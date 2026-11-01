@@ -216,11 +216,11 @@ private struct TimelineContent: View {
                         )
                         // Done blocks keep their slot, and their checkbox keeps working.
                         #if os(iOS)
-                        .gesture(BlockHoldDrag(isEnabled: isMovable(placement.block)) { translation in
+                        .gesture(BlockHoldDrag(isEnabled: placement.block.isReschedulable) { translation in
                             updateRecognizerPreview(for: placement.block, translation: translation)
                         })
                         #else
-                        .gesture(moveGesture(for: placement.block), including: isMovable(placement.block) ? .all : .subviews)
+                        .gesture(moveGesture(for: placement.block), including: placement.block.isReschedulable ? .all : .subviews)
                         #endif
                         .offset(x: placement.frame.minX, y: placement.frame.minY + dragOffset(placement.block))
                         .zIndex(isDragged(placement.block) ? 1 : 0)
@@ -247,11 +247,6 @@ private struct TimelineContent: View {
         .coordinateSpace(.named("timeline"))
         .padding(.vertical, verticalInset)
         .padding(.leading, 8)
-    }
-
-    /// Open, timed blocks move; done blocks keep their slot.
-    private func isMovable(_ block: Block) -> Bool {
-        block.isOpen && !block.isAnytime
     }
 
     #if os(macOS)
