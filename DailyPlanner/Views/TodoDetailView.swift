@@ -1,0 +1,223 @@
+import os
+import SwiftData
+import SwiftUI
+
+/// A todo's title, estimate, checklist and notes. Makes no backlog
+/// assumptions, so Today's "tap a block" can open it too.
+struct TodoDetailView: View {
+    private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "TodoDetail")
+
+    let todo: Todo
+
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// Title and notes are drafts, written on return, focus loss, leaving the
+    /// view or the scene going inactive, so nothing saves per keystroke and a
+    /// blank title can revert.
+    @State private var titleDraft: String
+    @State private var notesDraft: String
+    @State private var newItemDraft = ""
+    /// Starts from the stored estimate without writing it; only picker
+    /// actions write, so a 750m todo stays 750m when opened.
+    @State private var choice: EstimateChoice
+    @FocusState private var focus: Field?
+
+    private enum Field: Hashable {
+        case title, newItem, notes
+    }
+
+    init(todo: Todo) {
+        self.todo = todo
+        _titleDraft = State(initialValue: todo.title)
+        _notesDraft = State(initialValue: todo.notes)
+        _choice = State(initialValue: EstimateChoice(minutes: todo.estimateMinutes))
+    }
+
+    var body: some View {
+        // A List rather than a Form: `onMove` and `onDelete` need one on macOS.
+        List {
+            Section {
+                TextField("Title", text: $titleDraft)
+                    .font(.headline)
+                    .focused($focus, equals: .title)
+                    .submitLabel(.done)
+                    .onSubmit(commitTitle)
+            }
+            Section("Estimate") {
+                EstimatePicker(choice: choice, onChange: setEstimate)
+            }
+            Section("Checklist") {
+                ForEach(todo.sortedChecklist, id: \.id) { item in
+                    ChecklistRow(item: item) { toggle(item) }
+                        // The Mac has no swipe, and `onDelete` there needs a selection.
+                        .contextMenu {
+                            Button("Delete", systemImage: "trash", role: .destructive) { delete(item) }
+                        }
+                }
+                .onMove(perform: moveItems)
+                .onDelete(perform: deleteItems)
+                TextField("Add Item", text: $newItemDraft)
+                    .focused($focus, equals: .newItem)
+                    .submitLabel(.done)
+                    .onSubmit(addItem)
+            }
+            Section("Notes") {
+                TextField("Notes", text: $notesDraft, axis: .vertical)
+                    .lineLimit(DetailStyle.notesMinLines...)
+                    .focused($focus, equals: .notes)
+            }
+        }
+        #if os(macOS)
+        .listStyle(.inset)
+        #endif
+        .navigationTitle("Task")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .onChange(of: focus) { old, _ in
+            switch old {
+            case .title: commitTitle()
+            case .notes: commitNotes()
+            case .newItem, nil: break
+            }
+        }
+        // Another window on the same todo may save first. An untouched draft
+        // still equals the old value, so it follows the store; otherwise
+        // leaving this view would write the stale text back.
+        .onChange(of: todo.title) { old, new in
+            if titleDraft == old { titleDraft = new }
+        }
+        .onChange(of: todo.notes) { old, new in
+            if notesDraft == old { notesDraft = new }
+        }
+        // A focused field gets no focus loss when the user switches apps, and
+        // the system may end a backgrounded app without `onDisappear`.
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { commitDrafts() }
+        }
+        .onDisappear(perform: commitDrafts)
+    }
+
+    // MARK: Writes
+
+    private func commitDrafts() {
+        commitTitle()
+        commitNotes()
+    }
+
+    /// A blank title reverts; either way the field shows what's stored. An
+    /// untouched draft writes nothing, so it can't clobber another window.
+    private func commitTitle() {
+        guard titleDraft != todo.title else { return }
+        todo.rename(to: titleDraft)
+        titleDraft = todo.title
+        save("title")
+    }
+
+    private func commitNotes() {
+        if todo.notes != notesDraft { todo.notes = notesDraft }
+        save("notes")
+    }
+
+    private func setEstimate(_ new: EstimateChoice) {
+        withAnimation(BacklogStyle.choiceAnimation(reduceMotion: reduceMotion)) { choice = new }
+        todo.setEstimate(minutes: new.minutes)
+        save("estimate")
+    }
+
+    /// Keeps the field focused for the next item; return on a blank field ends adding.
+    private func addItem() {
+        guard todo.addChecklistItem(title: newItemDraft, in: modelContext) != nil else {
+            newItemDraft = ""
+            return
+        }
+        newItemDraft = ""
+        save("checklist item")
+        focus = .newItem
+    }
+
+    private func toggle(_ item: ChecklistItem) {
+        withAnimation(BacklogStyle.choiceAnimation(reduceMotion: reduceMotion)) { item.isDone.toggle() }
+        save("checklist tick")
+    }
+
+    private func moveItems(from source: IndexSet, to destination: Int) {
+        todo.moveChecklistItems(fromOffsets: source, toOffset: destination)
+        save("checklist order")
+    }
+
+    private func deleteItems(at offsets: IndexSet) {
+        todo.deleteChecklistItems(atOffsets: offsets, in: modelContext)
+        save("checklist delete")
+    }
+
+    private func delete(_ item: ChecklistItem) {
+        guard let offset = todo.sortedChecklist.firstIndex(where: { $0 === item }) else { return }
+        deleteItems(at: IndexSet(integer: offset))
+    }
+
+    /// Explicit, so an edit survives the app being killed right after. The
+    /// store is local, so on failure the edit stays in memory.
+    private func save(_ what: String) {
+        guard modelContext.hasChanges else { return }
+        do {
+            try modelContext.save()
+        } catch {
+            Self.logger.error("Saving \(what, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+}
+
+/// A checklist item: a checkbox button and the title, struck through when done.
+private struct ChecklistRow: View {
+    let item: ChecklistItem
+    var onToggle: () -> Void
+
+    var body: some View {
+        Button(action: onToggle) {
+            HStack(alignment: .firstTextBaseline, spacing: DetailStyle.checkboxSpacing) {
+                Image(systemName: item.isDone ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(item.isDone ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                Text(item.title)
+                    .strikethrough(item.isDone)
+                    .foregroundStyle(item.isDone ? .secondary : .primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(item.title)
+        .accessibilityValue(item.isDone ? "done" : "not done")
+        .accessibilityHint(item.isDone ? "Marks the item not done" : "Marks the item done")
+        #if os(iOS)
+        .sensoryFeedback(.selection, trigger: item.isDone)
+        #endif
+    }
+}
+
+/// The detail view's visual values, kept in one place until DESIGN.md exists
+/// (see docs/TODOS.md).
+private enum DetailStyle {
+    static let checkboxSpacing: CGFloat = 10
+    static let notesMinLines = 4
+}
+
+// MARK: - Previews
+
+#Preview {
+    let container = try! ModelContainer(
+        for: Todo.self, ChecklistItem.self, Block.self, DayReview.self,
+        configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+    )
+    let todo = Todo(title: "Renew passport", estimateMinutes: 750)
+    todo.notes = "Bring the old passport and two photos."
+    container.mainContext.insert(todo)
+    for title in ["Book appointment", "Get photos taken", "Pay the fee"] {
+        todo.addChecklistItem(title: title, in: container.mainContext)
+    }
+    todo.sortedChecklist.first?.isDone = true
+    return NavigationStack { TodoDetailView(todo: todo) }
+        .modelContainer(container)
+}

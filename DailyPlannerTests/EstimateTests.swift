@@ -64,3 +64,17 @@ struct EstimateChoiceTests {
         #expect(EstimateChoice.custom(75).customMinutes == 75)
     }
 }
+
+struct EstimateChoiceFromStoredTests {
+    @Test(arguments: [
+        (nil, EstimateChoice.none), (0, .none), (-15, .none),
+        (30, .preset(30)), (45, .custom(45)),
+        // Outside `Estimate.range`: shown as stored, so opening a todo can't rewrite it.
+        (750, .custom(750)), (5, .custom(5)),
+    ] as [(Int?, EstimateChoice)])
+    func choice(minutes: Int?, expected: EstimateChoice) {
+        let choice = EstimateChoice(minutes: minutes)
+        #expect(choice == expected)
+        #expect(choice.minutes == (minutes.flatMap { $0 > 0 ? $0 : nil }))
+    }
+}
