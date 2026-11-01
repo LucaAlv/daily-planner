@@ -893,7 +893,7 @@ The plan above plus these approved changes:
 6. **Gesture attachment:** gestures are attached in `TimelineContent`'s `ForEach` (S1). `DragGesture` uses `coordinateSpace: .named("timeline")` (O-M2). `BlockContent` gets `.contentShape(TimelineStyle.shape)` (O-M1).
 7. **Scroll lock:** `TimelineContent` binds `isDragging` up to `TimelineScroller`, which applies `.scrollDisabled(isDragging)` (S2).
 8. **Drawing while dragging:** the dragged block's fill is hidden and its content goes to opacity 0, staying in the `ForEach` so its gesture keeps running. A combined fill-plus-content ghost at the preview frame is drawn last in the ZStack (O-M3).
-9. **Touch mechanism:** SwiftUI first, spiked first as T1 on the iOS 26 simulator (R4, R8). If the spike fails, the iOS fallback recognizer writes a `@State recognizerPreview`, reset on `.ended/.cancelled/.failed`. Views render `gesturePreview ?? recognizerPreview`, and both feed the same commit (O-H2).
+9. **Touch mechanism:** SwiftUI first, spiked first as T1 on the iOS 26 simulator (R4, R8). If the spike fails, the iOS fallback recognizer writes a `@State recognizerPreview`, reset on `.ended/.cancelled/.failed`. Views render `gesturePreview ?? recognizerPreview`, and both feed the same commit (O-H2). (As built, each platform reads only its own preview through a computed `preview`; see T1's ship review.)
 10. **Range shrink on drop:** accepted and documented with a comment in `TimelineScroller` (R9).
 11. **TODOS.md:** tick the two items and add the four TODOs above.
 
@@ -970,13 +970,20 @@ Critical gaps: 0. The save failure is silent but handled with a log, on a local-
 Synthesized from this review's findings. Each task derives from a specific
 finding above. Run with Claude Code or Codex; checkbox as you ship.
 
-- [ ] **T1 (P1, human: ~2h / CC: ~15min)** — Views — Spike the long-press/drag gesture inside the timeline ScrollView
+- [x] **T1 (P1, human: ~2h / CC: ~15min)** — Views — Spike the long-press/drag gesture inside the timeline ScrollView
   - Surfaced by: R4 (D6), R8 (D10), S1, S2, O-M1, O-M2, O-M5, O-L4
   - Files: DailyPlanner/Views/DayTimeline.swift, DailyPlanner/Views/BlockView.swift
   - Verify: iOS 26 simulator with `-seedToday`: long-press-then-drag lifts and moves a block; a plain swipe starting on a block scrolls; the checkbox still ticks; cancelling mid-drag resets. Mac: a drag moves a block. On failure, switch iOS to the UIKit recognizer (O-H2).
+  - **Spike verdict (2026-10-31, iOS 26 simulator): fallback needed and applied.** The SwiftUI `LongPressGesture(0.3).sequenced(before: DragGesture)` lifted and moved blocks, but a swipe starting on an open block never scrolled the timeline (a swipe on a done block, whose gesture is masked, did). iOS now uses `BlockHoldDrag`, a `UILongPressGestureRecognizer` via `UIGestureRecognizerRepresentable`, writing `@State recognizerPreview`; the Mac keeps `DragGesture(minimumDistance: 3)` in `@GestureState gesturePreview`; each platform reads only its own preview, through a computed `preview` (the ship review below dropped the original `gesturePreview ?? recognizerPreview`). On iOS, done blocks are gated with the recognizer's `isEnabled` rather than `including:`.
+  - Also needed: SwiftUI's checkbox `Button` beat the parent recognizer outright (a hold on the checkbox ticked and never lifted). `BlockHoldDrag`'s delegate makes recognizers on its own view (SwiftUI's, the Button's among them) wait for the hold to fail (`shouldBeRequiredToFailBy`); the scroll view's pan is on another view and unaffected.
+  - Passed on the simulator: hold-then-drag lifts and moves in 15-minute steps with the grid locked; fast and slow swipes starting on a block scroll; release resets (nothing written); a drag held across a minute tick stays lifted; cancel (proxy: Settings brought forward mid-drag, recognizer reports `.cancelled`) resets the block and scrolling works again; done blocks don't lift. T1 snaps the translation (delta), not the grid; T2 brings grid snapping.
+  - Status: every iOS check passed. Mac: builds and tests pass, but the drag and checkbox click weren't driven (no computer use in that session). Ticked at the user's call without the Mac hand check; recheck the Mac drag and checkbox click during T4's manual verification.
+  - Code review follow-up: A2 assumed the preview "resets by itself", which holds only for the Mac's `@GestureState`. If a block leaves `blocks` mid-drag, its recognizer goes with it and may never report `.cancelled`, leaving `recognizerPreview` set and the timeline unscrollable. `TimelineContent` now clears `recognizerPreview` when its block leaves `blocks`. Builds for iOS and macOS; not driven on the simulator. T4's commit path still needs A2's identity check.
+  - Ship review (/ship, 2026-10-31): each platform now keeps only its own preview (`recognizerPreview` on iOS, `gesturePreview` on the Mac, both read as `preview`), and the leave-`blocks` cleanup is iOS-only. One block lifts at a time on iOS: `updateRecognizerPreview` turns down a hold that begins while another block is lifted, and `BlockHoldDrag`'s coordinator (`isLifting`) keeps a turned-down recognizer silent until it ends, so a second finger can't take over or clear the lift. The 15-minute step is `TimelineContent.snapMinutes` until T2. Re-driven on an iOS 26 simulator: hold-then-drag lifts by whole hours, swipes starting on open and done blocks scroll, a quick checkbox tap ticks, and hold-and-release on the checkbox doesn't tick. A two-finger hold wasn't driven.
 - [ ] **T2 (P1, human: ~2h / CC: ~10min)** — Support — `BlockDrag` grid snapping, clamping and accessibility steps; `TimelineGeometry.minutes(forHeight:)`
   - Surfaced by: R1 (D3), O-L1, O-L2, Section 3 additions
   - Files: DailyPlanner/Support/BlockDrag.swift, DailyPlanner/Support/TimelineGeometry.swift, DailyPlannerTests/BlockDragTests.swift, DailyPlannerTests/TimelineTests.swift
+  - Replace T1's interim `TimelineContent.snapMinutes` and `snappedMinutes(forHeight:pointsPerHour:)` in DayTimeline.swift with `BlockDrag`, so the step lives in one place.
   - Verify: `xcodegen generate`, then `xcodebuild test -scheme DailyPlanner -destination platform=macOS CODE_SIGNING_ALLOWED=NO`
 - [ ] **T3 (P1, human: ~1h / CC: ~10min)** — Models — `isReschedulable`, `move`, `resize` with the day-bounds guard; scope the header comment
   - Surfaced by: R2 (D4), R3 (D5), R7 (D9), O-L6
@@ -986,6 +993,9 @@ finding above. Run with Claude Code or Codex; checkbox as you ship.
   - Surfaced by: O-M3, O-L5, A2, R9 (D11), plan "Feedback while dragging" and "Accessibility", plus the design review's resize zone, reflow and visual values
   - Files: DailyPlanner/Views/DayTimeline.swift, DailyPlanner/Views/BlockView.swift, DailyPlanner/Views/TimelineStyle.swift, DailyPlanner/Views/TodayView.swift
   - Verify: the manual checks in "Verification" plus the test plan artifact's edge cases; relaunch persists moves and resizes
+  - Mac recheck carried from T1 (ship review, red team): a drag that starts on the checkbox column moves the block, a drag on a block narrower than `titleMinWidth` (all checkbox `Button`) moves it, and a click on the checkbox still ticks. The Mac's `DragGesture` has no equivalent of the iOS delegate, so the child `Button` may win; if it does, try `.simultaneousGesture` on macOS and recheck the click.
+  - Carried from the T1 ship review: `BlockHoldDrag` reports one `nil` for ended, cancelled and failed, so the commit can't tell a drop from a cancel or see the final translation. Report them apart (for example began / moved / ended(translation) / cancelled) and commit only on the lifting recognizer's ended. Also, since one block lifts at a time, a `recognizerPreview` left set by a recognizer that vanished without reporting its end (its block still in `blocks` but no longer placed, e.g. outside the hour range) turns every other hold down and keeps scrolling off; clear the slot when its block leaves the placed, movable set, not just `blocks`.
+  - Carried from the second T1 ship review (2026-11-01): skip equal preview writes (`if recognizerPreview != new`, and the same on the Mac's `.updating`), since every touch sample now re-runs `TimelineContent.body` although the snapped step changes only every 15 minutes. Name the 0.3 s hold and the Mac's 3 pt drag threshold in `TimelineStyle`. The lift rules (one block at a time, reset on end, cancel and removal) are untested because they live in the view; pull them into Support with tests when the commit path lands. The Mac drag and checkbox click were again not driven.
 - [ ] **T5 (P2, human: ~10min / CC: ~2min)** — Docs — Tick the two TODOs and add the four approved TODOs
   - Surfaced by: R3, R5, R6, R8
   - Files: docs/TODOS.md
@@ -1175,10 +1185,11 @@ These come from approved answers, so no separate TODO question was asked:
 
 These extend the eng tasks; T1 and T4 there gain the specs below.
 
-- [ ] **DT1 (P1, human: ~1h / CC: ~10min)** — Views — Add the T1 spike checks for the checkbox rules
+- [x] **DT1 (P1, human: ~1h / CC: ~10min)** — Views — Add the T1 spike checks for the checkbox rules
   - Surfaced by: D14
   - Files: DailyPlanner/Views/DayTimeline.swift, DailyPlanner/Views/BlockView.swift
   - Verify: simulator: a hold on the checkbox column of a narrow block lifts it; hold-and-release without moving doesn't tick; a quick tap still ticks
+  - Passed on the iOS 26 simulator ("Call the bank", the narrow column) once `BlockHoldDrag`'s delegate made the checkbox `Button` wait for the hold to fail (see T1). Without it, a hold on the checkbox ticked and never lifted.
 - [ ] **DT2 (P1, human: ~3h / CC: ~20min)** — Views — Ghost, drag pill, faded origin, grabber, lift values, live state colour
   - Surfaced by: D3, D4, D8, D11, D12
   - Files: DailyPlanner/Views/DayTimeline.swift, DailyPlanner/Views/BlockView.swift, DailyPlanner/Views/TimelineStyle.swift
