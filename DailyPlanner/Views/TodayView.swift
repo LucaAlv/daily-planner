@@ -24,7 +24,7 @@ struct TodayView: View {
             DayTimeline(
                 day: clock.today, hours: hours, blocks: blocks,
                 nowMinute: TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today),
-                onToggle: toggle
+                onToggle: toggle, onMove: move, onResize: resize
             )
         }
         .overlay {
@@ -36,20 +36,37 @@ struct TodayView: View {
     }
 
     private func toggle(_ block: Block) {
-        withAnimation(reduceMotion ? TimelineStyle.reducedTickAnimation : TimelineStyle.tickAnimation) {
+        commit("tick", animation: TimelineStyle.tickAnimation) {
             if block.outcome == .done {
                 block.reopen()
             } else {
                 block.markDone(at: clock.currentDate)
             }
+            return true
         }
-        // Explicit, so a tick survives the app being killed right after.
-        // The store is local, so on failure the tick stays in memory.
+    }
+
+    private func move(_ block: Block, to start: Int) -> Bool {
+        commit("move", animation: TimelineStyle.dropAnimation) { block.move(toStartMinute: start) }
+    }
+
+    private func resize(_ block: Block, to minutes: Int) -> Bool {
+        commit("resize", animation: TimelineStyle.dropAnimation) { block.resize(toMinutes: minutes) }
+    }
+
+    /// Applies `change` animated and saves it, unless it reports no change.
+    /// Returns whether it changed anything.
+    @discardableResult
+    private func commit(_ name: String, animation: Animation, _ change: () -> Bool) -> Bool {
+        guard withAnimation(reduceMotion ? TimelineStyle.reducedTickAnimation : animation, change) else { return false }
+        // Explicit, so a change survives the app being killed right after.
+        // The store is local, so on failure the change stays in memory.
         do {
             try modelContext.save()
         } catch {
-            Self.logger.error("Saving a block tick failed: \(error.localizedDescription)")
+            Self.logger.error("Saving a block \(name, privacy: .public) failed: \(error.localizedDescription)")
         }
+        return true
     }
 }
 

@@ -17,9 +17,16 @@ struct DayTimeline: View {
     /// Wall-clock minute of now when showing today, else nil.
     var nowMinute: Int?
     var onToggle: (Block) -> Void = { _ in }
+    /// A drop's new start; returns whether it saved a change.
+    var onMove: (Block, Int) -> Bool = { _, _ in false }
+    /// A drop's new length; returns whether it saved a change.
+    var onResize: (Block, Int) -> Bool = { _, _ in false }
 
     var body: some View {
-        TimelineScroller(day: day, hours: hours, blocks: blocks, nowMinute: nowMinute, onToggle: onToggle)
+        TimelineScroller(
+            day: day, hours: hours, blocks: blocks, nowMinute: nowMinute,
+            onToggle: onToggle, onMove: onMove, onResize: onResize
+        )
             // Everything inside scales with the labels, so it shares their cap;
             // otherwise the gutter would outgrow the capped labels.
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
@@ -35,6 +42,8 @@ private struct TimelineScroller: View {
     let blocks: [Block]
     let nowMinute: Int?
     let onToggle: (Block) -> Void
+    let onMove: (Block, Int) -> Bool
+    let onResize: (Block, Int) -> Bool
 
     /// Fits the widest en_US label ("10:00 AM") at the default text size.
     @ScaledMetric(relativeTo: .caption) private var gutterWidth = 58
@@ -88,9 +97,14 @@ private struct TimelineScroller: View {
         ScrollView(.vertical) {
             TimelineContent(
                 geometry: geometry, gutterWidth: gutterWidth, verticalInset: verticalInset,
-                blocks: blocks, nowMinute: visibleNowMinute, onToggle: onToggle, isDragging: $isDragging
+                blocks: blocks, nowMinute: visibleNowMinute,
+                onToggle: onToggle, onMove: onMove, onResize: onResize, isDragging: $isDragging
             )
         }
+        // A drop can shrink the hours widened around the blocks (the only
+        // block before the Settings start moved later), and then the grid
+        // jumps under the finger. Accepted for now (R9): no UI creates such
+        // a block yet. Revisit with the Settings screen.
         .scrollDisabled(isDragging)
         .scrollPosition($position)
         .onScrollGeometryChange(for: Viewport.self) { scroll in
@@ -156,27 +170,24 @@ private struct TimelineContent: View {
     /// Only set when inside the hour range.
     let nowMinute: Int?
     let onToggle: (Block) -> Void
+    let onMove: (Block, Int) -> Bool
+    let onResize: (Block, Int) -> Bool
     @Binding var isDragging: Bool
 
-    #if os(iOS)
-    /// The lifted block and how far it has moved, from the touch recognizer
-    /// (`BlockHoldDrag`), which resets it on end and cancel. Also reset when
-    /// its block leaves `blocks`.
-    @State private var recognizerPreview: DragPreview?
-    private var preview: DragPreview? { recognizerPreview }
-    #else
-    /// The lifted block and how far it has moved, from the Mac's drag. A
-    /// `@GestureState`, so it resets on its own when the gesture ends or is
-    /// cancelled.
-    @GestureState private var gesturePreview: DragPreview?
-    private var preview: DragPreview? { gesturePreview }
-    #endif
+    typealias Lift = BlockLift<ObjectIdentifier>
 
-    struct DragPreview: Equatable {
-        let blockID: ObjectIdentifier
-        /// Where the block would start if dropped now, snapped and clamped by `BlockDrag`.
-        let startMinute: Int
-    }
+    /// The lifted block and where it would land, fed by both platforms'
+    /// gestures. Cleared on drop and cancel, and when its block leaves the
+    /// placed, movable blocks mid-drag (midnight, sync), since its gesture
+    /// may go with it without reporting the end.
+    @State private var lift = Lift()
+    private var preview: Lift.Preview? { lift.preview }
+
+    #if os(macOS)
+    /// True while the Mac's drag runs. A `@GestureState`, so it also resets
+    /// when the drag is cancelled, which `onEnded` doesn't report.
+    @GestureState private var isMacDragging = false
+    #endif
 
     /// A block with its frame in the "timeline" space.
     struct Placement: Identifiable {
@@ -216,11 +227,11 @@ private struct TimelineContent: View {
                         )
                         // Done blocks keep their slot, and their checkbox keeps working.
                         #if os(iOS)
-                        .gesture(BlockHoldDrag(isEnabled: placement.block.isReschedulable) { translation in
-                            updateRecognizerPreview(for: placement.block, translation: translation)
+                        .gesture(BlockHoldDrag(isEnabled: placement.block.isReschedulable) { phase in
+                            handle(phase, for: placement)
                         })
                         #else
-                        .gesture(moveGesture(for: placement.block), including: placement.block.isReschedulable ? .all : .subviews)
+                        .gesture(macDrag(for: placement), including: placement.block.isReschedulable ? .all : .subviews)
                         #endif
                         .offset(x: placement.frame.minX, y: placement.frame.minY + dragOffset(placement.block))
                         .zIndex(isDragged(placement.block) ? 1 : 0)
@@ -229,12 +240,16 @@ private struct TimelineContent: View {
             }
         }
         .onChange(of: preview != nil) { _, dragging in isDragging = dragging }
-        #if os(iOS)
-        // A block that leaves mid-drag (midnight, sync) takes its recognizer
-        // with it, which may never report the cancel; without this the
-        // timeline would stay unscrollable.
-        .onChange(of: blocks.map(ObjectIdentifier.init)) { _, ids in
-            if let id = recognizerPreview?.blockID, !ids.contains(id) { recognizerPreview = nil }
+        // Without this, a lift whose gesture vanished would keep the timeline
+        // unscrollable and turn every other hold down.
+        .onChange(of: movableIDs) { _, ids in
+            changeLift(animation: TimelineStyle.cancelAnimation) { $0.release(unlessAmong: ids) }
+        }
+        #if os(macOS)
+        // Only clears: whether a drag drops is `onEnded`'s call, whichever
+        // of the two runs first.
+        .onChange(of: isMacDragging) { _, dragging in
+            if !dragging { changeLift(animation: TimelineStyle.cancelAnimation) { $0.cancel() } }
         }
         #endif
         .frame(
@@ -249,56 +264,110 @@ private struct TimelineContent: View {
         .padding(.leading, 8)
     }
 
+    /// Blocks a drag may be lifting: drawn and reschedulable.
+    private var movableIDs: [ObjectIdentifier] {
+        blocks.compactMap { block in
+            guard block.isReschedulable, let start = block.startMinute,
+                  geometry.visibleSpan(start: start, minutes: block.plannedMinutes) != nil
+            else { return nil }
+            return ObjectIdentifier(block)
+        }
+    }
+
+    /// One drag event on a placed block. At `.began`, returns whether the
+    /// block lifts: one lifts at a time, so a hold that begins while another
+    /// is lifted is turned down.
+    @discardableResult
+    private func handle(_ phase: DragPhase, for placement: Placement) -> Bool {
+        let block = placement.block
+        let id = ObjectIdentifier(block)
+        switch phase {
+        case .began(let location):
+            guard let start = block.startMinute else { return false }
+            var new = lift
+            guard new.begin(id: id, kind: kind(at: location, in: placement), start: start, minutes: block.plannedMinutes)
+            else { return false }
+            lift = new
+        case .changed(let translation):
+            changeLift { $0.update(id: id, translation: translation, geometry: geometry) }
+        case .ended(let translation):
+            var new = lift
+            let drop = new.end(id: id, translation: translation, geometry: geometry)
+            withAnimation(TimelineStyle.cancelAnimation) { lift = new }
+            if let drop { commit(drop) }
+        case .cancelled:
+            changeLift(animation: TimelineStyle.cancelAnimation) { $0.cancel(id: id) }
+        }
+        return true
+    }
+
+    /// Which drag a press at `location` (in the "timeline" space) starts.
+    private func kind(at location: CGPoint, in placement: Placement) -> Lift.Kind {
+        let frame = placement.frame
+        return .at(
+            CGPoint(x: location.x - frame.minX, y: location.y - frame.minY), in: frame.size,
+            zoneHeight: TimelineStyle.resizeZoneHeight(blockHeight: frame.height),
+            checkboxWidth: TimelineStyle.checkboxHitWidth
+        )
+    }
+
+    /// Applies `change`, skipping the write when nothing changed: every touch
+    /// sample lands here, but the preview only moves at a grid step.
+    private func changeLift(animation: Animation? = nil, _ change: (inout Lift) -> Void) {
+        var new = lift
+        change(&new)
+        guard new != lift else { return }
+        withAnimation(animation) { lift = new }
+    }
+
+    /// Writes a drop, provided its block is still on the timeline (by
+    /// identity) and still reschedulable. Returns whether it saved a change.
+    @discardableResult
+    private func commit(_ drop: Lift.Drop) -> Bool {
+        guard let block = blocks.first(where: { ObjectIdentifier($0) == drop.id }), block.isReschedulable
+        else { return false }
+        return switch drop.kind {
+        case .move: onMove(block, drop.value)
+        case .resize: onResize(block, drop.value)
+        }
+    }
+
     #if os(macOS)
     /// A plain drag: a wheel or trackpad scroll doesn't compete with it. The
     /// translation is in the "timeline" space, so the block moving under the
     /// pointer doesn't feed back into it.
-    private func moveGesture(for block: Block) -> some Gesture {
-        let blockID = ObjectIdentifier(block)
-        let start = block.startMinute
-        let minutes = block.plannedMinutes
-        let geometry = geometry
-        return DragGesture(minimumDistance: 3, coordinateSpace: .named("timeline"))
-            .updating($gesturePreview) { value, preview, _ in
-                guard let start else { return }
-                let moved = Self.movedStart(start: start, minutes: minutes, height: value.translation.height, geometry: geometry)
-                preview = DragPreview(blockID: blockID, startMinute: moved)
+    private func macDrag(for placement: Placement) -> some Gesture {
+        DragGesture(minimumDistance: TimelineStyle.macDragThreshold, coordinateSpace: .named("timeline"))
+            .updating($isMacDragging) { _, dragging, _ in dragging = true }
+            .onChanged { value in
+                if lift.liftedID == nil { handle(.began(value.startLocation), for: placement) }
+                handle(.changed(value.translation.height), for: placement)
             }
-    }
-    #else
-    /// One block lifts at a time: a hold that begins while another block is
-    /// lifted is turned down, and its recognizer then stays silent until it
-    /// ends, so it can neither take over the lift nor clear it.
-    private func updateRecognizerPreview(for block: Block, translation: CGFloat?) -> Bool {
-        let blockID = ObjectIdentifier(block)
-        if let current = recognizerPreview, current.blockID != blockID { return false }
-        guard let translation else {
-            recognizerPreview = nil
-            return true
-        }
-        guard let start = block.startMinute else { return false }
-        recognizerPreview = DragPreview(
-            blockID: blockID,
-            startMinute: Self.movedStart(start: start, minutes: block.plannedMinutes, height: translation, geometry: geometry)
-        )
-        return true
+            .onEnded { value in
+                let block = placement.block
+                if lift.liftedID == ObjectIdentifier(block) {
+                    handle(.ended(value.translation.height), for: placement)
+                } else if let start = block.startMinute,
+                          let drop = Lift.drop(
+                              id: ObjectIdentifier(block), kind: kind(at: value.startLocation, in: placement),
+                              start: start, minutes: block.plannedMinutes,
+                              translation: value.translation.height, geometry: geometry
+                          ) {
+                    // The cancel path cleared the lift first: rebuild the drop.
+                    commit(drop)
+                }
+            }
     }
     #endif
 
-    /// The drop start for a drag of `height` points, inside the drawn hour range.
-    nonisolated private static func movedStart(start: Int, minutes: Int, height: CGFloat, geometry: TimelineGeometry) -> Int {
-        BlockDrag.movedStart(
-            start: start, minutes: minutes, deltaMinutes: geometry.minutes(forHeight: height),
-            bounds: geometry.hours.startMinute..<geometry.hours.endMinute
-        )
-    }
-
     private func isDragged(_ block: Block) -> Bool {
-        preview?.blockID == ObjectIdentifier(block)
+        preview?.id == ObjectIdentifier(block)
     }
 
     private func dragOffset(_ block: Block) -> CGFloat {
-        guard let preview, preview.blockID == ObjectIdentifier(block), let start = block.startMinute else { return 0 }
+        guard let preview, preview.id == ObjectIdentifier(block), preview.kind == .move,
+              let start = block.startMinute
+        else { return 0 }
         return geometry.height(forMinutes: preview.startMinute - start)
     }
 
@@ -336,25 +405,33 @@ private struct TimelineContent: View {
     }
 }
 
+/// A block drag's events. Locations and translations are in the "timeline"
+/// space; translations are vertical, measured from where the drag began.
+private enum DragPhase {
+    case began(CGPoint)
+    case changed(CGFloat)
+    case ended(CGFloat)
+    case cancelled
+}
+
 #if os(iOS)
-/// The touch move gesture: hold for 0.3 s, then drag, like Calendar. A UIKit
-/// long press rather than SwiftUI's `LongPressGesture.sequenced(before:
+/// The touch drag: hold for 0.3 s, then drag, like Calendar. A UIKit long
+/// press rather than SwiftUI's `LongPressGesture.sequenced(before:
 /// DragGesture)`, which on iOS 26 keeps a swipe that starts on a block from
 /// scrolling the timeline. Until the hold is recognised, moving the finger
 /// fails the long press and the scroll view takes the swipe.
 ///
-/// Reports the vertical translation since recognition, in the "timeline"
-/// space, then nil when the gesture ends or is cancelled.
+/// Reports the drop (`.ended`) apart from a cancel or failure (`.cancelled`).
 private struct BlockHoldDrag: UIGestureRecognizerRepresentable {
     var isEnabled: Bool
-    /// Returns whether this hold may lift its block; one turned down at
-    /// recognition gets no further calls.
-    let onChange: (CGFloat?) -> Bool
+    /// At `.began`, returns whether this hold may lift its block; one turned
+    /// down gets no further calls until it ends.
+    let onPhase: (DragPhase) -> Bool
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         /// Where the hold was recognised; translations are measured from it.
         var startY: CGFloat = 0
-        /// Whether `onChange` accepted the hold at recognition.
+        /// Whether `onPhase` accepted the hold at recognition.
         var isLifting = false
 
         /// SwiftUI's own recognizers on the block, the checkbox `Button`
@@ -377,7 +454,7 @@ private struct BlockHoldDrag: UIGestureRecognizerRepresentable {
 
     func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
         let recognizer = UILongPressGestureRecognizer()
-        recognizer.minimumPressDuration = 0.3
+        recognizer.minimumPressDuration = TimelineStyle.holdDuration
         recognizer.delegate = context.coordinator
         return recognizer
     }
@@ -387,16 +464,20 @@ private struct BlockHoldDrag: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
-        let y = context.converter.location(in: .named("timeline")).y
+        let location = context.converter.location(in: .named("timeline"))
+        let coordinator = context.coordinator
         switch recognizer.state {
         case .began:
-            context.coordinator.startY = y
-            context.coordinator.isLifting = onChange(0)
+            coordinator.startY = location.y
+            coordinator.isLifting = onPhase(.began(location))
         case .changed:
-            if context.coordinator.isLifting { _ = onChange(y - context.coordinator.startY) }
+            if coordinator.isLifting { _ = onPhase(.changed(location.y - coordinator.startY)) }
+        case .ended:
+            if coordinator.isLifting { _ = onPhase(.ended(location.y - coordinator.startY)) }
+            coordinator.isLifting = false
         default:
-            if context.coordinator.isLifting { _ = onChange(nil) }
-            context.coordinator.isLifting = false
+            if coordinator.isLifting { _ = onPhase(.cancelled) }
+            coordinator.isLifting = false
         }
     }
 }
