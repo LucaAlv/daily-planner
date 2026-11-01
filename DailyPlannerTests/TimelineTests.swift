@@ -70,6 +70,13 @@ struct TimelineGeometryTests {
         let half = TimelineGeometry(hours: .default, pointsPerHour: 30)
         #expect(half.y(forMinute: 420) == 30)
     }
+
+    @Test(arguments: [60.0, 75.5])
+    func minutesInvertHeight(pointsPerHour: Double) {
+        let scaled = TimelineGeometry(hours: .default, pointsPerHour: pointsPerHour)
+        #expect(scaled.minutes(forHeight: scaled.height(forMinutes: 90)) == 90)
+        #expect(scaled.minutes(forHeight: -scaled.height(forMinutes: 15)) == -15)
+    }
 }
 
 struct TimelineRangeTests {

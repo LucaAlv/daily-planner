@@ -1,0 +1,142 @@
+import Testing
+
+/// 06:00–24:00, the default timeline.
+private let day = 360..<1440
+
+struct BlockDragMoveTests {
+    @Test(arguments: [
+        (5.0, 540),     // a small delta stays put
+        (7.0, 540),     // rounds down
+        (8.0, 555),     // rounds up
+        (-8.0, 525),    // negative delta
+        (62.0, 600),
+    ])
+    func snapsTheStartToTheNearestLine(delta: Double, expected: Int) {
+        #expect(BlockDrag.movedStart(start: 540, minutes: 60, deltaMinutes: delta, bounds: day) == expected)
+    }
+
+    @Test func offGridStartLandsOnTheGrid() {
+        // 9:10 + 3 min → 9:15, not 9:25.
+        #expect(BlockDrag.movedStart(start: 550, minutes: 30, deltaMinutes: 3, bounds: day) == 555)
+    }
+
+    @Test func zeroDeltaChangesNothing() {
+        // Off-grid, and a block clipped at midnight that a move would clamp.
+        #expect(BlockDrag.movedStart(start: 550, minutes: 30, deltaMinutes: 0, bounds: day) == 550)
+        #expect(BlockDrag.movedStart(start: 1410, minutes: 60, deltaMinutes: 0, bounds: day) == 1410)
+    }
+
+    @Test func clampsAtTheRangeStart() {
+        #expect(BlockDrag.movedStart(start: 420, minutes: 60, deltaMinutes: -180, bounds: day) == 360)
+    }
+
+    @Test func clampsSoTheEndStaysInRange() {
+        #expect(BlockDrag.movedStart(start: 1320, minutes: 60, deltaMinutes: 180, bounds: day) == 1380)
+        // An off-grid length ends flush with the range.
+        #expect(BlockDrag.movedStart(start: 1320, minutes: 50, deltaMinutes: 180, bounds: day) == 1390)
+    }
+
+    @Test func blockLongerThanTheRangeStartsAtTheLowerBound() {
+        let workday = 540..<1020
+        #expect(BlockDrag.movedStart(start: 600, minutes: 600, deltaMinutes: 30, bounds: workday) == 540)
+    }
+
+    @Test func zeroMinuteBlockCantStartAtTheUpperBound() {
+        #expect(BlockDrag.movedStart(start: 1380, minutes: 0, deltaMinutes: 180, bounds: day) == 1439)
+    }
+
+    @Test func boundsNeverExceedTheDay() {
+        let wide = -60..<1500
+        #expect(BlockDrag.movedStart(start: 1380, minutes: 60, deltaMinutes: 180, bounds: wide) == 1380)
+        #expect(BlockDrag.movedStart(start: 60, minutes: 60, deltaMinutes: -180, bounds: wide) == 0)
+    }
+}
+
+struct BlockDragResizeTests {
+    @Test(arguments: [
+        (7.0, 60),      // a small delta stays put
+        (8.0, 75),      // rounds up
+        (-22.0, 45),
+        (100.0, 165),   // 9:00 + 2h45 ends at 11:45
+    ])
+    func snapsTheEndToTheNearestLine(delta: Double, expected: Int) {
+        #expect(BlockDrag.resizedMinutes(start: 540, minutes: 60, deltaMinutes: delta, bounds: day) == expected)
+    }
+
+    @Test func zeroDeltaChangesNothing() {
+        #expect(BlockDrag.resizedMinutes(start: 550, minutes: 20, deltaMinutes: 0, bounds: day) == 20)
+    }
+
+    @Test func neverBelowFifteenMinutes() {
+        #expect(BlockDrag.resizedMinutes(start: 540, minutes: 60, deltaMinutes: -120, bounds: day) == 15)
+    }
+
+    @Test func offGridStartShrinksToFifteenMinutes() {
+        // 9:10, shrunk all the way, ends at 9:25.
+        #expect(BlockDrag.resizedMinutes(start: 550, minutes: 50, deltaMinutes: -120, bounds: day) == 15)
+    }
+
+    @Test func zeroMinuteBlockGrowsToFifteen() {
+        #expect(BlockDrag.resizedMinutes(start: 540, minutes: 0, deltaMinutes: 1, bounds: day) == 15)
+    }
+
+    @Test func clampsAtTheRangeEnd() {
+        #expect(BlockDrag.resizedMinutes(start: 1380, minutes: 30, deltaMinutes: 120, bounds: day) == 60)
+        #expect(BlockDrag.resizedMinutes(start: 1380, minutes: 30, deltaMinutes: 120, bounds: -60..<1500) == 60)
+    }
+
+    @Test func theRangeEndWinsOverTheMinimum() {
+        // 23:50 can't be 15 minutes long without crossing midnight.
+        #expect(BlockDrag.resizedMinutes(start: 1430, minutes: 10, deltaMinutes: -30, bounds: day) == 10)
+    }
+}
+
+struct BlockDragStepTests {
+    @Test(arguments: [
+        (540, -1, 525),
+        (540, 1, 555),
+        (550, -1, 540),     // off-grid: the next line, not 15 minutes
+        (550, 1, 555),
+    ])
+    func startStepsToTheNextLine(start: Int, direction: Int, expected: Int) {
+        #expect(BlockDrag.steppedStart(start: start, minutes: 30, by: direction, bounds: day) == expected)
+    }
+
+    @Test func startStepIsANoOpAtTheBounds() {
+        #expect(BlockDrag.steppedStart(start: 360, minutes: 30, by: -1, bounds: day) == 360)
+        #expect(BlockDrag.steppedStart(start: 1410, minutes: 30, by: 1, bounds: day) == 1410)
+    }
+
+    @Test func startStepStopsFlushWithTheRangeEnd() {
+        #expect(BlockDrag.steppedStart(start: 1380, minutes: 50, by: 1, bounds: day) == 1390)
+        #expect(BlockDrag.steppedStart(start: 1390, minutes: 50, by: 1, bounds: day) == 1390)
+    }
+
+    @Test func startStepNeverGoesAgainstItsDirection() {
+        // Clipped at midnight: "later" would clamp to 23:00.
+        #expect(BlockDrag.steppedStart(start: 1410, minutes: 60, by: 1, bounds: day) == 1410)
+        #expect(BlockDrag.steppedStart(start: 1410, minutes: 60, by: -1, bounds: day) == 1380)
+    }
+
+    @Test(arguments: [
+        (540, 60, 1, 75),
+        (540, 60, -1, 45),
+        (550, 50, 1, 65),   // 9:10–10:00 → 10:15
+        (550, 20, -1, 15),  // 9:10–9:30 → 9:25, the minimum
+    ])
+    func lengthStepsToTheNextLine(start: Int, minutes: Int, direction: Int, expected: Int) {
+        #expect(BlockDrag.steppedMinutes(start: start, minutes: minutes, by: direction, bounds: day) == expected)
+    }
+
+    @Test func lengthStepIsANoOpAtTheBounds() {
+        #expect(BlockDrag.steppedMinutes(start: 540, minutes: 15, by: -1, bounds: day) == 15)
+        #expect(BlockDrag.steppedMinutes(start: 1380, minutes: 60, by: 1, bounds: day) == 60)
+    }
+
+    @Test func lengthStepNeverGoesAgainstItsDirection() {
+        // Ends past midnight: "longer" would clamp to 24:00.
+        #expect(BlockDrag.steppedMinutes(start: 1410, minutes: 60, by: 1, bounds: day) == 60)
+        // Below the minimum: "shorter" would grow it to 15.
+        #expect(BlockDrag.steppedMinutes(start: 540, minutes: 5, by: -1, bounds: day) == 5)
+    }
+}

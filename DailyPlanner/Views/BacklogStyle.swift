@@ -27,6 +27,8 @@ enum BacklogStyle {
     /// Fits "10h 45m" at the default text size, so the Stepper's buttons don't
     /// move as the value grows; `EstimatePicker` scales it with Dynamic Type.
     static let stepperValueWidth: CGFloat = 64
+    /// The save-failure message under the field.
+    static let saveErrorFont = Font.footnote
 
     // MARK: Motion
 

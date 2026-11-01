@@ -17,9 +17,16 @@ struct DayTimeline: View {
     /// Wall-clock minute of now when showing today, else nil.
     var nowMinute: Int?
     var onToggle: (Block) -> Void = { _ in }
+    /// A drop's new start; returns whether it saved a change.
+    var onMove: (Block, Int) -> Bool = { _, _ in false }
+    /// A drop's new length; returns whether it saved a change.
+    var onResize: (Block, Int) -> Bool = { _, _ in false }
 
     var body: some View {
-        TimelineScroller(day: day, hours: hours, blocks: blocks, nowMinute: nowMinute, onToggle: onToggle)
+        TimelineScroller(
+            day: day, hours: hours, blocks: blocks, nowMinute: nowMinute,
+            onToggle: onToggle, onMove: onMove, onResize: onResize
+        )
             // Everything inside scales with the labels, so it shares their cap;
             // otherwise the gutter would outgrow the capped labels.
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
@@ -35,6 +42,8 @@ private struct TimelineScroller: View {
     let blocks: [Block]
     let nowMinute: Int?
     let onToggle: (Block) -> Void
+    let onMove: (Block, Int) -> Bool
+    let onResize: (Block, Int) -> Bool
 
     /// Fits the widest en_US label ("10:00 AM") at the default text size.
     @ScaledMetric(relativeTo: .caption) private var gutterWidth = 58
@@ -88,9 +97,14 @@ private struct TimelineScroller: View {
         ScrollView(.vertical) {
             TimelineContent(
                 geometry: geometry, gutterWidth: gutterWidth, verticalInset: verticalInset,
-                blocks: blocks, nowMinute: visibleNowMinute, onToggle: onToggle, isDragging: $isDragging
+                blocks: blocks, nowMinute: visibleNowMinute,
+                onToggle: onToggle, onMove: onMove, onResize: onResize, isDragging: $isDragging
             )
         }
+        // A drop can shrink the hours widened around the blocks (the only
+        // block before the Settings start moved later), and then the grid
+        // jumps under the finger. Accepted for now (R9): no UI creates such
+        // a block yet. Revisit with the Settings screen.
         .scrollDisabled(isDragging)
         .scrollPosition($position)
         .onScrollGeometryChange(for: Viewport.self) { scroll in
@@ -156,27 +170,31 @@ private struct TimelineContent: View {
     /// Only set when inside the hour range.
     let nowMinute: Int?
     let onToggle: (Block) -> Void
+    let onMove: (Block, Int) -> Bool
+    let onResize: (Block, Int) -> Bool
     @Binding var isDragging: Bool
 
-    #if os(iOS)
-    /// The lifted block and how far it has moved, from the touch recognizer
-    /// (`BlockHoldDrag`), which resets it on end and cancel. Also reset when
-    /// its block leaves `blocks`.
-    @State private var recognizerPreview: DragPreview?
-    private var preview: DragPreview? { recognizerPreview }
-    #else
-    /// The lifted block and how far it has moved, from the Mac's drag. A
-    /// `@GestureState`, so it resets on its own when the gesture ends or is
-    /// cancelled.
-    @GestureState private var gesturePreview: DragPreview?
-    private var preview: DragPreview? { gesturePreview }
-    #endif
+    typealias Lift = BlockLift<ObjectIdentifier>
 
-    struct DragPreview: Equatable {
-        let blockID: ObjectIdentifier
-        /// The drag's translation in minutes, rounded to `snapMinutes`.
-        let deltaMinutes: Int
-    }
+    /// The lifted block and where it would land, fed by both platforms'
+    /// gestures. Cleared on drop and cancel, and when its block leaves the
+    /// placed, movable blocks mid-drag (midnight, sync), since its gesture
+    /// may go with it without reporting the end.
+    @State private var lift = Lift()
+    private var preview: Lift.Preview? { lift.preview }
+
+    #if os(macOS)
+    /// True while the Mac's drag runs. A `@GestureState`, so it also resets
+    /// when the drag is cancelled, which `onEnded` doesn't report.
+    @GestureState private var isMacDragging = false
+    #endif
+    /// The block just dropped: it lands at its new frame without animating,
+    /// while the other blocks' columns settle around it.
+    @State private var droppedID: ObjectIdentifier?
+    /// Counts saved drops, for the drop haptic.
+    @State private var drops = 0
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// A block with its frame in the "timeline" space.
     struct Placement: Identifiable {
@@ -189,7 +207,7 @@ private struct TimelineContent: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            HourGrid(geometry: geometry, gutterWidth: gutterWidth, nowMinute: nowMinute)
+            HourGrid(geometry: geometry, gutterWidth: gutterWidth, nowMinute: nowMinute, dragMinute: preview?.movingEdge)
             // The content height is fixed, so reading the width here has no
             // layout feedback.
             GeometryReader { proxy in
@@ -198,45 +216,62 @@ private struct TimelineContent: View {
                     ForEach(placements) { placement in
                         BlockFill(state: placement.state)
                             .frame(width: placement.frame.width, height: placement.frame.height)
-                            .offset(x: placement.frame.minX, y: placement.frame.minY + dragOffset(placement.block))
-                            .zIndex(isDragged(placement.block) ? 1 : 0)
+                            .opacity(fillOpacity(placement.block))
+                            .offset(x: placement.frame.minX, y: placement.frame.minY)
+                            .transaction { if isDropped(placement.block) { $0.animation = nil } }
                     }
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
 
                     if let nowMinute {
-                        NowLine(minute: nowMinute, gutterWidth: gutterWidth)
+                        NowLine(minute: nowMinute, gutterWidth: gutterWidth, hidesLabel: isDragPillNear(nowMinute))
                             .offset(y: geometry.y(forMinute: nowMinute))
                     }
 
                     ForEach(placements) { placement in
-                        BlockContent(
-                            block: placement.block, state: placement.state, size: placement.frame.size,
-                            minutes: placement.minutes, onToggle: { onToggle(placement.block) }
+                        content(for: placement)
+                            // Hidden but kept while lifted, so its gesture keeps running.
+                            .opacity(isDragged(placement.block) ? 0 : 1)
+                            .offset(x: placement.frame.minX, y: placement.frame.minY)
+                            .transaction { if isDropped(placement.block) { $0.animation = nil } }
+                    }
+
+                    if let preview, let ghost = ghost(for: preview, in: placements) {
+                        BlockGhost(
+                            block: ghost.block, kind: preview.kind, state: ghost.state,
+                            size: ghost.frame.size, minutes: ghost.minutes,
+                            span: preview.startMinute..<preview.endMinute
                         )
-                        // Done blocks keep their slot, and their checkbox keeps working.
-                        #if os(iOS)
-                        .gesture(BlockHoldDrag(isEnabled: isMovable(placement.block)) { translation in
-                            updateRecognizerPreview(for: placement.block, translation: translation)
-                        })
-                        #else
-                        .gesture(moveGesture(for: placement.block), including: isMovable(placement.block) ? .all : .subviews)
-                        #endif
-                        .offset(x: placement.frame.minX, y: placement.frame.minY + dragOffset(placement.block))
-                        .zIndex(isDragged(placement.block) ? 1 : 0)
+                        .offset(x: ghost.frame.minX, y: ghost.frame.minY)
+                        .animation(reduceMotion ? nil : TimelineStyle.stepAnimation, value: ghost.frame)
+                        .transition(.opacity)
+                        .id(preview.id)
+                    }
+
+                    if let preview {
+                        DragPill(minute: preview.movingEdge, gutterWidth: gutterWidth)
+                            .offset(y: geometry.y(forMinute: preview.movingEdge))
+                            .animation(reduceMotion ? nil : TimelineStyle.stepAnimation, value: preview.movingEdge)
+                            .transition(.opacity)
                     }
                 }
             }
         }
         .onChange(of: preview != nil) { _, dragging in isDragging = dragging }
-        #if os(iOS)
-        // A block that leaves mid-drag (midnight, sync) takes its recognizer
-        // with it, which may never report the cancel; without this the
-        // timeline would stay unscrollable.
-        .onChange(of: blocks.map(ObjectIdentifier.init)) { _, ids in
-            if let id = recognizerPreview?.blockID, !ids.contains(id) { recognizerPreview = nil }
+        // Without this, a lift whose gesture vanished would keep the timeline
+        // unscrollable and turn every other hold down.
+        .onChange(of: movableIDs) { _, ids in
+            changeLift(animation: TimelineStyle.cancelAnimation) { $0.release(unlessAmong: ids) }
         }
+        #if os(macOS)
+        // Only clears: whether a drag drops is `onEnded`'s call, whichever
+        // of the two runs first.
+        .onChange(of: isMacDragging) { _, dragging in
+            if !dragging { changeLift(animation: TimelineStyle.cancelAnimation) { $0.cancel() } }
+        }
+        .pointerStyle(preview.map { $0.kind == .move ? .grabActive : .frameResize(position: .bottom) })
         #endif
+        .dragFeedback(preview: preview, drops: drops)
         .frame(
             maxWidth: .infinity,
             minHeight: geometry.contentHeight, maxHeight: geometry.contentHeight,
@@ -249,50 +284,186 @@ private struct TimelineContent: View {
         .padding(.leading, 8)
     }
 
-    /// Open, timed blocks move; done blocks keep their slot.
-    private func isMovable(_ block: Block) -> Bool {
-        block.isOpen && !block.isAnytime
+    /// A block's content with its drag gesture and, on the Mac, its resize
+    /// pointer zone. Done blocks keep their slot, and their checkbox keeps working.
+    @ViewBuilder
+    private func content(for placement: Placement) -> some View {
+        let block = placement.block
+        let bounds = geometry.hours.startMinute..<geometry.hours.endMinute
+        // Every other write first ends the dropped block's no-animation
+        // override, in the same event as its change, so ticks and VoiceOver
+        // steps on it animate again.
+        let reschedule = block.isReschedulable
+            ? BlockContent.Reschedule(
+                bounds: bounds,
+                onMove: { droppedID = nil; return onMove(block, $0) },
+                onResize: { droppedID = nil; return onResize(block, $0) }
+            )
+            : nil
+        let content = BlockContent(
+            block: block, state: placement.state, size: placement.frame.size, minutes: placement.minutes,
+            span: block.minuteSpan ?? 0..<0, onToggle: { droppedID = nil; onToggle(block) }, reschedule: reschedule
+        )
+        #if os(iOS)
+        content
+            .gesture(BlockHoldDrag(isEnabled: block.isReschedulable) { phase in
+                handle(phase, for: placement)
+            })
+        #else
+        content
+            .overlay(alignment: .bottomTrailing) {
+                // A child of the dragged view, so a drag starting here still
+                // reaches the gesture. Hidden while dragging, so the moving
+                // pointer doesn't switch to resize over other blocks.
+                if block.isReschedulable, preview == nil {
+                    Color.clear
+                        .frame(
+                            width: max(0, placement.frame.width - TimelineStyle.checkboxHitWidth),
+                            height: TimelineStyle.resizeZoneHeight(blockHeight: placement.frame.height)
+                        )
+                        .contentShape(Rectangle())
+                        .pointerStyle(.frameResize(position: .bottom))
+                }
+            }
+            .gesture(macDrag(for: placement), including: block.isReschedulable ? .all : .subviews)
+        #endif
+    }
+
+    /// The lifted block's ghost frame: its stored column's x and width, at
+    /// the preview's times, and its state at those times.
+    private func ghost(for preview: Lift.Preview, in placements: [Placement]) -> Placement? {
+        guard let placement = placements.first(where: { ObjectIdentifier($0.block) == preview.id }),
+              let span = geometry.visibleSpan(start: preview.startMinute, minutes: preview.minutes)
+        else { return nil }
+        let frame = CGRect(
+            x: placement.frame.minX, y: geometry.y(forMinute: span.lowerBound),
+            width: placement.frame.width, height: geometry.height(forMinutes: span.count)
+        )
+        let state = BlockState(openAt: preview.startMinute..<preview.endMinute, nowMinute: nowMinute)
+        return Placement(block: placement.block, frame: frame, minutes: span.count, state: state)
+    }
+
+    /// A move leaves the faded block behind; a resize grows the ghost in
+    /// place, so there's nothing behind it.
+    private func fillOpacity(_ block: Block) -> Double {
+        guard let preview, preview.id == ObjectIdentifier(block) else { return 1 }
+        return preview.kind == .move ? TimelineStyle.originOpacity : 0
+    }
+
+    private func isDropped(_ block: Block) -> Bool {
+        droppedID == ObjectIdentifier(block)
+    }
+
+    /// The now pill fades when the drag pill would sit on it.
+    private func isDragPillNear(_ minute: Int) -> Bool {
+        guard let edge = preview?.movingEdge else { return false }
+        return abs(edge - minute) <= TimelineStyle.nowLabelClearance
+    }
+
+    /// Blocks a drag may be lifting: drawn and reschedulable.
+    private var movableIDs: [ObjectIdentifier] {
+        blocks.compactMap { block in
+            guard block.isReschedulable, let start = block.startMinute,
+                  geometry.visibleSpan(start: start, minutes: block.plannedMinutes) != nil
+            else { return nil }
+            return ObjectIdentifier(block)
+        }
+    }
+
+    /// One drag event on a placed block. At `.began`, returns whether the
+    /// block lifts: one lifts at a time, so a hold that begins while another
+    /// is lifted is turned down.
+    @discardableResult
+    private func handle(_ phase: DragPhase, for placement: Placement) -> Bool {
+        let block = placement.block
+        let id = ObjectIdentifier(block)
+        switch phase {
+        case .began(let location):
+            guard let start = block.startMinute else { return false }
+            var new = lift
+            guard new.begin(id: id, kind: kind(at: location, in: placement), start: start, minutes: block.plannedMinutes)
+            else { return false }
+            droppedID = nil
+            withAnimation(reduceMotion ? nil : TimelineStyle.liftAnimation) { lift = new }
+        case .changed(let translation):
+            changeLift { $0.update(id: id, translation: translation, geometry: geometry) }
+        case .ended(let translation):
+            var new = lift
+            let drop = new.end(id: id, translation: translation, geometry: geometry)
+            // A drop lands in place under the ghost, whose shadow fades out;
+            // a cancel or in-place drop fades the ghost and brings the origin back.
+            withAnimation(drop == nil ? TimelineStyle.cancelAnimation : TimelineStyle.ghostFadeAnimation) { lift = new }
+            if let drop { commit(drop) }
+        case .cancelled:
+            changeLift(animation: TimelineStyle.cancelAnimation) { $0.cancel(id: id) }
+        }
+        return true
+    }
+
+    /// Which drag a press at `location` (in the "timeline" space) starts.
+    private func kind(at location: CGPoint, in placement: Placement) -> Lift.Kind {
+        let frame = placement.frame
+        return .at(
+            CGPoint(x: location.x - frame.minX, y: location.y - frame.minY), in: frame.size,
+            zoneHeight: TimelineStyle.resizeZoneHeight(blockHeight: frame.height),
+            checkboxWidth: TimelineStyle.checkboxHitWidth
+        )
+    }
+
+    /// Applies `change`, skipping the write when nothing changed: every touch
+    /// sample lands here, but the preview only moves at a grid step.
+    private func changeLift(animation: Animation? = nil, _ change: (inout Lift) -> Void) {
+        var new = lift
+        change(&new)
+        guard new != lift else { return }
+        withAnimation(animation) { lift = new }
+    }
+
+    /// Writes a drop, provided its block is still on the timeline (by
+    /// identity) and still reschedulable. Returns whether it saved a change.
+    @discardableResult
+    private func commit(_ drop: Lift.Drop) -> Bool {
+        guard let block = blocks.first(where: { ObjectIdentifier($0) == drop.id }), block.isReschedulable
+        else { return false }
+        droppedID = drop.id
+        let saved = switch drop.kind {
+        case .move: onMove(block, drop.value)
+        case .resize: onResize(block, drop.value)
+        }
+        if saved { drops += 1 }
+        return saved
     }
 
     #if os(macOS)
     /// A plain drag: a wheel or trackpad scroll doesn't compete with it. The
     /// translation is in the "timeline" space, so the block moving under the
     /// pointer doesn't feed back into it.
-    private func moveGesture(for block: Block) -> some Gesture {
-        let blockID = ObjectIdentifier(block)
-        let pointsPerHour = geometry.pointsPerHour
-        return DragGesture(minimumDistance: 3, coordinateSpace: .named("timeline"))
-            .updating($gesturePreview) { value, preview, _ in
-                let delta = Self.snappedMinutes(forHeight: value.translation.height, pointsPerHour: pointsPerHour)
-                preview = DragPreview(blockID: blockID, deltaMinutes: delta)
+    private func macDrag(for placement: Placement) -> some Gesture {
+        DragGesture(minimumDistance: TimelineStyle.macDragThreshold, coordinateSpace: .named("timeline"))
+            .updating($isMacDragging) { _, dragging, _ in dragging = true }
+            .onChanged { value in
+                if lift.liftedID == nil { handle(.began(value.startLocation), for: placement) }
+                handle(.changed(value.translation.height), for: placement)
             }
-    }
-    #else
-    /// One block lifts at a time: a hold that begins while another block is
-    /// lifted is turned down, and its recognizer then stays silent until it
-    /// ends, so it can neither take over the lift nor clear it.
-    private func updateRecognizerPreview(for block: Block, translation: CGFloat?) -> Bool {
-        let blockID = ObjectIdentifier(block)
-        if let current = recognizerPreview, current.blockID != blockID { return false }
-        recognizerPreview = translation.map {
-            DragPreview(blockID: blockID, deltaMinutes: Self.snappedMinutes(forHeight: $0, pointsPerHour: geometry.pointsPerHour))
-        }
-        return true
+            .onEnded { value in
+                let block = placement.block
+                if lift.liftedID == ObjectIdentifier(block) {
+                    handle(.ended(value.translation.height), for: placement)
+                } else if let start = block.startMinute,
+                          let drop = Lift.drop(
+                              id: ObjectIdentifier(block), kind: kind(at: value.startLocation, in: placement),
+                              start: start, minutes: block.plannedMinutes,
+                              translation: value.translation.height, geometry: geometry
+                          ) {
+                    // The cancel path cleared the lift first: rebuild the drop.
+                    commit(drop)
+                }
+            }
     }
     #endif
 
-    /// Drags move in steps of the time grid.
-    nonisolated private static func snappedMinutes(forHeight height: CGFloat, pointsPerHour: CGFloat) -> Int {
-        TimeGrid.snapped(height * 60 / pointsPerHour)
-    }
-
     private func isDragged(_ block: Block) -> Bool {
-        preview?.blockID == ObjectIdentifier(block)
-    }
-
-    private func dragOffset(_ block: Block) -> CGFloat {
-        guard let preview, preview.blockID == ObjectIdentifier(block) else { return 0 }
-        return geometry.height(forMinutes: preview.deltaMinutes)
+        preview?.id == ObjectIdentifier(block)
     }
 
     /// Frames from the visible part of each block and its column. Columns
@@ -329,25 +500,33 @@ private struct TimelineContent: View {
     }
 }
 
+/// A block drag's events. Locations and translations are in the "timeline"
+/// space; translations are vertical, measured from where the drag began.
+private enum DragPhase {
+    case began(CGPoint)
+    case changed(CGFloat)
+    case ended(CGFloat)
+    case cancelled
+}
+
 #if os(iOS)
-/// The touch move gesture: hold for 0.3 s, then drag, like Calendar. A UIKit
-/// long press rather than SwiftUI's `LongPressGesture.sequenced(before:
+/// The touch drag: hold for 0.3 s, then drag, like Calendar. A UIKit long
+/// press rather than SwiftUI's `LongPressGesture.sequenced(before:
 /// DragGesture)`, which on iOS 26 keeps a swipe that starts on a block from
 /// scrolling the timeline. Until the hold is recognised, moving the finger
 /// fails the long press and the scroll view takes the swipe.
 ///
-/// Reports the vertical translation since recognition, in the "timeline"
-/// space, then nil when the gesture ends or is cancelled.
+/// Reports the drop (`.ended`) apart from a cancel or failure (`.cancelled`).
 private struct BlockHoldDrag: UIGestureRecognizerRepresentable {
     var isEnabled: Bool
-    /// Returns whether this hold may lift its block; one turned down at
-    /// recognition gets no further calls.
-    let onChange: (CGFloat?) -> Bool
+    /// At `.began`, returns whether this hold may lift its block; one turned
+    /// down gets no further calls until it ends.
+    let onPhase: (DragPhase) -> Bool
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         /// Where the hold was recognised; translations are measured from it.
         var startY: CGFloat = 0
-        /// Whether `onChange` accepted the hold at recognition.
+        /// Whether `onPhase` accepted the hold at recognition.
         var isLifting = false
 
         /// SwiftUI's own recognizers on the block, the checkbox `Button`
@@ -370,7 +549,7 @@ private struct BlockHoldDrag: UIGestureRecognizerRepresentable {
 
     func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
         let recognizer = UILongPressGestureRecognizer()
-        recognizer.minimumPressDuration = 0.3
+        recognizer.minimumPressDuration = TimelineStyle.holdDuration
         recognizer.delegate = context.coordinator
         return recognizer
     }
@@ -380,37 +559,145 @@ private struct BlockHoldDrag: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
-        let y = context.converter.location(in: .named("timeline")).y
+        let location = context.converter.location(in: .named("timeline"))
+        let coordinator = context.coordinator
         switch recognizer.state {
         case .began:
-            context.coordinator.startY = y
-            context.coordinator.isLifting = onChange(0)
+            coordinator.startY = location.y
+            coordinator.isLifting = onPhase(.began(location))
         case .changed:
-            if context.coordinator.isLifting { _ = onChange(y - context.coordinator.startY) }
+            if coordinator.isLifting { _ = onPhase(.changed(location.y - coordinator.startY)) }
+        case .ended:
+            if coordinator.isLifting { _ = onPhase(.ended(location.y - coordinator.startY)) }
+            coordinator.isLifting = false
         default:
-            if context.coordinator.isLifting { _ = onChange(nil) }
-            context.coordinator.isLifting = false
+            if coordinator.isLifting { _ = onPhase(.cancelled) }
+            coordinator.isLifting = false
         }
     }
 }
 #endif
+
+/// The lifted block at its preview frame: fill and content in one piece,
+/// drawn above everything else with a shadow, in the state its preview
+/// times would give it. Resizing adds a grabber at the bottom edge.
+private struct BlockGhost: View {
+    let block: Block
+    let kind: BlockLift<ObjectIdentifier>.Kind
+    let state: BlockState
+    let size: CGSize
+    /// Drawn duration in minutes.
+    let minutes: Int
+    /// The preview's times.
+    let span: Range<Int>
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The shadow fades in once the ghost appears.
+    @State private var isRaised = false
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            BlockFill(state: state, isLifted: true)
+            BlockContent(block: block, state: state, size: size, minutes: minutes, span: span, onToggle: {})
+        }
+        .frame(width: size.width, height: size.height)
+        .overlay(alignment: .bottom) {
+            if kind == .resize {
+                Capsule()
+                    .fill(.secondary)
+                    .frame(width: TimelineStyle.grabberSize.width, height: TimelineStyle.grabberSize.height)
+                    .padding(.bottom, TimelineStyle.grabberInset)
+            }
+        }
+        .overlay {
+            if colorScheme == .dark {
+                TimelineStyle.shape.strokeBorder(TimelineStyle.liftStroke, lineWidth: TimelineStyle.liftStrokeWidth)
+            }
+        }
+        .shadow(
+            color: TimelineStyle.liftShadow(in: colorScheme).opacity(isRaised ? 1 : 0),
+            radius: TimelineStyle.liftShadowRadius, y: TimelineStyle.liftShadowY
+        )
+        .onAppear {
+            withAnimation(reduceMotion ? nil : TimelineStyle.liftAnimation) { isRaised = true }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The edge a drag moves (start for a move, end for a resize) in an accent
+/// pill in the gutter, like the now pill.
+private struct DragPill: View {
+    let minute: Int
+    let gutterWidth: CGFloat
+
+    var body: some View {
+        TimePill(minute: minute, color: .accentColor)
+            .frame(width: gutterWidth, alignment: .trailing)
+            .alignmentGuide(VerticalAlignment.top) { $0[VerticalAlignment.center] }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A wall-clock time in white on a coloured capsule.
+private struct TimePill: View {
+    let minute: Int
+    let color: Color
+
+    var body: some View {
+        Text(TimelineHours.label(forMinute: minute))
+            .font(TimelineStyle.nowLabelFont)
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 4)
+            .padding(.vertical, 1)
+            .background(color, in: Capsule())
+    }
+}
+
+private extension View {
+    /// iOS haptics for a drag: a firm tap on lift, a tick per 15-minute step,
+    /// a rigid tap on reaching a bound, and a light tap when a drop saves.
+    /// Nothing on a cancel or an in-place drop.
+    @ViewBuilder
+    func dragFeedback(preview: BlockLift<ObjectIdentifier>.Preview?, drops: Int) -> some View {
+        #if os(iOS)
+        let liftedID: ObjectIdentifier? = preview?.id
+        let step: [Int]? = preview.map { [$0.startMinute, $0.minutes] }
+        let isAtLimit: Bool = preview?.isAtLimit ?? false
+        self
+            .sensoryFeedback(.impact(weight: .medium), trigger: liftedID) { (old: ObjectIdentifier?, new: ObjectIdentifier?) in
+                old == nil && new != nil
+            }
+            .sensoryFeedback(.selection, trigger: step) { (old: [Int]?, new: [Int]?) in
+                old != nil && new != nil && old != new
+            }
+            .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.5), trigger: isAtLimit) { (old: Bool, new: Bool) in
+                !old && new
+            }
+            .sensoryFeedback(.impact(weight: .light), trigger: drops)
+        #else
+        self
+        #endif
+    }
+}
 
 /// The red now-line from the gutter edge to the trailing edge, with the time
 /// in a pill in the gutter. Decorative: the grid summary carries the time.
 private struct NowLine: View {
     let minute: Int
     let gutterWidth: CGFloat
+    /// The drag pill sits on the now pill, so the now pill makes way.
+    var hidesLabel = false
 
     var body: some View {
         HStack(spacing: 0) {
-            Text(TimelineHours.label(forMinute: minute))
-                .font(TimelineStyle.nowLabelFont)
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.horizontal, 4)
-                .padding(.vertical, 1)
-                .background(TimelineStyle.nowColor, in: Capsule())
+            TimePill(minute: minute, color: TimelineStyle.nowColor)
+                .opacity(hidesLabel ? 0 : 1)
                 .frame(width: gutterWidth, alignment: .trailing)
             Rectangle()
                 .fill(TimelineStyle.nowColor)
@@ -429,6 +716,8 @@ private struct HourGrid: View {
     let geometry: TimelineGeometry
     let gutterWidth: CGFloat
     let nowMinute: Int?
+    /// The edge a drag moves, whose pill also needs the gutter.
+    var dragMinute: Int?
 
     @Environment(\.displayScale) private var displayScale
 
@@ -443,8 +732,8 @@ private struct HourGrid: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .frame(width: gutterWidth, alignment: .trailing)
-                        // Make room for the now pill.
-                        .opacity(isNearNow(hour) ? 0 : 1)
+                        // Make room for the now and drag pills.
+                        .opacity(isNear(hour, nowMinute) || isNear(hour, dragMinute) ? 0 : 1)
                     Rectangle()
                         .fill(.separator)
                         .frame(height: 1 / displayScale)
@@ -460,9 +749,9 @@ private struct HourGrid: View {
         .accessibilitySortPriority(Double(24 * 60 + 1))
     }
 
-    private func isNearNow(_ hour: Int) -> Bool {
-        guard let nowMinute else { return false }
-        return abs(hour * 60 - nowMinute) <= TimelineStyle.nowLabelClearance
+    private func isNear(_ hour: Int, _ minute: Int?) -> Bool {
+        guard let minute else { return false }
+        return abs(hour * 60 - minute) <= TimelineStyle.nowLabelClearance
     }
 
     private var summary: String {

@@ -51,6 +51,48 @@ struct Store {
     }
 }
 
+/// A file-backed store that opens read-only, so every save really throws
+/// (Cocoa error 513) with no seam in production code. In-memory plus
+/// `allowsSave: false` fails at container load, hence the file. Call `remove()`
+/// at the end of each test.
+struct ReadOnlyStore {
+    let container: ModelContainer
+    let context: ModelContext
+    private let directory: URL
+
+    /// `seed` runs on a writable container at the same URL, which is saved and
+    /// released before the store reopens read-only.
+    init(seed: (ModelContext) throws -> Void = { _ in }) throws {
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ReadOnlyStore-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("test.store")
+        try Self.seedStore(at: url, seed)
+        container = try ModelContainer(
+            for: Todo.self, ChecklistItem.self, Block.self, DayReview.self,
+            configurations: ModelConfiguration(url: url, allowsSave: false)
+        )
+        context = container.mainContext
+    }
+
+    private static func seedStore(at url: URL, _ seed: (ModelContext) throws -> Void) throws {
+        let writable = try ModelContainer(
+            for: Todo.self, ChecklistItem.self, Block.self, DayReview.self,
+            configurations: ModelConfiguration(url: url)
+        )
+        try seed(writable.mainContext)
+        try writable.mainContext.save()
+    }
+
+    func remove() {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    func fetch<T: PersistentModel>(_ descriptor: FetchDescriptor<T> = FetchDescriptor<T>()) throws -> [T] {
+        try context.fetch(descriptor)
+    }
+}
+
 @Suite("Backlog")
 struct BacklogTests {
     let store: Store

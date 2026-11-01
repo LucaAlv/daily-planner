@@ -1,8 +1,10 @@
 import Foundation
 import SwiftData
 
-/// One placement of a todo on a specific day. Rescheduling creates a new block
-/// instead of editing the old one, so past days stay intact for review stats.
+/// One placement of a todo on a specific day. Rescheduling to another day
+/// creates a new block instead of editing the old one, so past days stay
+/// intact for review stats. Within its day, an open block is moved and
+/// resized in place.
 @Model
 final class Block {
     enum Outcome: String {
@@ -93,6 +95,33 @@ extension Block {
         if !(todo.blocks ?? []).contains(where: { $0 !== self && $0.outcome == .done }) {
             todo.completedAt = nil
         }
+    }
+
+    /// Open, timed blocks can be moved and resized; done blocks keep their
+    /// slot, since they record what happened.
+    var isReschedulable: Bool { isOpen && !isAnytime }
+
+    /// Sets the start within the day. Returns false and changes nothing when
+    /// the start is unchanged, the block isn't reschedulable, or the block
+    /// would start before midnight or end after the next one.
+    @discardableResult func move(toStartMinute start: Int) -> Bool {
+        guard isReschedulable, start != startMinute,
+              start >= 0, start + max(plannedMinutes, 1) <= 24 * 60
+        else { return false }
+        startMinute = start
+        return true
+    }
+
+    /// Sets the planned length; the todo's estimate is never touched, so
+    /// Review can still compare against the original guess. Returns false and
+    /// changes nothing when the length is unchanged, the block isn't
+    /// reschedulable, or the length is below one minute or ends past midnight.
+    @discardableResult func resize(toMinutes minutes: Int) -> Bool {
+        guard isReschedulable, let startMinute, minutes != plannedMinutes,
+              minutes >= 1, startMinute + minutes <= 24 * 60
+        else { return false }
+        plannedMinutes = minutes
+        return true
     }
 
     /// The blocks the Today timeline draws, by start time: timed blocks on

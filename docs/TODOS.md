@@ -22,7 +22,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Checklist in task detail: add, check off and reorder items
 - [x] Manual drag-to-reorder of backlog tasks (`backlogSortIndex`)
 - [x] Subtle marker on tasks without an estimate
-- [ ] Show an inline message when saving a captured task fails (currently silent, logged only)
+- [x] Show an inline message when saving a captured task fails (currently silent, logged only)
 
 ## 2. Today (timeline)
 
@@ -32,8 +32,11 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Block height matches planned duration
 - [x] Overlapping blocks laid out side by side in columns
 - [x] Tick a block's checkbox to mark it done
-- [ ] Drag a block to move it (snaps to 15 minutes)
-- [ ] Drag a block's bottom edge to change its length
+- [x] Drag a block to move it (snaps to 15 minutes)
+- [x] Drag a block's bottom edge to change its length
+- [ ] Auto-scroll the timeline while dragging a block near the top or bottom edge
+- [ ] One-time TipKit hint: "Hold a block to move it. Drag its bottom edge to change its length." anchored to the first missed block
+- [ ] Calendar-style selection handles (44 pt grabber that can extend past the edge) for resizing short blocks on touch
 - [ ] Tap a block to open the task and its checklist
 - [x] Muted, highlighted style for past blocks that aren't done
 - [ ] Apple Calendar events as read-only, greyed blocks (EventKit)
@@ -49,6 +52,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] Day summary: planned vs. actual time
 - [ ] Day summary: blocks done vs. planned
 - [ ] Day summary: estimate accuracy for the day ("tasks took 1.3× your estimates")
+- [ ] Decide whether estimate accuracy compares actual time with `Todo.estimateMinutes` or `Block.plannedMinutes` (Today resizes change the latter)
 - [ ] Day summary: running 14-day average of estimate accuracy
 - [x] Save a `DayReview` when a day's review is finished
 - [x] Decide how blocks added to a day after its review get reviewed
@@ -70,6 +74,9 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 ## Device & input
 
 - [ ] Keyboard shortcuts on Mac/iPad: ⌘N new task, return to save
+- [ ] App-wide undo (⌘Z, shake) through `ModelContext.undoManager` for ticks, moves and resizes
+- [ ] Re-check block drag versus scrolling on a physical iPhone
+- [ ] ⌥↑/⌥↓ move and ⌥⇧↑/⌥⇧↓ resize the focused block via `.onKeyPress`, using `BlockDrag.stepped*`
 
 ## Sync
 

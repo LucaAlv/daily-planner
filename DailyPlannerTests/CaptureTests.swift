@@ -80,3 +80,58 @@ struct CaptureTests {
         #expect(backlog.map(\.title) == ["A", "B", "New"])
     }
 }
+
+/// A capture whose save throws, on a real read-only store.
+@Suite("Capture, save fails")
+struct FailedCaptureTests {
+    func seeded() throws -> ReadOnlyStore {
+        try ReadOnlyStore { $0.insert(Todo(title: "Seed", backlogSortIndex: 0)) }
+    }
+
+    func captureFails(in store: ReadOnlyStore) {
+        #expect(throws: (any Error).self) {
+            try Todo.capture(title: "New", estimateMinutes: 30, in: store.context)
+        }
+    }
+
+    /// What `@Query` shows once it has refetched. Probed: the first fetch after
+    /// a failed save still returns the insert, even after `capture` deleted it;
+    /// the delete only shows in a fetch after pending changes are processed. The
+    /// app gets that second fetch from the change notification the delete
+    /// posts, and a hostless test has to ask for it.
+    func openTitles(in store: ReadOnlyStore) throws -> [String] {
+        _ = try store.fetch(Todo.openDescriptor)
+        store.context.processPendingChanges()
+        return try store.fetch(Todo.openDescriptor).map(\.title)
+    }
+
+    @Test func failedSaveThrowsAndLeavesNoTodo() throws {
+        let store = try seeded()
+        defer { store.remove() }
+        captureFails(in: store)
+        // A failed save leaves the insert in the context, so this fails if the
+        // `context.delete(todo)` in `capture` goes.
+        #expect(try openTitles(in: store) == ["Seed"])
+    }
+
+    @Test func laterSaveDoesNotPersistFailedCapture() throws {
+        let store = try seeded()
+        defer { store.remove() }
+        captureFails(in: store)
+        // Any write still pending would throw on this store. Not asserting
+        // `!hasChanges` beforehand: the insert and delete pair stays pending.
+        try store.context.save()
+    }
+
+    @Test func failedCaptureKeepsOtherPendingEdits() throws {
+        let store = try seeded()
+        defer { store.remove() }
+        let seed = try #require(try store.fetch(Todo.openDescriptor).first)
+        seed.title = "Renamed"
+        captureFails(in: store)
+        // Fails if `context.delete(todo)` becomes `rollback()`, which would
+        // discard the rename too.
+        #expect(seed.title == "Renamed")
+        #expect(try openTitles(in: store) == ["Renamed"])
+    }
+}

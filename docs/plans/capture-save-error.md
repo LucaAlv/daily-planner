@@ -649,7 +649,7 @@ Sequential implementation, no parallelization opportunity. One view and its stat
 Synthesized from this review's findings. Each task derives from a specific
 finding above. Run with Claude Code or Codex; checkbox as you ship.
 
-- [ ] **T1 (P2, human: ~20min / CC: ~5min)** — CaptureTests — `failedCaptureKeepsOtherPendingEdits`
+- [x] **T1 (P2, human: ~20min / CC: ~5min)** — CaptureTests — `failedCaptureKeepsOtherPendingEdits`
   - Surfaced by: Outside Voice R4 (D11)
   - Files: DailyPlannerTests/CaptureTests.swift
   - Verify: `xcodebuild test … CODE_SIGNING_ALLOWED=NO`
