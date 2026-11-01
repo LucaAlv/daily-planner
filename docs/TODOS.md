@@ -22,7 +22,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Checklist in task detail: add, check off and reorder items
 - [ ] Manual drag-to-reorder of backlog tasks (`backlogSortIndex`)
 - [x] Subtle marker on tasks without an estimate
-- [ ] Show an inline message when saving a captured task fails (currently silent, logged only)
+- [x] Show an inline message when saving a captured task fails (currently silent, logged only)
 
 ## 2. Today (timeline)
 
@@ -81,4 +81,5 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 ## Sync
 
 - [ ] Store days time-zone independently (before the CloudKit switch): `Block.day`/`DayReview.day` are local-midnight instants that shift a day when the time zone changes. Also: `DayClock` only redraws views when the start of today moves, so switching between zones that agree today but differed in the past can leave past-day grouping stale until the next redraw
+- [ ] Backlog reorder: switch to midpoint insertion (one record write per move, renumber fallback for tied neighbours or exhausted `Double` precision) before CloudKit; the full renumber writes every shifted row (see `docs/plans/backlog-reorder.md`)
 - [ ] Switch to CloudKit (`.automatic`) and add iCloud/CloudKit entitlements once the Apple Developer account exists

@@ -10,9 +10,9 @@ struct BacklogView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(Todo.openDescriptor) private var openTodos: [Todo]
 
-    @State private var draft = ""
-    /// The estimate the next captured todo gets.
-    @State private var choice = EstimateChoice.none
+    /// The draft title, the estimate the next captured todo gets, and whether
+    /// the last save failed.
+    @State private var entry = QuickEntryState()
     /// The todo just captured; scrolled to once `@Query` has rendered its row.
     @State private var scrollTarget: UUID?
 
@@ -36,7 +36,10 @@ struct BacklogView: View {
             // Outside the if/else, so the field keeps focus when the first
             // capture turns the empty state into the list.
             .safeAreaInset(edge: .bottom) {
-                QuickEntryField(text: $draft, choice: $choice, onReturn: submitDraft)
+                QuickEntryField(
+                    text: $entry.title, choice: $entry.choice, saveFailed: entry.saveFailed,
+                    onReturn: submitDraft
+                )
             }
             .onChange(of: backlog.last?.id) { _, id in
                 guard let id, id == scrollTarget else { return }
@@ -51,30 +54,35 @@ struct BacklogView: View {
     /// Captures the draft. Returns true to keep the field focused for the next
     /// task, false to end editing.
     private func submitDraft() -> Bool {
+        let outcome: QuickEntryState.Outcome
         do {
-            guard let todo = try Todo.capture(
-                title: draft, estimateMinutes: choice.minutes, in: modelContext
-            ) else {
-                // Return on a blank field is the way out of brain-dump mode. The
-                // estimate goes too, so it can't land on some later, unrelated task.
-                draft = ""
-                clearChoice()
-                return false
+            if let todo = try Todo.capture(
+                title: entry.title, estimateMinutes: entry.choice.minutes, in: modelContext
+            ) {
+                scrollTarget = todo.id
+                outcome = .captured
+            } else {
+                outcome = .blank
             }
-            draft = ""
-            // Per task: a kept selection would stamp it on every task that follows.
-            clearChoice()
-            scrollTarget = todo.id
         } catch {
-            // Keep the draft and the estimate so nothing typed is lost.
+            // `finish` keeps the draft and the estimate so nothing typed is lost.
             Self.logger.error("Saving captured todo failed: \(error.localizedDescription, privacy: .public)")
+            announceSaveFailure()
+            outcome = .failed
         }
-        return true
+        // Doesn't touch focus: only picker actions do (see `QuickEntryField`).
+        return withAnimation(BacklogStyle.choiceAnimation(reduceMotion: reduceMotion)) {
+            entry.finish(outcome)
+        }
     }
 
-    /// Doesn't touch focus: only picker actions do (see `QuickEntryField`).
-    private func clearChoice() {
-        withAnimation(BacklogStyle.choiceAnimation(reduceMotion: reduceMotion)) { choice = .none }
+    /// Posted here rather than from an `onChange` of `saveFailed`: a second
+    /// failure in a row doesn't change the flag, so nothing would fire. High
+    /// priority, so the focus changes around a return don't cut it off.
+    private func announceSaveFailure() {
+        var message = AttributedString(QuickEntryState.saveFailedMessage)
+        message.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(message).post()
     }
 }
 
@@ -121,6 +129,8 @@ private struct BacklogRow: View {
 private struct QuickEntryField: View {
     @Binding var text: String
     @Binding var choice: EstimateChoice
+    /// Shows the save-failure message below the field.
+    var saveFailed: Bool
     /// Called on return; true keeps the field focused, false ends editing.
     var onReturn: () -> Bool
 
@@ -130,6 +140,13 @@ private struct QuickEntryField: View {
         VStack(alignment: .leading, spacing: BacklogStyle.entrySpacing) {
             EstimatePicker(choice: choice, onChange: handlePicker)
             field
+            if saveFailed {
+                Label(QuickEntryState.saveFailedMessage, systemImage: "exclamationmark.triangle.fill")
+                    .font(BacklogStyle.saveErrorFont)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
+            }
         }
         .padding()
         .background(.bar)
