@@ -99,7 +99,7 @@ struct ReviewView: View {
                 kind = .done(minutes: minutes, isConfirmed: true)
             } else {
                 let minutes = unconfirmedMinutes[block.id] ?? block.actualMinutes ?? block.plannedMinutes
-                kind = .done(minutes: ReviewChoice.adjusted(minutes, by: 0), isConfirmed: false)
+                kind = .done(minutes: ReviewChoice.clamped(minutes), isConfirmed: false)
             }
         } else {
             kind = .notDone(ReviewRow.Outcome(draft.choice(for: block)), isLaterToday: isLaterToday)
@@ -164,6 +164,9 @@ struct ReviewView: View {
     }
 
     private func finish() {
+        // Try Again bypasses the disabled button, and blocks may have changed
+        // since the failed save.
+        guard draft.isComplete(for: blocks) else { return }
         do {
             try DayReview.finish(
                 day: day, blocks: blocks, draft: draft, targetDay: targetDay, now: clock.currentDate, in: modelContext

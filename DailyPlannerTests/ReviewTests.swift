@@ -124,6 +124,18 @@ struct ReviewTests {
         #expect(block.isOpen)
     }
 
+    /// Unticked and ticked again on Today: the old confirmed time is gone, so
+    /// the block needs a review again.
+    @Test func reTickedBlockNeedsItsActualTimeConfirmedAgain() throws {
+        let block = doneBlock(store.todo(), day: -1, actual: 45)
+        store.review(day: -1)
+        block.reopen()
+        block.markDone(at: store.now)
+        #expect(block.actualMinutes == nil)
+        #expect(block.isUndecided)
+        #expect(ReviewDraft(blocks: try blocks(on: -1)).choice(for: block) == nil)
+    }
+
     @Test func choiceMadeWhileOpenExpiresWhenTickedOnToday() throws {
         let block = store.block(store.todo(), day: -1)
         let draft = try draft([(block, .backlog)], day: -1)
@@ -139,6 +151,22 @@ struct ReviewTests {
         #expect(ReviewChoice.adjusted(15, by: -30) == 5)
         #expect(ReviewChoice.adjusted(5, by: -15) == 5)
         #expect(ReviewChoice.adjusted(1430, by: 60) == 1440)
+    }
+
+    // Value: protects=a block with an outcome from a newer build stays locked and decided, so its day can finish; fails_when=isUndecided or isReviewLocked treats an unknown outcome as open or done; why_new=every other test uses known outcomes only; seam=none; no_claim=how such a row is drawn
+    @Test func unknownOutcomeIsLockedNeverUndecidedAndSurvivesFinish() throws {
+        let block = store.block(store.todo(), day: -1)
+        block.outcomeRaw = "snoozed"
+        let draft = ReviewDraft(blocks: try blocks(on: -1))
+        #expect(!block.isOpen && block.isReviewLocked && !block.isUndecided)
+        #expect(draft.choice(for: block) == nil)
+        #expect(draft.isComplete(for: try blocks(on: -1)))
+        try finish(day: -1, draft)
+        #expect(block.outcomeRaw == "snoozed")
+        let unreviewed = DayReview.unreviewedDays(
+            blocks: try store.fetch(), reviews: try store.fetch(), today: store.now, includingToday: true
+        )
+        #expect(unreviewed.isEmpty)
     }
 
     // MARK: Finish
@@ -225,10 +253,33 @@ struct ReviewTests {
         let todo = store.todo()
         let block = store.block(todo, day: -1)
         let later = store.block(todo, day: 1)
+        // A stale time, e.g. synced from a build whose untick kept it.
+        later.actualMinutes = 30
         try finish(day: -1, try draft([(block, .drop)], day: -1))
         #expect(block.outcome == .dropped)
         #expect(todo.cancelledAt == store.now)
         #expect(later.outcome == .dropped)
+        #expect(later.actualMinutes == nil)
+    }
+
+    @Test func tomorrowOnADoneBlockMovesItAndPlansTheTargetDay() throws {
+        let todo = store.todo()
+        let block = doneBlock(todo, day: -1, actual: 30)
+        try finish(day: -1, try draft([(block, .tomorrow)], day: -1))
+        #expect(block.outcome == .moved)
+        #expect(block.actualMinutes == nil)
+        #expect(todo.completedAt == nil)
+        #expect(blocks(of: todo, on: 1).filter(\.isOpen).count == 1)
+    }
+
+    @Test func dropOnADoneBlockCancelsTheTodoAndUndoesItsCompletion() throws {
+        let todo = store.todo()
+        let block = doneBlock(todo, day: -1, actual: 30)
+        try finish(day: -1, try draft([(block, .drop)], day: -1))
+        #expect(block.outcome == .dropped)
+        #expect(block.actualMinutes == nil)
+        #expect(todo.cancelledAt == store.now)
+        #expect(todo.completedAt == nil)
     }
 
     @Test func dropWinsOverTomorrowForTheSameTodo() throws {
@@ -276,5 +327,42 @@ struct ReviewTests {
             blocks: try store.fetch(), reviews: reviews, today: store.now, includingToday: true
         )
         #expect(!unreviewed.contains(startOfDay(-1)))
+    }
+
+    // Value: protects=Tomorrow plans the task again unless an open block already waits on the target day; fails_when=the alreadyPlanned check drops its isOpen test, so a closed block there swallows the move; why_new=existing tests only plant open blocks on the target day; seam=none; no_claim=which closed outcomes occur in practice
+    @Test func tomorrowIgnoresAClosedBlockAlreadyOnTheTargetDay() throws {
+        let todo = store.todo()
+        let block = store.block(todo, day: -1)
+        store.block(todo, day: 1, outcome: .backlog)
+        try finish(day: -1, try draft([(block, .tomorrow)], day: -1))
+        #expect(blocks(of: todo, on: 1).filter(\.isOpen).count == 1)
+    }
+
+    // Value: protects=Drop closes only a task's open blocks, so a block it was done on keeps its outcome and actual time; fails_when=the drop loop closes every block of the todo, wiping an earlier done block; why_new=existing drop tests only plant open blocks; seam=none; no_claim=whether the task still counts as completed
+    @Test func dropLeavesAnEarlierDoneBlockOfTheTaskAlone() throws {
+        let todo = store.todo()
+        let earlier = doneBlock(todo, day: -2, actual: 30)
+        let block = store.block(todo, day: -1)
+        try finish(day: -1, try draft([(block, .drop)], day: -1))
+        #expect(block.outcome == .dropped)
+        #expect(todo.cancelledAt == store.now)
+        #expect(earlier.outcome == .done)
+        #expect(earlier.actualMinutes == 30)
+    }
+
+    // Value: protects=Finish marks reviewed only the finished day, touching every duplicate review of it and none of another day; fails_when=the fetch predicate widens, so another day's review is touched and the finished day gets none; why_new=existing test has no other-day or duplicate reviews; seam=none; no_claim=reviewedAt ordering
+    @Test func finishTouchesEveryDuplicateReviewOfTheDayAndNoOtherDay() throws {
+        let block = store.block(store.todo(), day: -1)
+        store.review(day: -2)
+        store.review(day: -1)
+        store.review(day: -1)
+        let old = Date(timeIntervalSince1970: 0)
+        for review in try store.fetch() as [DayReview] { review.reviewedAt = old }
+        try finish(day: -1, try draft([(block, .backlog)], day: -1))
+        let reviews: [DayReview] = try store.fetch()
+        #expect(reviews.count == 3)
+        let byDay = Dictionary(grouping: reviews, by: \.day)
+        #expect(byDay[startOfDay(-2)]?.map(\.reviewedAt) == [old])
+        #expect(byDay[startOfDay(-1)]?.map(\.reviewedAt) == [store.now, store.now])
     }
 }

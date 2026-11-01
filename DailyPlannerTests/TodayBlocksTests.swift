@@ -97,9 +97,11 @@ struct TodayBlocksTests {
     @Test func reopenClearsTheBlockAndTheTodo() {
         let block = store.block(store.todo(), day: 0)
         block.markDone(at: store.now)
+        block.actualMinutes = 45
         block.reopen()
         #expect(block.outcome == nil)
         #expect(block.completedAt == nil)
+        #expect(block.actualMinutes == nil)
         #expect(block.todo?.completedAt == nil)
     }
 

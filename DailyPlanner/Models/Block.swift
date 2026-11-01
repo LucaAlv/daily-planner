@@ -82,11 +82,13 @@ extension Block {
         if let todo, todo.completedAt == nil { todo.completedAt = date }
     }
 
-    /// Exact undo of `markDone`. The todo stays completed while another of
-    /// its blocks is done.
+    /// Undo of `markDone`, which also drops a confirmed actual time: only done
+    /// blocks carry one, so a block ticked again is reviewed again. The todo
+    /// stays completed while another of its blocks is done.
     func reopen() {
         outcome = nil
         completedAt = nil
+        actualMinutes = nil
         guard let todo else { return }
         if !(todo.blocks ?? []).contains(where: { $0 !== self && $0.outcome == .done }) {
             todo.completedAt = nil

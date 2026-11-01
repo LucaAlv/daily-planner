@@ -45,11 +45,16 @@ nonisolated enum ReviewChoice: Equatable, Sendable {
     case drop
 
     /// Wider than an estimate's range: "took 5 minutes" is a real answer.
-    static let actualMinutesRange = 5...1440
+    static let actualMinutesRange = 5...(24 * 60)
+
+    /// `minutes` kept within `actualMinutesRange`.
+    static func clamped(_ minutes: Int) -> Int {
+        min(max(minutes, actualMinutesRange.lowerBound), actualMinutesRange.upperBound)
+    }
 
     /// `minutes` changed by `delta`, kept within `actualMinutesRange`.
     static func adjusted(_ minutes: Int, by delta: Int) -> Int {
-        min(max(minutes + delta, actualMinutesRange.lowerBound), actualMinutesRange.upperBound)
+        clamped(minutes + delta)
     }
 }
 
