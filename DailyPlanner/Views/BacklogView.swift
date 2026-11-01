@@ -28,8 +28,21 @@ struct BacklogView: View {
                         description: Text("Type a task below and press return.")
                     )
                 } else {
-                    List(backlog, id: \.id) { todo in
-                        NavigationLink(value: todo) { BacklogRow(todo: todo) }
+                    // No EditButton: a long-press (iOS) or click (Mac) drag
+                    // reorders, and a tap or click still opens the detail.
+                    List {
+                        ForEach(Array(backlog.enumerated()), id: \.element.id) { index, todo in
+                            NavigationLink(value: todo) { BacklogRow(todo: todo) }
+                                .accessibilityActions {
+                                    if index > 0 {
+                                        Button("Move Up") { moveTodos(from: [index], to: index - 1, in: backlog) }
+                                    }
+                                    if index < backlog.count - 1 {
+                                        Button("Move Down") { moveTodos(from: [index], to: index + 2, in: backlog) }
+                                    }
+                                }
+                        }
+                        .onMove { moveTodos(from: $0, to: $1, in: backlog) }
                     }
                 }
             }
@@ -73,6 +86,31 @@ struct BacklogView: View {
         // Doesn't touch focus: only picker actions do (see `QuickEntryField`).
         return withAnimation(BacklogStyle.choiceAnimation(reduceMotion: reduceMotion)) {
             entry.finish(outcome)
+        }
+    }
+
+    /// `rendered` is the backlog this drop was made on, so a list that changed
+    /// since is left alone (see `Todo.moveBacklog`).
+    private func moveTodos(from source: IndexSet, to destination: Int, in rendered: [Todo]) {
+        do {
+            try Todo.moveBacklog(
+                fromOffsets: source, toOffset: destination,
+                rendered: rendered.map(\.id), today: clock.today, in: modelContext
+            )
+            save("backlog order")
+        } catch {
+            Self.logger.error("Reordering the backlog failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Doesn't roll back on failure: that would discard other pending changes
+    /// in the shared context. The new order stays in memory.
+    private func save(_ what: String) {
+        guard modelContext.hasChanges else { return }
+        do {
+            try modelContext.save()
+        } catch {
+            Self.logger.error("Saving \(what, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 
