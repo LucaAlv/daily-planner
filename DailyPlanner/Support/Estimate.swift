@@ -40,6 +40,17 @@ nonisolated enum EstimateChoice: Equatable, Sendable {
     case preset(Int)
     case custom(Int)
 
+    /// The choice that shows a stored estimate: a preset when it is one,
+    /// otherwise Custom with the value as stored, not clamped to
+    /// `Estimate.range`, so showing an estimate never changes it.
+    init(minutes: Int?) {
+        switch minutes {
+        case let minutes? where Estimate.presets.contains(minutes): self = .preset(minutes)
+        case let minutes? where minutes > 0: self = .custom(minutes)
+        default: self = .none
+        }
+    }
+
     var minutes: Int? {
         switch self {
         case .none: nil

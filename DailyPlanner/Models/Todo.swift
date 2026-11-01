@@ -94,3 +94,63 @@ extension Todo {
         return todo
     }
 }
+
+// MARK: - Detail
+
+extension Todo {
+    /// Sets the trimmed title. A blank title changes nothing and returns false,
+    /// so the caller can show the old title again.
+    @discardableResult
+    func rename(to rawTitle: String) -> Bool {
+        let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return false }
+        if title != self.title { self.title = title }
+        return true
+    }
+
+    /// A non-positive estimate is stored as none, as in `capture`.
+    func setEstimate(minutes: Int?) {
+        estimateMinutes = minutes.flatMap { $0 > 0 ? $0 : nil }
+    }
+}
+
+// MARK: - Checklist
+
+extension Todo {
+    /// Appends an item with the trimmed title after every existing item.
+    /// Returns nil (and changes nothing) when the title is blank. Doesn't save.
+    @discardableResult
+    func addChecklistItem(title rawTitle: String, in context: ModelContext) -> ChecklistItem? {
+        let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return nil }
+        let sortIndex = (checklist ?? []).map(\.sortIndex).max().map { $0 + 1 } ?? 0
+        let item = ChecklistItem(title: title, sortIndex: sortIndex)
+        context.insert(item)
+        item.todo = self
+        return item
+    }
+
+    /// Moves items within `sortedChecklist`, with `List.onMove` semantics, and
+    /// renumbers every item 0..<n so equal indices can't leave the order
+    /// ambiguous. By hand, because `move(fromOffsets:toOffset:)` is SwiftUI's.
+    func moveChecklistItems(fromOffsets source: IndexSet, toOffset destination: Int) {
+        var items = sortedChecklist
+        let moving = source.map { items[$0] }
+        for offset in source.reversed() { items.remove(at: offset) }
+        let insertion = destination - source.count(in: 0..<destination)
+        items.insert(contentsOf: moving, at: insertion)
+        for (index, item) in items.enumerated() where item.sortIndex != Double(index) {
+            item.sortIndex = Double(index)
+        }
+    }
+
+    /// Deletes items at offsets in `sortedChecklist`. Doesn't save.
+    func deleteChecklistItems(atOffsets offsets: IndexSet, in context: ModelContext) {
+        let items = sortedChecklist
+        for offset in offsets {
+            let item = items[offset]
+            checklist?.removeAll { $0 === item }
+            context.delete(item)
+        }
+    }
+}

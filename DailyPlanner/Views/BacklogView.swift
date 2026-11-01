@@ -28,7 +28,9 @@ struct BacklogView: View {
                         description: Text("Type a task below and press return.")
                     )
                 } else {
-                    List(backlog, id: \.id) { BacklogRow(todo: $0) }
+                    List(backlog, id: \.id) { todo in
+                        NavigationLink(value: todo) { BacklogRow(todo: todo) }
+                    }
                 }
             }
             // Outside the if/else, so the field keeps focus when the first
@@ -43,6 +45,7 @@ struct BacklogView: View {
             }
         }
         .navigationTitle("Backlog")
+        .navigationDestination(for: Todo.self) { TodoDetailView(todo: $0) }
     }
 
     /// Captures the draft. Returns true to keep the field focused for the next
@@ -64,7 +67,7 @@ struct BacklogView: View {
             scrollTarget = todo.id
         } catch {
             // Keep the draft and the estimate so nothing typed is lost.
-            Self.logger.error("Saving captured todo failed: \(error.localizedDescription)")
+            Self.logger.error("Saving captured todo failed: \(error.localizedDescription, privacy: .public)")
         }
         return true
     }
@@ -155,10 +158,11 @@ private struct QuickEntryField: View {
     }
     #else
     @FocusState private var isFocused: Bool
-    @State private var selection: TextSelection?
 
+    // No `selection:` binding: SwiftUI keeps the caret's `String.Index` and
+    // applies it to the cleared draft after a capture, which traps.
     private var field: some View {
-        TextField("New task", text: $text, selection: $selection)
+        TextField("New task", text: $text)
             .focused($isFocused)
             .submitLabel(.done)
             .onSubmit { isFocused = onReturn() }
@@ -171,107 +175,13 @@ private struct QuickEntryField: View {
         guard !isFocused else { return }
         isFocused = true
         // Gaining focus selects the whole draft, so put the caret at its end a
-        // turn later; otherwise the next keystroke would replace the draft.
+        // turn later; otherwise the next keystroke would replace the draft. By
+        // then the field's editor is the window's first responder.
         DispatchQueue.main.async {
-            selection = TextSelection(insertionPoint: text.endIndex)
+            (NSApp.keyWindow?.firstResponder as? NSTextView)?.moveToEndOfDocument(nil)
         }
     }
     #endif
-}
-
-/// The estimate chips: 15m · 30m · 1h · 2h · Custom, and a Stepper while
-/// Custom is on. Reports every change through `onChange` and never sets
-/// `choice` itself, so the field can refocus on user actions only.
-private struct EstimatePicker: View {
-    var choice: EstimateChoice
-    var onChange: (EstimateChoice) -> Void
-
-    @ScaledMetric private var stepperValueWidth = BacklogStyle.stepperValueWidth
-    /// Drives the haptic, so it fires on chip taps but not on Stepper steps
-    /// or when a capture clears the choice.
-    @State private var chipTaps = 0
-
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                HStack(spacing: BacklogStyle.chipSpacing) {
-                    ForEach(Estimate.presets, id: \.self) { preset in
-                        chip(
-                            Estimate.short(minutes: preset),
-                            accessibilityLabel: "Estimate \(Estimate.spoken(minutes: preset))",
-                            isSelected: choice == .preset(preset)
-                        ) {
-                            chipTaps += 1
-                            change(to: choice.tapping(preset: preset), proxy: proxy)
-                        }
-                        .id(preset)
-                    }
-                    chip("Custom", accessibilityLabel: "Custom", isSelected: choice.customMinutes != nil) {
-                        chipTaps += 1
-                        change(to: choice.tappingCustom(), proxy: proxy)
-                    }
-                    .id("custom")
-                    if let minutes = choice.customMinutes {
-                        stepper(minutes: minutes, proxy: proxy)
-                            .id("stepper")
-                    }
-                }
-            }
-            // Inserting the Stepper grows the content after the Custom action
-            // has run, and a `scrollTo` from there loses to the keyboard
-            // rising, so let the scroll view keep its trailing end in view.
-            .defaultScrollAnchor(.trailing, for: .sizeChanges)
-            .scrollIndicators(.hidden)
-            .scrollDismissesKeyboard(.never)
-        }
-        #if os(iOS)
-        .sensoryFeedback(.selection, trigger: chipTaps)
-        #endif
-    }
-
-    private func chip(
-        _ title: String, accessibilityLabel: String, isSelected: Bool, action: @escaping () -> Void
-    ) -> some View {
-        Button(title, action: action)
-            .buttonStyle(EstimateChipStyle(isSelected: isSelected))
-            .accessibilityLabel(accessibilityLabel)
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    private func stepper(minutes: Int, proxy: ScrollViewProxy) -> some View {
-        let value = Binding(
-            get: { choice.customMinutes ?? Estimate.customDefault },
-            set: { change(to: choice.settingCustom($0), proxy: proxy) }
-        )
-        return Stepper(value: value, in: Estimate.range, step: TimeGrid.step) {
-            Text(Estimate.short(minutes: minutes))
-                .monospacedDigit()
-                .frame(minWidth: stepperValueWidth, alignment: .trailing)
-                .contentTransition(.numericText())
-        }
-        .accessibilityLabel("Custom estimate")
-        .accessibilityValue(Estimate.spoken(minutes: minutes))
-    }
-
-    /// Reports the change and scrolls the active control into view, which at
-    /// large text sizes may be off screen.
-    private func change(to new: EstimateChoice, proxy: ScrollViewProxy) {
-        onChange(new)
-        switch new {
-        case .none:
-            break
-        case .preset(let preset):
-            withAnimation { proxy.scrollTo(preset) }
-        case .custom:
-            // Keeps the Stepper in view as it steps; on the Custom tap it
-            // doesn't exist yet, and `defaultScrollAnchor` covers that.
-            scrollToStepper(proxy)
-        }
-    }
-
-    private func scrollToStepper(_ proxy: ScrollViewProxy) {
-        withAnimation { proxy.scrollTo("stepper", anchor: .trailing) }
-    }
 }
 
 #if os(iOS)
