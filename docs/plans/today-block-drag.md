@@ -80,11 +80,11 @@ Nothing is written to SwiftData until the finger lifts. One write, one save.
 ### Snapping and clamping (`Support/BlockDrag.swift`, new)
 
 A `nonisolated enum BlockDrag` with pure `Int` functions, so tests need no
-views:
+views. It snaps to the shared `TimeGrid.step` (`Support/TimeGrid.swift`), the
+grid estimates also step along, rather than keeping its own constant:
 
 ```swift
-static let snapMinutes = 15
-static let minimumMinutes = 15
+static let minimumMinutes = TimeGrid.step
 
 /// New start for a move: start + delta, rounded to the nearest 15-minute
 /// grid line, clamped so the whole block stays inside `bounds`.
@@ -985,7 +985,7 @@ finding above. Run with Claude Code or Codex; checkbox as you ship.
   - Files: DailyPlanner/Support/BlockDrag.swift, DailyPlanner/Support/TimelineGeometry.swift, DailyPlannerTests/BlockDragTests.swift, DailyPlannerTests/TimelineTests.swift
   - Replace T1's interim `TimelineContent.snapMinutes` and `snappedMinutes(forHeight:pointsPerHour:)` in DayTimeline.swift with `BlockDrag`, so the step lives in one place.
   - Verify: `xcodegen generate`, then `xcodebuild test -scheme DailyPlanner -destination platform=macOS CODE_SIGNING_ALLOWED=NO`
-  - Status (2026-11-01): built as planned. `DragPreview` now carries the snapped `startMinute` instead of a delta, so the drag already lands on grid lines and stops at the drawn hour range; both platforms go through `TimelineContent.movedStart`, which passes `block.startMinute`/`plannedMinutes` and `geometry.hours` as the bounds. macOS tests pass (140); the iOS Simulator build succeeds. The drag wasn't driven on the simulator or the Mac.
+  - Status (2026-11-01): built as planned. `DragPreview` now carries the snapped `startMinute` instead of a delta, so the drag already lands on grid lines and stops at the drawn hour range; both platforms go through `TimelineContent.movedStart`, which passes `block.startMinute`/`plannedMinutes` and `geometry.hours` as the bounds. `BlockDrag` snaps with `TimeGrid` (#13) and has no step constant of its own. macOS tests pass (140); the iOS Simulator build succeeds. The drag wasn't driven on the simulator or the Mac.
   - Decisions made while building: a move clamped at the range end sits flush with it, even when that start is off the grid (a 50-minute block stops at 23:10). The range end wins over the 15-minute minimum (a block at 23:50 stays 10 minutes long). An accessibility step never moves against its direction: on a block clipped at midnight, "later" and "longer" do nothing, so the view can omit them. A duration below one minute counts as one when clamping a move, to match R7's `max(plannedMinutes, 1)`.
   - Carried to T4: O-L1's zero-delta rule is exact (`deltaMinutes == 0`). The simulator's mouse releases at exactly 0 pt, but a finger rarely does, so under the grid rule an off-grid block that's held and released with a little jitter would snap and be written, against design D14. T4's commit needs a movement threshold (for example, no commit unless the translation passed a few points) before calling `move`/`resize`.
 - [ ] **T3 (P1, human: ~1h / CC: ~10min)** — Models — `isReschedulable`, `move`, `resize` with the day-bounds guard; scope the header comment
