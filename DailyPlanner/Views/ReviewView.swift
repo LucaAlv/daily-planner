@@ -2,13 +2,29 @@ import os
 import SwiftData
 import SwiftUI
 
+/// A day's review choices: the draft, the open blocks marked as done with Mark
+/// as Done (a mark only counts while the block stays open, so a tick on Today
+/// takes over), and what an un-confirmed done row shows, so tapping again
+/// confirms the same time.
+@Observable
+final class ReviewSession {
+    var draft: ReviewDraft
+    var markedDone: Set<UUID> = []
+    var unconfirmedMinutes: [UUID: Int] = [:]
+
+    init(blocks: [Block]) {
+        draft = ReviewDraft(blocks: blocks)
+    }
+}
+
 /// One day's review: every block gets an outcome, done blocks get a confirmed
 /// actual time, and Finish applies it all with one save. Until then the
-/// choices live in a `ReviewDraft`, so every tap is reversible.
+/// choices live in a `ReviewSession`, so every tap is reversible.
 ///
 /// `blocks` is live (`Block.review(on: day)`), so a tick on Today mid-review
-/// moves the row and asks for a fresh choice. Give the view `.id(day)` so the
-/// draft starts over for each day. The navigation title is the caller's.
+/// moves the row and asks for a fresh choice. Give the view `.id(day)` and a
+/// session per day, so the choices start over for each day. The navigation
+/// title is the caller's.
 struct ReviewView: View {
     let day: Date
     let blocks: [Block]
@@ -21,27 +37,23 @@ struct ReviewView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var draft: ReviewDraft
-    /// Open blocks moved into Done with Mark as Done. A mark only counts while
-    /// the block stays open, so a tick on Today takes over.
-    @State private var markedDone: Set<UUID> = []
-    /// What an unconfirmed done row shows after being un-confirmed, so tapping
-    /// again confirms the same time.
-    @State private var unconfirmedMinutes: [UUID: Int] = [:]
+    /// The choices so far. Owned by the caller, so they outlive this view
+    /// while the evening session shows planning instead ("Skip to Plan").
+    let session: ReviewSession
     @State private var showsSaveError = false
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Review")
 
-    init(day: Date, blocks: [Block], targetDay: Date, onFinished: @escaping () -> Void) {
+    init(day: Date, blocks: [Block], targetDay: Date, session: ReviewSession, onFinished: @escaping () -> Void) {
         self.day = day
         self.blocks = blocks
         self.targetDay = targetDay
+        self.session = session
         self.onFinished = onFinished
-        _draft = State(initialValue: ReviewDraft(blocks: blocks))
     }
 
     var body: some View {
-        let remaining = blocks.filter { !$0.isReviewLocked && draft.choice(for: $0) == nil }.count
+        let remaining = blocks.filter { !$0.isReviewLocked && session.draft.choice(for: $0) == nil }.count
         // Redraws every minute so "Later today" turns into a missed block.
         TimelineView(.everyMinute) { _ in
             list(nowMinute: day == clock.today
@@ -95,14 +107,14 @@ struct ReviewView: View {
         if block.isReviewLocked {
             kind = .decided(outcome: block.outcome, movedTo: block.outcome == .moved ? movedDay(of: block) : nil)
         } else if isShownDone(block) {
-            if case .done(let minutes) = draft.choice(for: block) {
+            if case .done(let minutes) = session.draft.choice(for: block) {
                 kind = .done(minutes: minutes, isConfirmed: true)
             } else {
-                let minutes = unconfirmedMinutes[block.id] ?? block.actualMinutes ?? block.plannedMinutes
+                let minutes = session.unconfirmedMinutes[block.id] ?? block.actualMinutes ?? block.plannedMinutes
                 kind = .done(minutes: ReviewChoice.clamped(minutes), isConfirmed: false)
             }
         } else {
-            kind = .notDone(ReviewRow.Outcome(draft.choice(for: block)), isLaterToday: isLaterToday)
+            kind = .notDone(ReviewRow.Outcome(session.draft.choice(for: block)), isLaterToday: isLaterToday)
         }
         return ReviewRow.Model(
             block: block, day: day, kind: kind,
@@ -114,10 +126,10 @@ struct ReviewView: View {
     /// A done choice puts the row in Done and a not-done choice in Not done;
     /// without a choice, the block's own state decides, or Mark as Done.
     private func isShownDone(_ block: Block) -> Bool {
-        switch draft.choice(for: block) {
+        switch session.draft.choice(for: block) {
         case .done: return true
         case .tomorrow, .backlog, .drop: return false
-        case nil: return block.outcome == .done || (block.isOpen && markedDone.contains(block.id))
+        case nil: return block.outcome == .done || (block.isOpen && session.markedDone.contains(block.id))
         }
     }
 
@@ -148,17 +160,17 @@ struct ReviewView: View {
         withAnimation(ReviewStyle.choiceAnimation(reduceMotion: reduceMotion)) {
             switch action {
             case .outcome(let outcome):
-                draft.setChoice(outcome?.choice, for: block)
+                session.draft.setChoice(outcome?.choice, for: block)
             case .toggleDone:
                 // Back to Not done if marked, else into Done.
-                if markedDone.remove(block.id) == nil { markedDone.insert(block.id) }
-                draft.setChoice(nil, for: block)
-                unconfirmedMinutes[block.id] = nil
+                if session.markedDone.remove(block.id) == nil { session.markedDone.insert(block.id) }
+                session.draft.setChoice(nil, for: block)
+                session.unconfirmedMinutes[block.id] = nil
             case .confirm(let minutes):
-                draft.setChoice(.done(actualMinutes: minutes), for: block)
+                session.draft.setChoice(.done(actualMinutes: minutes), for: block)
             case .unconfirm(let minutes):
-                draft.setChoice(nil, for: block)
-                unconfirmedMinutes[block.id] = minutes
+                session.draft.setChoice(nil, for: block)
+                session.unconfirmedMinutes[block.id] = minutes
             }
         }
     }
@@ -166,10 +178,10 @@ struct ReviewView: View {
     private func finish() {
         // Try Again bypasses the disabled button, and blocks may have changed
         // since the failed save.
-        guard draft.isComplete(for: blocks) else { return }
+        guard session.draft.isComplete(for: blocks) else { return }
         do {
             try DayReview.finish(
-                day: day, blocks: blocks, draft: draft, targetDay: targetDay, now: clock.currentDate, in: modelContext
+                day: day, blocks: blocks, draft: session.draft, targetDay: targetDay, now: clock.currentDate, in: modelContext
             )
             onFinished()
         } catch {

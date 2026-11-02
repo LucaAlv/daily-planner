@@ -14,6 +14,10 @@ struct TodayView: View {
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Today")
 
+    private var editing: BlockEditing {
+        BlockEditing(context: modelContext, reduceMotion: reduceMotion, logger: Self.logger)
+    }
+
     var body: some View {
         let blocks = Block.timeline(on: clock.today, from: allBlocks)
         // Widened so a block outside the Settings range is never hidden.
@@ -24,7 +28,8 @@ struct TodayView: View {
             DayTimeline(
                 day: clock.today, hours: hours, blocks: blocks,
                 nowMinute: TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today),
-                onToggle: toggle, onMove: move, onResize: resize
+                onToggle: { editing.toggle($0, at: clock.currentDate) },
+                onMove: editing.move, onResize: editing.resize
             )
         }
         .overlay {
@@ -33,40 +38,6 @@ struct TodayView: View {
         .navigationTitle("Today")
         // The day comes only from `clock.today`, so it rolls over at midnight.
         .navigationSubtitle(clock.today.formatted(date: .complete, time: .omitted))
-    }
-
-    private func toggle(_ block: Block) {
-        commit("tick", animation: TimelineStyle.tickAnimation) {
-            if block.outcome == .done {
-                block.reopen()
-            } else {
-                block.markDone(at: clock.currentDate)
-            }
-            return true
-        }
-    }
-
-    private func move(_ block: Block, to start: Int) -> Bool {
-        commit("move", animation: TimelineStyle.dropAnimation) { block.move(toStartMinute: start) }
-    }
-
-    private func resize(_ block: Block, to minutes: Int) -> Bool {
-        commit("resize", animation: TimelineStyle.dropAnimation) { block.resize(toMinutes: minutes) }
-    }
-
-    /// Applies `change` animated and saves it, unless it reports no change.
-    /// Returns whether it changed anything.
-    @discardableResult
-    private func commit(_ name: String, animation: Animation, _ change: () -> Bool) -> Bool {
-        guard withAnimation(reduceMotion ? TimelineStyle.reducedTickAnimation : animation, change) else { return false }
-        // Explicit, so a change survives the app being killed right after.
-        // The store is local, so on failure the change stays in memory.
-        do {
-            try modelContext.save()
-        } catch {
-            Self.logger.error("Saving a block \(name, privacy: .public) failed: \(error.localizedDescription)")
-        }
-        return true
     }
 }
 

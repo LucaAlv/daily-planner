@@ -70,6 +70,16 @@ struct BlockFill: View {
     }
 }
 
+/// How a timeline takes an open block off its day, for the Mac's context menu
+/// and VoiceOver. Only tomorrow's timeline passes one; Today has none.
+struct BlockRemoval {
+    /// The menu item and action name, e.g. "Remove from Tomorrow".
+    let title: String
+    /// Returns whether the block was removed, so a failed save isn't announced
+    /// as a success.
+    let perform: (Block) -> Bool
+}
+
 /// A block's checkbox, title and time, sized to the block's frame.
 struct BlockContent: View {
     let block: Block
@@ -82,6 +92,8 @@ struct BlockContent: View {
     let onToggle: () -> Void
     /// Set on reschedulable blocks, for the VoiceOver move and resize actions.
     var reschedule: Reschedule?
+    /// Set on blocks that can be taken off the day.
+    var removal: BlockRemoval?
 
     struct Reschedule {
         /// The drawn hour range, which a step never leaves.
@@ -166,7 +178,19 @@ struct BlockContent: View {
         .accessibilityActions {
             Button(isDone ? "Mark not done" : "Mark done", action: onToggle)
             rescheduleActions
+            if let removal {
+                Button(removal.title) { remove(with: removal) }
+            }
         }
+        #if os(macOS)
+        // Not on iOS, where a long press would compete with the 0.3 s hold
+        // that lifts the block; VoiceOver has the same action there.
+        .contextMenu {
+            if let removal {
+                Button(removal.title, role: .destructive) { remove(with: removal) }
+            }
+        }
+        #endif
         .accessibilitySortPriority(Double(24 * 60 - (block.startMinute ?? 0)))
     }
 
@@ -205,6 +229,13 @@ struct BlockContent: View {
     private func resize(to newMinutes: Int, from startMinute: Int, with reschedule: Reschedule) {
         guard reschedule.onResize(newMinutes) else { return }
         announce("Ends at \(TimelineHours.label(forMinute: startMinute + newMinutes))")
+    }
+
+    private func remove(with removal: BlockRemoval) {
+        // Read before removing: the deleted block no longer has a todo to ask.
+        let name = title
+        guard removal.perform(block) else { return }
+        announce("\(name) removed")
     }
 
     private func announce(_ message: String) {
