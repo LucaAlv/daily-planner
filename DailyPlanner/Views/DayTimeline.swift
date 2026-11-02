@@ -21,11 +21,13 @@ struct DayTimeline: View {
     var onMove: (Block, Int) -> Bool = { _, _ in false }
     /// A drop's new length; returns whether it saved a change.
     var onResize: (Block, Int) -> Bool = { _, _ in false }
+    /// Offered on open blocks when set; Today doesn't pass one.
+    var removal: BlockRemoval?
 
     var body: some View {
         TimelineScroller(
             day: day, hours: hours, blocks: blocks, nowMinute: nowMinute,
-            onToggle: onToggle, onMove: onMove, onResize: onResize
+            onToggle: onToggle, onMove: onMove, onResize: onResize, removal: removal
         )
             // Everything inside scales with the labels, so it shares their cap;
             // otherwise the gutter would outgrow the capped labels.
@@ -44,6 +46,7 @@ private struct TimelineScroller: View {
     let onToggle: (Block) -> Void
     let onMove: (Block, Int) -> Bool
     let onResize: (Block, Int) -> Bool
+    let removal: BlockRemoval?
 
     /// Fits the widest en_US label ("10:00 AM") at the default text size.
     @ScaledMetric(relativeTo: .caption) private var gutterWidth = 58
@@ -98,7 +101,7 @@ private struct TimelineScroller: View {
             TimelineContent(
                 geometry: geometry, gutterWidth: gutterWidth, verticalInset: verticalInset,
                 blocks: blocks, nowMinute: visibleNowMinute,
-                onToggle: onToggle, onMove: onMove, onResize: onResize, isDragging: $isDragging
+                onToggle: onToggle, onMove: onMove, onResize: onResize, removal: removal, isDragging: $isDragging
             )
         }
         // A drop can shrink the hours widened around the blocks (the only
@@ -172,6 +175,7 @@ private struct TimelineContent: View {
     let onToggle: (Block) -> Void
     let onMove: (Block, Int) -> Bool
     let onResize: (Block, Int) -> Bool
+    let removal: BlockRemoval?
     @Binding var isDragging: Bool
 
     typealias Lift = BlockLift<ObjectIdentifier>
@@ -302,7 +306,8 @@ private struct TimelineContent: View {
             : nil
         let content = BlockContent(
             block: block, state: placement.state, size: placement.frame.size, minutes: placement.minutes,
-            span: block.minuteSpan ?? 0..<0, onToggle: { droppedID = nil; onToggle(block) }, reschedule: reschedule
+            span: block.minuteSpan ?? 0..<0, onToggle: { droppedID = nil; onToggle(block) }, reschedule: reschedule,
+            removal: block.isOpen ? removal : nil
         )
         #if os(iOS)
         content

@@ -64,7 +64,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] Two-pane layout: backlog left on Mac/iPad, pull-up drawer on iPhone; tomorrow's timeline fills the rest
 - [ ] Drag a task from the backlog onto the timeline to create a block
 - [ ] Ask for an estimate on drop when the task has none
-- [ ] Capacity bar: "6h 30m planned · 9h free" (free = visible hour range minus calendar events)
+- [x] Capacity bar: "6h 30m planned · 9h free" (free = visible hour range minus calendar events; ships with no events subtracted: `DayCapacity` takes the busy spans, and the EventKit item above passes them)
 
 ## Settings
 

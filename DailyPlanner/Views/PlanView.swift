@@ -1,9 +1,26 @@
 import SwiftData
 import SwiftUI
 
+/// Holds the shown day's `ReviewSession`, which `PlanView` keeps while review is
+/// skipped. A plain cache rather than state the views observe, since it's read
+/// while the body runs. `reset` after a finished day, so a day that needs review
+/// again (a block added afterwards) starts a new draft.
+private final class ReviewSessions {
+    private var current: (day: Date, session: ReviewSession)?
+
+    func session(for day: Date, blocks: [Block]) -> ReviewSession {
+        if let current, current.day == day { return current.session }
+        let session = ReviewSession(blocks: blocks)
+        current = (day, session)
+        return session
+    }
+
+    func reset() { current = nil }
+}
+
 /// The evening session. Step 1 reviews the oldest unreviewed day (today
-/// included); once every day has an outcome, Step 2 (planning tomorrow) will
-/// come here. Derives its state from `DayClock.today`, so it refreshes at
+/// included); once every day has an outcome, or on "Skip to Plan", Step 2
+/// plans tomorrow. Derives its state from `DayClock.today`, so it refreshes at
 /// midnight and on foreground.
 struct PlanView: View {
     @Environment(DayClock.self) private var clock
@@ -16,49 +33,73 @@ struct PlanView: View {
     /// Drives the success haptic. Lives here because the finished day's
     /// `ReviewView` is gone by the time the save has landed.
     @State private var finishedCount = 0
+    /// The day review was skipped on, so the skip ends at midnight. Nothing is
+    /// written: the days stay unreviewed, and a relaunch shows review again.
+    /// (`@SceneStorage` would carry it over a relaunch.)
+    @State private var skippedReviewOn: Date?
+    /// The shown day's review choices, kept here so they survive "Skip to Plan"
+    /// and "Review (n)": the review view itself leaves the hierarchy while
+    /// skipped (a hidden one kept the large title blank).
+    @State private var sessions = ReviewSessions()
+
+    init(skippedReviewOn: Date? = nil) {
+        _skippedReviewOn = State(initialValue: skippedReviewOn)
+    }
 
     var body: some View {
         // This tab is the evening session, so today counts as reviewable.
         let unreviewed = DayReview.unreviewedDays(
             blocks: allBlocks, reviews: reviews, today: clock.today, includingToday: true
         )
+        let showsReview = unreviewed.first != nil && skippedReviewOn != clock.today
         // A real container (not Group), so the transition and animation apply
-        // to the switch between days rather than to each branch.
+        // to the switch between steps and days rather than to each branch.
         ZStack {
-            if let day = unreviewed.first {
+            if let day = unreviewed.first, showsReview {
                 ReviewView(
                     day: day,
                     blocks: Block.review(on: day, from: allBlocks),
                     // From the clock, never `day + 1`: a past day's Tomorrow
                     // still means the day after today.
                     targetDay: clock.tomorrow,
-                    onFinished: { finishedCount += 1 }
+                    session: sessions.session(for: day, blocks: Block.review(on: day, from: allBlocks)),
+                    onFinished: {
+                        finishedCount += 1
+                        sessions.reset()
+                    }
                 )
-                // A fresh draft for every day.
+                // A fresh session for every day.
                 .id(day)
                 .transition(ReviewStyle.dayTransition(reduceMotion: reduceMotion))
-            } else {
-                // In a scroll view, so a bar collapsed by the scrolled review
-                // has something to track and shows the large title again;
-                // without one it stayed blank.
-                ScrollView {
-                    ContentUnavailableView {
-                        Label("All reviewed", systemImage: "checkmark.circle")
-                    } description: {
-                        Text("Every day so far has an outcome.")
-                    }
-                    .containerRelativeFrame(.vertical)
-                }
-                .transition(ReviewStyle.dayTransition(reduceMotion: reduceMotion))
+            }
+            if !showsReview {
+                PlanTomorrowView()
+                    .transition(ReviewStyle.dayTransition(reduceMotion: reduceMotion))
             }
         }
         // Here rather than on each branch, so the title changes value instead
         // of swapping views mid-transition.
-        .navigationTitle(unreviewed.first.map(dayName) ?? "Plan")
-        .navigationSubtitle(unreviewed.first.map { subtitle(for: $0, waiting: unreviewed.count) } ?? "")
+        .navigationTitle(showsReview ? unreviewed.first.map(dayName) ?? "Tomorrow" : "Tomorrow")
+        .navigationSubtitle(
+            showsReview
+                ? unreviewed.first.map { subtitle(for: $0, waiting: unreviewed.count) } ?? ""
+                : clock.tomorrow.formatted(.dateTime.weekday(.wide).day().month(.wide))
+        )
+        .toolbar {
+            if showsReview {
+                ToolbarItem {
+                    Button("Skip to Plan", systemImage: "forward.end") { skippedReviewOn = clock.today }
+                }
+            } else if !unreviewed.isEmpty {
+                ToolbarItem {
+                    Button("Review (\(unreviewed.count))", systemImage: "checklist") { skippedReviewOn = nil }
+                }
+            }
+        }
         // On the shown day rather than around Finish: `@Query` delivers the
         // saved changes later, outside any `withAnimation`.
         .animation(ReviewStyle.dayAnimation, value: unreviewed.first)
+        .animation(ReviewStyle.dayAnimation, value: showsReview)
         #if os(iOS)
         .sensoryFeedback(.success, trigger: finishedCount)
         #endif
@@ -100,7 +141,11 @@ private struct PlanPreview: View {
     let container: ModelContainer
     let clock: DayClock
 
-    init(_ samples: [Sample], reviewedDaysAgo: [Int] = [], hour: Int = 20) {
+    /// Whether review starts skipped, as after "Skip to Plan".
+    let skipped: Bool
+
+    init(_ samples: [Sample], reviewedDaysAgo: [Int] = [], hour: Int = 20, skipped: Bool = false) {
+        self.skipped = skipped
         let calendar = Calendar.current
         let now = calendar.date(from: DateComponents(year: 2026, month: 10, day: 30, hour: hour))!
         container = try! ModelContainer(
@@ -131,7 +176,7 @@ private struct PlanPreview: View {
     }
 
     var body: some View {
-        NavigationStack { PlanView() }
+        NavigationStack { PlanView(skippedReviewOn: skipped ? clock.today : nil) }
             .environment(clock)
             .modelContainer(container)
     }
@@ -145,6 +190,14 @@ private struct PlanPreview: View {
         Sample(title: "Sort out the insurance paperwork for the flat before the deadline", start: 14 * 60, minutes: 90),
         Sample(title: "Read before bed", start: 22 * 60, minutes: 30),
         Sample(title: "Water the plants", minutes: 15),
+    ]
+
+    /// Blocks tomorrow, reviewed or not: 4h 45m of 18h free.
+    static let planned: [Sample] = [
+        Sample(title: "Dentist", daysAgo: -1, start: 9 * 60, minutes: 60),
+        Sample(title: "Write the proposal", daysAgo: -1, start: 10 * 60 + 30, minutes: 120),
+        Sample(title: "Groceries", daysAgo: -1, start: 16 * 60, minutes: 45),
+        Sample(title: "Water the plants", daysAgo: -1, minutes: 60),
     ]
 
     /// Yesterday, reviewed once, with a block added afterwards.
@@ -176,7 +229,29 @@ private struct PlanPreview: View {
     PlanPreview(PlanPreview.reReview + PlanPreview.today, reviewedDaysAgo: [1])
 }
 
-#Preview("All reviewed") {
+/// Nothing to review: straight to planning, with an empty Tomorrow.
+#Preview("Nothing to review") {
     PlanPreview([])
+}
+
+/// Everything reviewed, with blocks already on Tomorrow (as Review's Tomorrow
+/// outcome leaves them): planning without a "Review" button.
+#Preview("After review") {
+    PlanPreview(PlanPreview.planned, reviewedDaysAgo: [0])
+}
+
+/// "Skip to Plan" pressed with today still to review: "Review (1)" goes back.
+#Preview("Skipped") {
+    PlanPreview(PlanPreview.planned + PlanPreview.today, skipped: true)
+}
+
+#Preview("Skipped, dark") {
+    PlanPreview(PlanPreview.planned + PlanPreview.today, skipped: true)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Skipped, accessibility3") {
+    PlanPreview(PlanPreview.planned + PlanPreview.today, skipped: true)
+        .dynamicTypeSize(.accessibility3)
 }
 #endif
