@@ -124,7 +124,8 @@ extension DayReview {
     /// Drops run last and close every open block of their todo, including one
     /// this call just created for Tomorrow, so a dropped task never keeps an
     /// open block whatever order the rows are in. A Done that ticks an open
-    /// block likewise deletes its todo's open blocks after today (D16), so a
+    /// block of an open todo likewise deletes its open blocks after today
+    /// (D16), so a
     /// task planned for tomorrow and then finished in review isn't drawn or
     /// counted there. Blocks given Tomorrow,
     /// Backlog or Drop lose their actual time, so only done blocks carry one.
@@ -152,8 +153,9 @@ extension DayReview {
             switch choice {
             case .done(let actualMinutes):
                 if block.isOpen {
+                    // Only when this tick is what finishes the task.
+                    if todo.isOpen { finished.append(todo) }
                     block.markDone(at: now)
-                    finished.append(todo)
                 }
                 block.actualMinutes = actualMinutes
             case .tomorrow:
@@ -184,8 +186,9 @@ extension DayReview {
         }
         // A task this review just finished leaves nothing planned after today,
         // including a block a Tomorrow row above created. Done on a block that
-        // was already done finishes nothing: a later block is then deliberate
-        // replanning, as it is after Backlog.
+        // was already done, or on a task another block had already finished,
+        // finishes nothing: a later block is then deliberate replanning, as
+        // it is after Backlog.
         let today = calendar.startOfDay(for: now)
         for todo in finished {
             let later = (todo.blocks ?? []).filter { $0.isOpen && calendar.startOfDay(for: $0.day) > today }

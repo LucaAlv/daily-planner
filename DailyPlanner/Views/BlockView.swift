@@ -75,8 +75,9 @@ struct BlockFill: View {
 struct BlockRemoval {
     /// The menu item and action name, e.g. "Remove from Tomorrow".
     let title: String
-    /// Returns whether the block was removed, so a failed save isn't announced
-    /// as a success.
+    /// Returns whether the block left the plan: false only when it couldn't
+    /// be removed (closed, or not after today). A failed save still returns
+    /// true, since the removal stays pending (see `BlockEditing.remove`).
     let perform: (Block) -> Bool
 }
 

@@ -25,7 +25,8 @@ struct PlanTests {
 
     // MARK: isPlannable
 
-    /// Every case agrees with `Todo.backlog` membership.
+    /// The backlog lists exactly the plannable todos, since it filters with
+    /// `isPlannable`; the concrete cases pin what that is.
     @Test func isPlannableMatchesBacklogMembership() throws {
         let none = store.todo("None")
         let todayBlock = store.todo("Today")
@@ -41,11 +42,7 @@ struct PlanTests {
         let cancelled = store.todo("Cancelled")
         cancelled.cancelledAt = today
 
-        let todos = [none, todayBlock, tomorrowBlock, past, closedBlock, completed, cancelled]
-        let inBacklog = Set(try backlog().map(\.id))
-        for todo in todos {
-            #expect(todo.isPlannable(today: today) == inBacklog.contains(todo.id), "\(todo.title)")
-        }
+        #expect(Set(try backlog().map(\.title)) == ["None", "Past", "Closed block"])
         #expect(none.isPlannable(today: today))
         #expect(past.isPlannable(today: today))
         #expect(closedBlock.isPlannable(today: today))
@@ -308,20 +305,21 @@ struct PlanTests {
         #expect(Block.committed(on: tomorrow, from: try store.fetch()).isEmpty)
     }
 
-    /// A todo ticked on Today or on another device is finished: its open
-    /// block on tomorrow isn't committed work. A done block still is.
-    @Test func committedExcludesOpenBlocksOfClosedTodos() throws {
-        let completed = store.todo("Completed")
-        store.block(completed, day: 1)
-        completed.completedAt = store.now
-        let cancelled = store.todo("Cancelled")
-        store.block(cancelled, day: 1)
-        cancelled.cancelledAt = store.now
-        let doneTodo = store.todo("Done")
-        store.block(doneTodo, day: 1, outcome: .done)
-        doneTodo.completedAt = store.now
-        let titles = Block.committed(on: tomorrow, from: try store.fetch()).compactMap(\.todo?.title)
-        #expect(titles == ["Done"])
+    /// Review's Tomorrow plans a task done once that needs more work; that
+    /// open block on a completed todo is committed work.
+    @Test func committedKeepsATomorrowBlockOfACompletedTodo() throws {
+        let todo = store.todo()
+        let done = store.block(todo, day: -2, outcome: .done)
+        done.completedAt = store.day(-2)
+        todo.completedAt = store.day(-2)
+        let reviewed = store.block(todo, day: -1)
+        var draft = ReviewDraft(blocks: [reviewed])
+        draft.setChoice(.tomorrow, for: reviewed)
+        try DayReview.finish(
+            day: store.day(-1), blocks: try store.fetch(), draft: draft, targetDay: tomorrow,
+            now: store.now, in: store.context
+        )
+        #expect(Block.committed(on: tomorrow, from: try store.fetch()).count == 1)
     }
 
     @Test func committedExcludesOtherDaysUnknownOutcomesAndOrphans() throws {

@@ -327,6 +327,18 @@ struct ReviewTests {
         #expect(blocks(of: todo, on: 1).count == 1)
     }
 
+    /// Another block finished the task before this review, so the open block
+    /// reviewed Done finishes nothing and a later block is replanning.
+    @Test func doneOnAnOpenBlockOfACompletedTodoKeepsALaterBlock() throws {
+        let todo = store.todo()
+        doneBlock(todo, day: -3, actual: 30)
+        let block = store.block(todo, day: -1)
+        let later = store.block(todo, day: 1)
+        try finish(day: -1, try draft([(block, .done(actualMinutes: 20))], day: -1))
+        #expect(block.outcome == .done)
+        #expect(later.isOpen)
+    }
+
     /// The deletion runs after the loop, so it also removes the block a
     /// Tomorrow row created, whichever row comes first.
     @Test(arguments: [true, false])

@@ -611,11 +611,11 @@ No schema change. New and changed API:
 | `Views/EstimatePrompt.swift` (new) | Prompt around `EstimatePicker` |
 | `Views/CapacityBar.swift` (new) | Label and bar from `DayCapacity` |
 | `Views/PlanStyle.swift` (new) | Style constants |
-| `Views/DayTimeline.swift` | `drop: TimelineDrop?`, drop delegate, hover and pending ghost, pill from hover; optional `onRemove` (D15) and `onToggle` (R10) inputs |
+| `Views/DayTimeline.swift` | `drop: TimelineDrop?`, drop delegate, hover and pending ghost, pill from hover; optional `removal: BlockRemoval?` (D15) and `onToggle` (R10) inputs |
 | `Views/BlockView.swift` | Remove action and no checkbox without `onToggle` (T5) |
 | `Views/BacklogView.swift` | `BacklogRow` made internal (or moved out) |
 | `Views/TodayView.swift` | Shared commit helper; empty-state copy (C2) |
-| `Views/BlockEditing.swift` (new) | Shared toggle/move/resize save-and-log |
+| `Views/BlockEditing.swift` (new) | Shared toggle/move/resize/remove save-and-log |
 | `DailyPlannerTests/PlanTests.swift` (new), `DayCapacityTests.swift` (new), `DrawerSnapTests.swift` (new), `BlockDragTests.swift`, `TimelineTests.swift`, `DayClockTests.swift`, `DerivedStateTests.swift`, `ReviewTests.swift` (D16) | See Tests |
 | `docs/TODOS.md` | Tick the four items; add follow-ups |
 
@@ -847,7 +847,7 @@ confidence: confirm each against the code before acting on it.
   todo, so a stray tap removes it from the backlog. D15's "Remove from
   Tomorrow" deletes only open blocks, so the done block can't be removed
   until it's unticked. Decided (T5): `DayTimeline` gets an optional
-  `onToggle`, like `onRemove`, and Plan passes none for days after today, so
+  `onToggle`, like the removal input, and Plan passes none for days after today, so
   tomorrow's blocks have no checkbox.
 - **R11: Tomorrow's anytime blocks are stuck, not just invisible** (extends
   R6). They are not in the backlog, the pane or the timeline, and "Remove
@@ -1040,10 +1040,11 @@ PR with the same commit order.
     removes an open block whose day is after `today`: it takes the block out
     of `todo.blocks` (`Todo.hasOpenBlock` reads that array), then
     `context.delete`s it, as `Todo.deleteChecklistItems` does for checklist
-    items, and saves. On failure it logs and leaves the removal pending in
-    memory, as Today and Backlog do, and still returns true, like
-    `TodayView.commit`: the block is out of the plan either way. It never
-    calls `context.rollback()` (see `plan`). It returns false and changes
+    items, and saves. On failure it rethrows with the removal still pending
+    in memory, as Today and Backlog leave theirs, and `BlockEditing.remove`
+    logs it and returns true, like the other shared edits: the block is out
+    of the plan either way. It never calls `context.rollback()` (see
+    `plan`). It returns false and changes
     nothing for a past, today or closed block. A later failed
     `DayReview.finish` rolls back the shared context, which brings a pending
     removal back. The views re-derive from `@Query`, so the block simply
@@ -1078,9 +1079,9 @@ PR with the same commit order.
     kept across the skip (O1), `PlanTomorrowView` with the capacity bar and
     tomorrow's `DayTimeline` (move and resize through the shared commit), a
     "Remove from Tomorrow" context menu and accessibility action on tomorrow's
-    open blocks (D15, through an optional `onRemove` input on `DayTimeline`
-    that Today doesn't pass), an optional `onToggle` input on `DayTimeline`
-    that Plan passes only for today or earlier, so tomorrow's blocks have no
+    open blocks (D15, through an optional `removal: BlockRemoval?` input on
+    `DayTimeline` that Today doesn't pass), an optional `onToggle` input on
+    `DayTimeline` that Plan passes none of, so tomorrow's blocks have no
     checkbox (R10), `PlanStyle`, previews, and ticking item 4 (D10).
     The Today copy waits for T8.
   - Files: `Views/PlanView.swift`, `Views/PlanTomorrowView.swift` (new),

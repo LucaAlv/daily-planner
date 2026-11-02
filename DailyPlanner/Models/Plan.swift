@@ -59,24 +59,20 @@ extension Todo {
 
 extension Block {
     /// The blocks that count as committed work on `day`: those with a todo that
-    /// are done, or open with the todo still open, timed and anytime alike.
-    /// Moved, backlog and dropped blocks (the task lives elsewhere now),
-    /// unknown outcomes, blocks without a todo (CloudKit can deliver a block
-    /// before its todo) and open blocks of a todo finished or dropped some
-    /// other way (a tick on Today, another device) don't.
+    /// are open or done, timed and anytime alike. Moved, backlog and dropped
+    /// blocks (the task lives elsewhere now), unknown outcomes and blocks
+    /// without a todo (CloudKit can deliver a block before its todo) don't.
+    /// An open block of a completed todo counts: Review's Tomorrow plans one
+    /// on purpose for a task done once that needs more work.
     static func committed(on day: Date, from blocks: [Block]) -> [Block] {
         let calendar = Calendar.current
         let start = calendar.startOfDay(for: day)
         return blocks
-            .filter { $0.isCommittedWork && calendar.startOfDay(for: $0.day) == start }
+            .filter {
+                $0.todo != nil && ($0.isOpen || $0.outcome == .done)
+                    && calendar.startOfDay(for: $0.day) == start
+            }
             .sorted { ($0.startMinute ?? 0, $0.id.uuidString) < ($1.startMinute ?? 0, $1.id.uuidString) }
-    }
-
-    /// Done, or open on a todo that is still open: what a day's plan shows.
-    /// Derived rather than cleaned up, so it holds however the todo closed.
-    var isCommittedWork: Bool {
-        guard let todo else { return false }
-        return outcome == .done || (isOpen && todo.isOpen)
     }
 
     /// Takes an open block off a future day by deleting it: it never happened,
