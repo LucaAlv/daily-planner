@@ -109,7 +109,11 @@ drawer, drag and drop, and the estimate prompt.
   has an open block on the target day. Planning must not create a second open
   block for a todo that already has one either.
 - **Every write is saved explicitly, and a failure is logged.** A failed save
-  is rolled back, as in `Todo.capture`.
+  either undoes only the call's own changes (as `Todo.capture` does with
+  `context.delete`) or stays pending in memory (as Today and Backlog do).
+  Planning code never calls `context.rollback()`, which would discard other
+  unsaved changes in the shared context. `DayReview.finish` is the one
+  exception: it rolls back because it's a whole-day transaction.
 - **SwiftData / CloudKit rules** (model headers). This slice changes no schema:
   it inserts `Block`s and sets `Todo.estimateMinutes`, and both already exist.
   CloudKit can duplicate rows, so lookups don't assume unique UUIDs.
@@ -452,7 +456,7 @@ dragging out of the drawer fails.
                         └─ 15m · 30m · 1h · 2h, or Custom + Add (m)
                              start = placedStart(minute, m, bounds)
                              todo.plan(on: day, startMinute: start, minutes: m, today: clock.today)
-                                  │  sets estimateMinutes = m if still nil, inserts Block, saves (rollback on failure)
+                                  │  sets estimateMinutes = m if still nil, inserts Block, saves (undoes its own changes on failure)
                                   ▼
  @Query delivers: the task leaves the backlog · the block appears on the timeline · the capacity bar recomputes
 ```
@@ -546,8 +550,8 @@ Definitions *(Decision D7)*:
   (`TodayView.swift:60`) into a small Views helper, for
   example `BlockEditing` with `toggle`/`move`/`resize`/`commit`, taking the
   context, `reduceMotion` and a logger. Today and Plan then save and log the
-  same way. Ticking a tomorrow block is allowed: SPEC doesn't forbid it, and
-  review handles it.
+  same way. Ticking a tomorrow block is not offered, even though SPEC
+  doesn't forbid it: ticking completes the todo early (R10, decided in T5).
 
 ### Today's empty state *(accepted 2026-11-02, C2)*
 
@@ -582,7 +586,7 @@ No schema change. New and changed API:
 
 | Where | Change |
 | --- | --- |
-| `Support/DayClock.swift` | `var tomorrow: Date` |
+| `Support/DayClock.swift` | `var tomorrow: Date`, through a static `day(after:calendar:)` |
 | `Support/TimelineGeometry.swift` | `func minute(forY:) -> Double` |
 | `Support/BlockDrag.swift` | `placedStart(atMinute:minutes:bounds:)`, `appendedStart(after:minutes:bounds:)` |
 | `Support/DayCapacity.swift` (new) | `DayCapacity` |
@@ -590,6 +594,7 @@ No schema change. New and changed API:
 | `Support/DrawerSnap.swift` (new) | Resting height from translation and predicted end (iOS drawer) |
 | `Models/Plan.swift` (new) | `Todo.isPlannable(today:)`, `Todo.plan(on:startMinute:minutes:today:in:)`, `Block.committed(on:from:)` |
 | `Models/Todo.swift` | `backlog(from:today:)` filters with `isPlannable(today:)` |
+| `Models/Review.swift` | D16: Done deletes the todo's open blocks on days after today |
 
 ### Files
 
@@ -641,12 +646,16 @@ Unverified by SDK reading, and covered by the spike:
 ## Tests
 
 `DayClockTests`
-- `tomorrow` is the next calendar day, including across the EU DST change
-  (28 → 29 March 2026), and it follows `refresh()` across midnight.
-- `tomorrow` on the short day itself: with `today` the start of 29 March (a
-  23-hour day), `tomorrow` is the start of 30 March. This is the case that
-  catches `+ 86400`, which would give 30 March 01:00. The 28 → 29 step is a
-  full 24 hours and can't.
+- `tomorrow` is the next calendar day, and it follows `refresh()` across
+  midnight.
+- `DayClock.day(after:calendar:)` (added in the /ship review: a static pure
+  function, which `tomorrow` calls with `Calendar.current`), given a fixed
+  Europe/Berlin calendar, as `TimelineTests.swift:117` builds one:
+  - 28 March 2026 → 29 March.
+  - 29 March (the 23-hour DST day) → the start of 30 March. This is the case
+    that catches `+ 86400`, which would give 30 March 01:00. The 28 → 29 step
+    is a full 24 hours and can't, and with `Calendar.current` the test would
+    only mean something on a machine in a European time zone.
 
 `TimelineTests`
 - `minute(forY:)` inverts `y(forMinute:)` at 60 points per hour and at a scaled
@@ -685,10 +694,12 @@ Unverified by SDK reading, and covered by the spike:
 - `plan` returns nil for a past `day`, and for a start that doesn't fit
   `0..<1440`. Neither changes the estimate.
 - `plan` rejects a non-positive `minutes`.
-- `plan`, then the old block's review (R9): a todo whose only open block was
-  on a past unreviewed day is planned for tomorrow, and `DayReview.finish`
-  marks the old block Done. Assert what happens to tomorrow's block and the
-  capacity figure, whichever way R9 is decided.
+- `plan`, then the old block's review (R9, D16): a todo whose only open block
+  was on a past unreviewed day is planned for tomorrow, and `DayReview.finish`
+  marks the old block Done. The todo is completed, it has no open block left
+  on tomorrow, and `Block.committed(on: tomorrow)` no longer includes it.
+  Because `DayCapacity` takes the committed minutes, its tests (T4) need no
+  separate case.
 - **Plan, save fails** (a suite on `ReadOnlyStore`, like `CaptureTests`'
   "Capture, save fails"):
   - `plan` on a todo with no estimate throws. Afterwards (call
@@ -696,8 +707,15 @@ Unverified by SDK reading, and covered by the spike:
     `estimateMinutes` is nil again, and the todo is still in `Todo.backlog`.
   - `plan` on a todo with an estimate throws and leaves the estimate
     unchanged.
-  - A pending change made before the failed `plan` (for example a ticked
-    block) is still pending afterwards, which proves there was no rollback.
+  - No rollback: seed a second todo with a block, tick that block
+    (`markDone`), then call a failed `plan` on the first todo. `plan`
+    throws, and `otherBlock.outcome == .done` still holds. This fails under
+    `rollback()` and passes under a selective undo. Tick a different todo's
+    block, because ticking the planned todo's own block completes it, and
+    `plan` then returns nil without saving.
+  - `ReadOnlyStore` has no `now`/`day`/`todo(...)` helpers (those are on
+    `Store`), so seed the todos and blocks in its seed closure and take
+    dates from local constants.
 - `Block.committed(on:from:)`:
   - includes timed and anytime blocks that are open or done
   - excludes moved, backlog and dropped blocks, blocks without a todo, and
@@ -809,19 +827,20 @@ confidence: confirm each against the code before acting on it.
 - **R9: Two open blocks, then Review's Done.** A task whose only open block
   is on a past unreviewed day can be planned (see "2. Drag a task onto the
   timeline"), so it has two open blocks. In review, Done marks the old block
-  done, which also completes the todo (`Block.markDone`, `Block.swift:80-84`). Only Drop closes a todo's
-  other open blocks (`DayReview.finish`). The completed todo keeps an open
+  done, which also completes the todo (`Block.markDone`, `Block.swift:81-85`).
+  Only Drop closes a todo's other open blocks (`DayReview.finish`). The completed todo keeps an open
   block on tomorrow, which is still drawn and counted in capacity. With "Skip
-  to Plan" (D1) this is the usual path. Options: exclude such todos from
-  `isPlannable`, or have `Block.committed`/`timeline` skip blocks whose todo
-  isn't open and have Done and Backlog close the todo's future open blocks.
-  The PlanTests case under Tests pins whichever is chosen.
+  to Plan" (D1) this is the usual path. Decided as D16 (T3): Review's Done
+  deletes the todo's open blocks on days after today. Excluding such todos
+  from `isPlannable` was rejected, because it would change `Todo.backlog` and
+  the Backlog tab.
 - **R10: Ticking a tomorrow block.** "Ticking a tomorrow block is allowed"
   (see "Reusing `DayTimeline` for tomorrow"), but `markDone` completes the
-  todo, so a stray tap removes it from the backlog. D15's "Remove from Tomorrow" deletes only open blocks, so
-  the done block can't be removed until it's unticked. Options: no toggle for
-  days after `today` (an optional `onToggle`, like `onRemove`), or make
-  remove reopen first.
+  todo, so a stray tap removes it from the backlog. D15's "Remove from
+  Tomorrow" deletes only open blocks, so the done block can't be removed
+  until it's unticked. Decided (T5): `DayTimeline` gets an optional
+  `onToggle`, like `onRemove`, and Plan passes none for days after today, so
+  tomorrow's blocks have no checkbox.
 - **R11: Tomorrow's anytime blocks are stuck, not just invisible** (extends
   R6). They are not in the backlog, the pane or the timeline, and "Remove
   from Tomorrow" acts only on drawn blocks. Until the anytime strip ships,
@@ -831,19 +850,21 @@ confidence: confirm each against the code before acting on it.
   made on, which after midnight is today: the block lands on Today while the
   tab shows the new tomorrow. At the same moment, the just-planned blocks
   become today's open blocks, so Review can take over the Plan tab mid-session
-  (`unreviewedDays(includingToday: true)`). Options: discard a pending drop
-  when `clock.today` changes, and decide what the tab shows when planned
-  blocks roll into today. `plan` returning nil for five reasons also leaves
-  the view unable to say why a drop didn't land.
+  (`unreviewedDays(includingToday: true)`). Decided (T8): a pending drop is
+  discarded, with nothing written, when `clock.today` changes. Still open:
+  what the tab shows when planned blocks roll into today. `plan` returning nil
+  for five reasons also leaves the view unable to say why a drop didn't land.
 - **R13: Drop payload trust.** The timeline accepts any `.plainText` drag
   and proposes `.move`, so a text selection from another app can pass
   validation and `performDrop` can report success before the decode fails.
   A pane row dragged onto a `TextField` (quick entry, task detail) inserts
   the raw UUID. `PlanDragState` isn't cleared on a cancelled drag. Spike S3b
-  checks this. Mitigations: `.copy` unless the payload is provably ours,
-  `performDrop` returning false on a failed decode, clearing the drag state
-  on `dropExited` and when the drag ends elsewhere, and a dedicated UTType
-  if text fields accept the row.
+  checks this and decides the fix. `performDrop` can't wait for the async
+  decode, and the drop design proposes `.move`, so neither can screen the
+  payload. What can: a private UTType checked in `validateDrop` with
+  `hasItemsConforming(to:)`, which needs an exported type declaration
+  (Info.plist through `project.yml`, the D3 cost). Clearing the drag state
+  on `dropExited` is cheap either way.
 
 ## PR breakdown
 
@@ -908,7 +929,9 @@ PR with the same commit order.
     - S3 fails → `.draggable` + `dropDestination`.
     - S4 fails → keep the custom drawer, with "Add to Tomorrow" plus a
       tap-to-place mode instead of dragging on iPhone.
-- [ ] **T2 (PR 1)** `DayClock.tomorrow`, used for Review's target day.
+- [ ] **T2 (PR 1)** `DayClock.tomorrow`, used for Review's target day. It
+  calls a static `DayClock.day(after:calendar:)`, which the DST test drives
+  with a fixed Europe/Berlin calendar.
   - Files: `Support/DayClock.swift`, `Views/PlanView.swift`,
     `DailyPlannerTests/DayClockTests.swift`.
   - Verify: the macOS test command, plus the iOS simulator test run. In the
@@ -918,13 +941,28 @@ PR with the same commit order.
     `DailyPlannerTests/PlanTests.swift` (new),
     `DailyPlannerTests/DerivedStateTests.swift` (the backlog still passes).
   - Also (D15): `Block.removeFromPlan(today:in:)` in `Models/Plan.swift`
-    deletes an open block whose day is after `today` and saves. On failure
-    it logs and leaves the deletion pending in memory, as Today and Backlog
-    do. It never calls `context.rollback()` (see `plan`). It returns false
-    and changes nothing for a past, today or closed block. `PlanTests`: it
-    deletes only an open future block, and the todo is back in
-    `Todo.backlog`. In the save-fails suite, the block is gone in memory and
-    other pending changes survive.
+    removes an open block whose day is after `today`: it takes the block out
+    of `todo.blocks` (`Todo.hasOpenBlock` reads that array), then
+    `context.delete`s it, as `Todo.deleteChecklistItems` does for checklist
+    items, and saves. On failure it logs and leaves the removal pending in
+    memory, as Today and Backlog do, and still returns true, like
+    `TodayView.commit`: the block is out of the plan either way. It never
+    calls `context.rollback()` (see `plan`). It returns false and changes
+    nothing for a past, today or closed block. A later failed
+    `DayReview.finish` rolls back the shared context, which brings a pending
+    removal back. The views re-derive from `@Query`, so the block simply
+    reappears; that's accepted, since it takes two save failures in a row.
+    `PlanTests`: it removes only an open future block, and the todo is back in
+    `Todo.backlog`. In the save-fails suite, after `processPendingChanges()`
+    the todo is back in `Todo.backlog` and another todo's ticked block is
+    still done.
+  - Also (D16): in `DayReview.finish`, the Done outcome deletes the todo's
+    open blocks on days after `today` (start of `now`), the way D15's
+    "Remove from Tomorrow" does, so a finished task leaves nothing on
+    tomorrow. Backlog leaves them alone: the tomorrow block is the newer plan.
+    Files: `Models/Review.swift`, `DailyPlannerTests/ReviewTests.swift`.
+    `ReviewTests`: Done deletes a later open block of the same todo, and
+    Backlog and Tomorrow keep it.
   - Verify: the test command. Also run the remove-debug-seed gate grep, which
     now finds `Models/Plan.swift`:
     `grep -rnE '(^|[^A-Za-z_.])Block\(' --include='*.swift' DailyPlanner | grep -v "Support/DebugSeed.swift\|Models/Review.swift"`.
@@ -938,7 +976,9 @@ PR with the same commit order.
     tomorrow's `DayTimeline` (move and resize through the shared commit), a
     "Remove from Tomorrow" context menu and accessibility action on tomorrow's
     open blocks (D15, through an optional `onRemove` input on `DayTimeline`
-    that Today doesn't pass), `PlanStyle`, previews, and ticking item 4 (D10).
+    that Today doesn't pass), an optional `onToggle` input on `DayTimeline`
+    that Plan passes only for today or earlier, so tomorrow's blocks have no
+    checkbox (R10), `PlanStyle`, previews, and ticking item 4 (D10).
     The Today copy waits for T8.
   - Files: `Views/PlanView.swift`, `Views/PlanTomorrowView.swift` (new),
     `Views/CapacityBar.swift` (new), `Views/PlanStyle.swift` (new),
@@ -967,9 +1007,13 @@ PR with the same commit order.
 - [ ] **T8 (PR 2)** Two-pane layout and drag source.
   - Scope: `PlanBacklogList` (with `BacklogRow` extracted), `PlanDragState`
     and `onDrag`, `handleDrop` with the commit, "Add to Tomorrow" (action and
-    Mac context menu), and the Today empty-state copy (C2).
+    Mac context menu), discarding a pending drop when `clock.today` changes
+    (R12), and the Today empty-state copy (C2).
   - Files: `Views/PlanBacklogList.swift` (new), `Views/BacklogView.swift`,
     `Views/PlanTomorrowView.swift`, `Views/TodayView.swift`.
+  - R12 check: with the estimate prompt open, move the simulator's or the
+    Mac's clock past midnight. The prompt closes, nothing is written, and
+    the task is still in the pane.
   - Verify: on the Mac and the iPad simulator, a drag with an estimate creates
     a block where the pill showed, and the task leaves the pane. The
     VoiceOver action works.
@@ -1240,6 +1284,10 @@ Answer: user, 2026-11-02, "Accept all" (the recommended answer for every open de
 - **D10:** tick the capacity item once the bar ships with `busy: []`.
 - **D11:** "Add to Tomorrow" accessibility action and Mac context menu.
 - **D15:** "Remove from Tomorrow" deletes the open future block, in PR 1 (T3 model + test, T5 UI).
+- **D16** (from the /ship review, 2026-11-02; answered through the user's
+  plan-tune preferences): Review's Done deletes the todo's open blocks on
+  days after today (R9, T3). Backlog was considered too, and left out because
+  it would undo the newer tomorrow plan.
 - **C1:** remove the `-seedToday` seed as T12 (no longer optional).
 - **C2:** Today's empty-state copy → "Plan tomorrow from the Plan tab.", in T8.
 - **C3:** keep the visual values in `Views/PlanStyle.swift`.
