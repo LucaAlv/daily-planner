@@ -340,6 +340,42 @@ struct ReviewTests {
         #expect(todo.completedAt == store.now)
     }
 
+    // Value: protects=a failed save in finish undoes D16's deletion: the later block comes back on the todo and nothing is half-finished; fails_when=the later-block removal or rollback leaves the todo without its planned block or leaves the day reviewed; why_new=no test fails a finish save, and D16 added deletes and a relationship edit before it; seam=none; no_claim=in-memory state before the refetch the app's @Query does
+    @Test func failedFinishRestoresLaterBlocksDeletedByDone() throws {
+        let today = Calendar.current.startOfDay(for: .now)
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today)!
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
+        let store = try ReadOnlyStore {
+            let todo = Todo(title: "Seed", backlogSortIndex: 0)
+            $0.insert(todo)
+            $0.insert(Block(todo: todo, day: yesterday, startMinute: 600, plannedMinutes: 30))
+            $0.insert(Block(todo: todo, day: tomorrow, startMinute: 600, plannedMinutes: 30))
+        }
+        defer { store.remove() }
+        let all = try store.fetch(FetchDescriptor<Block>())
+        let old = try #require(all.first { $0.day == yesterday })
+        let todo = try #require(old.todo)
+        var draft = ReviewDraft(blocks: [old])
+        draft.setChoice(.done(actualMinutes: 20), for: old)
+
+        #expect(throws: (any Error).self) {
+            try DayReview.finish(
+                day: yesterday, blocks: all, draft: draft, targetDay: tomorrow, now: .now, in: store.context
+            )
+        }
+        // As `FailedCaptureTests.openTitles`: models read as the app's `@Query`
+        // refetch sees them, which a hostless test has to ask for.
+        _ = try store.fetch(FetchDescriptor<Block>())
+        store.context.processPendingChanges()
+        _ = try store.fetch(FetchDescriptor<Block>())
+        _ = try store.fetch(FetchDescriptor<Todo>())
+        #expect(old.isOpen)
+        #expect(todo.completedAt == nil)
+        #expect((todo.blocks ?? []).count == 2)
+        #expect(todo.hasOpenBlock(onOrAfter: tomorrow))
+        #expect(try store.fetch(FetchDescriptor<DayReview>()).isEmpty)
+    }
+
     /// A task done once can still need more work.
     @Test func tomorrowOnACompletedTodoKeepsItCompleted() throws {
         let todo = store.todo()
