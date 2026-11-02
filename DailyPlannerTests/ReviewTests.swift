@@ -301,6 +301,93 @@ struct ReviewTests {
         #expect(Todo.backlog(from: try store.fetch(), today: store.now).isEmpty)
     }
 
+    /// D16: a task finished in review leaves nothing planned after today, so
+    /// tomorrow doesn't draw or count it. Today's block is not after today.
+    @Test func doneOnAnOpenBlockDeletesTheTodosLaterOpenBlocks() throws {
+        let todo = store.todo()
+        let block = store.block(todo, day: -1)
+        let onToday = store.block(todo, day: 0)
+        store.block(todo, day: 1)
+        store.block(todo, day: 2, startMinute: nil)
+        try finish(day: -1, try draft([(block, .done(actualMinutes: 20))], day: -1))
+        #expect(blocks(of: todo, on: 1).isEmpty)
+        #expect(blocks(of: todo, on: 2).isEmpty)
+        #expect(onToday.isOpen)
+        #expect(try store.fetch(FetchDescriptor<Block>()).count == 2)
+        #expect(Block.committed(on: store.day(1), from: try store.fetch()).isEmpty)
+    }
+
+    /// The task was done before this review, so a later block is replanning.
+    @Test func doneOnAnAlreadyDoneBlockKeepsALaterBlock() throws {
+        let todo = store.todo()
+        let block = doneBlock(todo, day: -1)
+        let later = store.block(todo, day: 1)
+        try finish(day: -1, try draft([(block, .done(actualMinutes: 30))], day: -1))
+        #expect(later.isOpen)
+        #expect(blocks(of: todo, on: 1).count == 1)
+    }
+
+    /// Another block finished the task before this review, so the open block
+    /// reviewed Done finishes nothing and a later block is replanning.
+    @Test func doneOnAnOpenBlockOfACompletedTodoKeepsALaterBlock() throws {
+        let todo = store.todo()
+        doneBlock(todo, day: -3, actual: 30)
+        let block = store.block(todo, day: -1)
+        let later = store.block(todo, day: 1)
+        try finish(day: -1, try draft([(block, .done(actualMinutes: 20))], day: -1))
+        #expect(block.outcome == .done)
+        #expect(later.isOpen)
+    }
+
+    /// The deletion runs after the loop, so it also removes the block a
+    /// Tomorrow row created, whichever row comes first.
+    @Test(arguments: [true, false])
+    func doneAndTomorrowOnOneTodoLeaveNothingAfterToday(doneFirst: Bool) throws {
+        let todo = store.todo()
+        let done = store.block(todo, day: -1, startMinute: doneFirst ? 9 * 60 : 15 * 60)
+        let moved = store.block(todo, day: -1, startMinute: doneFirst ? 15 * 60 : 9 * 60)
+        try finish(day: -1, try draft([(done, .done(actualMinutes: 20)), (moved, .tomorrow)], day: -1))
+        #expect(blocks(of: todo, on: 1).isEmpty)
+        #expect(moved.outcome == .moved)
+        #expect(todo.completedAt == store.now)
+    }
+
+    // Value: protects=a failed save in finish undoes D16's deletion: the later block comes back on the todo and nothing is half-finished; fails_when=the later-block removal or rollback leaves the todo without its planned block or leaves the day reviewed; why_new=no test fails a finish save, and D16 added deletes and a relationship edit before it; seam=none; no_claim=in-memory state before the refetch the app's @Query does
+    @Test func failedFinishRestoresLaterBlocksDeletedByDone() throws {
+        let today = Calendar.current.startOfDay(for: .now)
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today)!
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
+        let store = try ReadOnlyStore {
+            let todo = Todo(title: "Seed", backlogSortIndex: 0)
+            $0.insert(todo)
+            $0.insert(Block(todo: todo, day: yesterday, startMinute: 600, plannedMinutes: 30))
+            $0.insert(Block(todo: todo, day: tomorrow, startMinute: 600, plannedMinutes: 30))
+        }
+        defer { store.remove() }
+        let all = try store.fetch(FetchDescriptor<Block>())
+        let old = try #require(all.first { $0.day == yesterday })
+        let todo = try #require(old.todo)
+        var draft = ReviewDraft(blocks: [old])
+        draft.setChoice(.done(actualMinutes: 20), for: old)
+
+        #expect(throws: (any Error).self) {
+            try DayReview.finish(
+                day: yesterday, blocks: all, draft: draft, targetDay: tomorrow, now: .now, in: store.context
+            )
+        }
+        // As `FailedCaptureTests.openTitles`: models read as the app's `@Query`
+        // refetch sees them, which a hostless test has to ask for.
+        _ = try store.fetch(FetchDescriptor<Block>())
+        store.context.processPendingChanges()
+        _ = try store.fetch(FetchDescriptor<Block>())
+        _ = try store.fetch(FetchDescriptor<Todo>())
+        #expect(old.isOpen)
+        #expect(todo.completedAt == nil)
+        #expect((todo.blocks ?? []).count == 2)
+        #expect(todo.hasOpenBlock(onOrAfter: tomorrow))
+        #expect(try store.fetch(FetchDescriptor<DayReview>()).isEmpty)
+    }
+
     /// A task done once can still need more work.
     @Test func tomorrowOnACompletedTodoKeepsItCompleted() throws {
         let todo = store.todo()

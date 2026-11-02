@@ -18,6 +18,20 @@ final class DayClock {
     /// so the clock and `Block.day` always agree on day boundaries.
     private(set) var today: Date
 
+    /// Start of the day after `today`: where the evening session plans, and
+    /// where Review's Tomorrow outcome puts blocks. Derived from `today`, so it
+    /// rolls over with it. Added by calendar day, never `+ 86400`, which is
+    /// wrong across a DST change.
+    var tomorrow: Date {
+        Self.day(after: today, calendar: .current)
+    }
+
+    /// Start of the calendar day after the one containing `day`. Pure, so the
+    /// DST tests can pass a fixed time zone instead of the machine's.
+    static func day(after day: Date, calendar: Calendar) -> Date {
+        calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: day))!
+    }
+
     private let now: () -> Date
 
     /// The current instant from the same injectable clock as `today`, so the

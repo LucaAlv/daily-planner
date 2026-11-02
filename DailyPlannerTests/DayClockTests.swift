@@ -51,6 +51,47 @@ struct DayClockTests {
         #expect(clock.today == Calendar.current.startOfDay(for: fakeNow.date))
     }
 
+    @Test func tomorrowIsTheNextCalendarDay() {
+        let calendar = Calendar.current
+        #expect(clock.tomorrow == calendar.date(from: DateComponents(year: 2026, month: 3, day: 29)))
+    }
+
+    /// 28 → 29 March 2026 is the EU DST change: the day after the 29th starts
+    /// 23 hours after it, and 24 hours would land on the wrong instant.
+    @Test func tomorrowFollowsRefreshAcrossTheDstChange() {
+        let calendar = Calendar.current
+        advance(days: 1)
+        clock.refresh()
+        #expect(clock.today == calendar.date(from: DateComponents(year: 2026, month: 3, day: 29)))
+        #expect(clock.tomorrow == calendar.date(from: DateComponents(year: 2026, month: 3, day: 30)))
+        #expect(calendar.dateComponents([.day, .hour], from: clock.tomorrow).hour == 0)
+    }
+
+    /// A fixed Europe/Berlin calendar, so the DST case means something on any
+    /// machine: 29 March 2026 is 23 hours long there.
+    @Test func dayAfterAddsACalendarDayInBerlin() {
+        var berlin = Calendar(identifier: .gregorian)
+        berlin.timeZone = TimeZone(identifier: "Europe/Berlin")!
+        let march28 = berlin.date(from: DateComponents(year: 2026, month: 3, day: 28))!
+        let march29 = berlin.date(from: DateComponents(year: 2026, month: 3, day: 29))!
+        let march30 = berlin.date(from: DateComponents(year: 2026, month: 3, day: 30))!
+        // The fixture really crosses the change; `+ 86400` would give 30 March 01:00.
+        #expect(march30.timeIntervalSince(march29) == 23 * 3600)
+        #expect(DayClock.day(after: march28, calendar: berlin) == march29)
+        #expect(DayClock.day(after: march29, calendar: berlin) == march30)
+        // Any instant in the day maps to the start of the next one.
+        let lateMarch29 = berlin.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: 23, minute: 30))!
+        #expect(DayClock.day(after: lateMarch29, calendar: berlin) == march30)
+    }
+
+    @Test func tomorrowInvalidatesWithToday() {
+        let fired = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking { _ = clock.tomorrow } onChange: { fired.withLock { $0 = true } }
+        advance(days: 1)
+        clock.refresh()
+        #expect(fired.withLock { $0 })
+    }
+
     @Test(arguments: [Notification.Name.NSCalendarDayChanged, .NSSystemTimeZoneDidChange])
     func notificationsRefresh(name: Notification.Name) {
         advance(days: 1)

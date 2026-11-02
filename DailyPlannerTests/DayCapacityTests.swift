@@ -1,0 +1,108 @@
+import Foundation
+import Testing
+
+@Suite("Day capacity")
+struct DayCapacityTests {
+    let hours = TimelineHours.default  // 6–24: 1080 minutes
+
+    @Test func noBlocksReadsNothingPlanned() {
+        let capacity = DayCapacity(planned: [], hours: hours)
+        #expect(capacity.label == "Nothing planned · 18h free")
+        #expect(capacity.plannedMinutes == 0)
+        #expect(capacity.freeMinutes == 18 * 60)
+        #expect(!capacity.isOver)
+        #expect(capacity.fraction == 0)
+    }
+
+    @Test func plannedAndFreeMatchTheSpecExample() {
+        // 9h busy: 9:00–12:00 and 14:00–20:00.
+        let busy = [9 * 60..<12 * 60, 14 * 60..<20 * 60]
+        let capacity = DayCapacity(planned: [120, 60, 210], hours: hours, busy: busy)
+        #expect(capacity.plannedMinutes == 390)
+        #expect(capacity.freeMinutes == 9 * 60)
+        #expect(capacity.label == "6h 30m planned · 9h free")
+    }
+
+    @Test func overlappingPlannedBlocksCountInFull() {
+        #expect(DayCapacity(planned: [60, 60], hours: hours).plannedMinutes == 120)
+    }
+
+    @Test func negativeLengthsCountAsZero() {
+        #expect(DayCapacity(planned: [60, -30, 0], hours: hours).plannedMinutes == 60)
+    }
+
+    @Test func overlappingBusySpansAreMerged() {
+        let busy = [9 * 60..<11 * 60, 10 * 60..<12 * 60, 12 * 60..<13 * 60, 9 * 60..<9 * 60 + 30]
+        // 9:00–13:00 once.
+        #expect(DayCapacity(planned: [], hours: hours, busy: busy).freeMinutes == 18 * 60 - 4 * 60)
+    }
+
+    @Test func busySpansAreClippedToTheRange() {
+        // 5:00–7:00 keeps 6:00–7:00; 23:00–25:00 keeps 23:00–24:00.
+        let busy = [5 * 60..<7 * 60, 23 * 60..<25 * 60]
+        #expect(DayCapacity(planned: [], hours: hours, busy: busy).freeMinutes == 18 * 60 - 2 * 60)
+    }
+
+    @Test func busySpansOutsideTheRangeAreIgnored() {
+        let busy = [0..<5 * 60, 24 * 60..<26 * 60, 3 * 60..<6 * 60]
+        #expect(DayCapacity(planned: [], hours: hours, busy: busy).freeMinutes == 18 * 60)
+    }
+
+    @Test func freeIsNeverNegative() {
+        let capacity = DayCapacity(planned: [], hours: TimelineHours(start: 9, end: 10), busy: [0..<1440, 0..<1440])
+        #expect(capacity.freeMinutes == 0)
+        #expect(capacity.label == "Nothing planned · 0m free")
+    }
+
+    @Test func isOverAndFraction() {
+        let free = DayCapacity(planned: [], hours: TimelineHours(start: 9, end: 17)).freeMinutes
+        #expect(free == 480)
+
+        let half = DayCapacity(planned: [240], hours: TimelineHours(start: 9, end: 17))
+        #expect(half.fraction == 0.5)
+        #expect(!half.isOver)
+
+        let exact = DayCapacity(planned: [480], hours: TimelineHours(start: 9, end: 17))
+        #expect(exact.fraction == 1)
+        #expect(!exact.isOver)
+
+        let over = DayCapacity(planned: [600], hours: TimelineHours(start: 9, end: 17))
+        #expect(over.fraction == 1.25)
+        #expect(over.isOver)
+        #expect(over.overMinutes == 120)
+    }
+
+    @Test func fractionWithNoFreeTime() {
+        let none = DayCapacity(planned: [], hours: hours, busy: [0..<1440])
+        #expect(none.freeMinutes == 0)
+        #expect(none.fraction == 0)
+        #expect(!none.isOver)
+
+        let some = DayCapacity(planned: [30], hours: hours, busy: [0..<1440])
+        #expect(some.fraction == 1)
+        #expect(some.isOver)
+        #expect(some.label == "30m planned · 0m free")
+    }
+
+    /// Free comes from the range it's given, so the caller passes the Settings
+    /// range and not the one widened around blocks.
+    @Test func freeFollowsTheGivenRange() {
+        #expect(DayCapacity(planned: [], hours: TimelineHours(start: 9, end: 17)).freeMinutes == 480)
+        #expect(DayCapacity(planned: [], hours: TimelineHours(start: 8, end: 17)).freeMinutes == 540)
+    }
+
+    @Test func spokenLabel() {
+        #expect(DayCapacity(planned: [], hours: hours).spokenLabel == "Nothing planned, 18 hours free")
+        let busy = [9 * 60..<12 * 60, 14 * 60..<20 * 60]
+        #expect(
+            DayCapacity(planned: [390], hours: hours, busy: busy).spokenLabel
+                == "6 hours 30 minutes planned, 9 hours free"
+        )
+    }
+
+    @Test func spokenLabelNamesTheOverrun() {
+        let capacity = DayCapacity(planned: [570], hours: TimelineHours(start: 9, end: 17))
+        #expect(capacity.spokenLabel == "9 hours 30 minutes planned, 8 hours free, 1 hour 30 minutes over")
+        #expect(capacity.label == "9h 30m planned · 8h free")
+    }
+}

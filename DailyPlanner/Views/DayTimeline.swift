@@ -16,16 +16,20 @@ struct DayTimeline: View {
     var blocks: [Block] = []
     /// Wall-clock minute of now when showing today, else nil.
     var nowMinute: Int?
-    var onToggle: (Block) -> Void = { _ in }
+    /// Ticks a block. Nil draws no checkboxes: Plan passes none for tomorrow,
+    /// where a tick would complete the task early.
+    var onToggle: ((Block) -> Void)?
     /// A drop's new start; returns whether it saved a change.
     var onMove: (Block, Int) -> Bool = { _, _ in false }
     /// A drop's new length; returns whether it saved a change.
     var onResize: (Block, Int) -> Bool = { _, _ in false }
+    /// Offered on open blocks when set; Today doesn't pass one.
+    var removal: BlockRemoval?
 
     var body: some View {
         TimelineScroller(
             day: day, hours: hours, blocks: blocks, nowMinute: nowMinute,
-            onToggle: onToggle, onMove: onMove, onResize: onResize
+            onToggle: onToggle, onMove: onMove, onResize: onResize, removal: removal
         )
             // Everything inside scales with the labels, so it shares their cap;
             // otherwise the gutter would outgrow the capped labels.
@@ -41,9 +45,10 @@ private struct TimelineScroller: View {
     let hours: TimelineHours
     let blocks: [Block]
     let nowMinute: Int?
-    let onToggle: (Block) -> Void
+    let onToggle: ((Block) -> Void)?
     let onMove: (Block, Int) -> Bool
     let onResize: (Block, Int) -> Bool
+    let removal: BlockRemoval?
 
     /// Fits the widest en_US label ("10:00 AM") at the default text size.
     @ScaledMetric(relativeTo: .caption) private var gutterWidth = 58
@@ -98,7 +103,7 @@ private struct TimelineScroller: View {
             TimelineContent(
                 geometry: geometry, gutterWidth: gutterWidth, verticalInset: verticalInset,
                 blocks: blocks, nowMinute: visibleNowMinute,
-                onToggle: onToggle, onMove: onMove, onResize: onResize, isDragging: $isDragging
+                onToggle: onToggle, onMove: onMove, onResize: onResize, removal: removal, isDragging: $isDragging
             )
         }
         // A drop can shrink the hours widened around the blocks (the only
@@ -169,9 +174,10 @@ private struct TimelineContent: View {
     let blocks: [Block]
     /// Only set when inside the hour range.
     let nowMinute: Int?
-    let onToggle: (Block) -> Void
+    let onToggle: ((Block) -> Void)?
     let onMove: (Block, Int) -> Bool
     let onResize: (Block, Int) -> Bool
+    let removal: BlockRemoval?
     @Binding var isDragging: Bool
 
     typealias Lift = BlockLift<ObjectIdentifier>
@@ -240,7 +246,7 @@ private struct TimelineContent: View {
                         BlockGhost(
                             block: ghost.block, kind: preview.kind, state: ghost.state,
                             size: ghost.frame.size, minutes: ghost.minutes,
-                            span: preview.startMinute..<preview.endMinute
+                            span: preview.startMinute..<preview.endMinute, hasCheckbox: onToggle != nil
                         )
                         .offset(x: ghost.frame.minX, y: ghost.frame.minY)
                         .animation(reduceMotion ? nil : TimelineStyle.stepAnimation, value: ghost.frame)
@@ -302,7 +308,9 @@ private struct TimelineContent: View {
             : nil
         let content = BlockContent(
             block: block, state: placement.state, size: placement.frame.size, minutes: placement.minutes,
-            span: block.minuteSpan ?? 0..<0, onToggle: { droppedID = nil; onToggle(block) }, reschedule: reschedule
+            span: block.minuteSpan ?? 0..<0, onToggle: onToggle.map { toggle in { droppedID = nil; toggle(block) } },
+            reschedule: reschedule,
+            removal: block.isOpen ? removal : nil
         )
         #if os(iOS)
         content
@@ -318,7 +326,7 @@ private struct TimelineContent: View {
                 if block.isReschedulable, preview == nil {
                     Color.clear
                         .frame(
-                            width: max(0, placement.frame.width - TimelineStyle.checkboxHitWidth),
+                            width: max(0, placement.frame.width - checkboxWidth),
                             height: TimelineStyle.resizeZoneHeight(blockHeight: placement.frame.height)
                         )
                         .contentShape(Rectangle())
@@ -400,13 +408,16 @@ private struct TimelineContent: View {
         return true
     }
 
+    /// The leading column a block's checkbox takes, where no resize starts.
+    private var checkboxWidth: CGFloat { onToggle == nil ? 0 : TimelineStyle.checkboxHitWidth }
+
     /// Which drag a press at `location` (in the "timeline" space) starts.
     private func kind(at location: CGPoint, in placement: Placement) -> Lift.Kind {
         let frame = placement.frame
         return .at(
             CGPoint(x: location.x - frame.minX, y: location.y - frame.minY), in: frame.size,
             zoneHeight: TimelineStyle.resizeZoneHeight(blockHeight: frame.height),
-            checkboxWidth: TimelineStyle.checkboxHitWidth
+            checkboxWidth: checkboxWidth
         )
     }
 
@@ -590,6 +601,8 @@ private struct BlockGhost: View {
     let minutes: Int
     /// The preview's times.
     let span: Range<Int>
+    /// Matches the blocks it stands in for.
+    let hasCheckbox: Bool
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -599,7 +612,10 @@ private struct BlockGhost: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             BlockFill(state: state, isLifted: true)
-            BlockContent(block: block, state: state, size: size, minutes: minutes, span: span, onToggle: {})
+            BlockContent(
+                block: block, state: state, size: size, minutes: minutes, span: span,
+                onToggle: hasCheckbox ? {} : nil
+            )
         }
         .frame(width: size.width, height: size.height)
         .overlay(alignment: .bottom) {
