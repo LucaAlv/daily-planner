@@ -7,6 +7,8 @@ import Foundation
 /// on the nearest 15-minute line, so a block at 9:10 dragged a little lands on 9:15,
 /// like the hour lines and Calendar. A zero delta changes nothing, so an
 /// off-grid or out-of-range block that's lifted and dropped in place stays put.
+/// Neither does a NaN or infinite one, so corrupt drag math can't move or
+/// shrink a block.
 ///
 /// `bounds` is the timeline's drawn hour range, so a block can't be dropped
 /// where it isn't drawn. It's capped at `0..<1440`, so a block never crosses
@@ -20,7 +22,7 @@ nonisolated enum BlockDrag {
     /// clamped so the whole block stays inside `bounds`. A block longer than
     /// the range starts at its lower bound.
     static func movedStart(start: Int, minutes: Int, deltaMinutes: Double, bounds: Range<Int>) -> Int {
-        guard deltaMinutes != 0 else { return start }
+        guard deltaMinutes != 0, deltaMinutes.isFinite else { return start }
         return clampedStart(nearestLine(to: Double(start) + deltaMinutes), minutes: minutes, bounds: bounds)
     }
 
@@ -29,7 +31,7 @@ nonisolated enum BlockDrag {
     /// that end is off-grid), and never past `bounds`. The bound wins over the
     /// minimum.
     static func resizedMinutes(start: Int, minutes: Int, deltaMinutes: Double, bounds: Range<Int>) -> Int {
-        guard deltaMinutes != 0 else { return minutes }
+        guard deltaMinutes != 0, deltaMinutes.isFinite else { return minutes }
         return clampedMinutes(end: nearestLine(to: Double(start + minutes) + deltaMinutes), start: start, minutes: minutes, bounds: bounds)
     }
 

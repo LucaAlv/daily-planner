@@ -8,4 +8,16 @@ struct TimeGridTests {
     func snapsToTheNearestStep(minutes: Double, expected: Int) {
         #expect(TimeGrid.snapped(minutes) == expected)
     }
+
+    @Test func nanSnapsToZero() {
+        #expect(TimeGrid.snapped(.nan) == 0)
+    }
+
+    @Test func hugeAndInfiniteValuesSaturateInsteadOfTrapping() {
+        let high = TimeGrid.snapped(.infinity)
+        #expect(high > 24 * 60 && high.isMultiple(of: TimeGrid.step))
+        #expect(TimeGrid.snapped(1e30) == high)
+        #expect(TimeGrid.snapped(-.infinity) == -high)
+        #expect(TimeGrid.snapped(-1e30) == -high)
+    }
 }
