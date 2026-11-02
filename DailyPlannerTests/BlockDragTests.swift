@@ -140,3 +140,76 @@ struct BlockDragStepTests {
         #expect(BlockDrag.steppedMinutes(start: 540, minutes: 5, by: -1, bounds: day) == 5)
     }
 }
+
+struct BlockDragPlaceTests {
+    @Test(arguments: [
+        (547.0, 540),   // 9:07 → 9:00
+        (548.0, 555),   // 9:08 → 9:15
+        (540.0, 540),
+    ])
+    func snapsToTheNearestLine(minute: Double, expected: Int) {
+        #expect(BlockDrag.placedStart(atMinute: minute, minutes: 60, bounds: day) == expected)
+    }
+
+    @Test func clampsAtTheRangeStart() {
+        #expect(BlockDrag.placedStart(atMinute: 340, minutes: 30, bounds: day) == 360)
+    }
+
+    @Test func clampsSoTheBlockFits() {
+        // A 2h task dropped at 23:30 in 6–24 starts at 22:00.
+        #expect(BlockDrag.placedStart(atMinute: 1410, minutes: 120, bounds: day) == 1320)
+    }
+
+    @Test func blockLongerThanTheRangeStartsAtTheLowerBound() {
+        let workday = 540..<1020
+        #expect(BlockDrag.placedStart(atMinute: 700, minutes: 600, bounds: workday) == 540)
+    }
+
+    @Test func boundsNeverExceedTheDay() {
+        let wide = -60..<1500
+        #expect(BlockDrag.placedStart(atMinute: 1430, minutes: 60, bounds: wide) == 1380)
+        #expect(BlockDrag.placedStart(atMinute: -50, minutes: 60, bounds: wide) == 0)
+    }
+
+    @Test func zeroMinuteDurationCountsAsOne() {
+        #expect(BlockDrag.placedStart(atMinute: 1440, minutes: 0, bounds: day) == 1439)
+    }
+
+    @Test func corruptMinuteClampsInsteadOfTrapping() {
+        // A zero-scale geometry turns a drop location into NaN or ±infinity.
+        #expect(BlockDrag.placedStart(atMinute: .nan, minutes: 60, bounds: day) == 360)
+        #expect(BlockDrag.placedStart(atMinute: .infinity, minutes: 60, bounds: day) == 1380)
+        #expect(BlockDrag.placedStart(atMinute: 1e30, minutes: 60, bounds: day) == 1380)
+        #expect(BlockDrag.placedStart(atMinute: -.infinity, minutes: 60, bounds: day) == 360)
+    }
+
+    @Test(arguments: [Double.nan, .infinity, -.infinity])
+    func corruptDeltaChangesNothing(delta: Double) {
+        #expect(BlockDrag.movedStart(start: 540, minutes: 60, deltaMinutes: delta, bounds: day) == 540)
+        #expect(BlockDrag.resizedMinutes(start: 540, minutes: 60, deltaMinutes: delta, bounds: day) == 60)
+    }
+}
+
+struct BlockDragAppendTests {
+    @Test func noSpansStartsAtTheLowerBound() {
+        #expect(BlockDrag.appendedStart(after: [], minutes: 30, bounds: day) == 360)
+        #expect(BlockDrag.appendedStart(after: [], minutes: 30, bounds: -60..<1500) == 0)
+    }
+
+    @Test func startsAtTheFirstLineAfterTheLatestEnd() {
+        // Latest end 10:40 → 10:45, whichever span comes last.
+        #expect(BlockDrag.appendedStart(after: [600..<640, 540..<600], minutes: 30, bounds: day) == 645)
+    }
+
+    @Test func latestEndOnALineStartsThere() {
+        #expect(BlockDrag.appendedStart(after: [540..<660], minutes: 30, bounds: day) == 660)
+    }
+
+    @Test func endBeforeTheRangeStartsAtTheLowerBound() {
+        #expect(BlockDrag.appendedStart(after: [300..<330], minutes: 30, bounds: day) == 360)
+    }
+
+    @Test func noRoomLeftClampsToFit() {
+        #expect(BlockDrag.appendedStart(after: [1380..<1430], minutes: 60, bounds: day) == 1380)
+    }
+}

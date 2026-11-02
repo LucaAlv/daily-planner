@@ -35,6 +35,13 @@ nonisolated struct TimelineGeometry: Equatable, Sendable {
         Double(height * 60 / pointsPerHour)
     }
 
+    /// The inverse of `y(forMinute:)`, unrounded and unclamped, e.g. for a
+    /// drop location in the timeline's coordinate space. A y above the first
+    /// hour line gives a minute before the range start.
+    func minute(forY y: CGFloat) -> Double {
+        Double(hours.startMinute) + minutes(forHeight: y)
+    }
+
     /// The part of a block inside the hour range, in wall-clock minutes, or nil
     /// when none of it is. A duration below one minute counts as one, so a
     /// corrupt block stays visible.

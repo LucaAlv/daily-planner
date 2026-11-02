@@ -77,6 +77,21 @@ struct TimelineGeometryTests {
         #expect(scaled.minutes(forHeight: scaled.height(forMinutes: 90)) == 90)
         #expect(scaled.minutes(forHeight: -scaled.height(forMinutes: 15)) == -15)
     }
+
+    @Test(arguments: [60.0, 75.5])
+    func minuteForYInvertsYForMinute(pointsPerHour: Double) {
+        let scaled = TimelineGeometry(hours: .default, pointsPerHour: pointsPerHour)
+        for minute in [360, 547, 840, 1440] {
+            #expect(abs(scaled.minute(forY: scaled.y(forMinute: minute)) - Double(minute)) < 1e-9)
+        }
+    }
+
+    @Test func minuteForYIsUnroundedAndUnclamped() {
+        #expect(geometry.minute(forY: 187.5) == 547.5)
+        // Above the first hour line: before the range start.
+        #expect(geometry.minute(forY: -30) == 330)
+        #expect(TimelineGeometry(hours: TimelineHours(start: 9, end: 17)).minute(forY: 0) == 540)
+    }
 }
 
 struct TimelineRangeTests {

@@ -1,12 +1,14 @@
 import Foundation
 
-/// Snapping and clamping for moving and resizing a block on a day timeline,
+/// Snapping and clamping for moving, resizing and placing a block on a day timeline,
 /// in wall-clock minutes after midnight.
 ///
 /// Drags snap to the grid (`TimeGrid`), not by the delta: the moved edge lands
 /// on the nearest 15-minute line, so a block at 9:10 dragged a little lands on 9:15,
 /// like the hour lines and Calendar. A zero delta changes nothing, so an
 /// off-grid or out-of-range block that's lifted and dropped in place stays put.
+/// Neither does a NaN or infinite one, so corrupt drag math can't move or
+/// shrink a block.
 ///
 /// `bounds` is the timeline's drawn hour range, so a block can't be dropped
 /// where it isn't drawn. It's capped at `0..<1440`, so a block never crosses
@@ -20,7 +22,7 @@ nonisolated enum BlockDrag {
     /// clamped so the whole block stays inside `bounds`. A block longer than
     /// the range starts at its lower bound.
     static func movedStart(start: Int, minutes: Int, deltaMinutes: Double, bounds: Range<Int>) -> Int {
-        guard deltaMinutes != 0 else { return start }
+        guard deltaMinutes != 0, deltaMinutes.isFinite else { return start }
         return clampedStart(nearestLine(to: Double(start) + deltaMinutes), minutes: minutes, bounds: bounds)
     }
 
@@ -29,7 +31,7 @@ nonisolated enum BlockDrag {
     /// that end is off-grid), and never past `bounds`. The bound wins over the
     /// minimum.
     static func resizedMinutes(start: Int, minutes: Int, deltaMinutes: Double, bounds: Range<Int>) -> Int {
-        guard deltaMinutes != 0 else { return minutes }
+        guard deltaMinutes != 0, deltaMinutes.isFinite else { return minutes }
         return clampedMinutes(end: nearestLine(to: Double(start + minutes) + deltaMinutes), start: start, minutes: minutes, bounds: bounds)
     }
 
@@ -51,6 +53,26 @@ nonisolated enum BlockDrag {
         guard direction != 0 else { return minutes }
         let stepped = clampedMinutes(end: nextLine(from: start + minutes, direction: direction), start: start, minutes: minutes, bounds: bounds)
         return direction > 0 ? max(stepped, minutes) : min(stepped, minutes)
+    }
+
+    /// Start for a new block of `minutes` dropped at `minute` (unsnapped):
+    /// the nearest grid line, clamped like a move so the whole block fits
+    /// `bounds`. Unlike `movedStart`, there's no origin, so even a drop right
+    /// on an off-grid minute snaps.
+    static func placedStart(atMinute minute: Double, minutes: Int, bounds: Range<Int>) -> Int {
+        clampedStart(nearestLine(to: minute), minutes: minutes, bounds: bounds)
+    }
+
+    /// Start for a new block of `minutes` added without a drop: the first grid
+    /// line at or after the latest end among `spans` (the day's timed blocks),
+    /// or the lower bound when there are none, clamped like a move.
+    static func appendedStart(after spans: [Range<Int>], minutes: Int, bounds: Range<Int>) -> Int {
+        guard let end = spans.map(\.upperBound).max() else {
+            return clampedStart(dayBounds(bounds).lower, minutes: minutes, bounds: bounds)
+        }
+        let step = TimeGrid.step
+        let line = Int((Double(end) / Double(step)).rounded(.up)) * step
+        return clampedStart(line, minutes: minutes, bounds: bounds)
     }
 
     private static func nearestLine(to minute: Double) -> Int {

@@ -937,6 +937,91 @@ PR with the same commit order.
     - S3 fails → `.draggable` + `dropDestination`.
     - S4 fails → keep the custom drawer, with "Add to Tomorrow" plus a
       tap-to-place mode instead of dragging on iPhone.
+  - **Verdicts (2026-11-02).** Run on local branch `spike/plan-tomorrow-dnd`
+    (7309b40, never pushed or merged): a scratch Plan screen over an
+    in-memory store, with the drop delegate on `TimelineContent` exactly as
+    planned, plus a throwaway XCUITest target that drives the drags. iOS:
+    iPhone 17 Pro Max simulator (compact layout, custom drawer) and iPad Pro
+    13" simulator (two-pane), iOS 26.2. Mac: run by hand by the user, who
+    reported S1, S2 and S6; S3's TextEdit check and S7 weren't reported, so
+    they're marked "Mac: not checked".
+    - **How to drive it.** The simulator tool's synthetic touches start a
+      system drag but lose it after a frame or two. XCUITest's
+      `press(forDuration:thenDragTo:withVelocity:thenHoldForDuration:)` drives
+      it reliably, so every iOS verdict comes from that.
+    - **New finding, affects T7: the drop target needs
+      `.contentShape(Rectangle())`.** Without it only hit-testable content
+      accepts the drop: the blocks, the labels and the hairline hour lines.
+      The delegate flaps between entered and exited, and a release over empty
+      grid gives `dropExited` with no `performDrop`, so nothing is created. Put
+      `.contentShape(Rectangle())` right before `.onDrop`. After that every
+      drop landed.
+    - **S1: passes on iOS.** `DropInfo.location` is in the modified view's
+      own space, which is scroll-content space. At scroll offsets 85 and 275,
+      location.y plus the view's global minY equals the finger's screen y
+      exactly (402.0 = 402.0). `minute(forY:)` gives the minute under the
+      finger, and the block lands on the line the pill showed (13:55 → 14:00,
+      17:05 → 17:00). No scroll-offset math, no fallback. One catch for T7:
+      the 12 pt `verticalInset` sits outside the drop view, so a pointer above
+      the first hour line or below the last is off-target and that drop is
+      lost. Matters with S6 (below). Mac: passes. After scrolling, a drop at
+      20:00 gave minute 1200.2, so the location lines up there too.
+    - **S2: passes on iOS.** Drops onto the middle of a block (with the
+      block's `UILongPressGestureRecognizer`) reach the parent delegate:
+      overlapping blocks were created at 10:30 over 10:00–11:00 and at 16:00
+      over 15:00–16:30. Mac (`DragGesture`): passes. Three drops onto the
+      block "Existing B" all created blocks.
+    - **S3: passes on iOS. D3 stands.** `onDrag` + `register(PlanDragItem)` →
+      `loadTransferable` decodes in-process with `.visibility(.ownProcess)`.
+      The provider's registered type is **`public.utf8-plain-text`**
+      (`UTType.utf8PlainText`), which conforms to `.plainText`, so
+      `hasItemsConforming(to: [.plainText])` is true. In-process foreign text
+      (`NSItemProvider(object: NSString)`) reaches `performDrop`, but
+      `loadTransferable(type: PlanDragItem.self)` throws ("Given Transferable
+      item does not support import"), so nothing is created. Cross-process
+      text from TextEdit: Mac: not checked. `.move` and `.copy` proposals both
+      work, so `DropProposal(operation: .move)` stays.
+    - **S4: passes on the iPhone simulator, with one constraint. D12 stands.**
+      A long press lifts a row, and the drawer's `List` still scrolls. The
+      tab bar stays visible and hittable. Collapsing to peek inside the
+      `onDrag` closure (animated) doesn't cancel the drag, and the drop lands
+      on the timeline above. **The constraint: at peek the `List` must stay
+      in the hierarchy, clipped by the drawer's frame.** Removing it
+      (`if detent != .peek { List … }`) destroys the drag source, and the drag
+      is cancelled every time (no drop, nothing created). T10 must clip, not
+      remove. On iPhone, `onDrag` ran once per drag, at lift, and a plain tap
+      didn't call it. The physical-iPhone re-check stays in T10.
+    - **S5: D4 stands.** A `.sheet` with detents and
+      `presentationBackgroundInteraction(.enabled(upThrough: .medium))` covers
+      the tab bar: it isn't hittable while the sheet is up. A drop from the
+      sheet onto the timeline behind it does reach the presenter's delegate.
+      D4 would flip only if both held, so the custom drawer stays.
+    - **S6: yes on iOS. This overturns R4's "likely no", not D3, D4 or D12.**
+      While a system drag hovers near its top or bottom edge, the timeline's
+      `ScrollView` auto-scrolls. Hovering near the top scrolled it to the top
+      of the day within the 5 s hold. With the bottom edge exposed, it
+      scrolled to the end, at roughly 80–140 pt/s. `DropInfo.location` follows the moving
+      content. Two catches:
+      - In the drawer layout the scroll view runs under the drawer and the
+        tab bar, so its bottom hot zone is hidden. A 5 s hover just above
+        the peeking drawer didn't scroll at all. T10: end the timeline's
+        scroll view at the drawer's top, rather than using an overlay plus
+        `safeAreaPadding`, if bottom auto-scroll is wanted.
+      - Auto-scroll at the top can carry the first hour line below the
+        pointer and into the inset outside the drop view. The drop then
+        exits, and releasing there creates nothing. T7: make the drop area
+        cover the vertical insets (subtract `verticalInset` from the
+        location) or accept it.
+
+      On iPad (portrait, 6–24) the whole day fits on screen, so nothing could
+      scroll and the result there is inconclusive. Mac: partly. A drag
+      auto-scrolled the timeline at the bottom edge but not at the top. T11's
+      auto-scroll follow-up shrinks to "bottom edge under the iPhone drawer,
+      and the top edge on the Mac".
+    - **S7: Mac: not checked.** iOS data for the same hook: one call per drag on
+      iPhone, but **two calls for one drag on iPad** (1.4 s apart). So
+      `PlanDragState.begin` must be idempotent (same todo → no-op), and the
+      drawer collapse must tolerate a repeat.
 - [ ] **T2 (PR 1)** `DayClock.tomorrow`, used for Review's target day. It
   calls a static `DayClock.day(after:calendar:)`, which the DST test drives
   with a fixed Europe/Berlin calendar.
