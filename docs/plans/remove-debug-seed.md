@@ -2,6 +2,13 @@
 
 Branch: `claude/foundation-todos-planning-b9cd42` · Base: `main` @ 28cfd1a
 
+> **Status, 2026-11-02:** `main` moved after this plan was written (block drag
+> #14, backlog reorder #17, capture save error #18), and this branch merged
+> `main` @ 281a511. Line references in the plan body were re-checked against
+> that merge. The eng review section is a dated record of the review against
+> 28cfd1a and is left as written. Find code by the symbol named, not by line
+> number alone.
+
 ## Goal
 
 **Gate: this cannot ship until Plan Tomorrow step 2 has landed** ("Drag a task
@@ -15,17 +22,21 @@ evening review with no data in the running app.
 
 The gate is met when all three of these hold:
 
+The slice ships as T12 of Plan Tomorrow's PR 2 (U2), so each condition is
+checked on that PR's branch right after its T11, not on `main`.
+
 1. `docs/TODOS.md` §3 Step 2 "Drag a task from the backlog onto the timeline to
-   create a block" is ticked on `main`.
-2. This grep finds at least one hit, and the hit is the Plan Tomorrow drop
-   handler:
+   create a block" is ticked on that branch.
+2. This grep lists `Models/Plan.swift` (Plan Tomorrow's only creation site,
+   per its T3), and `PlanTomorrowView` calls `plan(on:…)`. "At least one hit"
+   alone proves nothing, because the preview hits below are always there:
 
    ```sh
    grep -rnE '(^|[^A-Za-z_.])Block\(' --include='*.swift' DailyPlanner \
      | grep -v "Support/DebugSeed.swift\|Models/Review.swift"
    ```
 
-   At 28cfd1a its only hits are `Views/TodayView.swift:100` and
+   After the 281a511 merge its only hits are `Views/TodayView.swift:117` and
    `Views/PlanView.swift:115,123`, inside `TodayPreview` and `PlanPreview`.
    The pattern matches a bare `Block(` and not `Block(todo:`, because
    `Review.swift` splits the call across lines and a new call site might too.
@@ -33,8 +44,11 @@ The gate is met when all three of these hold:
    like.
 3. In the running app (iOS simulator and Mac), **starting from an empty
    store**, capture a task, open Plan directly (nothing to review, so
-   `PlanView` is not showing `ReviewView`, `PlanView.swift:27`), drag the task
-   onto the timeline, and the block is still there after a relaunch. An
+   `PlanView` is not showing `ReviewView`, `PlanView.swift:28`), create the
+   task's first block by any path PR 2 ships on that platform (drag onto the
+   timeline, or "Add to Tomorrow" if spike S4 sent iPhone to the fallback),
+   and the block is still there after a relaunch. Both the Mac and the iOS
+   simulator must pass; record which path each used. An
    already-seeded store doesn't count: it only proves planning works after a
    review, not that a new user can create their first block (eng review O1).
 
@@ -68,7 +82,7 @@ tests, and ticks the Foundation item (`docs/TODOS.md:13`).
 | --- | --- |
 | `DailyPlanner/Support/DebugSeed.swift` | Delete the whole file (`#if DEBUG` … `#endif`). |
 | `DailyPlanner/DailyPlannerApp.swift:33-41` | Delete the whole `#if DEBUG` … `#endif` block at the end of `init`, which checks `DebugSeed.launchArgument` and calls `seedTodayIfEmpty`. Nothing else in `init` changes. |
-| `DailyPlannerTests/TodayBlocksTests.swift:139-175` | Delete `#if DEBUG`, `@Suite("Debug seed") struct DebugSeedTests` (4 tests) and the closing `#endif`. Also drop the blank line before it. Leave the imports alone: Swift doesn't warn about unused ones, and trimming them isn't this slice's job. |
+| `DailyPlannerTests/TodayBlocksTests.swift:228-264` | Delete `#if DEBUG`, `@Suite("Debug seed") struct DebugSeedTests` (4 tests) and the closing `#endif`. Find it by the `@Suite("Debug seed")` symbol, not the line range: block drag (#14) added tests above it, and lines 139-175 are now the live "Move and resize" tests. Also drop the blank line before it. Leave the imports alone: Swift doesn't warn about unused ones, and trimming them isn't this slice's job. |
 | `docs/TODOS.md:13` | Tick "Remove the `-seedToday` debug seed …". |
 | `DailyPlanner.xcodeproj` (local, ignored) | Regenerate with `xcodegen generate`. |
 
@@ -130,7 +144,7 @@ today. What replaces the seed:
   - iOS simulator: delete the app.
 
   This doesn't block the slice.
-- **Today's empty state points at the Plan tab** (`TodayView.swift:64`, "Plan
+- **Today's empty state points at the Plan tab** (`TodayView.swift:81`, "Plan
   your day from the Plan tab."), but Plan Tomorrow schedules tomorrow. With
   the seed gone, following that hint leaves Today empty. That copy belongs to
   the Plan Tomorrow slice, not this one (eng review O2).
@@ -145,7 +159,9 @@ today. What replaces the seed:
 - `xcodegen generate`, then:
   - `xcodebuild test -scheme DailyPlanner -destination platform=macOS CODE_SIGNING_ALLOWED=NO`
   - the same on an iOS 26 simulator.
-  - Test count drops by exactly 4. No other failures.
+  - T12's own diff removes exactly the 4 `DebugSeedTests` tests and no
+    others. PR 2 adds tests too, so compare against the run right before T12,
+    not against `main`. No failures.
 - Debug build for iOS and macOS, launched with and without `-seedToday`: the
   app starts and nothing is inserted into an empty store.
 - Previews listed above still render.

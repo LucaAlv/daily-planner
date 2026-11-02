@@ -2,6 +2,12 @@
 
 Branch: `claude/foundation-todos-planning-b9cd42` · Base: `main` @ 28cfd1a
 
+> **Status, 2026-11-02:** `main` moved after this plan was written (block drag
+> #14, backlog reorder #17, capture save error #18), and this branch merged
+> `main` @ 281a511. The gate text and open decisions below reflect that. The
+> inventory is still the 28cfd1a snapshot (T0 re-runs it), and the eng review
+> section is a dated record of the review against 28cfd1a.
+
 ## Goal
 
 **Gate: this cannot start until Backlog capture and Plan Tomorrow have UI**
@@ -14,12 +20,13 @@ without them would be redone for them. The gate is met when, on `main`:
    `grep -nE '^- \[ \] (Two-pane layout|Drag a task from the backlog|Ask for an estimate on drop|Capacity bar)' docs/TODOS.md`
    The capacity bar counts once its UI ships, even if "free" doesn't yet
    subtract calendar events: the gate is "have UI", and EventKit
-   (`docs/TODOS.md:39`) is its own slice (eng review O1).
+   (`docs/TODOS.md:42`) is its own slice (eng review O1).
 2. The four §1 capture items are ticked (quick entry, duration buttons,
-   detail, checklist; already true at 28cfd1a). The open §1 items,
-   drag-to-reorder and the save-failure message, **don't block**; if either
-   ships first, T0 inventories it, and if the message ships after, it takes
-   its error colour from DESIGN.md.
+   detail, checklist; already true at 28cfd1a). The other two §1 items,
+   drag-to-reorder and the save-failure message, shipped after 28cfd1a (#17,
+   #18). T0 inventories their values, including the save message's
+   hard-coded `.red`, `BacklogStyle.saveErrorFont` and the
+   `exclamationmark.triangle.fill` glyph (`BacklogView.swift:182-184`).
 3. The Plan Tomorrow view (in `PlanView` or wherever that slice puts it) has
    previews at iPhone width (drawer) and iPad/Mac width (two panes) with the
    capacity bar showing.
@@ -59,6 +66,13 @@ enum with the same header comment (`PlanStyle`, or additions to
   root; the skill looks only for a root `DESIGN.md`.
 
 ## Inventory (snapshot at 28cfd1a)
+
+> Taken before #14, #17 and #18, and line numbers below are from 28cfd1a.
+> T0 re-runs it. Known additions since then: `TimelineStyle`'s drag values
+> (lift, drop, cancel, ghost-fade and step animations, origin opacity, lift
+> shadow and stroke, grabber size and inset, hold duration, Mac drag
+> threshold) and the save-failure message's `.red`, `saveErrorFont` and
+> warning glyph.
 
 The three `*Style` files plus inline values in `DayTimeline`, `BlockView`,
 `TodayView`, `BacklogView`, `ReviewView`, `TodoDetailView`, `RootView`, `PlanView`.
@@ -270,7 +284,9 @@ the code disagree.
 - SF only, or a display face for headings? (Recommended: SF only.)
 - Which iOS 26 surfaces get glass beyond the system defaults? (Mac: none.)
 - How to write semantic colours and light/dark pairs in the YAML tokens.
-- Should the save-failure message (§1) wait for DESIGN.md's error colour?
+- ~~Should the save-failure message (§1) wait for DESIGN.md's error colour?~~
+  Moot: it shipped in #18 with a hard-coded `.red`. Code mapping maps it like
+  any other inline value.
 
 ## Eng review (2026-11-02)
 
