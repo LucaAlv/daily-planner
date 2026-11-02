@@ -75,7 +75,9 @@ struct BlockFill: View {
 struct BlockRemoval {
     /// The menu item and action name, e.g. "Remove from Tomorrow".
     let title: String
-    let perform: (Block) -> Void
+    /// Returns whether the block was removed, so a failed save isn't announced
+    /// as a success.
+    let perform: (Block) -> Bool
 }
 
 /// A block's checkbox, title and time, sized to the block's frame.
@@ -230,8 +232,10 @@ struct BlockContent: View {
     }
 
     private func remove(with removal: BlockRemoval) {
-        removal.perform(block)
-        announce("\(title) removed")
+        // Read before removing: the deleted block no longer has a todo to ask.
+        let name = title
+        guard removal.perform(block) else { return }
+        announce("\(name) removed")
     }
 
     private func announce(_ message: String) {

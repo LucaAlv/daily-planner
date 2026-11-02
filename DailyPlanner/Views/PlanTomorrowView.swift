@@ -29,9 +29,8 @@ struct PlanTomorrowView: View {
         // capacity keeps the Settings range, so a stray block doesn't change it.
         let hours = settings.widened(toFit: blocks.compactMap(\.minuteSpan))
         // Counts anytime blocks too: committed work the timeline doesn't draw.
-        let capacity = DayCapacity(
-            planned: Block.committed(on: day, from: allBlocks).map(\.plannedMinutes), hours: settings
-        )
+        let committed = Block.committed(on: day, from: allBlocks)
+        let capacity = DayCapacity(planned: committed.map(\.plannedMinutes), hours: settings)
         // No `TimelineView`: tomorrow has no now-line to redraw. The bar is a
         // sibling above the timeline rather than a safe-area inset on it: the
         // large title went blank behind an inset on the scroll view.
@@ -44,13 +43,15 @@ struct PlanTomorrowView: View {
                 removal: BlockRemoval(title: "Remove from Tomorrow") { editing.remove($0, today: clock.today) }
             )
             .overlay {
-                if blocks.isEmpty { EmptyTomorrowMessage() }
+                // By committed, not drawn, blocks: an anytime-only day is
+                // planned, as the capacity bar says.
+                if committed.isEmpty { EmptyTomorrowMessage() }
             }
         }
     }
 }
 
-/// Shown over the grid when tomorrow has no timed blocks.
+/// Shown over the grid when tomorrow has no committed blocks.
 private struct EmptyTomorrowMessage: View {
     var body: some View {
         VStack(spacing: 4) {
