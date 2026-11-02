@@ -887,10 +887,13 @@ confidence: confirm each against the code before acting on it.
   - In this PR the backlog column is absent, and planning shows the timeline
     alone. That's a coherent increment, not a stub.
   - Tick item 4 in this PR (subject to D10).
-- **PR 2: "Plan tomorrow: drag from the backlog" (T6–T12)**, where the spike
+  - *(2026-11-02)* PR 1 also carries T6: the drop math, payload and drawer
+    snapping landed as tested pure logic with no caller yet, so it shipped
+    with T2–T5 instead of waiting for PR 2.
+- **PR 2: "Plan tomorrow: drag from the backlog" (T7–T12)**, where the spike
   risk lives.
-  - It adds the payload, drop math, `DayTimeline` drop input, two-pane
-    layout, drawer, estimate prompt and non-drag path.
+  - It adds the `DayTimeline` drop input, two-pane layout, drawer, estimate
+    prompt and non-drag path, on top of T6's payload and drop math.
   - Tick items 1–3, then do the T12 seed removal (C1).
 
 If the spike passes cleanly and the user prefers fewer PRs, both PRs can be one
@@ -1088,7 +1091,7 @@ PR with the same commit order.
     review, skipped, over capacity, dark, accessibility3. In the running app,
     finishing review leads into planning, and blocks on tomorrow move, resize
     and persist.
-- [ ] **T6 (PR 2)** Drop math, payload and drawer snapping.
+- [ ] **T6 (PR 1)** Drop math, payload and drawer snapping.
   - Files: `Support/TimelineGeometry.swift`, `Support/BlockDrag.swift`,
     `Support/PlanDragItem.swift` (new), `Support/DrawerSnap.swift` (new),
     `DailyPlannerTests/TimelineTests.swift`,
