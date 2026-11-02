@@ -124,6 +124,25 @@ struct PlanTests {
         #expect(try plan(todo) != nil)
     }
 
+    /// R9/D16: planned for tomorrow, then the old block's review says Done.
+    /// The finished task must not stay drawn or counted on tomorrow.
+    @Test func planThenDoneInReviewLeavesNothingOnTomorrow() throws {
+        let todo = store.todo()
+        let old = store.block(todo, day: -1)
+        let planned = try #require(try plan(todo))
+        #expect(Block.committed(on: tomorrow, from: try store.fetch()).map(\.id) == [planned.id])
+
+        var draft = ReviewDraft(blocks: [old])
+        draft.setChoice(.done(actualMinutes: 30), for: old)
+        try DayReview.finish(
+            day: store.day(-1), blocks: try store.fetch(), draft: draft, targetDay: tomorrow,
+            now: store.now, in: store.context
+        )
+        #expect(todo.completedAt == store.now)
+        #expect(!todo.hasOpenBlock(onOrAfter: tomorrow))
+        #expect(Block.committed(on: tomorrow, from: try store.fetch()).isEmpty)
+    }
+
     @Test(arguments: [-1, -3])
     func planRejectsAPastDay(offset: Int) throws {
         let todo = store.todo()
@@ -196,6 +215,31 @@ struct PlanTests {
             try todo.plan(on: today, startMinute: 600, minutes: 45, today: today, in: store.context)
         }
         #expect(todo.estimateMinutes == 20)
+    }
+
+    /// A failed `plan` undoes only its own changes. Another todo's unsaved
+    /// tick, pending in the shared context, survives; `rollback()` would lose
+    /// it. The other todo is ticked because ticking the planned one would
+    /// complete it, and `plan` would return nil without saving.
+    @Test func failedPlanKeepsAnotherTodosPendingTick() throws {
+        let today = Calendar.current.startOfDay(for: .now)
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
+        let store = try ReadOnlyStore {
+            $0.insert(Todo(title: "Plan me", backlogSortIndex: 0))
+            let other = Todo(title: "Ticked", backlogSortIndex: 1)
+            $0.insert(other)
+            $0.insert(Block(todo: other, day: today, startMinute: 600, plannedMinutes: 30))
+        }
+        defer { store.remove() }
+        let otherBlock = try #require(try store.fetch(FetchDescriptor<Block>()).first)
+        otherBlock.markDone(at: .now)
+        let todo = try #require(try store.fetch(Todo.openDescriptor).first { $0.title == "Plan me" })
+
+        #expect(throws: (any Error).self) {
+            try todo.plan(on: tomorrow, startMinute: 9 * 60, minutes: 30, today: today, in: store.context)
+        }
+        #expect(otherBlock.outcome == .done)
+        #expect(otherBlock.todo?.completedAt != nil)
     }
 
     @Test func failedRemoveKeepsTheBlockAndTheTodoPlanned() throws {

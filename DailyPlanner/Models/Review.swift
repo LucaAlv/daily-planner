@@ -123,7 +123,10 @@ extension DayReview {
     ///
     /// Drops run last and close every open block of their todo, including one
     /// this call just created for Tomorrow, so a dropped task never keeps an
-    /// open block whatever order the rows are in. Blocks given Tomorrow,
+    /// open block whatever order the rows are in. A Done that ticks an open
+    /// block likewise deletes its todo's open blocks after today (D16), so a
+    /// task planned for tomorrow and then finished in review isn't drawn or
+    /// counted there. Blocks given Tomorrow,
     /// Backlog or Drop lose their actual time, so only done blocks carry one.
     /// `targetDay` is where Tomorrow puts blocks (the evening session passes
     /// today + 1).
@@ -143,11 +146,15 @@ extension DayReview {
         )
 
         var drops: [Block] = []
+        var finished: [Todo] = []
         for block in Block.review(on: start, from: blocks) {
             guard let choice = draft.choice(for: block), let todo = block.todo else { continue }
             switch choice {
             case .done(let actualMinutes):
-                if block.isOpen { block.markDone(at: now) }
+                if block.isOpen {
+                    block.markDone(at: now)
+                    finished.append(todo)
+                }
                 block.actualMinutes = actualMinutes
             case .tomorrow:
                 close(block, as: .moved)
@@ -173,6 +180,19 @@ extension DayReview {
             for other in todo.blocks ?? [] where other.isOpen {
                 other.outcome = .dropped
                 other.actualMinutes = nil
+            }
+        }
+        // A task this review just finished leaves nothing planned after today,
+        // including a block a Tomorrow row above created. Done on a block that
+        // was already done finishes nothing: a later block is then deliberate
+        // replanning, as it is after Backlog.
+        let today = calendar.startOfDay(for: now)
+        for todo in finished {
+            let later = (todo.blocks ?? []).filter { $0.isOpen && calendar.startOfDay(for: $0.day) > today }
+            for block in later {
+                // Out of the relationship first: `Todo.hasOpenBlock` reads it.
+                todo.blocks?.removeAll { $0 === block }
+                context.delete(block)
             }
         }
 

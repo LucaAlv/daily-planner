@@ -301,6 +301,45 @@ struct ReviewTests {
         #expect(Todo.backlog(from: try store.fetch(), today: store.now).isEmpty)
     }
 
+    /// D16: a task finished in review leaves nothing planned after today, so
+    /// tomorrow doesn't draw or count it. Today's block is not after today.
+    @Test func doneOnAnOpenBlockDeletesTheTodosLaterOpenBlocks() throws {
+        let todo = store.todo()
+        let block = store.block(todo, day: -1)
+        let onToday = store.block(todo, day: 0)
+        store.block(todo, day: 1)
+        store.block(todo, day: 2, startMinute: nil)
+        try finish(day: -1, try draft([(block, .done(actualMinutes: 20))], day: -1))
+        #expect(blocks(of: todo, on: 1).isEmpty)
+        #expect(blocks(of: todo, on: 2).isEmpty)
+        #expect(onToday.isOpen)
+        #expect(try store.fetch(FetchDescriptor<Block>()).count == 2)
+        #expect(Block.committed(on: store.day(1), from: try store.fetch()).isEmpty)
+    }
+
+    /// The task was done before this review, so a later block is replanning.
+    @Test func doneOnAnAlreadyDoneBlockKeepsALaterBlock() throws {
+        let todo = store.todo()
+        let block = doneBlock(todo, day: -1)
+        let later = store.block(todo, day: 1)
+        try finish(day: -1, try draft([(block, .done(actualMinutes: 30))], day: -1))
+        #expect(later.isOpen)
+        #expect(blocks(of: todo, on: 1).count == 1)
+    }
+
+    /// The deletion runs after the loop, so it also removes the block a
+    /// Tomorrow row created, whichever row comes first.
+    @Test(arguments: [true, false])
+    func doneAndTomorrowOnOneTodoLeaveNothingAfterToday(doneFirst: Bool) throws {
+        let todo = store.todo()
+        let done = store.block(todo, day: -1, startMinute: doneFirst ? 9 * 60 : 15 * 60)
+        let moved = store.block(todo, day: -1, startMinute: doneFirst ? 15 * 60 : 9 * 60)
+        try finish(day: -1, try draft([(done, .done(actualMinutes: 20)), (moved, .tomorrow)], day: -1))
+        #expect(blocks(of: todo, on: 1).isEmpty)
+        #expect(moved.outcome == .moved)
+        #expect(todo.completedAt == store.now)
+    }
+
     /// A task done once can still need more work.
     @Test func tomorrowOnACompletedTodoKeepsItCompleted() throws {
         let todo = store.todo()

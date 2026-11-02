@@ -37,8 +37,9 @@ struct PlanTomorrowView: View {
         VStack(spacing: 0) {
             CapacityBar(capacity: capacity)
             DayTimeline(
+                // No `onToggle`, so no checkboxes: ticking tomorrow's block
+                // would complete the task early (R10).
                 day: day, hours: hours, blocks: blocks, nowMinute: nil,
-                onToggle: { editing.toggle($0, at: clock.currentDate) },
                 onMove: editing.move, onResize: editing.resize,
                 removal: BlockRemoval(title: "Remove from Tomorrow") { editing.remove($0, today: clock.today) }
             )
@@ -151,7 +152,8 @@ private struct PlanTomorrowPreview: View {
 }
 
 /// Hold and drag to move or resize; on the Mac, right-click a block for
-/// Remove from Tomorrow. The done block keeps its slot and can't be removed.
+/// Remove from Tomorrow. Tomorrow's blocks have no checkbox; one ticked
+/// elsewhere (a synced device) keeps its slot and can't be removed.
 #Preview("Edit") {
     PlanTomorrowPreview(blocks: [
         ("Dentist", 9 * 60, 60, nil),

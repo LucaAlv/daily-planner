@@ -89,7 +89,9 @@ struct BlockContent: View {
     let minutes: Int
     /// The times shown: the stored ones, or a drag's preview on the ghost.
     let span: Range<Int>
-    let onToggle: () -> Void
+    /// Ticks or unticks the block. Nil draws no checkbox and offers no
+    /// "Mark done": Plan's tomorrow, where a tick would complete the task early.
+    let onToggle: (() -> Void)?
     /// Set on reschedulable blocks, for the VoiceOver move and resize actions.
     var reschedule: Reschedule?
     /// Set on blocks that can be taken off the day.
@@ -117,7 +119,8 @@ struct BlockContent: View {
         /// Checkbox and the title alone: one line, or two if the block is tall
         /// enough, so a narrow column keeps more of the title.
         case compact
-        /// Checkbox only; the title is in the VoiceOver label and the Mac tooltip.
+        /// Checkbox only (nothing, without one); the title is in the VoiceOver
+        /// label and the Mac tooltip.
         case checkboxOnly
     }
 
@@ -138,10 +141,12 @@ struct BlockContent: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: TimelineStyle.contentSpacing) {
-            Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
-                .font(isShort ? TimelineStyle.shortCheckboxFont : TimelineStyle.checkboxFont)
-                .foregroundStyle(.tint)
-                .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
+            if onToggle != nil {
+                Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
+                    .font(isShort ? TimelineStyle.shortCheckboxFont : TimelineStyle.checkboxFont)
+                    .foregroundStyle(.tint)
+                    .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
+            }
             if layout != .checkboxOnly {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(title)
@@ -164,19 +169,23 @@ struct BlockContent: View {
         // The whole block, not just its text, takes the move gesture.
         .contentShape(TimelineStyle.shape)
         .overlay(alignment: .leading) {
-            Button(action: onToggle) {
-                Color.clear
-                    .frame(width: min(TimelineStyle.checkboxHitWidth, size.width), height: size.height)
-                    .contentShape(Rectangle())
+            if let onToggle {
+                Button(action: onToggle) {
+                    Color.clear
+                        .frame(width: min(TimelineStyle.checkboxHitWidth, size.width), height: size.height)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
         .help(title)
         .doneFeedback(isDone: isDone)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title), \(start) to \(end), \(state.spokenName)")
         .accessibilityActions {
-            Button(isDone ? "Mark not done" : "Mark done", action: onToggle)
+            if let onToggle {
+                Button(isDone ? "Mark not done" : "Mark done", action: onToggle)
+            }
             rescheduleActions
             if let removal {
                 Button(removal.title) { remove(with: removal) }
