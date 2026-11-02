@@ -598,7 +598,7 @@ No schema change. New and changed API:
 | `Support/DrawerSnap.swift` (new) | Resting height from translation and predicted end (iOS drawer) |
 | `Models/Plan.swift` (new) | `Todo.isPlannable(today:)`, `Todo.plan(on:startMinute:minutes:today:in:)`, `Block.committed(on:from:)`, `Block.removeFromPlan(today:in:)` (D15) |
 | `Models/Todo.swift` | `backlog(from:today:)` filters with `isPlannable(today:)` |
-| `Models/Review.swift` | D16: a Done that flips an open block deletes the todo's open blocks on days after today |
+| `Models/Review.swift` | D16: a Done that flips an open block of a still-open todo deletes the todo's open blocks on days after today |
 
 ### Files
 
@@ -838,8 +838,10 @@ confidence: confirm each against the code before acting on it.
   Only Drop closes a todo's other open blocks (`DayReview.finish`). The
   completed todo keeps an open block on tomorrow, which is still drawn and
   counted in capacity. With "Skip to Plan" (D1) this is the usual path.
-  Decided as D16 (T3): a Review Done that flips an open block deletes the
-  todo's open blocks on days after today. Excluding such todos
+  Decided as D16 (T3): a Review Done that flips an open block of a todo
+  that was still open before the tick (the tick is what finishes the task)
+  deletes the todo's open blocks on days after today. If another block had
+  already completed the todo, nothing is deleted. Excluding such todos
   from `isPlannable` was rejected, because it would change `Todo.backlog` and
   the Backlog tab.
 - **R10: Ticking a tomorrow block.** "Ticking a tomorrow block is allowed"
@@ -1054,17 +1056,21 @@ PR with the same commit order.
     the todo is back in `Todo.backlog` and another todo's ticked block is
     still done.
   - Also (D16): in `DayReview.finish`, a Done choice that flips an open
-    block (`block.isOpen` before `markDone`) deletes the todo's open blocks
-    on days after `today` (start of `now`), the way D15's "Remove from
+    block (`block.isOpen` before `markDone`) of a todo that was still open
+    before the tick (`todo.isOpen`: only when this tick is what finishes the
+    task) deletes the todo's open blocks on days after `today` (start of
+    `now`), the way D15's "Remove from
     Tomorrow" does, so a finished task leaves nothing on tomorrow. The
     deletion runs after the loop, as drops do, so the order of rows doesn't
     matter. Done on a block that was already done (a re-review, or a draft
     prefill) deletes nothing: the task was done before, and a later block is
-    deliberate replanning. Backlog leaves them alone too: the tomorrow block
-    is the newer plan.
+    deliberate replanning. So does Done on an open block of a todo that
+    another block had already completed. Backlog leaves them alone too: the
+    tomorrow block is the newer plan.
     Files: `Models/Review.swift`, `DailyPlannerTests/ReviewTests.swift`.
     `ReviewTests`: Done on an open block deletes a later open block of the
-    same todo; Done on an already-done block keeps it; Done and Tomorrow on
+    same todo; Done on an already-done block keeps it; Done on an open block
+    of an already-completed todo keeps it; Done and Tomorrow on
     two blocks of one todo leave no open block after today; Backlog and
     Tomorrow alone keep it.
   - Verify: the test command. Also run the remove-debug-seed gate grep, which
@@ -1389,10 +1395,12 @@ Answer: user, 2026-11-02, "Accept all" (the recommended answer for every open de
 - **D11:** "Add to Tomorrow" accessibility action and Mac context menu.
 - **D15:** "Remove from Tomorrow" deletes the open future block, in PR 1 (T3 model + test, T5 UI).
 - **D16** (from the /ship review, 2026-11-02; answered through the user's
-  plan-tune preferences): a Review Done that flips an open block deletes the
-  todo's open blocks on days after today, after the loop (R9, T3). Done on an
-  already-done block, and Backlog, leave them alone, because either way the
-  later block is deliberate replanning.
+  plan-tune preferences): a Review Done that flips an open block of a todo
+  that was still open before the tick (so the tick is what finishes the task)
+  deletes the todo's open blocks on days after today, after the loop (R9, T3).
+  Done on an already-done block, Done on a task another block had already
+  completed, and Backlog, leave them alone, because in each case the later
+  block is deliberate replanning.
 - **C1:** remove the `-seedToday` seed as T12 (no longer optional).
 - **C2:** Today's empty-state copy → "Plan tomorrow from the Plan tab.", in T8.
 - **C3:** keep the visual values in `Views/PlanStyle.swift`.
