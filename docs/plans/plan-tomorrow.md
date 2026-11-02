@@ -180,9 +180,11 @@ showsReview ? ReviewView(day: unreviewed.first, targetDay: clock.tomorrow, ...)
   the one about to start. That's the same behaviour Review already has. When
   the morning gate is decided, only `DayClock.tomorrow` (or whatever replaces
   it) changes. The subtitle shows the date, so the target is never a surprise.
-- **A drop captures its day.** A pending drop, including one waiting on the
-  estimate prompt, stores the `day` it was made on. A prompt open across
-  midnight therefore commits to the day the user saw.
+- **A drop captures its day,** for the async-decode window only. A drop
+  still waiting on the estimate prompt when `clock.today` changes is
+  discarded, with nothing written (R12, T8). A late decode that reaches
+  `plan` with a day that has become today gets nil, because `plan` needs
+  `day > today`.
 
 ### 1. Layout
 
@@ -380,7 +382,9 @@ extension Todo {
     /// Plans this todo on `day` as a block of `minutes` (the length the view
     /// resolved and placed with). Sets the estimate to `minutes` only if the
     /// todo has none. Returns nil and changes nothing when the todo isn't
-    /// plannable on `today`, `day` is before `today`, `minutes` isn't positive,
+    /// plannable on `today`, `day` isn't after `today` (the same "after
+    /// today" rule as `removeFromPlan`; a morning-gate decision that lets
+    /// Plan target today would relax both), `minutes` isn't positive,
     /// or the block wouldn't fit 0..<1440. Saves; on failure undoes exactly
     /// its own changes (takes the block out of `blocks`, deletes it, and
     /// clears the estimate only if `plan` set it) and rethrows. Never calls
@@ -452,7 +456,7 @@ dragging out of the drawer fails.
    │
    └─ no estimate ──▶ pendingDrop = (todo, minute, day)   → timeline draws pending ghost
                       EstimatePrompt sheet
-                        ├─ Cancel / swipe down ──▶ nothing written
+                        ├─ Cancel / swipe down, or clock.today changes (R12) ──▶ nothing written
                         └─ 15m · 30m · 1h · 2h, or Custom + Add (m)
                              start = placedStart(minute, m, bounds)
                              todo.plan(on: day, startMinute: start, minutes: m, today: clock.today)
@@ -592,9 +596,9 @@ No schema change. New and changed API:
 | `Support/DayCapacity.swift` (new) | `DayCapacity` |
 | `Support/PlanDragItem.swift` (new) | `PlanDragItem` (`Transferable`) |
 | `Support/DrawerSnap.swift` (new) | Resting height from translation and predicted end (iOS drawer) |
-| `Models/Plan.swift` (new) | `Todo.isPlannable(today:)`, `Todo.plan(on:startMinute:minutes:today:in:)`, `Block.committed(on:from:)` |
+| `Models/Plan.swift` (new) | `Todo.isPlannable(today:)`, `Todo.plan(on:startMinute:minutes:today:in:)`, `Block.committed(on:from:)`, `Block.removeFromPlan(today:in:)` (D15) |
 | `Models/Todo.swift` | `backlog(from:today:)` filters with `isPlannable(today:)` |
-| `Models/Review.swift` | D16: Done deletes the todo's open blocks on days after today |
+| `Models/Review.swift` | D16: a Done that flips an open block deletes the todo's open blocks on days after today |
 
 ### Files
 
@@ -607,11 +611,12 @@ No schema change. New and changed API:
 | `Views/EstimatePrompt.swift` (new) | Prompt around `EstimatePicker` |
 | `Views/CapacityBar.swift` (new) | Label and bar from `DayCapacity` |
 | `Views/PlanStyle.swift` (new) | Style constants |
-| `Views/DayTimeline.swift` | `drop: TimelineDrop?`, drop delegate, hover and pending ghost, pill from hover |
+| `Views/DayTimeline.swift` | `drop: TimelineDrop?`, drop delegate, hover and pending ghost, pill from hover; optional `onRemove` (D15) and `onToggle` (R10) inputs |
+| `Views/BlockView.swift` | Remove action and no checkbox without `onToggle` (T5) |
 | `Views/BacklogView.swift` | `BacklogRow` made internal (or moved out) |
 | `Views/TodayView.swift` | Shared commit helper; empty-state copy (C2) |
 | `Views/BlockEditing.swift` (new) | Shared toggle/move/resize save-and-log |
-| `DailyPlannerTests/PlanTests.swift` (new), `DayCapacityTests.swift` (new), `BlockDragTests.swift`, `TimelineTests.swift`, `DayClockTests.swift`, `DerivedStateTests.swift` | See Tests |
+| `DailyPlannerTests/PlanTests.swift` (new), `DayCapacityTests.swift` (new), `DrawerSnapTests.swift` (new), `BlockDragTests.swift`, `TimelineTests.swift`, `DayClockTests.swift`, `DerivedStateTests.swift`, `ReviewTests.swift` (D16) | See Tests |
 | `docs/TODOS.md` | Tick the four items; add follow-ups |
 
 ### APIs and availability
@@ -691,8 +696,9 @@ Unverified by SDK reading, and covered by the spike:
 - `plan` again on the same day returns nil, so there's no duplicate.
 - `plan` returns nil when the todo already has a Tomorrow block created by
   `DayReview.finish` (Review interop).
-- `plan` returns nil for a past `day`, and for a start that doesn't fit
-  `0..<1440`. Neither changes the estimate.
+- `plan` returns nil for a past `day`, for `day == today` (writes nothing:
+  the late-decode-after-midnight case), and for a start that doesn't fit
+  `0..<1440`. None of them changes the estimate.
 - `plan` rejects a non-positive `minutes`.
 - `plan`, then the old block's review (R9, D16): a todo whose only open block
   was on a past unreviewed day is planned for tomorrow, and `DayReview.finish`
@@ -809,8 +815,9 @@ iPhone:
   and a dropped block can be moved further with block drag. Follow-up TODO,
   like block-drag D8.
 - **R5: The async decode lands after the state changed.** Examples: midnight,
-  sync, or the task planned from another window. `plan` re-validates, and the
-  pending drop carries its day.
+  sync, or the task planned from another window. `plan` re-validates
+  (including `day > today`), and a drop pending on the estimate prompt is
+  discarded at midnight (R12).
 - **R6: Tomorrow's anytime blocks are invisible.** Review's Tomorrow outcome
   copies `startMinute: nil` from an anytime block. The result is neither in
   the backlog nor drawn on the timeline. It counts in "planned" (D8), so the
@@ -828,10 +835,11 @@ confidence: confirm each against the code before acting on it.
   is on a past unreviewed day can be planned (see "2. Drag a task onto the
   timeline"), so it has two open blocks. In review, Done marks the old block
   done, which also completes the todo (`Block.markDone`, `Block.swift:81-85`).
-  Only Drop closes a todo's other open blocks (`DayReview.finish`). The completed todo keeps an open
-  block on tomorrow, which is still drawn and counted in capacity. With "Skip
-  to Plan" (D1) this is the usual path. Decided as D16 (T3): Review's Done
-  deletes the todo's open blocks on days after today. Excluding such todos
+  Only Drop closes a todo's other open blocks (`DayReview.finish`). The
+  completed todo keeps an open block on tomorrow, which is still drawn and
+  counted in capacity. With "Skip to Plan" (D1) this is the usual path.
+  Decided as D16 (T3): a Review Done that flips an open block deletes the
+  todo's open blocks on days after today. Excluding such todos
   from `isPlannable` was rejected, because it would change `Todo.backlog` and
   the Backlog tab.
 - **R10: Ticking a tomorrow block.** "Ticking a tomorrow block is allowed"
@@ -956,13 +964,20 @@ PR with the same commit order.
     `Todo.backlog`. In the save-fails suite, after `processPendingChanges()`
     the todo is back in `Todo.backlog` and another todo's ticked block is
     still done.
-  - Also (D16): in `DayReview.finish`, the Done outcome deletes the todo's
-    open blocks on days after `today` (start of `now`), the way D15's
-    "Remove from Tomorrow" does, so a finished task leaves nothing on
-    tomorrow. Backlog leaves them alone: the tomorrow block is the newer plan.
+  - Also (D16): in `DayReview.finish`, a Done choice that flips an open
+    block (`block.isOpen` before `markDone`) deletes the todo's open blocks
+    on days after `today` (start of `now`), the way D15's "Remove from
+    Tomorrow" does, so a finished task leaves nothing on tomorrow. The
+    deletion runs after the loop, as drops do, so the order of rows doesn't
+    matter. Done on a block that was already done (a re-review, or a draft
+    prefill) deletes nothing: the task was done before, and a later block is
+    deliberate replanning. Backlog leaves them alone too: the tomorrow block
+    is the newer plan.
     Files: `Models/Review.swift`, `DailyPlannerTests/ReviewTests.swift`.
-    `ReviewTests`: Done deletes a later open block of the same todo, and
-    Backlog and Tomorrow keep it.
+    `ReviewTests`: Done on an open block deletes a later open block of the
+    same todo; Done on an already-done block keeps it; Done and Tomorrow on
+    two blocks of one todo leave no open block after today; Backlog and
+    Tomorrow alone keep it.
   - Verify: the test command. Also run the remove-debug-seed gate grep, which
     now finds `Models/Plan.swift`:
     `grep -rnE '(^|[^A-Za-z_.])Block\(' --include='*.swift' DailyPlanner | grep -v "Support/DebugSeed.swift\|Models/Review.swift"`.
@@ -1285,9 +1300,10 @@ Answer: user, 2026-11-02, "Accept all" (the recommended answer for every open de
 - **D11:** "Add to Tomorrow" accessibility action and Mac context menu.
 - **D15:** "Remove from Tomorrow" deletes the open future block, in PR 1 (T3 model + test, T5 UI).
 - **D16** (from the /ship review, 2026-11-02; answered through the user's
-  plan-tune preferences): Review's Done deletes the todo's open blocks on
-  days after today (R9, T3). Backlog was considered too, and left out because
-  it would undo the newer tomorrow plan.
+  plan-tune preferences): a Review Done that flips an open block deletes the
+  todo's open blocks on days after today, after the loop (R9, T3). Done on an
+  already-done block, and Backlog, leave them alone, because either way the
+  later block is deliberate replanning.
 - **C1:** remove the `-seedToday` seed as T12 (no longer optional).
 - **C2:** Today's empty-state copy → "Plan tomorrow from the Plan tab.", in T8.
 - **C3:** keep the visual values in `Views/PlanStyle.swift`.
