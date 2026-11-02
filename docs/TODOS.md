@@ -65,6 +65,13 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] Drag a task from the backlog onto the timeline to create a block
 - [ ] Ask for an estimate on drop when the task has none
 - [x] Capacity bar: "6h 30m planned · 9h free" (free = visible hour range minus calendar events; ships with no events subtracted: `DayCapacity` takes the busy spans, and the EventKit item above passes them)
+- [ ] Drop flow: define what happens when a task is longer than the visible hour range (placement clamps to the range start, then `Todo.plan` refuses a block past midnight, so the drop creates nothing)
+- [ ] Decide what "Remove from Tomorrow" does to a completed task's replanned block (the task stays completed and leaves every list)
+- [ ] Ticking a task done on Today keeps its open block on tomorrow (D16 runs only in review): clean it up on Today, or rely on Remove from Tomorrow
+- [ ] D16: make the later-block cleanup independent of review row order (a done block sent to Tomorrow plus an open block of the same task marked Done)
+- [ ] Tomorrow's title goes blank once the timeline scrolls (no inline title), and the large title draws under the capacity bar on overscroll
+- [ ] Narrow blocks on tomorrow (no checkbox) draw blank: show a clipped title
+- [ ] Show the "Review (n)" count on iOS (the toolbar shows only the icon)
 
 ## Settings
 
@@ -82,4 +89,5 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 
 - [ ] Store days time-zone independently (before the CloudKit switch): `Block.day`/`DayReview.day` are local-midnight instants that shift a day when the time zone changes. Also: `DayClock` only redraws views when the start of today moves, so switching between zones that agree today but differed in the past can leave past-day grouping stale until the next redraw
 - [ ] Backlog reorder: switch to midpoint insertion (one record write per move, renumber fallback for tied neighbours or exhausted `Double` precision) before CloudKit; the full renumber writes every shifted row (see `docs/plans/backlog-reorder.md`)
+- [ ] Clamp `DayCapacity`'s planned sum (each block to a day, saturating add) before the CloudKit switch: a corrupt synced `plannedMinutes` would trap the Plan tab on every launch
 - [ ] Switch to CloudKit (`.automatic`) and add iCloud/CloudKit entitlements once the Apple Developer account exists
