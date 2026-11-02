@@ -55,7 +55,7 @@ extension Todo {
     /// A todo whose only open block is in the past is back in the backlog.
     static func backlog(from todos: [Todo], today: Date) -> [Todo] {
         todos
-            .filter { $0.isOpen && !$0.hasOpenBlock(onOrAfter: today) }
+            .filter { $0.isPlannable(today: today) }
             .sorted { ($0.backlogSortIndex, $0.createdAt) < ($1.backlogSortIndex, $1.createdAt) }
     }
 }
