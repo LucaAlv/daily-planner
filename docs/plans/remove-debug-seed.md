@@ -36,8 +36,9 @@ checked on that PR's branch right after its T11, not on `main`.
      | grep -v "Support/DebugSeed.swift\|Models/Review.swift"
    ```
 
-   After the 281a511 merge its only hits are `Views/TodayView.swift:117` and
-   `Views/PlanView.swift:115,123`, inside `TodayPreview` and `PlanPreview`.
+   Its hits are `Models/Plan.swift` (`Todo.plan`, Plan Tomorrow's creation
+   site) and preview sample code: `TodayPreview`, `PlanPreview` and
+   `PlanTomorrowPreview`.
    The pattern matches a bare `Block(` and not `Block(todo:`, because
    `Review.swift` splits the call across lines and a new call site might too.
    The leading character class skips `hasOpenBlock(`, `BlockView(` and the

@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// The visual values of the Plan tab's planning step (backlog pane, drawer,
-/// drop ghost, estimate prompt and capacity bar), kept in one place until
-/// DESIGN.md exists (see docs/TODOS.md).
+/// The visual values of the Plan tab's planning step (so far the capacity bar
+/// and the empty day; the backlog pane, drawer, drop ghost and estimate prompt
+/// add theirs here), kept in one place until DESIGN.md exists (see
+/// docs/TODOS.md).
 enum PlanStyle {
     // MARK: Capacity bar
 

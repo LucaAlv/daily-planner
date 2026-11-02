@@ -52,10 +52,11 @@ struct PlanView: View {
             blocks: allBlocks, reviews: reviews, today: clock.today, includingToday: true
         )
         let showsReview = unreviewed.first != nil && skippedReviewOn != clock.today
+        let reviewDay = showsReview ? unreviewed.first : nil
         // A real container (not Group), so the transition and animation apply
         // to the switch between steps and days rather than to each branch.
         ZStack {
-            if let day = unreviewed.first, showsReview {
+            if let day = reviewDay {
                 ReviewView(
                     day: day,
                     blocks: Block.review(on: day, from: allBlocks),
@@ -79,11 +80,10 @@ struct PlanView: View {
         }
         // Here rather than on each branch, so the title changes value instead
         // of swapping views mid-transition.
-        .navigationTitle(showsReview ? unreviewed.first.map(dayName) ?? "Tomorrow" : "Tomorrow")
+        .navigationTitle(reviewDay.map(dayName) ?? "Tomorrow")
         .navigationSubtitle(
-            showsReview
-                ? unreviewed.first.map { subtitle(for: $0, waiting: unreviewed.count) } ?? ""
-                : clock.tomorrow.formatted(.dateTime.weekday(.wide).day().month(.wide))
+            reviewDay.map { subtitle(for: $0, waiting: unreviewed.count) }
+                ?? clock.tomorrow.formatted(.dateTime.weekday(.wide).day().month(.wide))
         )
         .toolbar {
             if showsReview {

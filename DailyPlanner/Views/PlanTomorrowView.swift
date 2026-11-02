@@ -23,7 +23,9 @@ struct PlanTomorrowView: View {
 
     var body: some View {
         let day = clock.tomorrow
-        let blocks = Block.timeline(on: day, from: allBlocks)
+        // Not an open block of a todo closed some other way (a tick on Today,
+        // another device): the task is finished, as `Block.committed` says.
+        let blocks = Block.timeline(on: day, from: allBlocks).filter(\.isCommittedWork)
         let settings = TimelineHours(start: startHour, end: endHour)
         // Widened so a block outside the Settings range is never hidden; the
         // capacity keeps the Settings range, so a stray block doesn't change it.

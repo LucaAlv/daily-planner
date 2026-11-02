@@ -151,9 +151,13 @@ struct PlanTests {
         #expect(try store.fetch(FetchDescriptor<Block>()).isEmpty)
     }
 
-    @Test func planAllowsToday() throws {
+    /// A drop decoded just after midnight targets what is now today; it's
+    /// refused rather than landing there silently.
+    @Test func planRejectsToday() throws {
         let todo = store.todo()
-        #expect(try plan(todo, day: today) != nil)
+        #expect(try plan(todo, day: today) == nil)
+        #expect(todo.estimateMinutes == nil)
+        #expect(try store.fetch(FetchDescriptor<Block>()).isEmpty)
     }
 
     /// Start below midnight, a block ending past midnight, and the exact fit.
@@ -170,6 +174,22 @@ struct PlanTests {
         #expect(try plan(todo, minutes: minutes) == nil)
         #expect(todo.estimateMinutes == nil)
         #expect(try store.fetch(FetchDescriptor<Block>()).isEmpty)
+    }
+
+    /// A corrupt synced estimate must be refused, not trap on overflow.
+    @Test func planRejectsAHugeLengthWithoutTrapping() throws {
+        let todo = store.todo()
+        #expect(try plan(todo, minutes: .max) == nil)
+        #expect(try store.fetch(FetchDescriptor<Block>()).isEmpty)
+    }
+
+    /// An open block today holds the todo, as it does for the backlog.
+    @Test func planReturnsNilWhenTheTodoHasAnOpenBlockToday() throws {
+        let todo = store.todo()
+        store.block(todo, day: 0)
+        #expect(try plan(todo) == nil)
+        #expect(try store.fetch(FetchDescriptor<Block>()).count == 1)
+        #expect(todo.estimateMinutes == nil)
     }
 
     @Test func planRejectsAClosedTodo() throws {
@@ -210,9 +230,10 @@ struct PlanTests {
         }
         defer { store.remove() }
         let today = Calendar.current.startOfDay(for: .now)
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
         let todo = try #require(try store.fetch(Todo.openDescriptor).first)
         #expect(throws: (any Error).self) {
-            try todo.plan(on: today, startMinute: 600, minutes: 45, today: today, in: store.context)
+            try todo.plan(on: tomorrow, startMinute: 600, minutes: 45, today: today, in: store.context)
         }
         #expect(todo.estimateMinutes == 20)
     }
@@ -242,21 +263,32 @@ struct PlanTests {
         #expect(otherBlock.todo?.completedAt != nil)
     }
 
-    @Test func failedRemoveKeepsTheBlockAndTheTodoPlanned() throws {
+    /// A failed save leaves the removal pending, as Today and Backlog leave
+    /// theirs: the todo is back in the backlog, and another todo's unsaved
+    /// tick survives because nothing is rolled back.
+    @Test func failedRemoveLeavesTheRemovalPendingAndOtherEditsAlone() throws {
         let today = Calendar.current.startOfDay(for: .now)
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
         let store = try ReadOnlyStore {
-            let todo = Todo(title: "Seed", backlogSortIndex: 0)
-            $0.insert(todo)
-            $0.insert(Block(todo: todo, day: tomorrow, startMinute: 600, plannedMinutes: 30))
+            let planned = Todo(title: "Planned", backlogSortIndex: 0)
+            $0.insert(planned)
+            $0.insert(Block(todo: planned, day: tomorrow, startMinute: 600, plannedMinutes: 30))
+            let other = Todo(title: "Ticked", backlogSortIndex: 1)
+            $0.insert(other)
+            $0.insert(Block(todo: other, day: today, startMinute: 600, plannedMinutes: 30))
         }
         defer { store.remove() }
-        let block = try #require(try store.fetch(FetchDescriptor<Block>()).first)
-        #expect(throws: (any Error).self) { try block.removeFromPlan(today: today, in: store.context) }
-        #expect(try store.fetch(FetchDescriptor<Block>()).count == 1)
+        let blocks = try store.fetch(FetchDescriptor<Block>())
+        let block = try #require(blocks.first { $0.todo?.title == "Planned" })
+        let otherBlock = try #require(blocks.first { $0.todo?.title == "Ticked" })
+        otherBlock.markDone(at: .now)
         let todo = try #require(block.todo)
-        #expect(todo.hasOpenBlock(onOrAfter: today))
-        #expect(!todo.isPlannable(today: today))
+
+        #expect(throws: (any Error).self) { try block.removeFromPlan(today: today, in: store.context) }
+        store.context.processPendingChanges()
+        #expect(todo.isPlannable(today: today))
+        #expect(Todo.backlog(from: try store.fetch(Todo.openDescriptor), today: today).map(\.id) == [todo.id])
+        #expect(otherBlock.outcome == .done)
     }
 
     // MARK: committed
@@ -274,6 +306,22 @@ struct PlanTests {
     func committedExcludesReviewedOutcomes(outcome: Block.Outcome) throws {
         store.block(store.todo(), day: 1, outcome: outcome)
         #expect(Block.committed(on: tomorrow, from: try store.fetch()).isEmpty)
+    }
+
+    /// A todo ticked on Today or on another device is finished: its open
+    /// block on tomorrow isn't committed work. A done block still is.
+    @Test func committedExcludesOpenBlocksOfClosedTodos() throws {
+        let completed = store.todo("Completed")
+        store.block(completed, day: 1)
+        completed.completedAt = store.now
+        let cancelled = store.todo("Cancelled")
+        store.block(cancelled, day: 1)
+        cancelled.cancelledAt = store.now
+        let doneTodo = store.todo("Done")
+        store.block(doneTodo, day: 1, outcome: .done)
+        doneTodo.completedAt = store.now
+        let titles = Block.committed(on: tomorrow, from: try store.fetch()).compactMap(\.todo?.title)
+        #expect(titles == ["Done"])
     }
 
     @Test func committedExcludesOtherDaysUnknownOutcomesAndOrphans() throws {

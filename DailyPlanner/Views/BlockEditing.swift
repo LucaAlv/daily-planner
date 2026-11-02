@@ -31,7 +31,8 @@ struct BlockEditing {
     }
 
     /// Takes an open block off a future day (see `Block.removeFromPlan`), which
-    /// saves itself and rolls back on failure. Returns whether it was removed.
+    /// saves itself. Returns whether it was removed: a failed save is logged
+    /// and the removal stays pending, like the other edits here.
     @discardableResult
     func remove(_ block: Block, today: Date) -> Bool {
         do {
@@ -39,8 +40,8 @@ struct BlockEditing {
                 try block.removeFromPlan(today: today, in: context)
             }
         } catch {
-            logger.error("Removing a block from the plan failed: \(error.localizedDescription)")
-            return false
+            logger.error("Saving a block removal failed: \(error.localizedDescription)")
+            return true
         }
     }
 

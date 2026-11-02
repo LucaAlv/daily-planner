@@ -20,7 +20,8 @@ extension Todo {
     ///
     /// Returns nil and changes nothing when the todo isn't plannable on
     /// `today` (it already has an open block, e.g. from Review's Tomorrow, or
-    /// it's closed), `day` is before `today`, `minutes` isn't positive, or the
+    /// it's closed), `day` isn't after `today` (a drop decoded just after
+    /// midnight targets what is now today), `minutes` isn't positive, or the
     /// block wouldn't fit `0..<1440`. This re-check is the duplicate guard for
     /// a stale drop, a second window or a sync that landed meanwhile.
     ///
@@ -32,8 +33,9 @@ extension Todo {
     ) throws -> Block? {
         let calendar = Calendar.current
         let target = calendar.startOfDay(for: day)
-        guard isPlannable(today: today), target >= calendar.startOfDay(for: today),
-              minutes > 0, startMinute >= 0, startMinute + minutes <= 24 * 60
+        guard isPlannable(today: today), target > calendar.startOfDay(for: today),
+              // Subtracted, not added: a corrupt synced estimate can be huge.
+              minutes > 0, startMinute >= 0, minutes <= 24 * 60 - startMinute
         else { return nil }
 
         let previousEstimate = estimateMinutes
@@ -57,18 +59,24 @@ extension Todo {
 
 extension Block {
     /// The blocks that count as committed work on `day`: those with a todo that
-    /// are open or done, timed and anytime alike. Moved, backlog and dropped
-    /// blocks (the task lives elsewhere now), unknown outcomes and blocks
-    /// without a todo (CloudKit can deliver a block before its todo) don't.
+    /// are done, or open with the todo still open, timed and anytime alike.
+    /// Moved, backlog and dropped blocks (the task lives elsewhere now),
+    /// unknown outcomes, blocks without a todo (CloudKit can deliver a block
+    /// before its todo) and open blocks of a todo finished or dropped some
+    /// other way (a tick on Today, another device) don't.
     static func committed(on day: Date, from blocks: [Block]) -> [Block] {
         let calendar = Calendar.current
         let start = calendar.startOfDay(for: day)
         return blocks
-            .filter {
-                $0.todo != nil && ($0.isOpen || $0.outcome == .done)
-                    && calendar.startOfDay(for: $0.day) == start
-            }
+            .filter { $0.isCommittedWork && calendar.startOfDay(for: $0.day) == start }
             .sorted { ($0.startMinute ?? 0, $0.id.uuidString) < ($1.startMinute ?? 0, $1.id.uuidString) }
+    }
+
+    /// Done, or open on a todo that is still open: what a day's plan shows.
+    /// Derived rather than cleaned up, so it holds however the todo closed.
+    var isCommittedWork: Bool {
+        guard let todo else { return false }
+        return outcome == .done || (isOpen && todo.isOpen)
     }
 
     /// Takes an open block off a future day by deleting it: it never happened,
@@ -76,22 +84,20 @@ extension Block {
     /// derivation. Review can't do this, since it excludes future days.
     ///
     /// Returns false and changes nothing for a block that is closed or on
-    /// `today` or earlier. Saves. On failure the context is rolled back and the
-    /// error rethrown, so the block is still there.
+    /// `today` or earlier. Saves. On failure the error is rethrown with the
+    /// removal still pending in memory, as Today and Backlog leave a failed
+    /// save: the block is out of the plan either way, and the next save
+    /// retries it. Never `rollback()`, which would also discard every other
+    /// pending edit in the shared context (see `plan`).
     @discardableResult
     func removeFromPlan(today: Date, in context: ModelContext) throws -> Bool {
         let calendar = Calendar.current
         guard isOpen, calendar.startOfDay(for: day) > calendar.startOfDay(for: today) else { return false }
+        // Out of the relationship first: `Todo.hasOpenBlock` reads it, and an
+        // unsaved delete can otherwise stay in `blocks`.
+        todo?.blocks?.removeAll { $0 === self }
         context.delete(self)
-        do {
-            try context.save()
-        } catch {
-            context.rollback()
-            // The first fetch after a rollback misses the restored block;
-            // taking it here keeps the next one (a view's `@Query`) accurate.
-            _ = try? context.fetch(FetchDescriptor<Block>())
-            throw error
-        }
+        try context.save()
         return true
     }
 }
