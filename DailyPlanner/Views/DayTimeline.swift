@@ -318,7 +318,8 @@ private struct TimelineContent: View {
             block: block, state: placement.state, size: placement.frame.size, minutes: placement.minutes,
             span: block.minuteSpan ?? 0..<0, onToggle: onToggle.map { toggle in { droppedID = nil; toggle(block) } },
             reschedule: reschedule,
-            removal: block.isOpen ? removal : nil
+            removal: block.isOpen ? removal : nil,
+            onOpen: openAction
         )
         #if os(iOS)
         content

@@ -97,6 +97,9 @@ struct BlockContent: View {
     var reschedule: Reschedule?
     /// Set on blocks that can be taken off the day.
     var removal: BlockRemoval?
+    /// Opens the block's task, as VoiceOver's default action. Nil leaves the
+    /// block with no default action, button trait or hint.
+    var onOpen: (() -> Void)?
 
     struct Reschedule {
         /// The drawn hour range, which a step never leaves.
@@ -192,6 +195,7 @@ struct BlockContent: View {
                 Button(removal.title) { remove(with: removal) }
             }
         }
+        .accessibilityOpen(onOpen)
         #if os(macOS)
         // Not on iOS, where a long press would compete with the 0.3 s hold
         // that lifts the block; VoiceOver has the same action there.
@@ -262,5 +266,18 @@ private extension View {
         #else
         self
         #endif
+    }
+
+    /// Makes `action` the default accessibility action, announced as a button
+    /// with a hint; nil adds nothing.
+    @ViewBuilder
+    func accessibilityOpen(_ action: (() -> Void)?) -> some View {
+        if let action {
+            accessibilityAction { action() }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("Opens the task")
+        } else {
+            self
+        }
     }
 }
