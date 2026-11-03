@@ -1,0 +1,118 @@
+import Foundation
+
+/// A calendar event reduced to what the timeline needs. The app builds it from
+/// EventKit (`CalendarEventStore`); tests and previews build it by hand.
+nonisolated struct CalendarEvent: Equatable, Sendable, Identifiable {
+    /// sRGB components, 0...1.
+    struct RGB: Equatable, Sendable {
+        let red, green, blue: Double
+    }
+
+    /// EventKit's "Show As". `.unknown` is EventKit's `.notSupported`, from
+    /// calendars without availability. Kept for Plan Tomorrow's busy minutes.
+    enum Availability: Sendable {
+        case busy, free, tentative, unavailable, unknown
+    }
+
+    /// Unique per occurrence: recurring events share EventKit identifiers.
+    let id: String
+    let title: String
+    let calendarTitle: String
+    let calendarColor: RGB?
+    let start: Date
+    let end: Date
+    let isAllDay: Bool
+    let availability: Availability
+}
+
+/// One day's events, split into timed ones for the timeline and all-day ones
+/// for the row above it.
+///
+/// Timed events become wall-clock minutes through `TimelineGeometry.minute(of:)`,
+/// never `date - startOfDay`, so on a DST day they line up with the hour grid
+/// and with blocks.
+nonisolated struct DayEvents: Equatable, Sendable {
+    struct Timed: Equatable, Sendable, Identifiable {
+        let event: CalendarEvent
+        /// Wall-clock minutes within the day: 0 ≤ start < end ≤ 1440.
+        let startMinute: Int
+        let endMinute: Int
+
+        var id: String { event.id }
+        var span: Range<Int> { startMinute..<endMinute }
+    }
+
+    static let empty = DayEvents(timed: [], allDay: [])
+
+    /// By start, then longer first, then id, like `BlockLayout`.
+    let timed: [Timed]
+    /// All-day events and timed events that cover the whole day, by start,
+    /// then title, then id.
+    let allDay: [CalendarEvent]
+
+    var isEmpty: Bool { timed.isEmpty && allDay.isEmpty }
+
+    private init(timed: [Timed], allDay: [CalendarEvent]) {
+        self.timed = timed
+        self.allDay = allDay
+    }
+
+    /// Classifies `events` against `day`, dropping those that don't overlap it.
+    ///
+    /// All-day events are never turned into minutes, so EventKit's end-date
+    /// convention for them (next midnight or 23:59:59) doesn't matter; the
+    /// overlap test holds for both.
+    init(events: [CalendarEvent], on day: Date, calendar: Calendar = .current) {
+        let interval = Self.interval(of: day, calendar: calendar)
+        let dayStart = interval.start
+        let nextStart = interval.end
+        let dayMinutes = 24 * 60
+        var timed: [Timed] = []
+        var allDay: [CalendarEvent] = []
+
+        for event in events {
+            // A zero-length event belongs to the day containing its start;
+            // otherwise one at exactly 00:00 would overlap neither day.
+            let overlaps = event.end <= event.start
+                ? dayStart <= event.start && event.start < nextStart
+                : event.start < nextStart && event.end > dayStart
+            guard overlaps else { continue }
+
+            // A timed event covering the whole day (a conference's middle day)
+            // would take a column over the whole range, so it joins the row.
+            if event.isAllDay || (event.start <= dayStart && event.end >= nextStart) {
+                allDay.append(event)
+                continue
+            }
+
+            let start = event.start < dayStart ? 0 : TimelineGeometry.minute(of: event.start, calendar: calendar)
+            // `>=`: the next midnight's `minute(of:)` is 0.
+            var end = event.end >= nextStart ? dayMinutes : TimelineGeometry.minute(of: event.end, calendar: calendar)
+            // Zero-length events, and the repeated hour on the fall-back day
+            // (02:30 CEST → 02:15 CET runs backwards on the wall clock), fall
+            // back to the real duration, at least one minute like `Block`.
+            if end <= start {
+                let realMinutes = Int(event.end.timeIntervalSince(event.start) / 60)
+                end = min(dayMinutes, start + max(1, realMinutes))
+            }
+            timed.append(Timed(event: event, startMinute: start, endMinute: end))
+        }
+
+        self.timed = timed.sorted {
+            ($0.startMinute, -$0.endMinute, $0.id) < ($1.startMinute, -$1.endMinute, $1.id)
+        }
+        self.allDay = allDay.sorted {
+            ($0.start, $0.title, $0.id) < ($1.start, $1.title, $1.id)
+        }
+    }
+
+    /// `day`'s local midnight to the next one: 23 or 25 hours on a DST day.
+    /// Also the EventKit fetch window, and the one place calendar events turn
+    /// a day into instants.
+    static func interval(of day: Date, calendar: Calendar = .current) -> DateInterval {
+        let start = calendar.startOfDay(for: day)
+        // By calendar day, never `+ 86400` (see `DayClock.day(after:)`).
+        let end = calendar.date(byAdding: .day, value: 1, to: start)!
+        return DateInterval(start: start, end: end)
+    }
+}
