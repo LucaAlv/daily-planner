@@ -13,6 +13,8 @@ struct TodayView: View {
     // All blocks, filtered in Swift: a dated predicate would freeze at init
     // and miss midnight.
     @Query private var allBlocks: [Block]
+    /// The task a tapped block opened, pushed on Today's stack.
+    @State private var openedTodo: Todo?
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Today")
 
@@ -31,17 +33,23 @@ struct TodayView: View {
                 day: clock.today, hours: hours, blocks: blocks,
                 nowMinute: TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today),
                 onToggle: { editing.toggle($0, at: clock.currentDate) },
-                onMove: editing.move, onResize: editing.resize
+                onMove: editing.move, onResize: editing.resize, onOpen: open
             )
         }
         .overlay {
             if blocks.isEmpty { EmptyDayMessage() }
         }
+        // Keyed by the todo, so a second open never reuses the first's drafts.
+        .navigationDestination(item: $openedTodo) { TodoDetailView(todo: $0).id($0.persistentModelID) }
         // The timeline is on screen, the context the usage string describes.
         .task { await calendarEvents?.requestAccessIfNeeded() }
         .navigationTitle("Today")
         // The day comes only from `clock.today`, so it rolls over at midnight.
         .navigationSubtitle(clock.today.formatted(date: .complete, time: .omitted))
+    }
+
+    private func open(_ block: Block) {
+        openedTodo = block.todo
     }
 }
 
@@ -76,7 +84,8 @@ private struct TodayPreview: View {
 
     init(
         day: DateComponents = DateComponents(year: 2026, month: 10, day: 30),
-        hour: Int, minute: Int = 0, hours: TimelineHours = .default, blocks: [Sample]
+        hour: Int, minute: Int = 0, hours: TimelineHours = .default, blocks: [Sample],
+        decorate: ([Todo]) -> Void = { _ in }
     ) {
         var components = day
         components.hour = hour
@@ -86,13 +95,16 @@ private struct TodayPreview: View {
             for: Todo.self, ChecklistItem.self, Block.self, DayReview.self,
             configurations: ModelConfiguration(isStoredInMemoryOnly: true)
         )
+        var todos: [Todo] = []
         for sample in blocks {
             let todo = Todo(title: sample.title)
             container.mainContext.insert(todo)
             let block = Block(todo: todo, day: now, startMinute: sample.start, plannedMinutes: sample.minutes)
             container.mainContext.insert(block)
             if sample.outcome == .done { block.markDone(at: now) } else { block.outcome = sample.outcome }
+            todos.append(todo)
         }
+        decorate(todos)
         clock = DayClock(now: { now })
         defaults = UserDefaults(suiteName: "TodayPreview.\(hours.start)-\(hours.end)")!
         defaults.set(hours.start, forKey: TimelineHours.startKey)
@@ -184,6 +196,20 @@ private struct TodayPreview: View {
         ("Gym", 13 * 60, 45, .done),
         ("Draft proposal", 15 * 60, 120, nil),
     ])
+}
+
+/// Tap "Draft proposal" to push its detail, with notes and a checklist.
+#Preview("Open task") {
+    TodayPreview(hour: 14, minute: 10, blocks: TodayPreview.pastAndDone) { todos in
+        guard let todo = todos.first(where: { $0.title == "Draft proposal" }),
+              let context = todo.modelContext
+        else { return }
+        todo.notes = "Send to the team before the Friday review."
+        for title in ["Outline the sections", "Write the budget", "Ask Sam for feedback"] {
+            todo.addChecklistItem(title: title, in: context)
+        }
+        todo.sortedChecklist.first?.isDone = true
+    }
 }
 
 #Preview("Empty day") {

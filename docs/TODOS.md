@@ -37,7 +37,8 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] Auto-scroll the timeline while dragging a block near the top or bottom edge
 - [ ] One-time TipKit hint: "Hold a block to move it. Drag its bottom edge to change its length." anchored to the first missed block
 - [ ] Calendar-style selection handles (44 pt grabber that can extend past the edge) for resizing short blocks on touch
-- [ ] Tap a block to open the task and its checklist
+- [x] Tap a block to open the task and its checklist
+- [ ] Open narrow blocks by touch or pointer: a block under 64 pt wide is mostly checkbox and only VoiceOver can open it; revisit with the Calendar-style selection handles TODO
 - [x] Muted, highlighted style for past blocks that aren't done
 - [ ] Apple Calendar events as read-only, greyed blocks (EventKit)
 
@@ -52,7 +53,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] Day summary: planned vs. actual time
 - [ ] Day summary: blocks done vs. planned
 - [ ] Day summary: estimate accuracy for the day ("tasks took 1.3× your estimates")
-- [ ] Decide whether estimate accuracy compares actual time with `Todo.estimateMinutes` or `Block.plannedMinutes` (Today resizes change the latter)
+- [ ] Decide whether estimate accuracy compares actual time with `Todo.estimateMinutes` or `Block.plannedMinutes` (Today resizes change the latter); Today's task detail can also edit `estimateMinutes` after a block is done
 - [ ] Day summary: running 14-day average of estimate accuracy
 - [x] Save a `DayReview` when a day's review is finished
 - [x] Decide how blocks added to a day after its review get reviewed
@@ -83,7 +84,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] Keyboard shortcuts on Mac/iPad: ⌘N new task, return to save
 - [ ] App-wide undo (⌘Z, shake) through `ModelContext.undoManager` for ticks, moves and resizes
 - [ ] Re-check block drag versus scrolling on a physical iPhone
-- [ ] ⌥↑/⌥↓ move and ⌥⇧↑/⌥⇧↓ resize the focused block via `.onKeyPress`, using `BlockDrag.stepped*`
+- [ ] ⌥↑/⌥↓ move and ⌥⇧↑/⌥⇧↓ resize the focused block via `.onKeyPress`, using `BlockDrag.stepped*`; return opens its task
 
 ## Sync
 
