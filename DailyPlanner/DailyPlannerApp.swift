@@ -5,6 +5,7 @@ import SwiftUI
 struct DailyPlannerApp: App {
     let container: ModelContainer
     @State private var clock = DayClock()
+    @State private var calendarEvents = CalendarEventStore()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -45,12 +46,16 @@ struct DailyPlannerApp: App {
         WindowGroup {
             RootView()
                 .environment(clock)
+                .environment(calendarEvents)
         }
         .modelContainer(container)
         .onChange(of: scenePhase) { _, phase in
             // A suspended app misses the day-changed notification, so re-check
             // the date whenever it comes back (e.g. the next morning).
-            if phase == .active { clock.refresh() }
+            if phase == .active {
+                clock.refresh()
+                calendarEvents.refresh()
+            }
         }
     }
 }

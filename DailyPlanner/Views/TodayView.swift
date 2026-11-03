@@ -4,6 +4,8 @@ import SwiftUI
 
 struct TodayView: View {
     @Environment(DayClock.self) private var clock
+    // Optional: nil (previews, `RootView`'s preview) means no events and no prompt.
+    @Environment(CalendarEventStore.self) private var calendarEvents: CalendarEventStore?
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(TimelineHours.startKey) private var startHour = TimelineHours.defaultStart
@@ -39,6 +41,8 @@ struct TodayView: View {
         }
         // Keyed by the todo, so a second open never reuses the first's drafts.
         .navigationDestination(item: $openedTodo) { TodoDetailView(todo: $0).id($0.persistentModelID) }
+        // The timeline is on screen, the context the usage string describes.
+        .task { await calendarEvents?.requestAccessIfNeeded() }
         .navigationTitle("Today")
         // The day comes only from `clock.today`, so it rolls over at midnight.
         .navigationSubtitle(clock.today.formatted(date: .complete, time: .omitted))
