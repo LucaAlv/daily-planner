@@ -80,7 +80,8 @@ private struct TodayPreview: View {
 
     init(
         day: DateComponents = DateComponents(year: 2026, month: 10, day: 30),
-        hour: Int, minute: Int = 0, hours: TimelineHours = .default, blocks: [Sample]
+        hour: Int, minute: Int = 0, hours: TimelineHours = .default, blocks: [Sample],
+        decorate: ([Todo]) -> Void = { _ in }
     ) {
         var components = day
         components.hour = hour
@@ -90,13 +91,16 @@ private struct TodayPreview: View {
             for: Todo.self, ChecklistItem.self, Block.self, DayReview.self,
             configurations: ModelConfiguration(isStoredInMemoryOnly: true)
         )
+        var todos: [Todo] = []
         for sample in blocks {
             let todo = Todo(title: sample.title)
             container.mainContext.insert(todo)
             let block = Block(todo: todo, day: now, startMinute: sample.start, plannedMinutes: sample.minutes)
             container.mainContext.insert(block)
             if sample.outcome == .done { block.markDone(at: now) } else { block.outcome = sample.outcome }
+            todos.append(todo)
         }
+        decorate(todos)
         clock = DayClock(now: { now })
         defaults = UserDefaults(suiteName: "TodayPreview.\(hours.start)-\(hours.end)")!
         defaults.set(hours.start, forKey: TimelineHours.startKey)
@@ -188,6 +192,20 @@ private struct TodayPreview: View {
         ("Gym", 13 * 60, 45, .done),
         ("Draft proposal", 15 * 60, 120, nil),
     ])
+}
+
+/// Tap "Draft proposal" to push its detail, with notes and a checklist.
+#Preview("Open task") {
+    TodayPreview(hour: 14, minute: 10, blocks: TodayPreview.pastAndDone) { todos in
+        guard let todo = todos.first(where: { $0.title == "Draft proposal" }),
+              let context = todo.modelContext
+        else { return }
+        todo.notes = "Send to the team before the Friday review."
+        for title in ["Outline the sections", "Write the budget", "Ask Sam for feedback"] {
+            todo.addChecklistItem(title: title, in: context)
+        }
+        todo.sortedChecklist.first?.isDone = true
+    }
 }
 
 #Preview("Empty day") {
