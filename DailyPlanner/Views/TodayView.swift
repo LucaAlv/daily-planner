@@ -11,6 +11,8 @@ struct TodayView: View {
     // All blocks, filtered in Swift: a dated predicate would freeze at init
     // and miss midnight.
     @Query private var allBlocks: [Block]
+    /// The task a tapped block opened, pushed on Today's stack.
+    @State private var openedTodo: Todo?
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Today")
 
@@ -29,15 +31,21 @@ struct TodayView: View {
                 day: clock.today, hours: hours, blocks: blocks,
                 nowMinute: TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today),
                 onToggle: { editing.toggle($0, at: clock.currentDate) },
-                onMove: editing.move, onResize: editing.resize
+                onMove: editing.move, onResize: editing.resize, onOpen: open
             )
         }
         .overlay {
             if blocks.isEmpty { EmptyDayMessage() }
         }
+        // Keyed by the todo, so a second open never reuses the first's drafts.
+        .navigationDestination(item: $openedTodo) { TodoDetailView(todo: $0).id($0.persistentModelID) }
         .navigationTitle("Today")
         // The day comes only from `clock.today`, so it rolls over at midnight.
         .navigationSubtitle(clock.today.formatted(date: .complete, time: .omitted))
+    }
+
+    private func open(_ block: Block) {
+        openedTodo = block.todo
     }
 }
 

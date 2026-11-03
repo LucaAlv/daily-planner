@@ -23,13 +23,16 @@ struct DayTimeline: View {
     var onMove: (Block, Int) -> Bool = { _, _ in false }
     /// A drop's new length; returns whether it saved a change.
     var onResize: (Block, Int) -> Bool = { _, _ in false }
+    /// Opens a block's task on a tap. Nil leaves the body untappable: Plan
+    /// passes none for tomorrow.
+    var onOpen: ((Block) -> Void)?
     /// Offered on open blocks when set; Today doesn't pass one.
     var removal: BlockRemoval?
 
     var body: some View {
         TimelineScroller(
             day: day, hours: hours, blocks: blocks, nowMinute: nowMinute,
-            onToggle: onToggle, onMove: onMove, onResize: onResize, removal: removal
+            onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal
         )
             // Everything inside scales with the labels, so it shares their cap;
             // otherwise the gutter would outgrow the capped labels.
@@ -48,6 +51,7 @@ private struct TimelineScroller: View {
     let onToggle: ((Block) -> Void)?
     let onMove: (Block, Int) -> Bool
     let onResize: (Block, Int) -> Bool
+    let onOpen: ((Block) -> Void)?
     let removal: BlockRemoval?
 
     /// Fits the widest en_US label ("10:00 AM") at the default text size.
@@ -103,7 +107,8 @@ private struct TimelineScroller: View {
             TimelineContent(
                 geometry: geometry, gutterWidth: gutterWidth, verticalInset: verticalInset,
                 blocks: blocks, nowMinute: visibleNowMinute,
-                onToggle: onToggle, onMove: onMove, onResize: onResize, removal: removal, isDragging: $isDragging
+                onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal,
+                isDragging: $isDragging
             )
         }
         // A drop can shrink the hours widened around the blocks (the only
@@ -177,6 +182,7 @@ private struct TimelineContent: View {
     let onToggle: ((Block) -> Void)?
     let onMove: (Block, Int) -> Bool
     let onResize: (Block, Int) -> Bool
+    let onOpen: ((Block) -> Void)?
     let removal: BlockRemoval?
     @Binding var isDragging: Bool
 
@@ -290,8 +296,9 @@ private struct TimelineContent: View {
         .padding(.leading, 8)
     }
 
-    /// A block's content with its drag gesture and, on the Mac, its resize
-    /// pointer zone. Done blocks keep their slot, and their checkbox keeps working.
+    /// A block's content with its drag gesture, its open tap and, on the Mac,
+    /// its resize pointer zone. Done blocks keep their slot, and their checkbox
+    /// and tap keep working.
     @ViewBuilder
     private func content(for placement: Placement) -> some View {
         let block = placement.block
@@ -306,6 +313,7 @@ private struct TimelineContent: View {
                 onResize: { droppedID = nil; return onResize(block, $0) }
             )
             : nil
+        let openAction: (() -> Void)? = onOpen == nil ? nil : { open(block) }
         let content = BlockContent(
             block: block, state: placement.state, size: placement.frame.size, minutes: placement.minutes,
             span: block.minuteSpan ?? 0..<0, onToggle: onToggle.map { toggle in { droppedID = nil; toggle(block) } },
@@ -317,6 +325,9 @@ private struct TimelineContent: View {
             .gesture(BlockHoldDrag(isEnabled: block.isReschedulable) { phase in
                 handle(phase, for: placement)
             })
+            // Outside the gated drag, so done blocks open too. The checkbox
+            // `Button` is a child, so its column still ticks.
+            .openTap(openAction)
         #else
         content
             .overlay(alignment: .bottomTrailing) {
@@ -334,7 +345,16 @@ private struct TimelineContent: View {
                 }
             }
             .gesture(macDrag(for: placement), including: block.isReschedulable ? .all : .subviews)
+            // After the resize overlay, so a click in its zone opens too.
+            .openTap(openAction)
         #endif
+    }
+
+    /// Opens a block's task, unless a block is lifted: a second finger
+    /// mustn't push the detail mid-drag. Writes nothing to the timeline.
+    private func open(_ block: Block) {
+        guard lift.liftedID == nil else { return }
+        onOpen?(block)
     }
 
     /// The lifted block's ghost frame: its stored column's x and width, at
@@ -676,6 +696,16 @@ private struct TimePill: View {
 }
 
 private extension View {
+    /// A tap that runs `action`; nil adds no tap at all.
+    @ViewBuilder
+    func openTap(_ action: (() -> Void)?) -> some View {
+        if let action {
+            onTapGesture(perform: action)
+        } else {
+            self
+        }
+    }
+
     /// iOS haptics for a drag: a firm tap on lift, a tick per 15-minute step,
     /// a rigid tap on reaching a bound, and a light tap when a drop saves.
     /// Nothing on a cancel or an in-place drop.
