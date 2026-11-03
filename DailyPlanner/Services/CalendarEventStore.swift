@@ -1,3 +1,4 @@
+import CoreGraphics
 import EventKit
 import Foundation
 import Observation
@@ -30,37 +31,103 @@ enum CalendarAccess: Equatable {
 /// App-lifetime like `DayClock`, and owns the one long-lived `EKEventStore`
 /// Apple recommends. Access moves like this:
 ///
-///     notDetermined ──request──▶ granted
-///           │                       ▲
-///           └──request──▶ unavailable
+///     notDetermined ──request──▶ granted ◀──refresh()── unavailable
+///           │                                              ▲
+///           └──────────────────request─────────────────────┘
 ///
-/// Entering `granted` resets the store once, because a store queried before
-/// the first grant can keep returning nothing.
+/// Entering `granted` (from the request, or from `refresh()` after a grant in
+/// Settings) resets the store once, because a store queried before the first
+/// grant can keep returning nothing.
+///
+/// `events(on:)` is synchronous and cached, so a view can call it from `body`
+/// and have events at the first render. `revision` goes up when the cached
+/// events change: on `EKEventStoreChanged`, and on `refresh()` when the app
+/// returns to the foreground. A time zone change always bumps it, because the
+/// same events move on the wall clock. Views read both through `events(on:)`.
 @Observable
 final class CalendarEventStore {
     /// Read from the system at init, so a launch with access already granted
-    /// can fetch on the first render.
+    /// fetches on the first render.
     private(set) var access: CalendarAccess
+    private(set) var revision = 0
 
-    @ObservationIgnored private let store = EKEventStore()
+    /// Nil in the preview stub.
+    @ObservationIgnored private let store: EKEventStore?
     /// The Mac can show Today in several windows, and each asks on appear.
     @ObservationIgnored private var isRequesting = false
+    /// The last day fetched and its events. One day is enough for Today; Plan
+    /// Tomorrow can widen it when it shows events too.
+    @ObservationIgnored private var cached: (day: Date, events: [CalendarEvent])?
+    #if DEBUG
+    @ObservationIgnored private var fixedEvents: [CalendarEvent] = []
+    @ObservationIgnored private var loggedCalendarFacts = false
+    #endif
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Calendar")
 
-    init() {
+    init(notificationCenter: NotificationCenter = .default) {
+        let store = EKEventStore()
+        self.store = store
         access = CalendarAccess(EKEventStore.authorizationStatus(for: .event))
+        // The store lives as long as the app, so the observers are never removed.
+        _ = notificationCenter.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
+            // `queue: .main` guarantees the main thread, whoever posted.
+            MainActor.assumeIsolated { self?.refetch() }
+        }
+        _ = notificationCenter.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.refetch()
+                self?.revision += 1
+            }
+        }
+    }
+
+    #if DEBUG
+    /// Preview stub: access granted, no `EKEventStore`, no observers.
+    /// `events(on:)` returns `fixedEvents` for every day; `DayEvents` drops
+    /// the ones off the day.
+    init(fixedEvents: [CalendarEvent]) {
+        store = nil
+        access = .granted
+        self.fixedEvents = fixedEvents
+    }
+    #endif
+
+    /// `day`'s events, all-day ones included, or none without full access.
+    /// Cancelled events, declined invitations and birthday calendars are left
+    /// out. Cached per day, so calling it from `body` is cheap.
+    func events(on day: Date) -> [CalendarEvent] {
+        // Read before the cache, so the caller observes both and redraws
+        // when a refetch changes the events.
+        _ = revision
+        guard access == .granted else { return [] }
+        guard let store else {
+            #if DEBUG
+            return fixedEvents
+            #else
+            return []
+            #endif
+        }
+        let start = Calendar.current.startOfDay(for: day)
+        if let cached, cached.day == start { return cached.events }
+        let events = fetch(start, from: store)
+        cached = (start, events)
+        return events
     }
 
     /// Shows the system prompt while access isn't determined; otherwise does
     /// nothing.
     func requestAccessIfNeeded() async {
-        guard EKEventStore.authorizationStatus(for: .event) == .notDetermined, !isRequesting else {
-            #if DEBUG
-            logSpike("at launch")
-            #endif
-            return
+        #if DEBUG
+        // Permission spike and fetch timing: proves events load right after
+        // Allow and on later launches. Today fetches itself once the timeline
+        // draws events.
+        defer {
+            let count = events(on: .now).count
+            Self.logger.notice("Calendar access: \(String(describing: self.access), privacy: .public), \(count, privacy: .public) events today")
         }
+        #endif
+        guard let store, EKEventStore.authorizationStatus(for: .event) == .notDetermined, !isRequesting else { return }
         isRequesting = true
         defer { isRequesting = false }
         // The completion handler runs on an arbitrary queue, so the closure must
@@ -79,28 +146,125 @@ final class CalendarEventStore {
         } else {
             access = CalendarAccess(EKEventStore.authorizationStatus(for: .event))
         }
-        #if DEBUG
-        logSpike("after request")
-        #endif
+    }
+
+    /// Re-reads the status and refetches. Called when the app returns to the
+    /// foreground, which also picks up a grant made in System Settings.
+    func refresh() {
+        guard store != nil else { return }
+        let status = CalendarAccess(EKEventStore.authorizationStatus(for: .event))
+        if status == .granted, access != .granted {
+            becomeGranted()
+        } else if status != access, !(access == .granted && status == .notDetermined) {
+            // A status read can lag at `.notDetermined` right after a grant;
+            // that never downgrades a granted store.
+            cached = nil
+            access = status
+        }
+        refetch()
     }
 
     private func becomeGranted() {
-        store.reset()
+        store?.reset()
+        cached = nil
         access = .granted
     }
 
-    #if DEBUG
-    /// T1 permission spike: today's event and calendar counts, no titles.
-    private func logSpike(_ path: String) {
-        guard access == .granted else {
-            Self.logger.debug("Calendar spike (\(path, privacy: .public)): access \(String(describing: self.access), privacy: .public)")
-            return
+    /// Refetches the cached day and bumps `revision` only if its events
+    /// changed, so a sync burst or a same-state foreground doesn't redraw Today.
+    private func refetch() {
+        guard let store, access == .granted, let cached else { return }
+        let events = fetch(cached.day, from: store)
+        if events != cached.events {
+            self.cached = (cached.day, events)
+            revision += 1
         }
-        let day = Calendar.current.dateInterval(of: .day, for: .now)!
-        let predicate = store.predicateForEvents(withStart: day.start, end: day.end, calendars: nil)
-        let events = store.events(matching: predicate).count
-        let calendars = store.calendars(for: .event).count
-        Self.logger.debug("Calendar spike (\(path, privacy: .public)): \(events, privacy: .public) events today in \(calendars, privacy: .public) calendars")
+    }
+
+    private func fetch(_ day: Date, from store: EKEventStore) -> [CalendarEvent] {
+        #if DEBUG
+        let started = ContinuousClock.now
+        #endif
+        // Birthday calendars are hidden until Settings gets a calendar picker
+        // (Decision Q10); subscribed ones such as holidays stay.
+        let calendars = store.calendars(for: .event).filter { $0.type != .birthday }
+        // An empty list isn't passed on: the predicate may read it as "all".
+        guard !calendars.isEmpty else { return [] }
+        let interval = DayEvents.interval(of: day)
+        let predicate = store.predicateForEvents(withStart: interval.start, end: interval.end, calendars: calendars)
+        let fetched = store.events(matching: predicate)
+        let events = fetched.compactMap(Self.calendarEvent)
+        #if DEBUG
+        let elapsed = ContinuousClock.now - started
+        Self.logger.notice("Calendar fetch: \(events.count, privacy: .public) of \(fetched.count, privacy: .public) events in \(calendars.count, privacy: .public) calendars, \(elapsed.formatted(.units(allowed: [.milliseconds], fractionalPart: .show(length: 1))), privacy: .public)")
+        logCalendarFactsOnce(fetched, nextMidnight: interval.end)
+        #endif
+        return events
+    }
+
+    /// Nil for events the timeline hides: cancelled ones and declined invitations.
+    private static func calendarEvent(_ event: EKEvent) -> CalendarEvent? {
+        guard event.status != .canceled else { return nil }
+        let declined = event.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } ?? false
+        guard !declined, let start = event.startDate, let end = event.endDate else { return nil }
+        // `title` is implicitly unwrapped and can be nil; Calendar shows "New Event".
+        let title = if let name = event.title, !name.isEmpty { name } else { "New Event" }
+        return CalendarEvent(
+            // Recurring occurrences share the identifier, so the start makes it unique.
+            id: "\(event.calendarItemIdentifier)@\(start.timeIntervalSinceReferenceDate)",
+            title: title,
+            calendarTitle: event.calendar?.title ?? "",
+            calendarColor: rgb(event.calendar?.cgColor),
+            start: start,
+            end: end,
+            isAllDay: event.isAllDay,
+            availability: availability(event.availability)
+        )
+    }
+
+    private static func availability(_ availability: EKEventAvailability) -> CalendarEvent.Availability {
+        switch availability {
+        case .busy: .busy
+        case .free: .free
+        case .tentative: .tentative
+        case .unavailable: .unavailable
+        case .notSupported: .unknown
+        @unknown default: .unknown
+        }
+    }
+
+    /// The colour converted to sRGB explicitly, since calendar colours can come
+    /// in other spaces (Display P3, generic RGB) and the components would
+    /// otherwise mean something else.
+    private static func rgb(_ color: CGColor?) -> CalendarEvent.RGB? {
+        guard
+            let color,
+            let sRGB = CGColorSpace(name: CGColorSpace.sRGB),
+            let converted = color.converted(to: sRGB, intent: .defaultIntent, options: nil),
+            let components = converted.components, components.count >= 3
+        else { return nil }
+        return CalendarEvent.RGB(red: Double(components[0]), green: Double(components[1]), blue: Double(components[2]))
+    }
+
+    #if DEBUG
+    /// Once per launch, no titles: what subscribed calendars report as
+    /// availability (the all-day busy rule for Plan Tomorrow assumes holidays
+    /// aren't `.busy`), and which end-date convention all-day events use.
+    private func logCalendarFactsOnce(_ events: [EKEvent], nextMidnight: Date) {
+        guard !loggedCalendarFacts, !events.isEmpty else { return }
+        loggedCalendarFacts = true
+        for event in events where event.isAllDay || event.calendar?.type == .subscription {
+            let end: String = if !event.isAllDay {
+                "timed"
+            } else if event.endDate == nextMidnight {
+                "all-day, ends at next midnight"
+            } else if event.endDate == nextMidnight.addingTimeInterval(-1) {
+                "all-day, ends 23:59:59"
+            } else {
+                "all-day, ends \(event.endDate.timeIntervalSince(nextMidnight)) s from next midnight"
+            }
+            Self.logger.notice("Calendar fact: \(event.calendar?.type == .subscription ? "subscribed" : "other", privacy: .public) calendar, availability \(event.availability.rawValue, privacy: .public), \(end, privacy: .public)")
+        }
     }
     #endif
 }

@@ -52,7 +52,10 @@ struct DailyPlannerApp: App {
         .onChange(of: scenePhase) { _, phase in
             // A suspended app misses the day-changed notification, so re-check
             // the date whenever it comes back (e.g. the next morning).
-            if phase == .active { clock.refresh() }
+            if phase == .active {
+                clock.refresh()
+                calendarEvents.refresh()
+            }
         }
     }
 }
