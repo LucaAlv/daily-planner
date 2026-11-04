@@ -172,6 +172,6 @@ private struct AllDayEventView: View {
             .contentShape(TimelineStyle.shape)
             .help("\(event.title)\nAll day · \(event.calendarTitle)")
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(event.title), all day, calendar event")
+            .accessibilityLabel("\(event.title), all day, calendar event, \(event.calendarTitle)")
     }
 }
