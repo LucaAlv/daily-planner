@@ -83,7 +83,7 @@ tests, and ticks the Foundation item (`docs/TODOS.md:13`).
 | --- | --- |
 | `DailyPlanner/Support/DebugSeed.swift` | Delete the whole file (`#if DEBUG` … `#endif`). |
 | `DailyPlanner/DailyPlannerApp.swift:33-41` | Delete the whole `#if DEBUG` … `#endif` block at the end of `init`, which checks `DebugSeed.launchArgument` and calls `seedTodayIfEmpty`. Nothing else in `init` changes. |
-| `DailyPlannerTests/TodayBlocksTests.swift:228-264` | Delete `#if DEBUG`, `@Suite("Debug seed") struct DebugSeedTests` (4 tests) and the closing `#endif`. Find it by the `@Suite("Debug seed")` symbol, not the line range: block drag (#14) added tests above it, and lines 139-175 are now the live "Move and resize" tests. Also drop the blank line before it. Leave the imports alone: Swift doesn't warn about unused ones, and trimming them isn't this slice's job. |
+| `DailyPlannerTests/TodayBlocksTests.swift:228-264` | Delete `#if DEBUG`, `@Suite("Debug seed") struct DebugSeedTests` (6 tests) and the closing `#endif`. Find it by the `@Suite("Debug seed")` symbol, not the line range: block drag (#14) added tests above it, and lines 139-175 are now the live "Move and resize" tests. Also drop the blank line before it. Leave the imports alone: Swift doesn't warn about unused ones, and trimming them isn't this slice's job. |
 | `docs/TODOS.md:13` | Tick "Remove the `-seedToday` debug seed …". |
 | `DailyPlanner.xcodeproj` (local, ignored) | Regenerate with `xcodegen generate`. |
 
@@ -93,8 +93,10 @@ Checked, nothing to change:
 - Shared scheme `xcshareddata/xcschemes/DailyPlanner.xcscheme`: all three
   `<CommandLineArguments>` blocks are empty. It's generated and ignored too.
 - The worktree has no `.claude/launch.json`, `scripts/` or CI config.
-- Previews: none use `DebugSeed`. Each builds its own in-memory store
-  (`TodayPreview`, `PlanPreview`).
+- Previews: each builds its own in-memory store (`TodayPreview`,
+  `PlanPreview`), but since calendar events (#22) `TodayPreview` samples its
+  events with `DebugSeed.event` and `allDayEvent`. Those helpers must move
+  before the file goes, and `-seedEvents` needs a decision.
 - `DailyPlannerTests/DerivedStateTests.swift` `Store` is a shared helper with
   no tie to the seed. No other test calls `DebugSeed`.
 - Historical plans stay as written: `docs/plans/today-timeline-blocks.md`
@@ -107,7 +109,9 @@ Checked, nothing to change:
 
 | `DebugSeedTests` test | Covers | Elsewhere? | Verdict |
 | --- | --- | --- | --- |
-| `seedsTodaysTimedBlocksIntoAnEmptyStore` | seed inserts N blocks; `Block.timeline` returns them; one is done | `Block.timeline` and `markDone` are tested elsewhere in `TodayBlocksTests` | disappears |
+| `seedsTodaysBlocksIntoAnEmptyStore` | seed inserts N blocks, timed and anytime; `Block.timeline` and `Block.anytime` return them; one of each is done | `Block.timeline`, `Block.anytime` and `markDone` are tested elsewhere in `TodayBlocksTests` | disappears |
+| `anytimeSeedFillsTheStrip` | enough anytime samples for the strip to overflow | the samples and `anytimeCount` exist only in `DebugSeed` | disappears with the code |
+| `eventSeedDrawsAtAnyHour` | sample events stay on the day and draw | the samples exist only in `DebugSeed` | disappears with the code |
 | `seedStaysWithinTheDay` | slide-to-fit shift (`24 * 60 - latest`) | that math exists only in `DebugSeed` | disappears with the code |
 | `storeWithTodosButNoBlocksGetsNothing` | empty-store guard (todos) | the guard exists only to keep sample data off real data | disappears |
 | `storeWithBlocksGetsNothing` | empty-store guard (blocks) | same | disappears |
