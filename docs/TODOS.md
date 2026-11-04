@@ -67,7 +67,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] Drag a task from the backlog onto the timeline to create a block
 - [ ] Ask for an estimate on drop when the task has none
 - [x] Capacity bar: "6h 30m planned · 9h free" (free = visible hour range minus calendar events; ships with no events subtracted: `DayCapacity` takes the busy spans, and the calendar item below passes them)
-- [ ] Calendar events on Plan Tomorrow: show them on tomorrow's timeline and pass their busy spans to the capacity bar (`CalendarEventStore` caches one day, so widen that). Busy rule: timed events count unless "Show As: Free"; all-day events fill the range only when explicitly busy, tentative or unavailable
+- [ ] Calendar events on Plan Tomorrow: show them on tomorrow's timeline and pass their busy spans to the capacity bar (`CalendarEventStore` caches one day, so widen that). Busy rule: timed events count unless "Show As: Free"; all-day events fill the range only when explicitly busy, tentative or unavailable. Checked on the iOS 26 simulator: a subscribed holiday calendar reports "not supported" (`.unknown`), so it doesn't count, and all-day events end at 23:59:59
 - [ ] Drop flow: define what happens when a task is longer than the visible hour range (placement clamps to the range start, then `Todo.plan` refuses a block past midnight, so the drop creates nothing)
 - [ ] Decide what "Remove from Tomorrow" does to a completed task's replanned block (the task stays completed and leaves every list)
 - [ ] Ticking a task done on Today keeps its open block on tomorrow (D16 runs only in review): clean it up on Today, or rely on Remove from Tomorrow
