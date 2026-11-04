@@ -40,7 +40,8 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Tap a block to open the task and its checklist
 - [ ] Open narrow blocks by touch or pointer: a block under 64 pt wide is mostly checkbox and only VoiceOver can open it; revisit with the Calendar-style selection handles TODO
 - [x] Muted, highlighted style for past blocks that aren't done
-- [ ] Apple Calendar events as read-only, greyed blocks (EventKit)
+- [x] Apple Calendar events as read-only, greyed blocks (EventKit)
+- [ ] Open a calendar event read-only (iOS `EKEventViewController`; the Mac has no `EventKitUI`, so a tap does nothing for now)
 
 ## 3. Review + Plan Tomorrow (evening session)
 
@@ -65,7 +66,8 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] Two-pane layout: backlog left on Mac/iPad, pull-up drawer on iPhone; tomorrow's timeline fills the rest
 - [ ] Drag a task from the backlog onto the timeline to create a block
 - [ ] Ask for an estimate on drop when the task has none
-- [x] Capacity bar: "6h 30m planned · 9h free" (free = visible hour range minus calendar events; ships with no events subtracted: `DayCapacity` takes the busy spans, and the EventKit item above passes them)
+- [x] Capacity bar: "6h 30m planned · 9h free" (free = visible hour range minus calendar events; ships with no events subtracted: `DayCapacity` takes the busy spans, and the calendar item below passes them)
+- [ ] Calendar events on Plan Tomorrow: show them on tomorrow's timeline and pass their busy spans to the capacity bar (`CalendarEventStore` caches one day, so widen that). Busy rule: timed events count unless "Show As: Free"; all-day events fill the range only when explicitly busy, tentative or unavailable. Checked on the iOS 26 simulator and a Mac with real calendars: subscribed calendars report "not supported" (`.unknown`), so holidays don't count, but all-day events on calDAV calendars report busy, so one fills the whole bar: decide whether the rule should keep that. All-day events end at 23:59:59
 - [ ] Drop flow: define what happens when a task is longer than the visible hour range (placement clamps to the range start, then `Todo.plan` refuses a block past midnight, so the drop creates nothing)
 - [ ] Decide what "Remove from Tomorrow" does to a completed task's replanned block (the task stays completed and leaves every list)
 - [ ] Ticking a task done on Today keeps its open block on tomorrow (D16 runs only in review): clean it up on Today, or rely on Remove from Tomorrow
@@ -78,6 +80,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 
 - [ ] Timeline hour range (UI must only write valid pairs: start 0–23, end 1–24, end > start; `TimelineHours` falls back to 6–24 as a safety net)
 - [ ] Evening reminder (off by default): daily notification at a chosen time that opens the evening session
+- [ ] Calendar events: access status with a button to open System Settings, and which calendars show (EventKit can't read Calendar.app's visibility ticks, so Today shows calendars hidden there, and birthday calendars stay hidden until this exists)
 
 ## Device & input
 
@@ -88,7 +91,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 
 ## Sync
 
-- [ ] Store days time-zone independently (before the CloudKit switch): `Block.day`/`DayReview.day` are local-midnight instants that shift a day when the time zone changes. Also: `DayClock` only redraws views when the start of today moves, so switching between zones that agree today but differed in the past can leave past-day grouping stale until the next redraw
+- [ ] Store days time-zone independently (before the CloudKit switch): `Block.day`/`DayReview.day` are local-midnight instants that shift a day when the time zone changes. Also: `DayClock` only redraws views when the start of today moves, so switching between zones that agree today but differed in the past can leave past-day grouping stale until the next redraw. `DayEvents.interval(of:)` is the one place calendar events turn a day into instants
 - [ ] Backlog reorder: switch to midpoint insertion (one record write per move, renumber fallback for tied neighbours or exhausted `Double` precision) before CloudKit; the full renumber writes every shifted row (see `docs/plans/backlog-reorder.md`)
 - [ ] Clamp `DayCapacity`'s planned sum (each block to a day, saturating add) before the CloudKit switch: a corrupt synced `plannedMinutes` would trap the Plan tab on every launch
 - [ ] Switch to CloudKit (`.automatic`) and add iCloud/CloudKit entitlements once the Apple Developer account exists

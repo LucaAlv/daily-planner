@@ -13,6 +13,11 @@ enum TimelineStyle {
     static let shortVerticalPadding: CGFloat = 1
     /// Between side-by-side columns.
     static let columnGap: CGFloat = 2
+    /// The hour labels' column at the default text size; fits the widest
+    /// en_US label ("10:00 AM"). Views scale it with `.caption`.
+    static let gutterWidth: CGFloat = 58
+    /// Before the gutter.
+    static let leadingInset: CGFloat = 8
     /// Between the hour labels and the block area (the hour grid's spacing).
     static let gutterSpacing: CGFloat = 8
     static let trailingInset: CGFloat = 8
@@ -65,6 +70,36 @@ enum TimelineStyle {
         case .done: .secondary.opacity(0.4)
         }
     }
+
+    // MARK: Calendar events
+
+    /// Between the block area and the event lane.
+    static let eventLaneGap: CGFloat = 6
+    /// Narrower event columns show only the fill; scaled with `.caption2`.
+    static let eventNarrowTitleMinWidth: CGFloat = 40
+    static let eventNarrowTrailingPadding: CGFloat = 2
+    /// Grey like a missed or done block, told apart by the hairline, the
+    /// calendar's colour on the bar and the missing checkbox.
+    static func eventFill(in colorScheme: ColorScheme) -> Color {
+        .secondary.opacity(colorScheme == .dark ? 0.2 : 0.1)
+    }
+    static let eventStrokeWidth: CGFloat = 0.5
+    static func eventBar(_ color: CalendarEvent.RGB?) -> Color {
+        guard let color else { return .secondary.opacity(eventBarOpacity) }
+        return Color(.sRGB, red: color.red, green: color.green, blue: color.blue).opacity(eventBarOpacity)
+    }
+    static let eventBarOpacity = 0.85
+
+    /// One all-day row at the default text size; scaled with `.caption`.
+    static let allDayRowHeight: CGFloat = 24
+    static let allDayRowSpacing: CGFloat = 2
+    static let allDayVerticalPadding: CGFloat = 4
+    static let allDayTitleFont = Font.caption.weight(.medium)
+    /// Rows shown before the row scrolls, and how many fit when it does: the
+    /// half row shows there's more. Accessibility sizes get fewer, so the row
+    /// leaves room for the grid.
+    static let allDayVisibleRows = (full: 2, capped: 2.5)
+    static let allDayVisibleRowsAccessibility = (full: 1, capped: 1.5)
 
     // MARK: Now-line
 

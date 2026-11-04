@@ -12,7 +12,9 @@ import Foundation
 /// a day without events, or with events only outside the range, lays out
 /// blocks exactly as before.
 nonisolated struct EventLane: Equatable, Sendable {
-    /// About 30 % of the width; tuned in the timeline's visual check.
+    /// Settled in the visual check against 25 % and 35 %: narrower cuts the
+    /// times, wider squeezes side-by-side blocks. The trailing side keeps
+    /// blocks, the day's main content, next to the hour labels.
     static let defaultWidthFraction: CGFloat = 0.3
 
     /// A horizontal slice of the timeline's content width.

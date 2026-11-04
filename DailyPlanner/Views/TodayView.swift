@@ -26,18 +26,30 @@ struct TodayView: View {
         let blocks = Block.timeline(on: clock.today, from: allBlocks)
         // Widened so a block outside the Settings range is never hidden.
         let hours = TimelineHours(start: startHour, end: endHour).widened(toFit: blocks.compactMap(\.minuteSpan))
+        // Fetched here, not in `.task`: an all-day row arriving after the first
+        // layout would push the now-line down after the scroll to now.
+        let dayEvents = DayEvents(events: calendarEvents?.events(on: clock.today) ?? [], on: clock.today)
         TimelineView(.everyMinute) { _ in
             // `clock.currentDate`, not the context's date, so a fixed preview
             // clock agrees with `clock.today`.
             DayTimeline(
-                day: clock.today, hours: hours, blocks: blocks,
+                day: clock.today, hours: hours, blocks: blocks, events: dayEvents.timed,
                 nowMinute: TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today),
                 onToggle: { editing.toggle($0, at: clock.currentDate) },
                 onMove: editing.move, onResize: editing.resize, onOpen: open
             )
         }
         .overlay {
-            if blocks.isEmpty { EmptyDayMessage() }
+            // An all-day event doesn't plan the day, and a timed one outside
+            // the hour range draws nothing, so neither hides the hint.
+            if blocks.isEmpty, !EventLane(events: dayEvents.timed, hours: hours).isReserved { EmptyDayMessage() }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !dayEvents.allDay.isEmpty {
+                AllDayEventsRow(events: dayEvents.allDay)
+                    .background(.bar)
+                    .overlay(alignment: .bottom) { Divider() }
+            }
         }
         // Keyed by the todo, so a second open never reuses the first's drafts.
         .navigationDestination(item: $openedTodo) { TodoDetailView(todo: $0).id($0.persistentModelID) }
@@ -81,11 +93,14 @@ private struct TodayPreview: View {
     let container: ModelContainer
     let clock: DayClock
     let defaults: UserDefaults
+    /// Nil without events, like a Today with no store.
+    let calendarEvents: CalendarEventStore?
 
     init(
         day: DateComponents = DateComponents(year: 2026, month: 10, day: 30),
         hour: Int, minute: Int = 0, hours: TimelineHours = .default, blocks: [Sample],
-        decorate: ([Todo]) -> Void = { _ in }
+        decorate: ([Todo]) -> Void = { _ in },
+        events: (Date) -> [CalendarEvent] = { _ in [] }
     ) {
         var components = day
         components.hour = hour
@@ -105,6 +120,8 @@ private struct TodayPreview: View {
             todos.append(todo)
         }
         decorate(todos)
+        let samples = events(now)
+        calendarEvents = samples.isEmpty ? nil : CalendarEventStore(fixedEvents: samples)
         clock = DayClock(now: { now })
         defaults = UserDefaults(suiteName: "TodayPreview.\(hours.start)-\(hours.end)")!
         defaults.set(hours.start, forKey: TimelineHours.startKey)
@@ -114,6 +131,7 @@ private struct TodayPreview: View {
     var body: some View {
         NavigationStack { TodayView() }
             .environment(clock)
+            .environment(calendarEvents)
             .modelContainer(container)
             .defaultAppStorage(defaults)
     }
@@ -127,6 +145,15 @@ private struct TodayPreview: View {
         ("Draft proposal", 14 * 60, 90, nil),
         ("Groceries", 16 * 60, 30, nil),
     ]
+
+    /// A meeting overlapping `pastAndDone`, a free lunch and an all-day event.
+    static func sampleEvents(_ now: Date) -> [CalendarEvent] {
+        [
+            DebugSeed.event("Team sync", on: now, start: 13 * 60 + 30, minutes: 60),
+            DebugSeed.event("Lunch with Sam", calendar: DebugSeed.home, on: now, start: 12 * 60, minutes: 60, availability: .free),
+            DebugSeed.allDayEvent("Founders' Day", calendar: DebugSeed.holidays, on: now),
+        ]
+    }
 }
 
 // Must show Friday, 30 October 2026 at 14:10.
@@ -210,6 +237,57 @@ private struct TodayPreview: View {
         }
         todo.sortedChecklist.first?.isDone = true
     }
+}
+
+#Preview("Events") {
+    TodayPreview(hour: 14, minute: 10, blocks: TodayPreview.pastAndDone, events: TodayPreview.sampleEvents)
+}
+
+#Preview("Events, dark") {
+    TodayPreview(hour: 14, minute: 10, blocks: TodayPreview.pastAndDone, events: TodayPreview.sampleEvents)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Events, accessibility1") {
+    TodayPreview(hour: 14, minute: 10, blocks: TodayPreview.pastAndDone, events: TodayPreview.sampleEvents)
+        .dynamicTypeSize(.accessibility1)
+}
+
+/// Clipped at midnight, but its times still read 10:00 PM – 1:00 AM.
+#Preview("Event across midnight") {
+    TodayPreview(hour: 21, blocks: [], events: { now in
+        [DebugSeed.event("Night flight", on: now, start: 22 * 60, minutes: 180)]
+    })
+}
+
+/// A 9–17 event takes the lane, so the blocks keep their columns.
+#Preview("Long event") {
+    TodayPreview(hour: 11, blocks: [
+        ("Standup", 9 * 60, 30, .done),
+        ("Write weekly review", 10 * 60, 60, nil),
+        ("Draft proposal", 13 * 60, 90, nil),
+    ], events: { now in
+        [DebugSeed.event("Work", on: now, start: 9 * 60, minutes: 8 * 60)]
+    })
+}
+
+/// Timed events on the grid, so no empty message.
+#Preview("Events only") {
+    TodayPreview(hour: 14, minute: 10, blocks: [], events: TodayPreview.sampleEvents)
+}
+
+/// An all-day event doesn't plan the day, so the empty message stays.
+#Preview("All-day only") {
+    TodayPreview(hour: 14, minute: 10, blocks: [], events: { now in
+        [DebugSeed.allDayEvent("Founders' Day", calendar: DebugSeed.holidays, on: now)]
+    })
+}
+
+/// More than the row shows: it stops at two and a half rows and scrolls.
+#Preview("Many all-day events") {
+    TodayPreview(hour: 14, minute: 10, blocks: TodayPreview.pastAndDone, events: { now in
+        ["Founders' Day", "Team offsite", "Sam's visit", "Book fair"].map { DebugSeed.allDayEvent($0, on: now) }
+    })
 }
 
 #Preview("Empty day") {

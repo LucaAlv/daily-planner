@@ -118,15 +118,6 @@ final class CalendarEventStore {
     /// Shows the system prompt while access isn't determined; otherwise does
     /// nothing.
     func requestAccessIfNeeded() async {
-        #if DEBUG
-        // Permission spike and fetch timing: proves events load right after
-        // Allow and on later launches. Today fetches itself once the timeline
-        // draws events.
-        defer {
-            let count = events(on: .now).count
-            Self.logger.notice("Calendar access: \(String(describing: self.access), privacy: .public), \(count, privacy: .public) events today")
-        }
-        #endif
         guard let store, EKEventStore.authorizationStatus(for: .event) == .notDetermined, !isRequesting else { return }
         isRequesting = true
         defer { isRequesting = false }
@@ -197,7 +188,7 @@ final class CalendarEventStore {
         #if DEBUG
         let elapsed = ContinuousClock.now - started
         Self.logger.notice("Calendar fetch: \(events.count, privacy: .public) of \(fetched.count, privacy: .public) events in \(calendars.count, privacy: .public) calendars, \(elapsed.formatted(.units(allowed: [.milliseconds], fractionalPart: .show(length: 1))), privacy: .public)")
-        logCalendarFactsOnce(fetched, nextMidnight: interval.end)
+        logCalendarFactsOnce(from: store, calendars: calendars, start: interval.start)
         #endif
         return events
     }
@@ -247,23 +238,52 @@ final class CalendarEventStore {
     }
 
     #if DEBUG
-    /// Once per launch, no titles: what subscribed calendars report as
+    /// No titles. What all-day events and subscribed calendars report as
     /// availability (the all-day busy rule for Plan Tomorrow assumes holidays
     /// aren't `.busy`), and which end-date convention all-day events use.
-    private func logCalendarFactsOnce(_ events: [EKEvent], nextMidnight: Date) {
-        guard !loggedCalendarFacts, !events.isEmpty else { return }
+    ///
+    /// A single day rarely holds such an event, so this looks ahead with its
+    /// own query. It retries on later fetches until one matches, then stops.
+    private func logCalendarFactsOnce(from store: EKEventStore, calendars: [EKCalendar], start: Date) {
+        guard !loggedCalendarFacts else { return }
+        let lookAheadDays = 60
+        let end = Calendar.current.date(byAdding: .day, value: lookAheadDays, to: start)!
+        let predicate = store.predicateForEvents(withStart: start, end: end, calendars: calendars)
+        let matching = store.events(matching: predicate).filter { $0.isAllDay || $0.calendar?.type == .subscription }
+        let types = calendars.map { Self.typeName($0.type) }.sorted().joined(separator: ", ")
+        guard !matching.isEmpty else {
+            Self.logger.notice("Calendar facts: no all-day or subscribed event in the next \(lookAheadDays, privacy: .public) days, calendars: \(types, privacy: .public)")
+            return
+        }
         loggedCalendarFacts = true
-        for event in events where event.isAllDay || event.calendar?.type == .subscription {
-            let end: String = if !event.isAllDay {
-                "timed"
-            } else if event.endDate == nextMidnight {
-                "all-day, ends at next midnight"
-            } else if event.endDate == nextMidnight.addingTimeInterval(-1) {
-                "all-day, ends 23:59:59"
-            } else {
-                "all-day, ends \(event.endDate.timeIntervalSince(nextMidnight)) s from next midnight"
-            }
-            Self.logger.notice("Calendar fact: \(event.calendar?.type == .subscription ? "subscribed" : "other", privacy: .public) calendar, availability \(event.availability.rawValue, privacy: .public), \(end, privacy: .public)")
+        Self.logger.notice("Calendar facts: \(matching.count, privacy: .public) events in the next \(lookAheadDays, privacy: .public) days, calendars: \(types, privacy: .public)")
+        for fact in Set(matching.map(Self.calendarFact)).sorted() {
+            Self.logger.notice("Calendar fact: \(fact, privacy: .public)")
+        }
+    }
+
+    private static func calendarFact(_ event: EKEvent) -> String {
+        let type = event.calendar.map { typeName($0.type) } ?? "no"
+        return "\(type) calendar, availability \(availability(event.availability)), \(event.isAllDay ? allDayEnd(event.endDate) : "timed")"
+    }
+
+    /// Measured against the end's own day, since a multi-day event ends on a
+    /// later one.
+    private static func allDayEnd(_ end: Date) -> String {
+        let interval = DayEvents.interval(of: end)
+        if end == interval.start { return "all-day, ends at midnight" }
+        if end == interval.end.addingTimeInterval(-1) { return "all-day, ends 23:59:59" }
+        return "all-day, ends \(Int(interval.end.timeIntervalSince(end))) s before midnight"
+    }
+
+    private static func typeName(_ type: EKCalendarType) -> String {
+        switch type {
+        case .local: "local"
+        case .calDAV: "calDAV"
+        case .exchange: "exchange"
+        case .subscription: "subscribed"
+        case .birthday: "birthday"
+        @unknown default: "other"
         }
     }
     #endif

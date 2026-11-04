@@ -39,6 +39,9 @@ struct DailyPlannerApp: App {
                 print("Debug seed failed: \(error)")
             }
         }
+        if ProcessInfo.processInfo.arguments.contains(DebugSeed.eventsArgument) {
+            _calendarEvents = State(initialValue: CalendarEventStore(fixedEvents: DebugSeed.events(now: .now)))
+        }
         #endif
     }
 

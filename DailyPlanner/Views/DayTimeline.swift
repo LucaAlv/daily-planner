@@ -2,18 +2,21 @@ import SwiftUI
 
 /// A scrollable vertical day timeline, like Calendar's day view: one labelled
 /// hour line per hour of `hours`, both ends included, with `blocks` laid out in
-/// columns and a now-line when `nowMinute` is set.
+/// columns, `events` in a lane of their own and a now-line when `nowMinute` is set.
 ///
 /// Reusable for Plan Tomorrow: there `nowMinute` is nil, so there's no
 /// now-line, no "missed" style and no scroll to now.
 ///
 /// Not named `TimelineView`, which is SwiftUI's periodic-update view.
 struct DayTimeline: View {
-    /// The day shown; scroll-to-now runs once per day.
+    /// The day shown; a new day scrolls to now again.
     let day: Date
     let hours: TimelineHours
     /// Timed blocks to draw, e.g. from `Block.timeline(on:from:)`.
     var blocks: [Block] = []
+    /// Read-only calendar events, clipped to `hours`. Blocks give up width for
+    /// their lane only when one is visible.
+    var events: [DayEvents.Timed] = []
     /// Wall-clock minute of now when showing today, else nil.
     var nowMinute: Int?
     /// Ticks a block. Nil draws no checkboxes: Plan passes none for tomorrow,
@@ -31,7 +34,7 @@ struct DayTimeline: View {
 
     var body: some View {
         TimelineScroller(
-            day: day, hours: hours, blocks: blocks, nowMinute: nowMinute,
+            day: day, hours: hours, blocks: blocks, events: events, nowMinute: nowMinute,
             onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal
         )
             // Everything inside scales with the labels, so it shares their cap;
@@ -47,6 +50,7 @@ private struct TimelineScroller: View {
     let day: Date
     let hours: TimelineHours
     let blocks: [Block]
+    let events: [DayEvents.Timed]
     let nowMinute: Int?
     let onToggle: ((Block) -> Void)?
     let onMove: (Block, Int) -> Bool
@@ -54,8 +58,7 @@ private struct TimelineScroller: View {
     let onOpen: ((Block) -> Void)?
     let removal: BlockRemoval?
 
-    /// Fits the widest en_US label ("10:00 AM") at the default text size.
-    @ScaledMetric(relativeTo: .caption) private var gutterWidth = 58
+    @ScaledMetric(relativeTo: .caption) private var gutterWidth = TimelineStyle.gutterWidth
     /// Room above the first and below the last hour line for half a label,
     /// since labels are centred on their lines. Scroll-content y of a minute is
     /// therefore `verticalInset + geometry.y(forMinute:)`.
@@ -65,26 +68,24 @@ private struct TimelineScroller: View {
 
     @State private var position = ScrollPosition(edge: .top)
     @State private var viewport = Viewport()
-    /// The day scroll-to-now last ran for; after that, the user's scrolling wins.
-    @State private var scrolledDay: Date?
+    /// The day the user last scrolled by hand. Until then the timeline keeps
+    /// aiming at now as its layout settles; after that, their scrolling wins.
+    @State private var userScrolledDay: Date?
     @State private var isNowVisible = true
     /// A block is lifted, so the finger or pointer moves it instead of the timeline.
     @State private var isDragging = false
 
     /// What the scroll math needs from the scroll view, in content coordinates.
     struct Viewport: Equatable {
-        var containerHeight: CGFloat = 0
+        /// Height not covered by bars: `containerSize` already excludes the
+        /// content insets, on iOS and on the Mac.
+        var visibleHeight: CGFloat = 0
         var contentHeight: CGFloat = 0
-        var topInset: CGFloat = 0
-        var bottomInset: CGFloat = 0
 
-        /// Height not covered by bars.
-        var visibleHeight: CGFloat { containerHeight - topInset - bottomInset }
-
-        func clamped(_ offset: CGFloat) -> CGFloat {
-            let lowest = -topInset
-            let highest = max(lowest, contentHeight + bottomInset - containerHeight)
-            return min(max(offset, lowest), highest)
+        /// `y` is the content's y at the top of the visible area: `scrollTo(y:)`
+        /// measures from below the top inset, unlike `contentOffset`.
+        func clamped(_ y: CGFloat) -> CGFloat {
+            min(max(y, 0), max(0, contentHeight - visibleHeight))
         }
     }
 
@@ -106,7 +107,7 @@ private struct TimelineScroller: View {
         ScrollView(.vertical) {
             TimelineContent(
                 geometry: geometry, gutterWidth: gutterWidth, verticalInset: verticalInset,
-                blocks: blocks, nowMinute: visibleNowMinute,
+                blocks: blocks, events: events, nowMinute: visibleNowMinute,
                 onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal,
                 isDragging: $isDragging
             )
@@ -119,26 +120,29 @@ private struct TimelineScroller: View {
         .scrollPosition($position)
         .onScrollGeometryChange(for: Viewport.self) { scroll in
             Viewport(
-                containerHeight: scroll.containerSize.height, contentHeight: scroll.contentSize.height,
-                topInset: scroll.contentInsets.top, bottomInset: scroll.contentInsets.bottom
+                visibleHeight: scroll.containerSize.height, contentHeight: scroll.contentSize.height
             )
-        } action: { _, new in
+        } action: { old, new in
             viewport = new
-            // The first measurement: only now is the height known for the 1/3
-            // offset, and a scroll fired earlier (e.g. in onAppear) can be dropped.
-            scrollToNowOncePerDay()
+            // The height settles over several passes as the bars and the
+            // all-day row arrive, and a scroll fired earlier (e.g. in onAppear)
+            // can be dropped, so each aims again. Not on a content change: a
+            // drop that changes the hours must not move the view.
+            if new.visibleHeight != old.visibleHeight { scrollToNowUntilUserScrolls() }
+        }
+        .onScrollPhaseChange { _, phase in
+            if phase == .interacting { userScrolledDay = day }
         }
         .onScrollGeometryChange(for: Bool.self) { [visibleNowMinute] scroll in
             guard let visibleNowMinute else { return true }
             let y = contentY(forMinute: visibleNowMinute)
             let top = scroll.contentOffset.y + scroll.contentInsets.top
-            let bottom = scroll.contentOffset.y + scroll.containerSize.height - scroll.contentInsets.bottom
-            return (top...max(top, bottom)).contains(y)
+            return (top...(top + scroll.containerSize.height)).contains(y)
         } action: { _, visible in
             isNowVisible = visible
         }
         // Geometry doesn't change at midnight, so the new day needs its own trigger.
-        .onChange(of: day) { scrollToNowOncePerDay() }
+        .onChange(of: day) { scrollToNowUntilUserScrolls() }
         .toolbar {
             if visibleNowMinute != nil, !isNowVisible {
                 ToolbarItem {
@@ -150,9 +154,8 @@ private struct TimelineScroller: View {
         }
     }
 
-    private func scrollToNowOncePerDay() {
-        guard viewport.containerHeight > 0, scrolledDay != day else { return }
-        scrolledDay = day
+    private func scrollToNowUntilUserScrolls() {
+        guard viewport.visibleHeight > 0, userScrolledDay != day else { return }
         scrollToNow()
     }
 
@@ -161,22 +164,24 @@ private struct TimelineScroller: View {
     private func scrollToNow() {
         let target: CGFloat
         if let visibleNowMinute {
-            target = contentY(forMinute: visibleNowMinute) - viewport.topInset - viewport.visibleHeight / 3
+            target = contentY(forMinute: visibleNowMinute) - viewport.visibleHeight / 3
         } else if let first = blocks.compactMap(\.startMinute).min() {
-            target = geometry.y(forMinute: max(first, hours.startMinute)) - viewport.topInset
+            target = geometry.y(forMinute: max(first, hours.startMinute))
         } else {
-            target = -viewport.topInset
+            target = 0
         }
         position.scrollTo(y: viewport.clamped(target))
     }
 }
 
-/// The scroll content: hour grid, block fills, now-line, then block content.
+/// The scroll content: hour grid, block and event fills, now-line, then block
+/// and event content.
 private struct TimelineContent: View {
     let geometry: TimelineGeometry
     let gutterWidth: CGFloat
     let verticalInset: CGFloat
     let blocks: [Block]
+    let events: [DayEvents.Timed]
     /// Only set when inside the hour range.
     let nowMinute: Int?
     let onToggle: ((Block) -> Void)?
@@ -217,13 +222,24 @@ private struct TimelineContent: View {
         var id: Block.ID { block.id }
     }
 
+    /// An event with its frame in the "timeline" space.
+    struct EventPlacement: Identifiable {
+        let event: DayEvents.Timed
+        let frame: CGRect
+        let minutes: Int
+        var id: String { event.id }
+    }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             HourGrid(geometry: geometry, gutterWidth: gutterWidth, nowMinute: nowMinute, dragMinute: preview?.movingEdge)
             // The content height is fixed, so reading the width here has no
             // layout feedback.
             GeometryReader { proxy in
-                let placements = placements(width: proxy.size.width)
+                let lane = EventLane(events: events, hours: geometry.hours)
+                let areas = areas(of: lane, width: proxy.size.width)
+                let placements = placements(in: areas.blocks)
+                let eventPlacements = eventPlacements(in: lane, area: areas.lane)
                 ZStack(alignment: .topLeading) {
                     ForEach(placements) { placement in
                         BlockFill(state: placement.state)
@@ -231,6 +247,14 @@ private struct TimelineContent: View {
                             .opacity(fillOpacity(placement.block))
                             .offset(x: placement.frame.minX, y: placement.frame.minY)
                             .transaction { if isDropped(placement.block) { $0.animation = nil } }
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+
+                    ForEach(eventPlacements) { placement in
+                        EventFill(color: placement.event.event.calendarColor)
+                            .frame(width: placement.frame.width, height: placement.frame.height)
+                            .offset(x: placement.frame.minX, y: placement.frame.minY)
                     }
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -246,6 +270,11 @@ private struct TimelineContent: View {
                             .opacity(isDragged(placement.block) ? 0 : 1)
                             .offset(x: placement.frame.minX, y: placement.frame.minY)
                             .transaction { if isDropped(placement.block) { $0.animation = nil } }
+                    }
+
+                    ForEach(eventPlacements) { placement in
+                        EventContent(event: placement.event, size: placement.frame.size, minutes: placement.minutes)
+                            .offset(x: placement.frame.minX, y: placement.frame.minY)
                     }
 
                     if let preview, let ghost = ghost(for: preview, in: placements) {
@@ -293,7 +322,7 @@ private struct TimelineContent: View {
         // so drag locations map straight back to minutes.
         .coordinateSpace(.named("timeline"))
         .padding(.vertical, verticalInset)
-        .padding(.leading, 8)
+        .padding(.leading, TimelineStyle.leadingInset)
     }
 
     /// A block's content with its drag gesture, its open tap and, on the Mac,
@@ -498,10 +527,29 @@ private struct TimelineContent: View {
         preview?.id == ObjectIdentifier(block)
     }
 
+    /// The width right of the gutter, split between blocks and the lane.
+    private func areas(of lane: EventLane, width: CGFloat) -> (blocks: EventLane.Area, lane: EventLane.Area?) {
+        let areaWidth = max(0, width - gutterWidth - TimelineStyle.gutterSpacing - TimelineStyle.trailingInset)
+        return lane.areas(width: areaWidth, gap: TimelineStyle.eventLaneGap)
+    }
+
+    /// A frame for `span` in `slot`'s column of `area`. Blocks and events share
+    /// this one rule, so their columns can't drift apart.
+    private func frame(span: Range<Int>, slot: BlockLayout.Slot, in area: EventLane.Area) -> CGRect {
+        let columnWidth = area.width / CGFloat(slot.columnCount)
+        let gap = slot.column < slot.columnCount - 1 ? TimelineStyle.columnGap : 0
+        return CGRect(
+            x: gutterWidth + TimelineStyle.gutterSpacing + area.x + CGFloat(slot.column) * columnWidth,
+            y: geometry.y(forMinute: span.lowerBound),
+            width: max(0, columnWidth - gap),
+            height: geometry.height(forMinutes: span.count)
+        )
+    }
+
     /// Frames from the visible part of each block and its column. Columns
     /// come from the drawn spans, so a block clipped at midnight lays out on
     /// what's on screen.
-    private func placements(width: CGFloat) -> [Placement] {
+    private func placements(in area: EventLane.Area) -> [Placement] {
         let visible = blocks.compactMap { block -> (Block, Range<Int>)? in
             guard let start = block.startMinute,
                   let span = geometry.visibleSpan(start: start, minutes: block.plannedMinutes)
@@ -513,21 +561,21 @@ private struct TimelineContent: View {
         let slots = BlockLayout.columns(for: visible.enumerated().map { index, item in
             BlockLayout.Span(id: index, start: item.1.lowerBound, minutes: item.1.count)
         })
-        let areaX = gutterWidth + TimelineStyle.gutterSpacing
-        let areaWidth = max(0, width - areaX - TimelineStyle.trailingInset)
 
         return visible.enumerated().compactMap { index, item in
             guard let slot = slots[index] else { return nil }
             let (block, span) = item
-            let columnWidth = areaWidth / CGFloat(slot.columnCount)
-            let gap = slot.column < slot.columnCount - 1 ? TimelineStyle.columnGap : 0
-            let frame = CGRect(
-                x: areaX + CGFloat(slot.column) * columnWidth,
-                y: geometry.y(forMinute: span.lowerBound),
-                width: max(0, columnWidth - gap),
-                height: geometry.height(forMinutes: span.count)
-            )
+            let frame = frame(span: span, slot: slot, in: area)
             return Placement(block: block, frame: frame, minutes: span.count, state: BlockState(block: block, nowMinute: nowMinute))
+        }
+    }
+
+    /// Frames for the events the lane kept, in its columns.
+    private func eventPlacements(in lane: EventLane, area: EventLane.Area?) -> [EventPlacement] {
+        guard let area else { return [] }
+        return events.compactMap { event in
+            guard let span = lane.spans[event.id], let slot = lane.slots[event.id] else { return nil }
+            return EventPlacement(event: event, frame: frame(span: span, slot: slot, in: area), minutes: span.count)
         }
     }
 }

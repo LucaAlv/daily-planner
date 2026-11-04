@@ -1,0 +1,177 @@
+import SwiftUI
+
+/// A calendar event's background: a grey rounded rectangle with a hairline and
+/// the calendar's colour on the leading bar.
+///
+/// Like `BlockFill`, drawn under the now-line while the content sits above it.
+struct EventFill: View {
+    let color: CalendarEvent.RGB?
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        TimelineStyle.shape
+            .fill(TimelineStyle.eventFill(in: colorScheme))
+            // The opaque base keeps the hour lines from striking out the text.
+            .background(.background, in: TimelineStyle.shape)
+            .overlay(alignment: .leading) {
+                Rectangle()
+                    .fill(TimelineStyle.eventBar(color))
+                    .frame(width: TimelineStyle.barWidth)
+            }
+            .clipShape(TimelineStyle.shape)
+            .overlay {
+                TimelineStyle.shape.strokeBorder(.separator, lineWidth: TimelineStyle.eventStrokeWidth)
+            }
+    }
+}
+
+/// A timed event's title and times, sized to its frame. Read-only: no checkbox,
+/// no gestures and no actions.
+struct EventContent: View {
+    let event: DayEvents.Timed
+    let size: CGSize
+    /// Drawn duration in minutes (after clipping to the hour range).
+    let minutes: Int
+
+    /// Scales like `BlockContent`'s tiers, so events and blocks change layout
+    /// at the same sizes.
+    @ScaledMetric(relativeTo: .subheadline) private var fullContentMinHeight = TimelineStyle.fullContentMinHeight
+    @ScaledMetric(relativeTo: .subheadline) private var titleMinWidth = TimelineStyle.titleMinWidth
+    @ScaledMetric(relativeTo: .caption2) private var narrowTitleMinWidth = TimelineStyle.eventNarrowTitleMinWidth
+
+    private var isShort: Bool { minutes < TimelineStyle.shortMinutes }
+    /// Too narrow for the normal title and the times, as overlapping events
+    /// are in the lane. There's no tap to read a blank box, so it still gets
+    /// what fits of the title in the smallest font.
+    private var isNarrow: Bool { size.width < titleMinWidth }
+    private var hasRoomForTimes: Bool { size.height >= fullContentMinHeight }
+    private var title: String { event.event.title }
+
+    /// The event's real times, not its span: one clipped to the hour range or
+    /// at midnight still reads when it really starts and ends.
+    private var start: String { TimelineHours.label(forMinute: TimelineGeometry.minute(of: event.event.start)) }
+    private var end: String { TimelineHours.label(forMinute: TimelineGeometry.minute(of: event.event.end)) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // A column too narrow even for that shows only the fill.
+            if size.width >= narrowTitleMinWidth {
+                Text(title)
+                    .font(isShort || isNarrow ? TimelineStyle.shortTitleFont : TimelineStyle.titleFont)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(hasRoomForTimes ? 2 : 1)
+                if hasRoomForTimes, !isNarrow {
+                    // The lane is narrow, so the range falls back to its start.
+                    ViewThatFits(in: .horizontal) {
+                        Text("\(start) – \(end)")
+                        Text(start)
+                    }
+                    .font(TimelineStyle.timeFont)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                }
+            }
+        }
+        .padding(.leading, TimelineStyle.barWidth + TimelineStyle.horizontalPadding)
+        .padding(.trailing, isNarrow ? TimelineStyle.eventNarrowTrailingPadding : TimelineStyle.horizontalPadding)
+        .padding(.vertical, isShort ? TimelineStyle.shortVerticalPadding : TimelineStyle.verticalPadding)
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        // Events aren't on the 15-minute grid, so one can be shorter than a line.
+        .clipShape(TimelineStyle.shape)
+        #if os(iOS)
+        // A swipe starting here scrolls, and a tap does nothing.
+        .allowsHitTesting(false)
+        #else
+        // Only for the tooltip; there's no click action.
+        .contentShape(TimelineStyle.shape)
+        .help("\(title)\n\(start) – \(end) · \(event.event.calendarTitle)")
+        #endif
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title), \(start) to \(end), calendar event, \(event.event.calendarTitle)")
+        .accessibilitySortPriority(Double(24 * 60 - event.startMinute))
+    }
+}
+
+/// All-day events, and timed ones covering the whole day, in a row above the
+/// timeline. The chrome (bar background and hairline) is the caller's.
+///
+/// Applies the timeline's Dynamic Type cap above `AllDayEventsContent`, whose
+/// `@ScaledMetric`s need to read the capped size so "All-day" stays on the
+/// block column.
+struct AllDayEventsRow: View {
+    let events: [CalendarEvent]
+
+    var body: some View {
+        AllDayEventsContent(events: events)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+}
+
+private struct AllDayEventsContent: View {
+    let events: [CalendarEvent]
+
+    @ScaledMetric(relativeTo: .caption) private var gutterWidth = TimelineStyle.gutterWidth
+    @ScaledMetric(relativeTo: .caption) private var rowHeight = TimelineStyle.allDayRowHeight
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var visibleRows: (full: Int, capped: Double) {
+        dynamicTypeSize.isAccessibilitySize
+            ? TimelineStyle.allDayVisibleRowsAccessibility
+            : TimelineStyle.allDayVisibleRows
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: TimelineStyle.gutterSpacing) {
+            Text("All-day")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .frame(width: gutterWidth, height: rowHeight, alignment: .trailing)
+                // The container's label says it.
+                .accessibilityHidden(true)
+            rows
+        }
+        .padding(.leading, TimelineStyle.leadingInset)
+        .padding(.trailing, TimelineStyle.trailingInset)
+        .padding(.vertical, TimelineStyle.allDayVerticalPadding)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("All-day events")
+        // Above the grid summary, and the Anytime strip when it lands.
+        .accessibilitySortPriority(Double(24 * 60 + 3))
+    }
+
+    @ViewBuilder
+    private var rows: some View {
+        let list = VStack(spacing: TimelineStyle.allDayRowSpacing) {
+            ForEach(events) { AllDayEventView(event: $0, height: rowHeight) }
+        }
+        if events.count > visibleRows.full {
+            ScrollView(.vertical) { list }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: visibleRows.capped * (rowHeight + TimelineStyle.allDayRowSpacing))
+        } else {
+            list
+        }
+    }
+}
+
+private struct AllDayEventView: View {
+    let event: CalendarEvent
+    let height: CGFloat
+
+    var body: some View {
+        Text(event.title)
+            .font(TimelineStyle.allDayTitleFont)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .padding(.leading, TimelineStyle.barWidth + TimelineStyle.horizontalPadding)
+            .padding(.trailing, TimelineStyle.horizontalPadding)
+            .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .leading)
+            .background { EventFill(color: event.calendarColor) }
+            .contentShape(TimelineStyle.shape)
+            .help("\(event.title)\nAll day · \(event.calendarTitle)")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(event.title), all day, calendar event, \(event.calendarTitle)")
+    }
+}

@@ -260,5 +260,16 @@ struct DebugSeedTests {
         #expect(try !DebugSeed.seedTodayIfEmpty(in: store.context, now: store.now))
         #expect(try store.fetch(FetchDescriptor<Block>()).count == 1)
     }
+
+    /// Whatever the time, the sample events stay on the day and draw: the
+    /// visual check depends on the all-day row and the lane both showing.
+    @Test(arguments: [0, 12, 23])
+    func eventSeedDrawsAtAnyHour(hour: Int) {
+        let now = Calendar.current.date(bySettingHour: hour, minute: 50, second: 0, of: store.now)!
+        let events = DayEvents(events: DebugSeed.events(now: now), on: now)
+        #expect(events.allDay.count == 3)
+        #expect(events.timed.count == 5)
+        #expect(EventLane(events: events.timed, hours: .default).isReserved)
+    }
 }
 #endif
