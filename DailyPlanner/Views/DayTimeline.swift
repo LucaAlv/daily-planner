@@ -9,7 +9,7 @@ import SwiftUI
 ///
 /// Not named `TimelineView`, which is SwiftUI's periodic-update view.
 struct DayTimeline: View {
-    /// The day shown; scroll-to-now runs once per day.
+    /// The day shown; a new day scrolls to now again.
     let day: Date
     let hours: TimelineHours
     /// Timed blocks to draw, e.g. from `Block.timeline(on:from:)`.
@@ -65,26 +65,24 @@ private struct TimelineScroller: View {
 
     @State private var position = ScrollPosition(edge: .top)
     @State private var viewport = Viewport()
-    /// The day scroll-to-now last ran for; after that, the user's scrolling wins.
-    @State private var scrolledDay: Date?
+    /// The day the user last scrolled by hand. Until then the timeline keeps
+    /// aiming at now as its layout settles; after that, their scrolling wins.
+    @State private var userScrolledDay: Date?
     @State private var isNowVisible = true
     /// A block is lifted, so the finger or pointer moves it instead of the timeline.
     @State private var isDragging = false
 
     /// What the scroll math needs from the scroll view, in content coordinates.
     struct Viewport: Equatable {
-        var containerHeight: CGFloat = 0
+        /// Height not covered by bars: `containerSize` already excludes the
+        /// content insets, on iOS and on the Mac.
+        var visibleHeight: CGFloat = 0
         var contentHeight: CGFloat = 0
-        var topInset: CGFloat = 0
-        var bottomInset: CGFloat = 0
 
-        /// Height not covered by bars.
-        var visibleHeight: CGFloat { containerHeight - topInset - bottomInset }
-
-        func clamped(_ offset: CGFloat) -> CGFloat {
-            let lowest = -topInset
-            let highest = max(lowest, contentHeight + bottomInset - containerHeight)
-            return min(max(offset, lowest), highest)
+        /// `y` is the content's y at the top of the visible area: `scrollTo(y:)`
+        /// measures from below the top inset, unlike `contentOffset`.
+        func clamped(_ y: CGFloat) -> CGFloat {
+            min(max(y, 0), max(0, contentHeight - visibleHeight))
         }
     }
 
@@ -119,26 +117,29 @@ private struct TimelineScroller: View {
         .scrollPosition($position)
         .onScrollGeometryChange(for: Viewport.self) { scroll in
             Viewport(
-                containerHeight: scroll.containerSize.height, contentHeight: scroll.contentSize.height,
-                topInset: scroll.contentInsets.top, bottomInset: scroll.contentInsets.bottom
+                visibleHeight: scroll.containerSize.height, contentHeight: scroll.contentSize.height
             )
-        } action: { _, new in
+        } action: { old, new in
             viewport = new
-            // The first measurement: only now is the height known for the 1/3
-            // offset, and a scroll fired earlier (e.g. in onAppear) can be dropped.
-            scrollToNowOncePerDay()
+            // The height settles over several passes as the bars and the
+            // all-day row arrive, and a scroll fired earlier (e.g. in onAppear)
+            // can be dropped, so each aims again. Not on a content change: a
+            // drop that changes the hours must not move the view.
+            if new.visibleHeight != old.visibleHeight { scrollToNowUntilUserScrolls() }
+        }
+        .onScrollPhaseChange { _, phase in
+            if phase == .interacting { userScrolledDay = day }
         }
         .onScrollGeometryChange(for: Bool.self) { [visibleNowMinute] scroll in
             guard let visibleNowMinute else { return true }
             let y = contentY(forMinute: visibleNowMinute)
             let top = scroll.contentOffset.y + scroll.contentInsets.top
-            let bottom = scroll.contentOffset.y + scroll.containerSize.height - scroll.contentInsets.bottom
-            return (top...max(top, bottom)).contains(y)
+            return (top...(top + scroll.containerSize.height)).contains(y)
         } action: { _, visible in
             isNowVisible = visible
         }
         // Geometry doesn't change at midnight, so the new day needs its own trigger.
-        .onChange(of: day) { scrollToNowOncePerDay() }
+        .onChange(of: day) { scrollToNowUntilUserScrolls() }
         .toolbar {
             if visibleNowMinute != nil, !isNowVisible {
                 ToolbarItem {
@@ -150,9 +151,8 @@ private struct TimelineScroller: View {
         }
     }
 
-    private func scrollToNowOncePerDay() {
-        guard viewport.containerHeight > 0, scrolledDay != day else { return }
-        scrolledDay = day
+    private func scrollToNowUntilUserScrolls() {
+        guard viewport.visibleHeight > 0, userScrolledDay != day else { return }
         scrollToNow()
     }
 
@@ -161,11 +161,11 @@ private struct TimelineScroller: View {
     private func scrollToNow() {
         let target: CGFloat
         if let visibleNowMinute {
-            target = contentY(forMinute: visibleNowMinute) - viewport.topInset - viewport.visibleHeight / 3
+            target = contentY(forMinute: visibleNowMinute) - viewport.visibleHeight / 3
         } else if let first = blocks.compactMap(\.startMinute).min() {
-            target = geometry.y(forMinute: max(first, hours.startMinute)) - viewport.topInset
+            target = geometry.y(forMinute: max(first, hours.startMinute))
         } else {
-            target = -viewport.topInset
+            target = 0
         }
         position.scrollTo(y: viewport.clamped(target))
     }
