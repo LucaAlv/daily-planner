@@ -127,16 +127,34 @@ extension Block {
     /// The blocks the Today timeline draws, by start time: timed blocks on
     /// `day` that are open or done. Reviewed outcomes (moved, backlog,
     /// dropped, or unknown to this build) are hidden because the task lives
-    /// elsewhere now; anytime blocks wait for the anytime strip. Blocks without
-    /// a todo are skipped, since CloudKit can deliver a block before its todo.
+    /// elsewhere now; anytime blocks go in the strip (`anytime(on:from:)`).
+    /// Blocks without a todo are skipped, since CloudKit can deliver a block
+    /// before its todo.
     static func timeline(on day: Date, from blocks: [Block]) -> [Block] {
+        shownToday(on: day, from: blocks, anytime: false)
+            .sorted { ($0.startMinute ?? 0, $0.id.uuidString) < ($1.startMinute ?? 0, $1.id.uuidString) }
+    }
+
+    /// The blocks the Anytime strip shows, in the todos' backlog order, the
+    /// user's own priority. Done rows keep their place, as on the timeline.
+    /// Together with `timeline(on:from:)`, covers each of the day's open or
+    /// done blocks exactly once.
+    static func anytime(on day: Date, from blocks: [Block]) -> [Block] {
+        shownToday(on: day, from: blocks, anytime: true).sorted { lhs, rhs in
+            guard let left = lhs.todo, let right = rhs.todo, left !== right else {
+                return lhs.id.uuidString < rhs.id.uuidString
+            }
+            return Todo.isInBacklogOrder(left, right)
+        }
+    }
+
+    /// What Today shows of `day`, on the timeline or in the strip.
+    private static func shownToday(on day: Date, from blocks: [Block], anytime: Bool) -> [Block] {
         let calendar = Calendar.current
         let start = calendar.startOfDay(for: day)
-        return blocks
-            .filter {
-                $0.todo != nil && !$0.isAnytime && ($0.isOpen || $0.outcome == .done)
-                    && calendar.startOfDay(for: $0.day) == start
-            }
-            .sorted { ($0.startMinute ?? 0, $0.id.uuidString) < ($1.startMinute ?? 0, $1.id.uuidString) }
+        return blocks.filter {
+            $0.todo != nil && $0.isAnytime == anytime && ($0.isOpen || $0.outcome == .done)
+                && calendar.startOfDay(for: $0.day) == start
+        }
     }
 }

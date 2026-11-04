@@ -12,8 +12,10 @@ enum DebugSeed {
     static let launchArgument = "-seedToday"
     static let eventsArgument = "-seedEvents"
 
-    /// (title, start relative to now rounded down to 15 minutes, minutes, done)
-    private static let samples: [(String, Int, Int, Bool)] = [
+    /// (title, start relative to now rounded down to 15 minutes or nil for
+    /// anytime, minutes, done). The anytime samples come last, and more of
+    /// them than the strip shows at once, so it scrolls.
+    private static let samples: [(String, Int?, Int, Bool)] = [
         ("Morning run", -240, 45, true),
         ("Write weekly review", -150, 60, false),
         ("Call the bank", -120, 30, false),
@@ -21,9 +23,14 @@ enum DebugSeed {
         ("Water the plants", 75, 15, false),
         ("Take out the trash", 90, 15, false),
         ("Groceries", 120, 45, false),
+        ("Buy stamps", nil, 15, false),
+        ("Read a chapter", nil, 30, true),
+        ("Call the plumber", nil, 60, false),
+        ("Renew library card", nil, 15, false),
     ]
 
     static var blockCount: Int { samples.count }
+    static var anytimeCount: Int { samples.count { $0.1 == nil } }
 
     /// Seeds only a store with no todos and no blocks, so sample data never
     /// mixes with real tasks. Times are relative to `now` (missed, current,
@@ -39,7 +46,7 @@ enum DebugSeed {
         for (index, (title, offset, minutes, done)) in samples.enumerated() {
             let todo = Todo(title: title, estimateMinutes: minutes, backlogSortIndex: Double(index))
             context.insert(todo)
-            let block = Block(todo: todo, day: now, startMinute: anchor + offset, plannedMinutes: minutes)
+            let block = Block(todo: todo, day: now, startMinute: offset.map { anchor + $0 }, plannedMinutes: minutes)
             context.insert(block)
             if done { block.markDone(at: now) }
         }
@@ -47,12 +54,13 @@ enum DebugSeed {
         return true
     }
 
-    /// Now rounded down to 15 minutes, slid so the whole set of samples fits
-    /// between 00:00 and 24:00.
+    /// Now rounded down to 15 minutes, slid so the whole set of timed samples
+    /// fits between 00:00 and 24:00.
     private static func anchorMinute(now: Date) -> Int {
         let anchor = TimelineGeometry.minute(of: now) / 15 * 15
-        let earliest = samples.map { anchor + $0.1 }.min() ?? 0
-        let latest = samples.map { anchor + $0.1 + $0.2 }.max() ?? 0
+        let timed = samples.compactMap { sample in sample.1.map { (start: $0, minutes: sample.2) } }
+        let earliest = timed.map { anchor + $0.start }.min() ?? 0
+        let latest = timed.map { anchor + $0.start + $0.minutes }.max() ?? 0
         return anchor + (earliest < 0 ? -earliest : min(0, 24 * 60 - latest))
     }
 

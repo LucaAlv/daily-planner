@@ -137,7 +137,7 @@ private struct AllDayEventsContent: View {
         .padding(.vertical, TimelineStyle.allDayVerticalPadding)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("All-day events")
-        // Above the grid summary, and the Anytime strip when it lands.
+        // Above the Anytime strip and the grid summary.
         .accessibilitySortPriority(Double(24 * 60 + 3))
     }
 

@@ -257,7 +257,7 @@ struct BlockContent: View {
     }
 }
 
-private extension View {
+extension View {
     /// A success haptic on iOS when a block becomes done; none on undo.
     @ViewBuilder
     func doneFeedback(isDone: Bool) -> some View {

@@ -101,6 +101,24 @@ enum TimelineStyle {
     static let allDayVisibleRows = (full: 2, capped: 2.5)
     static let allDayVisibleRowsAccessibility = (full: 1, capped: 1.5)
 
+    // MARK: Anytime strip
+
+    /// One row at the default text size; scaled with `.subheadline`. On iOS a
+    /// row meets the 44 pt touch target, since no time scale sets its height.
+    static var anytimeRowHeight: CGFloat {
+        #if os(iOS)
+        44
+        #else
+        32
+        #endif
+    }
+    static let anytimeVerticalPadding: CGFloat = 4
+    /// Rows shown before the strip scrolls, and how many fit when it does: the
+    /// half row shows there's more. Accessibility sizes get fewer, so the
+    /// strip leaves room for the grid.
+    static let anytimeVisibleRows = (full: 3, capped: 3.5)
+    static let anytimeVisibleRowsAccessibility = (full: 2, capped: 2.5)
+
     // MARK: Now-line
 
     static let nowColor = Color.red

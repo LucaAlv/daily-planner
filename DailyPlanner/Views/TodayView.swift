@@ -24,6 +24,7 @@ struct TodayView: View {
 
     var body: some View {
         let blocks = Block.timeline(on: clock.today, from: allBlocks)
+        let anytime = Block.anytime(on: clock.today, from: allBlocks)
         // Widened so a block outside the Settings range is never hidden.
         let hours = TimelineHours(start: startHour, end: endHour).widened(toFit: blocks.compactMap(\.minuteSpan))
         // Fetched here, not in `.task`: an all-day row arriving after the first
@@ -42,13 +43,24 @@ struct TodayView: View {
         .overlay {
             // An all-day event doesn't plan the day, and a timed one outside
             // the hour range draws nothing, so neither hides the hint.
-            if blocks.isEmpty, !EventLane(events: dayEvents.timed, hours: hours).isReserved { EmptyDayMessage() }
+            if blocks.isEmpty, anytime.isEmpty, !EventLane(events: dayEvents.timed, hours: hours).isReserved {
+                EmptyDayMessage()
+            }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if !dayEvents.allDay.isEmpty {
-                AllDayEventsRow(events: dayEvents.allDay)
-                    .background(.bar)
-                    .overlay(alignment: .bottom) { Divider() }
+            if !dayEvents.allDay.isEmpty || !anytime.isEmpty {
+                VStack(spacing: 0) {
+                    if !dayEvents.allDay.isEmpty { AllDayEventsRow(events: dayEvents.allDay) }
+                    if !anytime.isEmpty {
+                        AnytimeStrip(
+                            blocks: anytime,
+                            onToggle: { editing.toggle($0, at: clock.currentDate) },
+                            onOpen: open
+                        )
+                    }
+                }
+                .background(.bar)
+                .overlay(alignment: .bottom) { Divider() }
             }
         }
         // Keyed by the todo, so a second open never reuses the first's drafts.
@@ -88,7 +100,7 @@ private struct EmptyDayMessage: View {
 #if DEBUG
 /// Today over an in-memory store with `blocks` on `day`, at a fixed time.
 private struct TodayPreview: View {
-    typealias Sample = (title: String, start: Int, minutes: Int, outcome: Block.Outcome?)
+    typealias Sample = (title: String, start: Int?, minutes: Int, outcome: Block.Outcome?)
 
     let container: ModelContainer
     let clock: DayClock
@@ -144,6 +156,21 @@ private struct TodayPreview: View {
         ("Gym", 13 * 60 + 45, 45, .done),
         ("Draft proposal", 14 * 60, 90, nil),
         ("Groceries", 16 * 60, 30, nil),
+    ]
+
+    /// Anytime rows in backlog order, so they read top to bottom. The
+    /// strip stops at three rows, or two at accessibility sizes.
+    static let anytimeRows: [Sample] = [
+        ("Buy stamps", nil, 15, nil),
+        ("Read a chapter", nil, 30, .done),
+        ("Call the plumber", nil, 60, nil),
+    ]
+
+    /// More than the strip shows at any size. The zero-length row must read "1m".
+    static let anytimeOverflow: [Sample] = anytimeRows + [
+        ("Renew library card", nil, 15, nil),
+        ("Corrupt row", nil, 0, nil),
+        ("Book a long train journey somewhere with a very long title indeed", nil, 150, nil),
     ]
 
     /// A meeting overlapping `pastAndDone`, a free lunch and an all-day event.
@@ -288,6 +315,45 @@ private struct TodayPreview: View {
     TodayPreview(hour: 14, minute: 10, blocks: TodayPreview.pastAndDone, events: { now in
         ["Founders' Day", "Team offsite", "Sam's visit", "Book fair"].map { DebugSeed.allDayEvent($0, on: now) }
     })
+}
+
+#Preview("Anytime") {
+    TodayPreview(hour: 14, minute: 10, blocks: TodayPreview.pastAndDone + TodayPreview.anytimeRows)
+}
+
+#Preview("Anytime, dark") {
+    TodayPreview(hour: 14, minute: 10, blocks: TodayPreview.pastAndDone + TodayPreview.anytimeRows)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Anytime, accessibility1") {
+    TodayPreview(hour: 14, minute: 10, blocks: TodayPreview.pastAndDone + TodayPreview.anytimeRows)
+        .dynamicTypeSize(.accessibility1)
+}
+
+/// Stops at three and a half rows and scrolls; the grid still scrolls on its own.
+#Preview("Anytime overflow") {
+    TodayPreview(hour: 14, minute: 10, blocks: TodayPreview.pastAndDone + TodayPreview.anytimeOverflow)
+}
+
+/// The anytime rows are the day's plan, so no empty message.
+#Preview("Anytime only") {
+    TodayPreview(hour: 14, minute: 10, blocks: TodayPreview.anytimeRows)
+}
+
+/// Both rows of the inset at their caps: the most they take from the grid.
+#Preview("All-day and Anytime overflow") {
+    TodayPreview(hour: 14, minute: 10, blocks: TodayPreview.pastAndDone + TodayPreview.anytimeOverflow, events: { now in
+        ["Founders' Day", "Team offsite", "Sam's visit", "Book fair"].map { DebugSeed.allDayEvent($0, on: now) }
+    })
+}
+
+/// The same at the largest size the timeline scales to.
+#Preview("All-day and Anytime overflow, accessibility1") {
+    TodayPreview(hour: 14, minute: 10, blocks: TodayPreview.pastAndDone + TodayPreview.anytimeOverflow, events: { now in
+        ["Founders' Day", "Team offsite", "Sam's visit", "Book fair"].map { DebugSeed.allDayEvent($0, on: now) }
+    })
+    .dynamicTypeSize(.accessibility1)
 }
 
 #Preview("Empty day") {

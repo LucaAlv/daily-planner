@@ -39,6 +39,71 @@ struct TodayBlocksTests {
         #expect(try timelineTitles().isEmpty)
     }
 
+    // MARK: Anytime strip
+
+    /// One kind of block and the list it must land in, if any.
+    nonisolated struct PartitionCase: Sendable, CustomTestStringConvertible {
+        enum List: Sendable { case timeline, anytime, neither }
+
+        let dayOffset: Int
+        let startMinute: Int?
+        /// Raw, so a value `Block.Outcome` doesn't know can be tested too.
+        let outcomeRaw: String?
+        var hasTodo = true
+        let expected: List
+
+        var testDescription: String {
+            "day \(dayOffset), start \(startMinute.map(String.init) ?? "nil"), outcome \(outcomeRaw ?? "nil"), todo \(hasTodo)"
+        }
+    }
+
+    private nonisolated static let timed = 9 * 60
+
+    nonisolated static let partitionCases: [PartitionCase] = [
+        .init(dayOffset: 0, startMinute: timed, outcomeRaw: nil, expected: .timeline),
+        .init(dayOffset: 0, startMinute: timed, outcomeRaw: "done", expected: .timeline),
+        .init(dayOffset: 0, startMinute: nil, outcomeRaw: nil, expected: .anytime),
+        .init(dayOffset: 0, startMinute: nil, outcomeRaw: "done", expected: .anytime),
+        .init(dayOffset: -1, startMinute: timed, outcomeRaw: nil, expected: .neither),
+        .init(dayOffset: -1, startMinute: nil, outcomeRaw: nil, expected: .neither),
+        .init(dayOffset: 1, startMinute: timed, outcomeRaw: nil, expected: .neither),
+        .init(dayOffset: 1, startMinute: nil, outcomeRaw: nil, expected: .neither),
+        .init(dayOffset: 0, startMinute: timed, outcomeRaw: nil, hasTodo: false, expected: .neither),
+        .init(dayOffset: 0, startMinute: nil, outcomeRaw: nil, hasTodo: false, expected: .neither),
+    ] + ["moved", "backlog", "dropped", "postponed"].flatMap { outcome in
+        [
+            PartitionCase(dayOffset: 0, startMinute: timed, outcomeRaw: outcome, expected: .neither),
+            PartitionCase(dayOffset: 0, startMinute: nil, outcomeRaw: outcome, expected: .neither),
+        ]
+    }
+
+    /// Each of today's open or done blocks is in exactly one list, the rest in
+    /// neither, so the strip and the timeline can't drift apart.
+    @Test(arguments: partitionCases)
+    func dayPartitionsIntoTimelineAndAnytime(_ test: PartitionCase) throws {
+        let block = store.block(store.todo(), day: test.dayOffset, startMinute: test.startMinute)
+        block.outcomeRaw = test.outcomeRaw
+        if !test.hasTodo { block.todo = nil }
+        let blocks: [Block] = try store.fetch()
+        #expect(Block.timeline(on: store.now, from: blocks).contains(block) == (test.expected == .timeline))
+        #expect(Block.anytime(on: store.now, from: blocks).contains(block) == (test.expected == .anytime))
+    }
+
+    @Test func anytimeFollowsBacklogOrderAndTickingDoesntReorder() throws {
+        func titles() throws -> [String] {
+            Block.anytime(on: store.now, from: try store.fetch()).compactMap(\.todo?.title)
+        }
+        store.block(store.todo("Third", sortIndex: 2), day: 0, startMinute: nil)
+        // Tied on the index, so the older todo comes first.
+        store.block(store.todo("Second", sortIndex: 1, createdAt: store.day(0)), day: 0, startMinute: nil)
+        store.block(store.todo("First", sortIndex: 1, createdAt: store.day(-1)), day: 0, startMinute: nil)
+        #expect(try titles() == ["First", "Second", "Third"])
+
+        let first = try #require(Block.anytime(on: store.now, from: try store.fetch()).first)
+        first.markDone(at: store.now)
+        #expect(try titles() == ["First", "Second", "Third"])
+    }
+
     @Test func endMinuteCountsNonPositiveDurationsAsOneMinute() {
         let todo = store.todo()
         #expect(store.block(todo, day: 0, startMinute: 600, plannedMinutes: 45).endMinute == 645)
@@ -232,12 +297,22 @@ struct DebugSeedTests {
 
     init() throws { store = try Store() }
 
-    @Test func seedsTodaysTimedBlocksIntoAnEmptyStore() throws {
+    @Test func seedsTodaysBlocksIntoAnEmptyStore() throws {
         #expect(try DebugSeed.seedTodayIfEmpty(in: store.context, now: store.now))
         let blocks: [Block] = try store.fetch()
         #expect(blocks.count == DebugSeed.blockCount)
-        #expect(Block.timeline(on: store.now, from: blocks).count == DebugSeed.blockCount)
-        #expect(blocks.contains { $0.outcome == .done })
+        let timeline = Block.timeline(on: store.now, from: blocks)
+        let anytime = Block.anytime(on: store.now, from: blocks)
+        #expect(timeline.count == DebugSeed.blockCount - DebugSeed.anytimeCount)
+        #expect(anytime.count == DebugSeed.anytimeCount)
+        #expect(timeline.contains { $0.outcome == .done })
+        #expect(anytime.contains { $0.outcome == .done })
+    }
+
+    /// Enough for the strip to overflow and scroll at every text size: the
+    /// visual check depends on it.
+    @Test func anytimeSeedFillsTheStrip() {
+        #expect(DebugSeed.anytimeCount >= 4)
     }
 
     /// Late in the day the seed still fits before midnight.
@@ -245,7 +320,10 @@ struct DebugSeedTests {
         let lateEvening = Calendar.current.date(bySettingHour: 23, minute: 50, second: 0, of: store.now)!
         #expect(try DebugSeed.seedTodayIfEmpty(in: store.context, now: lateEvening))
         let blocks: [Block] = try store.fetch()
-        #expect(blocks.allSatisfy { ($0.startMinute ?? -1) >= 0 && ($0.endMinute ?? .max) <= 24 * 60 })
+        #expect(blocks.count == DebugSeed.blockCount)
+        let spans = blocks.compactMap(\.minuteSpan)
+        #expect(spans.count == DebugSeed.blockCount - DebugSeed.anytimeCount)
+        #expect(spans.allSatisfy { $0.lowerBound >= 0 && $0.upperBound <= 24 * 60 })
     }
 
     @Test func storeWithTodosButNoBlocksGetsNothing() throws {

@@ -126,8 +126,9 @@ struct ReviewTests {
 
     /// Unticked and ticked again on Today: the old confirmed time is gone, so
     /// the block needs a review again.
-    @Test func reTickedBlockNeedsItsActualTimeConfirmedAgain() throws {
-        let block = doneBlock(store.todo(), day: -1, actual: 45)
+    @Test(arguments: [9 * 60, nil] as [Int?])
+    func reTickedBlockNeedsItsActualTimeConfirmedAgain(startMinute: Int?) throws {
+        let block = doneBlock(store.todo(), day: -1, startMinute: startMinute, actual: 45)
         store.review(day: -1)
         block.reopen()
         block.markDone(at: store.now)
