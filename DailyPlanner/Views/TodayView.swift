@@ -30,24 +30,11 @@ struct TodayView: View {
         // Fetched here, not in `.task`: an all-day row arriving after the first
         // layout would push the now-line down after the scroll to now.
         let dayEvents = DayEvents(events: calendarEvents?.events(on: clock.today) ?? [], on: clock.today)
-        TimelineView(.everyMinute) { _ in
-            // `clock.currentDate`, not the context's date, so a fixed preview
-            // clock agrees with `clock.today`.
-            DayTimeline(
-                day: clock.today, hours: hours, blocks: blocks, events: dayEvents.timed,
-                nowMinute: TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today),
-                onToggle: { editing.toggle($0, at: clock.currentDate) },
-                onMove: editing.move, onResize: editing.resize, onOpen: open
-            )
-        }
-        .overlay {
-            // An all-day event doesn't plan the day, and a timed one outside
-            // the hour range draws nothing, so neither hides the hint.
-            if blocks.isEmpty, anytime.isEmpty, !EventLane(events: dayEvents.timed, hours: hours).isReserved {
-                EmptyDayMessage()
-            }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        // A stack, not `.safeAreaInset`: over a scroll view that reaches the nav
+        // bar, iOS 26 draws the large title under the content, so the inset's bar
+        // blurs it, and the grid scrolls up between the title and the inset. Here
+        // the grid ends at the inset, at the price of a title that stays large.
+        VStack(spacing: 0) {
             if !dayEvents.allDay.isEmpty || !anytime.isEmpty {
                 VStack(spacing: 0) {
                     if !dayEvents.allDay.isEmpty { AllDayEventsRow(events: dayEvents.allDay) }
@@ -61,6 +48,23 @@ struct TodayView: View {
                 }
                 .background(.bar)
                 .overlay(alignment: .bottom) { Divider() }
+            }
+            TimelineView(.everyMinute) { _ in
+                // `clock.currentDate`, not the context's date, so a fixed preview
+                // clock agrees with `clock.today`.
+                DayTimeline(
+                    day: clock.today, hours: hours, blocks: blocks, events: dayEvents.timed,
+                    nowMinute: TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today),
+                    onToggle: { editing.toggle($0, at: clock.currentDate) },
+                    onMove: editing.move, onResize: editing.resize, onOpen: open
+                )
+            }
+            .overlay {
+                // An all-day event doesn't plan the day, and a timed one outside
+                // the hour range draws nothing, so neither hides the hint.
+                if blocks.isEmpty, anytime.isEmpty, !EventLane(events: dayEvents.timed, hours: hours).isReserved {
+                    EmptyDayMessage()
+                }
             }
         }
         // Keyed by the todo, so a second open never reuses the first's drafts.

@@ -32,7 +32,8 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] A way to create anytime blocks: nothing does yet, except Review's Tomorrow carrying one forward. Candidates: Plan Tomorrow's strip as a drop target (needs its own empty state, since Today hides the strip when empty), or a Backlog "Add to Today (anytime)" action that needs no drag infrastructure
 - [ ] Drag a block between the Anytime strip and the timeline (anytime ↔ timed; shares the drop-on-grid target with Plan Tomorrow's backlog drag). Until then an anytime block can't be given a time
 - [ ] Scope Today's block fetch to the day: `TodayView` queries every block ever stored and filters in Swift (twice, with the strip). Rebuild a day-scoped query at midnight once history gets long
-- [ ] iOS: the large title is a blur while Today's inset (all-day row or Anytime strip) shows and the grid is scrolled to the top, because the inset's `.bar` extends over the safe area. `.background(.bar, ignoresSafeAreaEdges: [])` restores the title, but the grid then shows between the title and the inset whenever it's scrolled, and `.toolbarBackgroundVisibility(.visible, for: .navigationBar)` doesn't hide it. Untried: masking the grid at the inset's bottom edge. `CapacityBar` may have the same cause
+- [x] iOS: the large title is no longer a blur while Today's inset (all-day row or Anytime strip) shows: the inset is a sibling above the timeline, as `CapacityBar` is on Plan Tomorrow. A mask on the scroll view doesn't work, because it cuts the title too
+- [ ] Decide whether Today's title should collapse while the inset shows: it stays large now, which costs the grid about 70 pt. Collapsing means the scroll view reaches the nav bar again, so the grid would need clipping from inside the scroll content, tracking the scroll position
 - [x] Block height matches planned duration
 - [x] Overlapping blocks laid out side by side in columns
 - [x] Tick a block's checkbox to mark it done
