@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// A scrollable vertical day timeline, like Calendar's day view: one labelled
 /// hour line per hour of `hours`, both ends included, with `blocks` laid out in
@@ -31,16 +32,39 @@ struct DayTimeline: View {
     var onOpen: ((Block) -> Void)?
     /// Offered on open blocks when set; Today doesn't pass one.
     var removal: BlockRemoval?
+    /// Accepts backlog tasks dragged onto the grid when set; Today doesn't pass one.
+    var drop: TimelineDrop?
 
     var body: some View {
         TimelineScroller(
             day: day, hours: hours, blocks: blocks, events: events, nowMinute: nowMinute,
-            onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal
+            onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal, drop: drop
         )
             // Everything inside scales with the labels, so it shares their cap;
             // otherwise the gutter would outgrow the capped labels.
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
+}
+
+/// How a timeline takes tasks dragged in from outside it. A system drag and
+/// drop, unlike a block's own move and resize gestures, so it stays out of
+/// `isDragging`: the scroll view has to keep running to auto-scroll near its edges.
+struct TimelineDrop {
+    /// A task on its way onto the grid, drawn as a dashed block.
+    struct Ghost: Equatable {
+        var title: String
+        var minutes: Int
+    }
+
+    /// The task being dragged. Nil refuses the drag: only a drag this app began
+    /// sets one, so text from another app is turned down before its source
+    /// could treat it as moved.
+    var hover: Ghost?
+    /// The slot a drop is waiting on while its estimate prompt is open.
+    var pending: (ghost: Ghost, start: Int)?
+    /// A drop's todo id, its unsnapped minute and the day shown when it
+    /// happened, which is captured before the payload decodes.
+    var perform: (UUID, Double, Date) -> Void
 }
 
 /// The scroll view and its scroll-to-now logic. Lives below `DayTimeline` so
@@ -57,6 +81,7 @@ private struct TimelineScroller: View {
     let onResize: (Block, Int) -> Bool
     let onOpen: ((Block) -> Void)?
     let removal: BlockRemoval?
+    let drop: TimelineDrop?
 
     @ScaledMetric(relativeTo: .caption) private var gutterWidth = TimelineStyle.gutterWidth
     /// Room above the first and below the last hour line for half a label,
@@ -106,9 +131,9 @@ private struct TimelineScroller: View {
     var body: some View {
         ScrollView(.vertical) {
             TimelineContent(
-                geometry: geometry, gutterWidth: gutterWidth, verticalInset: verticalInset,
+                day: day, geometry: geometry, gutterWidth: gutterWidth, verticalInset: verticalInset,
                 blocks: blocks, events: events, nowMinute: visibleNowMinute,
-                onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal,
+                onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal, drop: drop,
                 isDragging: $isDragging
             )
         }
@@ -177,6 +202,7 @@ private struct TimelineScroller: View {
 /// The scroll content: hour grid, block and event fills, now-line, then block
 /// and event content.
 private struct TimelineContent: View {
+    let day: Date
     let geometry: TimelineGeometry
     let gutterWidth: CGFloat
     let verticalInset: CGFloat
@@ -189,6 +215,7 @@ private struct TimelineContent: View {
     let onResize: (Block, Int) -> Bool
     let onOpen: ((Block) -> Void)?
     let removal: BlockRemoval?
+    let drop: TimelineDrop?
     @Binding var isDragging: Bool
 
     typealias Lift = BlockLift<ObjectIdentifier>
@@ -210,6 +237,8 @@ private struct TimelineContent: View {
     @State private var droppedID: ObjectIdentifier?
     /// Counts saved drops, for the drop haptic.
     @State private var drops = 0
+    /// Where a task dragged over the grid would land.
+    @State private var hoverStart: Int?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -232,7 +261,7 @@ private struct TimelineContent: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            HourGrid(geometry: geometry, gutterWidth: gutterWidth, nowMinute: nowMinute, dragMinute: preview?.movingEdge)
+            HourGrid(geometry: geometry, gutterWidth: gutterWidth, nowMinute: nowMinute, dragMinute: pillMinute)
             // The content height is fixed, so reading the width here has no
             // layout feedback.
             GeometryReader { proxy in
@@ -289,10 +318,19 @@ private struct TimelineContent: View {
                         .id(preview.id)
                     }
 
-                    if let preview {
-                        DragPill(minute: preview.movingEdge, gutterWidth: gutterWidth)
-                            .offset(y: geometry.y(forMinute: preview.movingEdge))
-                            .animation(reduceMotion ? nil : TimelineStyle.stepAnimation, value: preview.movingEdge)
+                    if let (ghost, start) = droppingTask,
+                       let span = geometry.visibleSpan(start: start, minutes: ghost.minutes) {
+                        let frame = frame(span: span, slot: BlockLayout.Slot(column: 0, columnCount: 1), in: areas.blocks)
+                        TodoGhost(title: ghost.title, size: frame.size)
+                            .offset(x: frame.minX, y: frame.minY)
+                            .animation(reduceMotion ? nil : TimelineStyle.stepAnimation, value: frame)
+                            .transition(.opacity)
+                    }
+
+                    if let pillMinute {
+                        DragPill(minute: pillMinute, gutterWidth: gutterWidth)
+                            .offset(y: geometry.y(forMinute: pillMinute))
+                            .animation(reduceMotion ? nil : TimelineStyle.stepAnimation, value: pillMinute)
                             .transition(.opacity)
                     }
                 }
@@ -323,6 +361,24 @@ private struct TimelineContent: View {
         .coordinateSpace(.named("timeline"))
         .padding(.vertical, verticalInset)
         .padding(.leading, TimelineStyle.leadingInset)
+        // Outside the padding, so a drop in the inset still lands: a drag's
+        // auto-scroll at the top can carry the first hour line below the pointer.
+        .dropTarget(drop.map { drop in
+            TimelineDropDelegate(
+                drop: drop, day: day, geometry: geometry, verticalInset: verticalInset, hoverStart: $hoverStart
+            )
+        })
+    }
+
+    /// The task over the grid, or the one waiting on its estimate prompt.
+    private var droppingTask: (ghost: TimelineDrop.Ghost, start: Int)? {
+        if let hoverStart, let hover = drop?.hover { return (hover, hoverStart) }
+        return drop?.pending
+    }
+
+    /// The edge a block drag moves, or where a dragged task would start.
+    private var pillMinute: Int? {
+        preview?.movingEdge ?? droppingTask?.start
     }
 
     /// A block's content with its drag gesture, its open tap and, on the Mac,
@@ -414,7 +470,7 @@ private struct TimelineContent: View {
 
     /// The now pill fades when the drag pill would sit on it.
     private func isDragPillNear(_ minute: Int) -> Bool {
-        guard let edge = preview?.movingEdge else { return false }
+        guard let edge = pillMinute else { return false }
         return abs(edge - minute) <= TimelineStyle.nowLabelClearance
     }
 
@@ -580,6 +636,53 @@ private struct TimelineContent: View {
     }
 }
 
+/// Takes system drags of `PlanDragItem`s. A drop location is in the modified
+/// view's own space, which is the scroll content, so it needs no scroll-offset
+/// math; only the inset, which that view includes, comes off.
+private struct TimelineDropDelegate: DropDelegate {
+    let drop: TimelineDrop
+    let day: Date
+    let geometry: TimelineGeometry
+    let verticalInset: CGFloat
+    @Binding var hoverStart: Int?
+
+    private func minute(of info: DropInfo) -> Double {
+        geometry.minute(forY: info.location.y - verticalInset)
+    }
+
+    func validateDrop(info: DropInfo) -> Bool {
+        drop.hover != nil && info.hasItemsConforming(to: [.plainText])
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        if let hover = drop.hover {
+            hoverStart = BlockDrag.placedStart(
+                atMinute: minute(of: info), minutes: hover.minutes,
+                bounds: geometry.hours.startMinute..<geometry.hours.endMinute
+            )
+        }
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) {
+        hoverStart = nil
+    }
+
+    /// Returns before the payload decodes, so the minute and the day are
+    /// captured here. `perform` runs later and re-validates against the store.
+    func performDrop(info: DropInfo) -> Bool {
+        let minute = minute(of: info)
+        hoverStart = nil
+        guard let provider = info.itemProviders(for: [.plainText]).first else { return false }
+        let perform = drop.perform, day = day
+        _ = provider.loadTransferable(type: PlanDragItem.self) { result in
+            guard case .success(let item) = result else { return }
+            Task { @MainActor in perform(item.todoID, minute, day) }
+        }
+        return true
+    }
+}
+
 /// A block drag's events. Locations and translations are in the "timeline"
 /// space; translations are vertical, measured from where the drag began.
 private enum DragPhase {
@@ -712,6 +815,33 @@ private struct BlockGhost: View {
     }
 }
 
+/// A task on its way onto the grid: a dashed, translucent block with its title.
+private struct TodoGhost: View {
+    let title: String
+    let size: CGSize
+
+    var body: some View {
+        TimelineStyle.shape
+            .fill(PlanStyle.ghostFill)
+            .overlay {
+                TimelineStyle.shape.strokeBorder(
+                    PlanStyle.ghostStroke,
+                    style: StrokeStyle(lineWidth: PlanStyle.ghostStrokeWidth, dash: PlanStyle.ghostDash)
+                )
+            }
+            .overlay(alignment: .topLeading) {
+                Text(title)
+                    .font(PlanStyle.ghostFont)
+                    .lineLimit(1)
+                    .padding(PlanStyle.ghostPadding)
+            }
+            .frame(width: size.width, height: size.height)
+            .clipped()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
 /// The edge a drag moves (start for a move, end for a resize) in an accent
 /// pill in the gutter, like the now pill.
 private struct DragPill: View {
@@ -745,6 +875,19 @@ private struct TimePill: View {
 }
 
 private extension View {
+    /// Nil adds no drop target at all, so Today's timeline is unchanged. The
+    /// shape makes the empty grid take drops: without it only the blocks, labels
+    /// and hour lines do, and a release between them creates nothing.
+    @ViewBuilder
+    func dropTarget(_ delegate: TimelineDropDelegate?) -> some View {
+        if let delegate {
+            contentShape(Rectangle())
+                .onDrop(of: [.plainText], delegate: delegate)
+        } else {
+            self
+        }
+    }
+
     /// A tap that runs `action`; nil adds no tap at all.
     @ViewBuilder
     func openTap(_ action: (() -> Void)?) -> some View {
@@ -863,4 +1006,12 @@ private struct HourGrid: View {
 
 #Preview("9–17") {
     DayTimeline(day: .now, hours: TimelineHours(start: 9, end: 17))
+}
+
+/// A drop waiting on its estimate: the ghost and pill, with nothing written.
+#Preview("Pending drop") {
+    DayTimeline(day: .now, hours: .default, drop: TimelineDrop(
+        pending: (TimelineDrop.Ghost(title: "Renew passport", minutes: 45), 10 * 60 + 15),
+        perform: { _, _, _ in }
+    ))
 }
