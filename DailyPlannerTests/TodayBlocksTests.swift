@@ -291,60 +291,18 @@ struct TodayBlocksTests {
 }
 
 #if DEBUG
-@Suite("Debug seed")
-struct DebugSeedTests {
+@Suite("Sample events")
+struct SampleEventsTests {
     let store: Store
 
     init() throws { store = try Store() }
 
-    @Test func seedsTodaysBlocksIntoAnEmptyStore() throws {
-        #expect(try DebugSeed.seedTodayIfEmpty(in: store.context, now: store.now))
-        let blocks: [Block] = try store.fetch()
-        #expect(blocks.count == DebugSeed.blockCount)
-        let timeline = Block.timeline(on: store.now, from: blocks)
-        let anytime = Block.anytime(on: store.now, from: blocks)
-        #expect(timeline.count == DebugSeed.blockCount - DebugSeed.anytimeCount)
-        #expect(anytime.count == DebugSeed.anytimeCount)
-        #expect(timeline.contains { $0.outcome == .done })
-        #expect(anytime.contains { $0.outcome == .done })
-    }
-
-    /// Enough for the strip to overflow and scroll at every text size: the
-    /// visual check depends on it.
-    @Test func anytimeSeedFillsTheStrip() {
-        #expect(DebugSeed.anytimeCount >= 4)
-    }
-
-    /// Late in the day the seed still fits before midnight.
-    @Test func seedStaysWithinTheDay() throws {
-        let lateEvening = Calendar.current.date(bySettingHour: 23, minute: 50, second: 0, of: store.now)!
-        #expect(try DebugSeed.seedTodayIfEmpty(in: store.context, now: lateEvening))
-        let blocks: [Block] = try store.fetch()
-        #expect(blocks.count == DebugSeed.blockCount)
-        let spans = blocks.compactMap(\.minuteSpan)
-        #expect(spans.count == DebugSeed.blockCount - DebugSeed.anytimeCount)
-        #expect(spans.allSatisfy { $0.lowerBound >= 0 && $0.upperBound <= 24 * 60 })
-    }
-
-    @Test func storeWithTodosButNoBlocksGetsNothing() throws {
-        store.todo("Real task")
-        #expect(try !DebugSeed.seedTodayIfEmpty(in: store.context, now: store.now))
-        #expect(try store.fetch(FetchDescriptor<Todo>()).count == 1)
-        #expect(try store.fetch(FetchDescriptor<Block>()).isEmpty)
-    }
-
-    @Test func storeWithBlocksGetsNothing() throws {
-        store.block(store.todo(), day: -1)
-        #expect(try !DebugSeed.seedTodayIfEmpty(in: store.context, now: store.now))
-        #expect(try store.fetch(FetchDescriptor<Block>()).count == 1)
-    }
-
     /// Whatever the time, the sample events stay on the day and draw: the
     /// visual check depends on the all-day row and the lane both showing.
     @Test(arguments: [0, 12, 23])
-    func eventSeedDrawsAtAnyHour(hour: Int) {
+    func drawAtAnyHour(hour: Int) {
         let now = Calendar.current.date(bySettingHour: hour, minute: 50, second: 0, of: store.now)!
-        let events = DayEvents(events: DebugSeed.events(now: now), on: now)
+        let events = DayEvents(events: SampleEvents.events(now: now), on: now)
         #expect(events.allDay.count == 3)
         #expect(events.timed.count == 5)
         #expect(EventLane(events: events.timed, hours: .default).isReserved)

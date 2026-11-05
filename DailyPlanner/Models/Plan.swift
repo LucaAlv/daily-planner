@@ -1,10 +1,8 @@
 import Foundation
 import SwiftData
 
-// Planning a todo onto a day. Lives apart from `Review.swift` (which also
-// creates blocks, for the Tomorrow outcome) and `DebugSeed.swift`: the
-// remove-debug-seed gate greps for a bare block initialiser call outside those
-// two files and expects to find this one.
+// Planning a todo onto a day: how a task gets its first block. `Review.swift`
+// also creates blocks, but only by carrying one forward for the Tomorrow outcome.
 
 extension Todo {
     /// Open with no open block today or later: exactly the backlog's

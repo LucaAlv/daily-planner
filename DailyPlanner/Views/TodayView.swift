@@ -180,9 +180,9 @@ private struct TodayPreview: View {
     /// A meeting overlapping `pastAndDone`, a free lunch and an all-day event.
     static func sampleEvents(_ now: Date) -> [CalendarEvent] {
         [
-            DebugSeed.event("Team sync", on: now, start: 13 * 60 + 30, minutes: 60),
-            DebugSeed.event("Lunch with Sam", calendar: DebugSeed.home, on: now, start: 12 * 60, minutes: 60, availability: .free),
-            DebugSeed.allDayEvent("Founders' Day", calendar: DebugSeed.holidays, on: now),
+            SampleEvents.event("Team sync", on: now, start: 13 * 60 + 30, minutes: 60),
+            SampleEvents.event("Lunch with Sam", calendar: SampleEvents.home, on: now, start: 12 * 60, minutes: 60, availability: .free),
+            SampleEvents.allDayEvent("Founders' Day", calendar: SampleEvents.holidays, on: now),
         ]
     }
 }
@@ -287,7 +287,7 @@ private struct TodayPreview: View {
 /// Clipped at midnight, but its times still read 10:00 PM – 1:00 AM.
 #Preview("Event across midnight") {
     TodayPreview(hour: 21, blocks: [], events: { now in
-        [DebugSeed.event("Night flight", on: now, start: 22 * 60, minutes: 180)]
+        [SampleEvents.event("Night flight", on: now, start: 22 * 60, minutes: 180)]
     })
 }
 
@@ -298,7 +298,7 @@ private struct TodayPreview: View {
         ("Write weekly review", 10 * 60, 60, nil),
         ("Draft proposal", 13 * 60, 90, nil),
     ], events: { now in
-        [DebugSeed.event("Work", on: now, start: 9 * 60, minutes: 8 * 60)]
+        [SampleEvents.event("Work", on: now, start: 9 * 60, minutes: 8 * 60)]
     })
 }
 
@@ -310,14 +310,14 @@ private struct TodayPreview: View {
 /// An all-day event doesn't plan the day, so the empty message stays.
 #Preview("All-day only") {
     TodayPreview(hour: 14, minute: 10, blocks: [], events: { now in
-        [DebugSeed.allDayEvent("Founders' Day", calendar: DebugSeed.holidays, on: now)]
+        [SampleEvents.allDayEvent("Founders' Day", calendar: SampleEvents.holidays, on: now)]
     })
 }
 
 /// More than the row shows: it stops at two and a half rows and scrolls.
 #Preview("Many all-day events") {
     TodayPreview(hour: 14, minute: 10, blocks: TodayPreview.pastAndDone, events: { now in
-        ["Founders' Day", "Team offsite", "Sam's visit", "Book fair"].map { DebugSeed.allDayEvent($0, on: now) }
+        ["Founders' Day", "Team offsite", "Sam's visit", "Book fair"].map { SampleEvents.allDayEvent($0, on: now) }
     })
 }
 
@@ -348,14 +348,14 @@ private struct TodayPreview: View {
 /// Both rows of the inset at their caps: the most they take from the grid.
 #Preview("All-day and Anytime overflow") {
     TodayPreview(hour: 14, minute: 10, blocks: TodayPreview.pastAndDone + TodayPreview.anytimeOverflow, events: { now in
-        ["Founders' Day", "Team offsite", "Sam's visit", "Book fair"].map { DebugSeed.allDayEvent($0, on: now) }
+        ["Founders' Day", "Team offsite", "Sam's visit", "Book fair"].map { SampleEvents.allDayEvent($0, on: now) }
     })
 }
 
 /// The same at the largest size the timeline scales to.
 #Preview("All-day and Anytime overflow, accessibility1") {
     TodayPreview(hour: 14, minute: 10, blocks: TodayPreview.pastAndDone + TodayPreview.anytimeOverflow, events: { now in
-        ["Founders' Day", "Team offsite", "Sam's visit", "Book fair"].map { DebugSeed.allDayEvent($0, on: now) }
+        ["Founders' Day", "Team offsite", "Sam's visit", "Book fair"].map { SampleEvents.allDayEvent($0, on: now) }
     })
     .dynamicTypeSize(.accessibility1)
 }
