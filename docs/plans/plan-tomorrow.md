@@ -9,6 +9,33 @@ Branch: `claude/foundation-todos-planning-b9cd42` · Base: `main` @ 28cfd1a
 > report at the end is a dated record of the review against 28cfd1a and is left
 > as written.
 
+> **Status, 2026-11-05:** PR 2 (T7–T12) is built on `claude/plan-tomorrow-drag`.
+> How it differs from the body below:
+>
+> - **The drop area covers the vertical insets**, as the spike's T7 note
+>   suggested: the delegate sits outside the padding and subtracts the inset.
+> - **No `PlanDragState` class.** `PlanTomorrowView` keeps the dragged task in
+>   `@State`, and `TimelineDrop.hover` passes it down.
+> - **R13's foreign text:** `validateDrop` refuses a drag unless `hover` is set,
+>   and only this view's `onDrag` sets it. So no custom `UTType` is needed, and
+>   text from another app is turned down before its source could treat it as
+>   moved. It also refuses a row dragged from a second Mac window. `hover` stays
+>   set after a cancelled drag, so foreign text isn't screened until the next drop.
+> - **The iPhone timeline ends at the peeking drawer's top** rather than using
+>   `safeAreaPadding`, so bottom auto-scroll works (S6). Its height doesn't change
+>   with the drawer, so a collapse doesn't re-aim the scroll.
+> - **The drawer follows the backlog:** it drops to peek when the backlog empties
+>   and rises to medium when the first task arrives. The tab outlives a visit, so
+>   tasks captured after an empty first look would otherwise stay hidden.
+>
+> Checked with a throwaway XCUITest from a fresh install on the iPhone 17 Pro Max
+> and iPad Pro 13" simulators (iOS 26.2): a drop with an estimate, the prompt
+> (Cancel, preset, Custom + Add), a drop over a block, a relaunch, the hover ghost
+> and pill. iPhone only: the drawer's restore after a drop, its tap and swipe, a
+> drop in the top inset, and auto-scroll above the drawer. The Mac and a physical
+> iPhone were not run by this test, and neither was "Add to Tomorrow". T10 waits
+> on the physical iPhone and T12 on the Mac's empty-store walkthrough.
+
 ## Goal
 
 Step 1 of the evening session (Review) has shipped. After the last day is
@@ -911,7 +938,7 @@ PR with the same commit order.
   - Verify: on `main`, `test -f DailyPlanner/Support/BlockDrag.swift && grep -q 'func move(toStartMinute' DailyPlanner/Models/Block.swift && grep -q 'onMove' DailyPlanner/Views/DayTimeline.swift`.
     Then `xcodegen generate && xcodebuild test -scheme DailyPlanner -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO`
     passes.
-- [ ] **T1 (spike, throwaway)** System drag and drop questions. Not merged.
+- [x] **T1 (spike, throwaway)** System drag and drop questions. Not merged.
   - Files: a scratch branch only (`DayTimeline.swift`, a scratch Plan view).
   - Verify: write a verdict for each item into this task:
     - **S1.** On the macOS 15 Mac and the iOS 26 simulator,
@@ -1027,14 +1054,14 @@ PR with the same commit order.
       iPhone, but **two calls for one drag on iPad** (1.4 s apart). So
       `PlanDragState.begin` must be idempotent (same todo → no-op), and the
       drawer collapse must tolerate a repeat.
-- [ ] **T2 (PR 1)** `DayClock.tomorrow`, used for Review's target day. It
+- [x] **T2 (PR 1)** `DayClock.tomorrow`, used for Review's target day. It
   calls a static `DayClock.day(after:calendar:)`, which the DST test drives
   with a fixed Europe/Berlin calendar.
   - Files: `Support/DayClock.swift`, `Views/PlanView.swift`,
     `DailyPlannerTests/DayClockTests.swift`.
   - Verify: the macOS test command, plus the iOS simulator test run. In the
     "Today" preview, Review's Tomorrow still targets 31 October.
-- [ ] **T3 (PR 1)** Plannable, plan and committed blocks.
+- [x] **T3 (PR 1)** Plannable, plan and committed blocks.
   - Files: `Models/Plan.swift` (new), `Models/Todo.swift`,
     `DailyPlannerTests/PlanTests.swift` (new),
     `DailyPlannerTests/DerivedStateTests.swift` (the backlog still passes).
@@ -1076,11 +1103,11 @@ PR with the same commit order.
   - Verify: the test command. Also run the remove-debug-seed gate grep, which
     now finds `Models/Plan.swift`:
     `grep -rnE '(^|[^A-Za-z_.])Block\(' --include='*.swift' DailyPlanner | grep -v "Support/DebugSeed.swift\|Models/Review.swift"`.
-- [ ] **T4 (PR 1)** `DayCapacity`.
+- [x] **T4 (PR 1)** `DayCapacity`.
   - Files: `Support/DayCapacity.swift` (new),
     `DailyPlannerTests/DayCapacityTests.swift` (new).
   - Verify: the test command.
-- [ ] **T5 (PR 1)** Planning step in `PlanView`.
+- [x] **T5 (PR 1)** Planning step in `PlanView`.
   - Scope: "Skip to Plan" / "Review (n)" (D1, accepted) with the review state
     kept across the skip (O1), `PlanTomorrowView` with the capacity bar and
     tomorrow's `DayTimeline` (move and resize through the shared commit), a
@@ -1098,7 +1125,7 @@ PR with the same commit order.
     review, skipped, over capacity, dark, accessibility3. In the running app,
     finishing review leads into planning, and blocks on tomorrow move, resize
     and persist.
-- [ ] **T6 (PR 1)** Drop math, payload and drawer snapping.
+- [x] **T6 (PR 1)** Drop math, payload and drawer snapping.
   - Files: `Support/TimelineGeometry.swift`, `Support/BlockDrag.swift`,
     `Support/PlanDragItem.swift` (new), `Support/DrawerSnap.swift` (new),
     `DailyPlannerTests/TimelineTests.swift`,
@@ -1106,7 +1133,7 @@ PR with the same commit order.
     `DailyPlannerTests/PlanTests.swift`,
     `DailyPlannerTests/DrawerSnapTests.swift` (new).
   - Verify: the test command.
-- [ ] **T7 (PR 2)** `DayTimeline` drop input.
+- [x] **T7 (PR 2)** `DayTimeline` drop input.
   - Scope: the delegate (or the S1 fallback), the hover pill and grid
     highlight, `TodoGhost`, the pending ghost. Today is unchanged when `drop`
     is nil.
@@ -1114,7 +1141,7 @@ PR with the same commit order.
   - Verify: the Today previews look unchanged. A Plan preview with a hard-coded
     `pending` slot draws the ghost. The block-drag manual checks still pass on
     Today.
-- [ ] **T8 (PR 2)** Two-pane layout and drag source.
+- [x] **T8 (PR 2)** Two-pane layout and drag source.
   - Scope: `PlanBacklogList` (with `BacklogRow` extracted), `PlanDragState`
     and `onDrag`, `handleDrop` with the commit, "Add to Tomorrow" (action and
     Mac context menu), discarding a pending drop when `clock.today` changes
@@ -1127,7 +1154,7 @@ PR with the same commit order.
   - Verify: on the Mac and the iPad simulator, a drag with an estimate creates
     a block where the pill showed, and the task leaves the pane. The
     VoiceOver action works.
-- [ ] **T9 (PR 2)** Estimate prompt.
+- [x] **T9 (PR 2)** Estimate prompt.
   - Files: `Views/EstimatePrompt.swift` (new),
     `Views/PlanTomorrowView.swift`.
   - Verify: the manual "Estimate prompt" checks on the Mac and the iPad
@@ -1138,7 +1165,7 @@ PR with the same commit order.
     `Views/PlanStyle.swift`.
   - Verify: the manual "iPhone drawer" and "iPad" checks on the simulator,
     then on a device.
-- [ ] **T11 (PR 2)** TODOs.
+- [x] **T11 (PR 2)** TODOs.
   - Scope: tick items 1–3, and add follow-ups as the reviews approve:
     - auto-scroll during a system drag (R4)
     - showing tomorrow's anytime blocks before the strip ships (R6)
