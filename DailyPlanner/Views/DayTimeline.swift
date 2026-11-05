@@ -56,9 +56,8 @@ struct TimelineDrop {
         var minutes: Int
     }
 
-    /// The task being dragged. Nil refuses the drag: only a drag this app began
-    /// sets one, so text from another app is turned down before its source
-    /// could treat it as moved.
+    /// The task being dragged. Nil refuses the drag: only a drag this view
+    /// began sets one, so text from another app is turned down.
     var hover: Ghost?
     /// The slot a drop is waiting on while its estimate prompt is open.
     var pending: (ghost: Ghost, start: Int)?
@@ -654,14 +653,16 @@ private struct TimelineDropDelegate: DropDelegate {
         drop.hover != nil && info.hasItemsConforming(to: [.plainText])
     }
 
+    /// A copy, never a move, even for our own drag: `hover` can outlive a
+    /// cancelled one, and a source app takes a move to mean it should delete
+    /// what was dragged. TextEdit does.
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        if let hover = drop.hover {
-            hoverStart = BlockDrag.placedStart(
-                atMinute: minute(of: info), minutes: hover.minutes,
-                bounds: geometry.hours.startMinute..<geometry.hours.endMinute
-            )
-        }
-        return DropProposal(operation: .move)
+        guard let hover = drop.hover else { return DropProposal(operation: .forbidden) }
+        hoverStart = BlockDrag.placedStart(
+            atMinute: minute(of: info), minutes: hover.minutes,
+            bounds: geometry.hours.startMinute..<geometry.hours.endMinute
+        )
+        return DropProposal(operation: .copy)
     }
 
     func dropExited(info: DropInfo) {
@@ -673,7 +674,7 @@ private struct TimelineDropDelegate: DropDelegate {
     func performDrop(info: DropInfo) -> Bool {
         let minute = minute(of: info)
         hoverStart = nil
-        guard let provider = info.itemProviders(for: [.plainText]).first else { return false }
+        guard drop.hover != nil, let provider = info.itemProviders(for: [.plainText]).first else { return false }
         let perform = drop.perform, day = day
         _ = provider.loadTransferable(type: PlanDragItem.self) { result in
             guard case .success(let item) = result else { return }

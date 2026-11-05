@@ -14,8 +14,8 @@ Branch: `claude/foundation-todos-planning-b9cd42` · Base: `main` @ 28cfd1a
 > samples that `TodayPreview` and `-seedEvents` use, so those moved to
 > `Support/SampleEvents.swift` and `-seedEvents` stays: nothing else can show
 > events on a simulator. `DebugSeedTests` lost its seed tests, and its event test
-> moved to `SampleEventsTests`. T0 stays open until the gate's empty-store
-> walkthrough passes on the Mac; the iOS simulator passed.
+> moved to `SampleEventsTests`. The empty-store walkthrough passed on the iOS
+> simulator (drag, by XCUITest) and on the Mac (drag, by hand).
 
 ## Goal
 
@@ -181,7 +181,7 @@ today. What replaces the seed:
 
 ## Tasks
 
-- [ ] **T0**: Confirm the gate (three conditions under Goal). Per U2 this slice ships as **T12 of the Plan Tomorrow PR 2** (`docs/plans/plan-tomorrow.md`), not as its own PR, so the gate is checked on that branch right after its T11.
+- [x] **T0**: Confirm the gate (three conditions under Goal). Per U2 this slice ships as **T12 of the Plan Tomorrow PR 2** (`docs/plans/plan-tomorrow.md`), not as its own PR, so the gate is checked on that branch right after its T11.
 - [x] **T1**: Delete `Support/DebugSeed.swift`, the `#if DEBUG` hook in `DailyPlannerApp.init`, and `DebugSeedTests` with its guards.
   - Files: `DailyPlanner/Support/DebugSeed.swift`, `DailyPlanner/DailyPlannerApp.swift`, `DailyPlannerTests/TodayBlocksTests.swift`
   - Verify: `xcodegen generate`, the grep and both test runs above.

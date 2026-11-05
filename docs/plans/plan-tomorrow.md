@@ -16,11 +16,14 @@ Branch: `claude/foundation-todos-planning-b9cd42` · Base: `main` @ 28cfd1a
 >   suggested: the delegate sits outside the padding and subtracts the inset.
 > - **No `PlanDragState` class.** `PlanTomorrowView` keeps the dragged task in
 >   `@State`, and `TimelineDrop.hover` passes it down.
-> - **R13's foreign text:** `validateDrop` refuses a drag unless `hover` is set,
->   and only this view's `onDrag` sets it. So no custom `UTType` is needed, and
->   text from another app is turned down before its source could treat it as
->   moved. It also refuses a row dragged from a second Mac window. `hover` stays
->   set after a cancelled drag, so foreign text isn't screened until the next drop.
+> - **R13's foreign text:** the drop proposes `.copy`, never `.move` as the body
+>   says. The Mac check found that a `.move` proposal made TextEdit delete text
+>   dragged onto the timeline, so the source must never be told it moved. A drag
+>   this view didn't begin is refused too (`hover` is nil, `validateDrop` fails and
+>   the proposal is `.forbidden`), with no custom `UTType`. That also refuses a row
+>   from a second Mac window. `hover` stays set after a cancelled drag, so foreign
+>   text can pass until the next drop, but its decode fails and `.copy` leaves the
+>   source alone.
 > - **The iPhone timeline ends at the peeking drawer's top** rather than using
 >   `safeAreaPadding`, so bottom auto-scroll works (S6). Its height doesn't change
 >   with the drawer, so a collapse doesn't re-aim the scroll.
@@ -33,8 +36,10 @@ Branch: `claude/foundation-todos-planning-b9cd42` · Base: `main` @ 28cfd1a
 > (Cancel, preset, Custom + Add), a drop over a block, a relaunch, the hover ghost
 > and pill. iPhone only: the drawer's restore after a drop, its tap and swipe, a
 > drop in the top inset, and auto-scroll above the drawer. The Mac and a physical
-> iPhone were not run by this test, and neither was "Add to Tomorrow". T10 waits
-> on the physical iPhone and T12 on the Mac's empty-store walkthrough.
+> iPhone were not run by this test, and neither was VoiceOver's "Add to Tomorrow".
+> The user ran the Mac by hand from an empty store: the hover ghost and pill, the
+> prompt, Custom, the "Add to Tomorrow" menu item, a drop over a block and a
+> relaunch all pass. T10 still waits on the physical iPhone.
 
 ## Goal
 
@@ -1172,7 +1177,7 @@ PR with the same commit order.
     - the popover-at-slot prompt (D14)
   - Files: `docs/TODOS.md`.
   - Verify: the diff shows three ticks and the agreed additions.
-- [ ] **T12 (PR 2; C1, accepted)** Remove the
+- [x] **T12 (PR 2; C1, accepted)** Remove the
   `-seedToday` debug seed as specified in `docs/plans/remove-debug-seed.md`.
   - Scope: delete `Support/DebugSeed.swift`, the `#if DEBUG` hook in
     `DailyPlannerApp.init`, and `DebugSeedTests`. Tick the Foundation item.
