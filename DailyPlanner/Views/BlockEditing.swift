@@ -30,6 +30,21 @@ struct BlockEditing {
         commit("resize", animation: TimelineStyle.dropAnimation) { block.resize(toMinutes: minutes) }
     }
 
+    /// Plans a todo on a day (see `Todo.plan`), which saves itself. Returns
+    /// whether it created a block: a failed save is logged and leaves nothing
+    /// behind, so the todo stays in the backlog.
+    @discardableResult
+    func plan(_ todo: Todo, on day: Date, startMinute: Int, minutes: Int, today: Date) -> Bool {
+        do {
+            return try withAnimation(animation(TimelineStyle.dropAnimation)) {
+                try todo.plan(on: day, startMinute: startMinute, minutes: minutes, today: today, in: context)
+            } != nil
+        } catch {
+            logger.error("Saving a planned block failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
     /// Takes an open block off a future day (see `Block.removeFromPlan`), which
     /// saves itself. Returns whether it was removed: a failed save is logged
     /// and the removal stays pending, like the other edits here.

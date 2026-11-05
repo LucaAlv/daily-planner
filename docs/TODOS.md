@@ -10,7 +10,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Derived state: backlog query (open tasks with no open block on today or later)
 - [x] Derived state: unreviewed days (past days, plus today in the evening session, with blocks but no `DayReview`)
 - [x] Views refresh derived state at midnight and on foreground (Backlog, Today, evening session)
-- [ ] Remove the `-seedToday` debug seed (`Support/DebugSeed.swift`), its anytime samples included, once Plan Tomorrow can create blocks
+- [x] Remove the `-seedToday` debug seed, its anytime samples included, once Plan Tomorrow can create blocks. The event samples and `-seedEvents` stay, as `Support/SampleEvents.swift`: previews use them and nothing else can show events on a simulator
 - [x] Unify the 15-minute grid: block drag snapping and the estimate stepper share `TimeGrid.step`
 - [ ] Create DESIGN.md (run /design-consultation) once Backlog capture and Plan Tomorrow have UI; fold the `TimelineStyle` values into it
 
@@ -67,12 +67,17 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 
 ### Step 2: Plan tomorrow
 
-- [ ] Two-pane layout: backlog left on Mac/iPad, pull-up drawer on iPhone; tomorrow's timeline fills the rest
-- [ ] Drag a task from the backlog onto the timeline to create a block
-- [ ] Ask for an estimate on drop when the task has none
+- [x] Two-pane layout: backlog left on Mac/iPad, pull-up drawer on iPhone; tomorrow's timeline fills the rest
+- [x] Drag a task from the backlog onto the timeline to create a block
+- [x] Ask for an estimate on drop when the task has none
 - [x] Capacity bar: "6h 30m planned · 9h free" (free = visible hour range minus calendar events; ships with no events subtracted: `DayCapacity` takes the busy spans, and the calendar item below passes them)
 - [ ] Calendar events on Plan Tomorrow: show them on tomorrow's timeline and pass their busy spans to the capacity bar (`CalendarEventStore` caches one day, so widen that). Busy rule: timed events count unless "Show As: Free"; all-day events fill the range only when explicitly busy, tentative or unavailable. Checked on the iOS 26 simulator and a Mac with real calendars: subscribed calendars report "not supported" (`.unknown`), so holidays don't count, but all-day events on calDAV calendars report busy, so one fills the whole bar: decide whether the rule should keep that. All-day events end at 23:59:59
-- [ ] Drop flow: define what happens when a task is longer than the visible hour range (placement clamps to the range start, then `Todo.plan` refuses a block past midnight, so the drop creates nothing)
+- [ ] Drop flow: define what happens when a task is longer than the visible hour range (placement clamps to the range start, then `Todo.plan` refuses a block past midnight, so the drop creates nothing). Out of reach until Settings can narrow the range: the estimate stepper stops at 12h, and 06:00 + 12h fits
+- [ ] Show tomorrow's anytime blocks on Plan Tomorrow, with Remove from Tomorrow: Review's Tomorrow can carry one forward, and it then counts in the capacity bar but shows nowhere (plan R6, R11)
+- [ ] Auto-scroll during a backlog drag: on iOS the system does it, including above the iPhone drawer; the Mac scrolls at the bottom edge but not the top (spike S6)
+- [ ] Open the estimate prompt as a popover at the drop slot on Mac and iPad, not a sheet (needs an anchor from `DayTimeline`, plan D14)
+- [ ] A backlog row dragged onto a text field (quick entry, task detail) inserts the task's raw UUID: drags are visible only to this process, but it still counts as text (plan R13)
+- [ ] Drag a backlog row between two Mac windows: refused for now, because the target window didn't start the drag, which is also how foreign text is turned away
 - [ ] Decide what "Remove from Tomorrow" does to a completed task's replanned block (the task stays completed and leaves every list)
 - [ ] Ticking a task done on Today keeps its open block on tomorrow (D16 runs only in review): clean it up on Today, or rely on Remove from Tomorrow
 - [ ] D16: make the later-block cleanup independent of review row order (a done block sent to Tomorrow plus an open block of the same task marked Done)
@@ -90,7 +95,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 
 - [ ] Keyboard shortcuts on Mac/iPad: ⌘N new task, return to save
 - [ ] App-wide undo (⌘Z, shake) through `ModelContext.undoManager` for ticks, moves and resizes
-- [ ] Re-check block drag versus scrolling on a physical iPhone
+- [ ] Re-check block drag versus scrolling, and dragging a task out of Plan Tomorrow's drawer (it passed on the simulator), on a physical iPhone
 - [ ] ⌥↑/⌥↓ move and ⌥⇧↑/⌥⇧↓ resize the focused block via `.onKeyPress`, using `BlockDrag.stepped*`; return opens its task
 
 ## Sync

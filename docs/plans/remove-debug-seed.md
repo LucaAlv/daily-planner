@@ -9,6 +9,14 @@ Branch: `claude/foundation-todos-planning-b9cd42` · Base: `main` @ 28cfd1a
 > 28cfd1a and is left as written. Find code by the symbol named, not by line
 > number alone.
 
+> **Status, 2026-11-05:** shipped as T12 of Plan Tomorrow's PR 2, with one
+> change. Since calendar events (#22), `DebugSeed.swift` also held the event
+> samples that `TodayPreview` and `-seedEvents` use, so those moved to
+> `Support/SampleEvents.swift` and `-seedEvents` stays: nothing else can show
+> events on a simulator. `DebugSeedTests` lost its seed tests, and its event test
+> moved to `SampleEventsTests`. The empty-store walkthrough passed on the iOS
+> simulator (drag, by XCUITest) and on the Mac (drag, by hand).
+
 ## Goal
 
 **Gate: this cannot ship until Plan Tomorrow step 2 has landed** ("Drag a task
@@ -173,11 +181,11 @@ today. What replaces the seed:
 
 ## Tasks
 
-- [ ] **T0**: Confirm the gate (three conditions under Goal). Per U2 this slice ships as **T12 of the Plan Tomorrow PR 2** (`docs/plans/plan-tomorrow.md`), not as its own PR, so the gate is checked on that branch right after its T11.
-- [ ] **T1**: Delete `Support/DebugSeed.swift`, the `#if DEBUG` hook in `DailyPlannerApp.init`, and `DebugSeedTests` with its guards.
+- [x] **T0**: Confirm the gate (three conditions under Goal). Per U2 this slice ships as **T12 of the Plan Tomorrow PR 2** (`docs/plans/plan-tomorrow.md`), not as its own PR, so the gate is checked on that branch right after its T11.
+- [x] **T1**: Delete `Support/DebugSeed.swift`, the `#if DEBUG` hook in `DailyPlannerApp.init`, and `DebugSeedTests` with its guards.
   - Files: `DailyPlanner/Support/DebugSeed.swift`, `DailyPlanner/DailyPlannerApp.swift`, `DailyPlannerTests/TodayBlocksTests.swift`
   - Verify: `xcodegen generate`, the grep and both test runs above.
-- [ ] **T2**: Tick `docs/TODOS.md:13`.
+- [x] **T2**: Tick `docs/TODOS.md:13`.
   - Verify: the diff shows one box ticked.
 
 ## Decisions not settled by the repo

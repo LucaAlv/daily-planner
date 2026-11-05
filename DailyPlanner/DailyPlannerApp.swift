@@ -32,15 +32,8 @@ struct DailyPlannerApp: App {
             fatalError("Could not create ModelContainer: \(error)")
         }
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains(DebugSeed.launchArgument) {
-            do {
-                try DebugSeed.seedTodayIfEmpty(in: container.mainContext, now: .now)
-            } catch {
-                print("Debug seed failed: \(error)")
-            }
-        }
-        if ProcessInfo.processInfo.arguments.contains(DebugSeed.eventsArgument) {
-            _calendarEvents = State(initialValue: CalendarEventStore(fixedEvents: DebugSeed.events(now: .now)))
+        if ProcessInfo.processInfo.arguments.contains(SampleEvents.launchArgument) {
+            _calendarEvents = State(initialValue: CalendarEventStore(fixedEvents: SampleEvents.events(now: .now)))
         }
         #endif
     }

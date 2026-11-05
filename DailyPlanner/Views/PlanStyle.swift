@@ -1,9 +1,8 @@
 import SwiftUI
 
-/// The visual values of the Plan tab's planning step (so far the capacity bar
-/// and the empty day; the backlog pane, drawer, drop ghost and estimate prompt
-/// add theirs here), kept in one place until DESIGN.md exists (see
-/// docs/TODOS.md).
+/// The visual values of the Plan tab's planning step (capacity bar, empty day,
+/// backlog pane, drawer, drop ghost and estimate prompt), kept in one place
+/// until DESIGN.md exists (see docs/TODOS.md).
 enum PlanStyle {
     // MARK: Capacity bar
 
@@ -25,7 +24,52 @@ enum PlanStyle {
     static let emptyTitleFont = Font.subheadline
     static let emptyHintFont = Font.footnote
 
+    // MARK: Backlog pane
+
+    /// Scaled with the text.
+    static let backlogWidth: CGFloat = 280
+    static let dragPreviewWidth: CGFloat = 240
+    static let dragPreviewPadding: CGFloat = 12
+
+    // MARK: Drawer (iPhone)
+
+    /// The header alone; scaled with the text. Also the room kept below the
+    /// timeline, so its last hour scrolls clear of the peeking drawer.
+    static let drawerPeekHeight: CGFloat = 60
+    static let drawerMediumFraction: CGFloat = 0.45
+    static let drawerLargeFraction: CGFloat = 0.9
+    static let drawerCornerRadius: CGFloat = 16
+    static let drawerHeaderSpacing: CGFloat = 8
+    static let drawerShadow = Color.black.opacity(0.15)
+    static let drawerShadowRadius: CGFloat = 8
+    static let drawerShadowY: CGFloat = -2
+
+    // MARK: Estimate prompt
+
+    /// Fits the question, the chips and the buttons at the default text size;
+    /// `.medium` is the second detent for larger ones.
+    static let promptHeight: CGFloat = 210
+    /// The Mac's sheet, which has no detents.
+    static let promptWidth: CGFloat = 400
+    static let promptSpacing: CGFloat = 16
+    static let promptTitleSpacing: CGFloat = 4
+
+    // MARK: Drop ghost
+
+    /// A task with no estimate draws this long until its prompt is answered.
+    static let unknownEstimateGhostMinutes = 30
+    static let ghostFill = Color.accentColor.opacity(0.15)
+    static let ghostStroke = Color.accentColor
+    static let ghostStrokeWidth: CGFloat = 1.5
+    static let ghostDash: [CGFloat] = [5, 3]
+    static let ghostFont = Font.caption.weight(.medium)
+    static let ghostPadding: CGFloat = 6
+
     // MARK: Motion
+
+    static func drawerAnimation(reduceMotion: Bool) -> Animation {
+        reduceMotion ? TimelineStyle.reducedTickAnimation : .snappy
+    }
 
     /// The bar filling as blocks are added, moved or resized; Reduce Motion
     /// cross-fades like the timeline's tick.

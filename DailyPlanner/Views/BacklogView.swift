@@ -125,7 +125,7 @@ struct BacklogView: View {
 }
 
 /// A backlog todo: its title, and its estimate or a marker on the trailing edge.
-private struct BacklogRow: View {
+struct BacklogRow: View {
     let todo: Todo
 
     @ScaledMetric private var trailingMinWidth = BacklogStyle.trailingMinWidth
