@@ -63,6 +63,10 @@ struct PlanView: View {
                     // From the clock, never `day + 1`: a past day's Tomorrow
                     // still means the day after today.
                     targetDay: clock.tomorrow,
+                    // Here, once per render, rather than per tap in the review.
+                    priorAccuracy: EstimateAccuracy.earlierSample(
+                        endingOn: day, days: EstimateAccuracy.windowDays, history: allBlocks
+                    ),
                     session: sessions.session(for: day, blocks: Block.review(on: day, from: allBlocks)),
                     onFinished: {
                         finishedCount += 1
@@ -200,6 +204,51 @@ private struct PlanPreview: View {
         Sample(title: "Water the plants", daysAgo: -1, minutes: 60),
     ]
 
+    /// `days` reviewed days before today, newest first, each with two
+    /// confirmed done blocks that together took `ratio` × their planned time.
+    /// Pass the same days to `reviewedDaysAgo`, so review opens on today.
+    static func history(days: Int, ratio: Double = 1.3) -> [Sample] {
+        guard days > 0 else { return [] }
+        return (1...days).flatMap { daysAgo in
+            [
+                Sample(title: "Inbox zero", daysAgo: daysAgo, start: 8 * 60, minutes: 30, outcome: .done,
+                       actualMinutes: Int((30 * ratio).rounded())),
+                Sample(title: "Deep work", daysAgo: daysAgo, start: 10 * 60, minutes: 90, outcome: .done,
+                       actualMinutes: Int((90 * ratio).rounded())),
+            ]
+        }
+    }
+
+    /// Today with every done block confirmed at its planned time: "Took 1.0×".
+    static let allDefault: [Sample] = [
+        Sample(title: "Morning run", start: 7 * 60, minutes: 45, outcome: .done, actualMinutes: 45),
+        Sample(title: "Write weekly review", start: 9 * 60, minutes: 60, outcome: .done, actualMinutes: 60),
+        Sample(title: "Call the bank", start: 11 * 60, minutes: 30),
+    ]
+
+    /// Today faster than planned, everything decided: "Took 0.8×" and the digest.
+    static let faster: [Sample] = [
+        Sample(title: "Morning run", start: 7 * 60, minutes: 60, outcome: .done, actualMinutes: 45),
+        Sample(title: "Write weekly review", start: 9 * 60, minutes: 60, outcome: .done, actualMinutes: 50),
+        Sample(title: "Renew passport", start: 10 * 60, outcome: .moved, alsoPlannedInDays: 1),
+    ]
+
+    /// Today with nothing done yet.
+    static let nothingDone: [Sample] = [
+        Sample(title: "Call the bank", start: 11 * 60, minutes: 30),
+        Sample(title: "Sort out the insurance paperwork", start: 14 * 60, minutes: 90),
+        Sample(title: "Water the plants", minutes: 15),
+    ]
+
+    /// Today, every block already decided elsewhere, one closed by another
+    /// day's Drop: the digest reads "0 of 4 done".
+    static let allDecided: [Sample] = [
+        Sample(title: "Renew passport", start: 10 * 60, outcome: .moved, alsoPlannedInDays: 1),
+        Sample(title: "Fix the bike light", start: 12 * 60, outcome: .backlog),
+        Sample(title: "Learn Esperanto", outcome: .dropped),
+        Sample(title: "Practise Esperanto", start: 18 * 60, outcome: .dropped),
+    ]
+
     /// Yesterday, reviewed once, with a block added afterwards.
     static let reReview: [Sample] = [
         Sample(title: "Gym", daysAgo: 1, start: 8 * 60, minutes: 60, outcome: .done, actualMinutes: 75),
@@ -227,6 +276,56 @@ private struct PlanPreview: View {
 /// Yesterday comes first ("1 of 2"), with its decided rows.
 #Preview("Re-review, 1 of 2") {
     PlanPreview(PlanPreview.reReview + PlanPreview.today, reviewedDaysAgo: [1])
+}
+
+/// The summary with 10 reviewed days behind today: "Last 11 days".
+#Preview("Summary, history") {
+    PlanPreview(PlanPreview.today + PlanPreview.history(days: 10), reviewedDaysAgo: Array(1...10))
+}
+
+#Preview("Summary, history, dark") {
+    PlanPreview(PlanPreview.today + PlanPreview.history(days: 10), reviewedDaysAgo: Array(1...10))
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Summary, history, accessibility3") {
+    PlanPreview(PlanPreview.today + PlanPreview.history(days: 10), reviewedDaysAgo: Array(1...10))
+        .dynamicTypeSize(.accessibility3)
+}
+
+/// A full window: "Last 14 days".
+#Preview("Summary, 20 days") {
+    PlanPreview(PlanPreview.allDefault + PlanPreview.history(days: 20), reviewedDaysAgo: Array(1...20))
+}
+
+/// A first day: no recent-figure row.
+#Preview("Summary, first day") {
+    PlanPreview(PlanPreview.allDefault)
+}
+
+/// Two earlier days: "Last 3 days".
+#Preview("Summary, 3 days") {
+    PlanPreview(PlanPreview.allDefault + PlanPreview.history(days: 2), reviewedDaysAgo: [1, 2])
+}
+
+/// Nothing done yet, with history: Done and Time only.
+#Preview("Summary, nothing done") {
+    PlanPreview(PlanPreview.nothingDone + PlanPreview.history(days: 5), reviewedDaysAgo: Array(1...5))
+}
+
+/// Everything decided: the digest replaces "N left".
+#Preview("Summary, digest") {
+    PlanPreview(PlanPreview.faster + PlanPreview.history(days: 5, ratio: 0.9), reviewedDaysAgo: Array(1...5))
+}
+
+#Preview("Summary, digest, accessibility3") {
+    PlanPreview(PlanPreview.faster + PlanPreview.history(days: 5, ratio: 0.9), reviewedDaysAgo: Array(1...5))
+        .dynamicTypeSize(.accessibility3)
+}
+
+/// Only decided blocks, one closed by another day's Drop: "0 of 4 done".
+#Preview("Summary, all decided") {
+    PlanPreview(PlanPreview.allDecided)
 }
 
 /// Nothing to review: straight to planning, with an empty Tomorrow.

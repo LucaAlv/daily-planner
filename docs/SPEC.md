@@ -67,7 +67,7 @@ the next morning asks you to review the unreviewed days before showing Today.
 - **Day summary:**
   - planned time versus actual time
   - blocks done versus planned
-  - estimate accuracy for the day ("tasks took 1.3× your estimates")
+  - estimate accuracy for the day ("took 1.3× the planned time"; compared with `Block.plannedMinutes`)
   - a running 14-day average of that accuracy figure
 
 **Step 2: Plan tomorrow.**

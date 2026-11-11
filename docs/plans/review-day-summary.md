@@ -1,4 +1,3 @@
-## Implementation plan
 # Plan: Review day summary
 
 Branch: `worktree-review-day-summary` (the plan's original branch; the
@@ -462,12 +461,12 @@ Testing, reusing `Store` (DST day; `Store.block` gains `actualMinutes:`).
 Aggregated from the review phases (see the Review record for each task's
 source). P1 blocks shipping; P2 should land on the same branch.
 
-- [ ] **P1** Models: `ReviewDraft.countsAsDone`; switch `ReviewView` sections and `isMarkedDone` to it.
-- [ ] **P1** Models: `DaySummary`, `EstimateAccuracy` (`earlierSample`, `window`, integer `label`/`spokenLabel`, span, clamps, `clampedCount`, nil-start fault log, `days` precondition), `SummaryText`.
-- [ ] **P1** Views: `PlanView` passes `priorAccuracy`; `ReviewView` builds `DaySummary` once; `ReviewSummarySection` with the wording, footer, visual treatment and motion above; Finish-bar digest with `ViewThatFits`.
-- [ ] **P1** Tests: everything under "Tests".
-- [ ] **P2** Models: prefill repair log with public UUID; silent `finish` guard; `nonisolated` planned-minutes range.
-- [ ] **P2** Tests/previews: `Store.block(actualMinutes:)`; preview history helper; the previews under Verification.
+- [x] **P1** Models: `ReviewDraft.countsAsDone`; switch `ReviewView` sections and `isMarkedDone` to it.
+- [x] **P1** Models: `DaySummary`, `EstimateAccuracy` (`earlierSample`, `window`, integer `label`/`spokenLabel`, span, clamps, `clampedCount`, nil-start fault log, `days` precondition), `SummaryText`.
+- [x] **P1** Views: `PlanView` passes `priorAccuracy`; `ReviewView` builds `DaySummary` once; `ReviewSummarySection` with the wording, footer, visual treatment and motion above; Finish-bar digest with `ViewThatFits`.
+- [x] **P1** Tests: everything under "Tests".
+- [x] **P2** Models: prefill repair log with public UUID; silent `finish` guard; `nonisolated` planned-minutes range.
+- [x] **P2** Tests/previews: `Store.block(actualMinutes:)`; preview history helper; the previews under Verification.
 - [ ] **P2** Docs: `docs/SPEC.md:70`, TODOS ticks, #11.
 
 ## Review record

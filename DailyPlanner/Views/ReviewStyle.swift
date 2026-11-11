@@ -55,6 +55,19 @@ enum ReviewStyle {
     /// don't move as the value grows; `CustomTimeEditor` scales it.
     static let customValueWidth: CGFloat = 96
 
+    // MARK: Summary
+
+    static let summaryLabelFont = Font.body
+    static let summaryValueFont = Font.body.monospacedDigit()
+    /// The Accuracy value: the one emphasised figure.
+    static let summaryEmphasisFont = Font.body.monospacedDigit().weight(.medium)
+    /// "1 still to confirm", "2 later today" and the footer.
+    static let summaryDetailFont = Font.caption
+    /// Between a value and its detail line.
+    static let summaryLineSpacing: CGFloat = 2
+    /// "N left" and the digest in the Finish bar.
+    static let digestFont = Font.footnote.monospacedDigit()
+
     // MARK: Motion
 
     /// The next day sliding in after Finish; Reduce Motion cross-fades.
