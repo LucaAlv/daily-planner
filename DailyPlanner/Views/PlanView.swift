@@ -308,7 +308,8 @@ private struct PlanPreview: View {
     PlanPreview(PlanPreview.allDefault + PlanPreview.history(days: 2), reviewedDaysAgo: [1, 2])
 }
 
-/// Nothing done yet, with history: Done and Time only.
+/// Nothing done yet, with history: no Accuracy, but "Last 6 days" (the five
+/// earlier days and the reviewed day) and the footer.
 #Preview("Summary, nothing done") {
     PlanPreview(PlanPreview.nothingDone + PlanPreview.history(days: 5), reviewedDaysAgo: Array(1...5))
 }
@@ -321,6 +322,18 @@ private struct PlanPreview: View {
 #Preview("Summary, digest, accessibility3") {
     PlanPreview(PlanPreview.faster + PlanPreview.history(days: 5, ratio: 0.9), reviewedDaysAgo: Array(1...5))
         .dynamicTypeSize(.accessibility3)
+}
+
+/// A past day, so the button reads "Finish <weekday>", at the largest text
+/// size and iPhone SE width: the label wraps, never truncates or runs off.
+#Preview("Summary, digest, past day, accessibility5") {
+    PlanPreview(PlanPreview.faster.map { sample in
+        var sample = sample
+        sample.daysAgo = 1
+        return sample
+    })
+    .dynamicTypeSize(.accessibility5)
+    .frame(width: 375)
 }
 
 /// Only decided blocks, one closed by another day's Drop: "0 of 4 done".

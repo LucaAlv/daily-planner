@@ -125,7 +125,7 @@ nonisolated enum EstimateAccuracy {
               let looseEnd = calendar.date(byAdding: .day, value: 1, to: end)
         else {
             logger.fault(
-                "No 14-day window before \(day, privacy: .public) (\(days, privacy: .public) days, \(String(describing: calendar.identifier), privacy: .public))"
+                "No \(days, privacy: .public)-day window before \(day, privacy: .public) (\(String(describing: calendar.identifier), privacy: .public))"
             )
             return Sample()
         }
@@ -188,7 +188,9 @@ nonisolated enum SummaryText {
         var spoken: String
     }
 
-    static let footer = "Based on the times you confirmed above."
+    /// Under Accuracy or the recent figure; the latter can rest on earlier
+    /// days' times alone, so it doesn't say "above".
+    static let footer = "Based on the times you confirmed."
 
     /// "2 of 3 blocks", "All 3 blocks", "1 of 1 block", with "2 later today"
     /// when blocks still to come today are among the not done.
@@ -234,8 +236,8 @@ nonisolated enum SummaryText {
 
     /// "Last 14 days: 1.3× on average", or the real span ("Last 3 days")
     /// while the data covers fewer than 14 days.
-    static func window(_ window: EstimateAccuracy.Window, days: Int = EstimateAccuracy.windowDays) -> Line {
-        let span = min(window.daysCovered, days)
+    static func window(_ window: EstimateAccuracy.Window) -> Line {
+        let span = min(window.daysCovered, EstimateAccuracy.windowDays)
         let label = "Last \(span) \(span == 1 ? "day" : "days")"
         return Line(
             label: label,

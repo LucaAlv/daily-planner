@@ -242,7 +242,9 @@ struct ReviewView: View {
                 #endif
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(remaining > 0)
-                .fixedSize()
+                // Never truncated, but wraps rather than running off a narrow
+                // screen at accessibility sizes ("Finish Wednesday").
+                .fixedSize(horizontal: false, vertical: true)
                 .layoutPriority(1)
                 .accessibilityValue(remaining > 0 ? "\(remaining) left" : digest?.spoken ?? "")
         }

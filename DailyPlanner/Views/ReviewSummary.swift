@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The Summary section at the end of a day's review: Done, Time, and once a
-/// time is confirmed, Accuracy and the recent figure. Every string comes from
+/// The Summary section at the end of a day's review: Done and Time; Accuracy
+/// once a time is confirmed; the recent figure once earlier days have
+/// confirmed times, even before this day has any. Every string comes from
 /// `SummaryText`; this view only lays them out. No colour judgement: a ratio
 /// above 1 isn't a failure.
 struct ReviewSummarySection: View {
@@ -13,19 +14,21 @@ struct ReviewSummarySection: View {
 
     var body: some View {
         let hasAccuracy = summary.accuracySample.basisMinutes > 0
+        let shownWindow = window.flatMap { $0.includesEarlierDays ? $0 : nil }
         Section {
             SummaryRow(line: SummaryText.done(summary, laterToday: laterToday))
             SummaryRow(line: SummaryText.time(summary))
             if hasAccuracy {
                 SummaryRow(line: SummaryText.accuracy(summary.accuracySample), isEmphasised: true)
             }
-            if let window, window.includesEarlierDays {
-                SummaryRow(line: SummaryText.window(window))
+            if let shownWindow {
+                SummaryRow(line: SummaryText.window(shownWindow))
             }
         } header: {
             Text("Summary")
         } footer: {
-            if hasAccuracy {
+            // Explains whichever figure built from confirmed times is shown.
+            if hasAccuracy || shownWindow != nil {
                 Text(SummaryText.footer)
                     .font(ReviewStyle.summaryDetailFont)
             }

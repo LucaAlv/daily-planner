@@ -266,7 +266,7 @@ nonisolated enum SummaryText {
 | Time | No done blocks: "4h planned". Done, none confirmed: "2h planned", detail "2 still to confirm". Some or all confirmed: "50m done · 2h 15m planned", detail "1 still to confirm" when any are pending | "Time, 4 hours planned"; "Time, 50 minutes done, 2 hours 15 minutes planned, 1 still to confirm" (`Estimate.spoken`) |
 | Accuracy | "Took 1.1× the planned time" (D1); "<0.1×" below 0.05. Hidden until a done block is confirmed (D3) | "Accuracy, took 1.1 times the planned time"; "less than 0.1 times" |
 | Last 14 days | Label "Last 14 days", or "Last N days" while `daysCovered < 14`; value "1.3× on average". Hidden when `window` is nil or `includesEarlierDays` is false (it would repeat the Accuracy row) | "Last 14 days, took 1.3 times the planned time on average" |
-| Footer | "Based on the times you confirmed above." | read as text |
+| Footer | "Based on the times you confirmed." Shown under Accuracy or the 14-day row, whichever is visible | read as text |
 | Finish-bar digest | Shown only at `remaining == 0`, where "N left" sits: "3 of 4 done · 1.1× planned", falling back to "3 of 4 done", then nothing | The Finish button's `accessibilityValue`: "3 of 4 done, took 1.1 times the planned time" |
 
 The "still to confirm" detail stays visibly different from the Finish bar's
@@ -291,7 +291,7 @@ SUMMARY
                                   1 still to confirm
   Accuracy               Took 1.1× the planned time
   Last 14 days                      1.3× on average
-  Based on the times you confirmed above.
+  Based on the times you confirmed.
 ───────────────────────────────────────────────────
                           1 left   [Finish Thursday]
 ```
@@ -312,8 +312,10 @@ auto-scroll, and the 14-day figure isn't added to the digest.
   preview shows trailing values inside `List(.inset)`; otherwise an `HStack`
   with a `Spacer`. Two-line values use `VStack(alignment: .trailing)`.
   At accessibility sizes label and value stack.
-- Finish bar: the button gets `.fixedSize()` and `.layoutPriority(1)` and is
-  never truncated; the digest is `ViewThatFits(in: .horizontal)` with
+- Finish bar: the button gets `.fixedSize(horizontal: false, vertical: true)`
+  and `.layoutPriority(1)`: never truncated, and it wraps rather than running
+  off a narrow screen at accessibility sizes (a full `.fixedSize()` did, found
+  in code review); the digest is `ViewThatFits(in: .horizontal)` with
   `.lineLimit(1)` on each candidate.
 - Motion: the Accuracy and 14-day rows appear and disappear with the List's
   default row animation; values use `.contentTransition(.numericText())`,

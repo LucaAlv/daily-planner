@@ -113,6 +113,44 @@ struct DaySummaryTests {
         #expect(summary.accuracySample == sample(basis: 0, actual: 0))
     }
 
+    /// D4: a block locked under the review counts as planned, never done,
+    /// whatever Mark as Done or a choice made while it was open still say.
+    /// "snoozed" stands for an outcome from a newer build.
+    @Test(arguments: ["moved", "backlog", "dropped", "snoozed"])
+    func lockedBlocksNeverCountAsDone(outcomeRaw: String) throws {
+        let untouched = store.block(store.todo(), day: -1)
+        let marked = store.block(store.todo(), day: -1)
+        let choseDone = store.block(store.todo(), day: -1)
+        let choseTomorrow = store.block(store.todo(), day: -1)
+        let draft = try draft(day: -1, [(choseDone, .done(actualMinutes: 30)), (choseTomorrow, .tomorrow)])
+        for block in [untouched, marked, choseDone, choseTomorrow] { block.outcomeRaw = outcomeRaw }
+        let summary = try summary(day: -1, draft: draft, markedDone: [marked.id])
+        #expect(summary == figures(planned: 4 * 30, count: 4))
+    }
+
+    /// A done row follows its latest choice, as `ReviewView`'s actions leave
+    /// it: a prefilled time confirmed again counts the new time; Unconfirm
+    /// clears the choice, so the row is done but pending (a stored done block
+    /// by its outcome, an open one while Mark as Done holds it); Mark as Not
+    /// Done drops the mark and the choice, so the open block is not done.
+    @Test func doneRowsFollowTheirLatestChoice() throws {
+        let reconfirmed = doneBlock(day: -1, planned: 30, actual: 50)
+        let unconfirmed = doneBlock(day: -1, planned: 60, actual: 45)
+        let markedThenUnconfirmed = store.block(store.todo(), day: -1, plannedMinutes: 15)
+        let markedThenUnmarked = store.block(store.todo(), day: -1, plannedMinutes: 20)
+        var draft = try draft(day: -1, [
+            (reconfirmed, .done(actualMinutes: 40)),
+            (markedThenUnconfirmed, .done(actualMinutes: 25)),
+            (markedThenUnmarked, .done(actualMinutes: 25)),
+        ])
+        for block in [unconfirmed, markedThenUnconfirmed, markedThenUnmarked] { draft.setChoice(nil, for: block) }
+        let summary = try summary(day: -1, draft: draft, markedDone: [markedThenUnconfirmed.id])
+        #expect(summary.doneCount == 3)
+        #expect(summary.pendingCount == 2)
+        #expect(summary.actualMinutes == 40)
+        #expect(summary.accuracySample == sample(basis: 30, actual: 40))
+    }
+
     @Test func reReviewIncludesPrefilledTimesAndTheNewBlock() throws {
         doneBlock(day: -1, planned: 30, actual: 50)
         store.review(day: -1)

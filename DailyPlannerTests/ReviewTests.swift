@@ -91,6 +91,15 @@ struct ReviewTests {
         #expect(block.actualMinutes == 1440)
     }
 
+    /// `finish` clamps on its own: `setChoice` takes any `Int`, so its guard,
+    /// not the prefill, is what keeps an out-of-range choice out of the store.
+    @Test(arguments: [(2000, 1440), (-5, 5)] as [(Int, Int)])
+    func finishClampsAnOutOfRangeChoice(chosen: Int, written: Int) throws {
+        let block = store.block(store.todo(), day: -1)
+        try finish(day: -1, try draft([(block, .done(actualMinutes: chosen))], day: -1))
+        #expect(block.actualMinutes == written)
+    }
+
     @Test func countsAsDoneFollowsTheChoiceThenTheBlock() throws {
         let open = store.block(store.todo(), day: -1)
         let done = doneBlock(store.todo(), day: -1)
