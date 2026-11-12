@@ -39,12 +39,13 @@ struct DailyPlannerApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: RootView.windowID) {
             RootView()
                 .environment(clock)
                 .environment(calendarEvents)
         }
         .modelContainer(container)
+        .commands { NewTaskCommands() }
         .onChange(of: scenePhase) { _, phase in
             // A suspended app misses the day-changed notification, so re-check
             // the date whenever it comes back (e.g. the next morning).
