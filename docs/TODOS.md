@@ -38,6 +38,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Tick a block's checkbox to mark it done
 - [x] Drag a block to move it (snaps to 15 minutes)
 - [x] Drag a block's bottom edge to change its length
+- [ ] R9: keep the grid still when a drop or removal shrinks the range widened around an early block while the removed hours are on screen. `TimelineScroller.keepTopTime` covers Settings changes and hours already scrolled off, but can't scroll above the top: keep drawing the old start until those hours scroll away or the view reappears (only for block changes, not Settings changes, so ⌘, still applies live)
 - [ ] Auto-scroll the timeline while dragging a block near the top or bottom edge
 - [ ] One-time TipKit hint: "Hold a block to move it. Drag its bottom edge to change its length." anchored to the first missed block
 - [ ] Calendar-style selection handles (44 pt grabber that can extend past the edge) for resizing short blocks on touch
@@ -72,7 +73,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Ask for an estimate on drop when the task has none
 - [x] Capacity bar: "6h 30m planned · 9h free" (free = visible hour range minus calendar events; ships with no events subtracted: `DayCapacity` takes the busy spans, and the calendar item below passes them)
 - [ ] Calendar events on Plan Tomorrow: show them on tomorrow's timeline and pass their busy spans to the capacity bar (`CalendarEventStore` caches one day, so widen that). Busy rule: timed events count unless "Show As: Free"; all-day events fill the range only when explicitly busy, tentative or unavailable. Checked on the iOS 26 simulator and a Mac with real calendars: subscribed calendars report "not supported" (`.unknown`), so holidays don't count, but all-day events on calDAV calendars report busy, so one fills the whole bar: decide whether the rule should keep that. All-day events end at 23:59:59
-- [ ] Drop flow: define what happens when a task is longer than the visible hour range (placement clamps to the range start, then `Todo.plan` refuses a block past midnight, so the drop creates nothing). Out of reach until Settings can narrow the range: the estimate stepper stops at 12h, and 06:00 + 12h fits
+- [x] Drop flow: define what happens when a task is longer than the visible hour range: it starts at the range start and the timeline widens to fit it; if it would then run past midnight, it starts early enough to end at midnight (D3 in `docs/plans/settings-hour-range.md`). Before, `Todo.plan` refused a block past midnight, so the drop, Add to Tomorrow or estimate prompt created nothing
 - [ ] Show tomorrow's anytime blocks on Plan Tomorrow, with Remove from Tomorrow: Review's Tomorrow can carry one forward, and it then counts in the capacity bar but shows nowhere (plan R6, R11)
 - [ ] Auto-scroll during a backlog drag: on iOS the system does it, including above the iPhone drawer; the Mac scrolls at the bottom edge but not the top (spike S6)
 - [ ] Open the estimate prompt as a popover at the drop slot on Mac and iPad, not a sheet (needs an anchor from `DayTimeline`, plan D14)
@@ -87,7 +88,8 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 
 ## Settings
 
-- [ ] Timeline hour range (UI must only write valid pairs: start 0–23, end 1–24, end > start; `TimelineHours` falls back to 6–24 as a safety net)
+- [x] Timeline hour range: a Settings window on the Mac (⌘,), a gear on Today on iPhone and iPad; the pickers offer only valid pairs (`docs/plans/settings-hour-range.md`)
+- [ ] Open Settings from the Plan tab on iPhone and iPad (the capacity bar's free time comes from the range): `PlanView` owns that toolbar, and was on the day-summary branch when Settings shipped
 - [ ] Evening reminder (off by default): daily notification at a chosen time that opens the evening session
 - [ ] Calendar events: access status with a button to open System Settings, and which calendars show (EventKit can't read Calendar.app's visibility ticks, so Today shows calendars hidden there, and birthday calendars stay hidden until this exists)
 

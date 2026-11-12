@@ -2,9 +2,9 @@ import Foundation
 
 /// The visible hour range of a day timeline, in wall-clock hours.
 ///
-/// Stored per device in `UserDefaults` under `startKey`/`endKey`; the Settings
-/// screen will edit it. It's deliberately not in SwiftData, so it adds no
-/// field to the synced schema.
+/// Stored per device in `UserDefaults` under `startKey`/`endKey` and edited in
+/// Settings. It's deliberately not in SwiftData, so it adds no field to the
+/// synced schema.
 ///
 /// `nonisolated` so drawing code that isn't on the main actor (`Shape`,
 /// `Canvas`) can use it despite the project's MainActor default.
@@ -41,6 +41,23 @@ nonisolated struct TimelineHours: Equatable, Sendable {
     /// Hours that get a labelled line, both ends included (6...24 → 19 lines).
     var hourMarks: ClosedRange<Int> { start...end }
 
+    /// The starts Settings offers: every hour before `end`, so any pick keeps
+    /// the pair valid.
+    var startChoices: ClosedRange<Int> { 0...(end - 1) }
+    /// The ends Settings offers: every hour after `start`, up to 24 (midnight).
+    var endChoices: ClosedRange<Int> { (start + 1)...24 }
+
+    /// This range with a new start, clamped to `startChoices`, so the result
+    /// is always the pair asked for and never the fallback default.
+    func with(start: Int) -> TimelineHours {
+        TimelineHours(start: min(max(start, startChoices.lowerBound), startChoices.upperBound), end: end)
+    }
+
+    /// This range with a new end, clamped to `endChoices`.
+    func with(end: Int) -> TimelineHours {
+        TimelineHours(start: start, end: min(max(end, endChoices.lowerBound), endChoices.upperBound))
+    }
+
     /// This range widened to the whole hours around `spans` (wall-clock
     /// minutes), so no block falls outside the timeline. The stored Settings
     /// range is untouched.
@@ -62,6 +79,13 @@ nonisolated struct TimelineHours: Equatable, Sendable {
     /// "6:00 AM" (en_US); 24 reads as midnight ("0:00" / "12:00 AM").
     static func label(forHour hour: Int, locale: Locale = .current) -> String {
         label(forMinute: hour * 60, locale: locale)
+    }
+
+    /// An end hour as Settings lists it: like `label(forHour:)`, except 24 is
+    /// "Midnight", so the default range doesn't read "Ends 0:00" and a 0–24
+    /// range doesn't show the same time twice.
+    static func endLabel(forHour hour: Int, locale: Locale = .current) -> String {
+        hour == 24 ? "Midnight" : label(forHour: hour, locale: locale)
     }
 
     /// A wall-clock minute after midnight in the locale's short time style,

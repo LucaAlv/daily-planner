@@ -11,8 +11,9 @@ import Foundation
 /// shrink a block.
 ///
 /// `bounds` is the timeline's drawn hour range, so a block can't be dropped
-/// where it isn't drawn. It's capped at `0..<1440`, so a block never crosses
-/// midnight. Pass `block.startMinute` and `block.plannedMinutes`, never the
+/// where it isn't drawn; the one exception is a new block longer than the
+/// range (`endingByMidnight`). It's capped at `0..<1440`, so a block never
+/// crosses midnight. Pass `block.startMinute` and `block.plannedMinutes`, never the
 /// clipped span a timeline draws.
 nonisolated enum BlockDrag {
     /// The shortest a resize makes a block.
@@ -57,22 +58,32 @@ nonisolated enum BlockDrag {
 
     /// Start for a new block of `minutes` dropped at `minute` (unsnapped):
     /// the nearest grid line, clamped like a move so the whole block fits
-    /// `bounds`. Unlike `movedStart`, there's no origin, so even a drop right
-    /// on an off-grid minute snaps.
+    /// `bounds`, then kept before midnight (`endingByMidnight`). Unlike
+    /// `movedStart`, there's no origin, so even a drop right on an off-grid
+    /// minute snaps.
     static func placedStart(atMinute minute: Double, minutes: Int, bounds: Range<Int>) -> Int {
-        clampedStart(nearestLine(to: minute), minutes: minutes, bounds: bounds)
+        endingByMidnight(clampedStart(nearestLine(to: minute), minutes: minutes, bounds: bounds), minutes: minutes)
     }
 
     /// Start for a new block of `minutes` added without a drop: the first grid
     /// line at or after the latest end among `spans` (the day's timed blocks),
-    /// or the lower bound when there are none, clamped like a move.
+    /// or the lower bound when there are none, clamped like a placement.
     static func appendedStart(after spans: [Range<Int>], minutes: Int, bounds: Range<Int>) -> Int {
         guard let end = spans.map(\.upperBound).max() else {
-            return clampedStart(dayBounds(bounds).lower, minutes: minutes, bounds: bounds)
+            return endingByMidnight(clampedStart(dayBounds(bounds).lower, minutes: minutes, bounds: bounds), minutes: minutes)
         }
         let step = TimeGrid.step
         let line = Int((Double(end) / Double(step)).rounded(.up)) * step
-        return clampedStart(line, minutes: minutes, bounds: bounds)
+        return endingByMidnight(clampedStart(line, minutes: minutes, bounds: bounds), minutes: minutes)
+    }
+
+    /// A new block longer than `bounds` starts at the lower bound and can then
+    /// run past midnight, which `Todo.plan` refuses, so the drop would create
+    /// nothing (a 6h task on a 20:00–24:00 range). Moved earlier instead, to
+    /// end at midnight; the timeline widens to show it. Not for moves: a
+    /// drawn range always fits the blocks already on it.
+    private static func endingByMidnight(_ start: Int, minutes: Int) -> Int {
+        max(min(start, 24 * 60 - max(minutes, 1)), 0)
     }
 
     private static func nearestLine(to minute: Double) -> Int {

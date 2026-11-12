@@ -26,6 +26,35 @@ struct TimelineHoursTests {
         #expect(marks.last == 24)
     }
 
+    @Test func choicesKeepThePairValid() {
+        let workday = TimelineHours(start: 9, end: 17)
+        #expect(workday.startChoices == 0...16)
+        #expect(workday.endChoices == 10...24)
+        #expect(TimelineHours.default.startChoices == 0...23)
+        #expect(TimelineHours(start: 23, end: 24).endChoices == 24...24)
+        #expect(TimelineHours(start: 0, end: 1).startChoices == 0...0)
+    }
+
+    @Test(arguments: TimelineHours.default.startChoices)
+    func everyStartChoiceIsKept(start: Int) {
+        #expect(TimelineHours.default.with(start: start) == TimelineHours(start: start, end: 24))
+        #expect(TimelineHours.default.with(start: start).start == start)
+    }
+
+    @Test(arguments: TimelineHours(start: 9, end: 17).endChoices)
+    func everyEndChoiceIsKept(end: Int) {
+        #expect(TimelineHours(start: 9, end: 17).with(end: end).end == end)
+    }
+
+    @Test func outOfRangeEditsClampInsteadOfFallingBack() {
+        let workday = TimelineHours(start: 9, end: 17)
+        // Past the end: the latest start that still leaves an hour.
+        #expect(workday.with(start: 20) == TimelineHours(start: 16, end: 17))
+        #expect(workday.with(start: -3) == TimelineHours(start: 0, end: 17))
+        #expect(workday.with(end: 5) == TimelineHours(start: 9, end: 10))
+        #expect(workday.with(end: 30) == TimelineHours(start: 9, end: 24))
+    }
+
     @Test func minuteBounds() {
         #expect(TimelineHours.default.startMinute == 360)
         #expect(TimelineHours.default.endMinute == 1440)
@@ -37,6 +66,13 @@ struct TimelineHoursTests {
         // 02:00 doesn't exist locally on 2026-03-29 in the EU; the label must not care.
         #expect(TimelineHours.label(forHour: 2, locale: de) == "2:00")
         #expect(TimelineHours.label(forHour: 24, locale: de) == "0:00")
+    }
+
+    @Test func endLabelNamesMidnight() {
+        let de = Locale(identifier: "de_DE")
+        #expect(TimelineHours.endLabel(forHour: 24, locale: de) == "Midnight")
+        #expect(TimelineHours.endLabel(forHour: 24, locale: de) != TimelineHours.label(forHour: 0, locale: de))
+        #expect(TimelineHours.endLabel(forHour: 17, locale: de) == TimelineHours.label(forHour: 17, locale: de))
     }
 
     @Test func labelsFollowTwelveHourLocale() {

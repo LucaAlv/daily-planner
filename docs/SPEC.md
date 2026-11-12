@@ -79,6 +79,8 @@ the next morning asks you to review the unreviewed days before showing Today.
   range minus calendar events.
 
 ### Settings
+On the Mac in the Settings window (⌘,); on iPhone and iPad from a button on Today.
+
 - Timeline hour range.
 - **Evening reminder** (off by default): a daily notification at a time you
   choose. It opens the evening session.
