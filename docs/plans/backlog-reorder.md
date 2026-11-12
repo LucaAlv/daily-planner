@@ -5,13 +5,17 @@ Branch: `claude/backlog-todos-planning-743df6` · Base: `main` @ 28cfd1a (quick-
 > **Status, 2026-11-12:** midpoint insertion (the D7 follow-up) is built on
 > `claude/pre-cloudkit-hardening-cf4856`. `moveBacklog` now writes only the
 > moved todo: it takes the midpoint of its global neighbours, or a step of 1
-> past either end, and every open todo is renumbered only when the neighbours
-> are tied or `Double` has no room left. That replaces Design step 5 and the
+> past either end. When the neighbours are tied or `Double` has no room left,
+> the todos around the gap are respaced too, in a window that triples until
+> there's room, so a fallback writes a few records rather than all of them. A
+> non-finite index (corrupt synced data) renumbers every open todo once, and
+> NaN sorts last so the order stays total. That replaces Design step 5 and the
 > first two Known limits below. Rows that didn't move keep their index, so a
 > hidden todo keeps its place among them, and the moved row stays on its own
 > side of any hidden todo in the gap it lands in (a row moved down lands right
-> after its new upper neighbour, one moved up right before its new lower one).
-> Ties now stay until a move lands between them, ordered by the tiebreak.
+> after its new upper neighbour, one moved up right before its new lower one;
+> several rows move as one block on the side the first row picks). Ties now
+> stay until a move lands between them, ordered by the tiebreak.
 
 ## Goal
 

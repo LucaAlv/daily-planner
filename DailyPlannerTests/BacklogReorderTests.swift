@@ -109,21 +109,55 @@ struct BacklogReorderTests {
     @Test(arguments: [
         // No `Double` between two adjacent values.
         ([1, 1.0.nextUp, 2], [2], 1, ["A", "C", "B"]),
-        // A step of 1 is lost past a huge or infinite (corrupt synced) index.
+        // A step of 1 is lost past a huge index.
         ([0, 1e300, 1e301], [0], 3, ["B", "C", "A"]),
         ([-1e301, -1e300, 0], [2], 0, ["C", "A", "B"]),
+        // A corrupt synced index that isn't finite renumbers everything.
         ([0, 1, .infinity], [0], 3, ["B", "C", "A"]),
     ] as [([Double], [Int], Int, [String])])
-    func exhaustedPrecisionRenumbers(indices: [Double], source: [Int], destination: Int, expected: [String]) throws {
+    func noRoomRespacesUntilItFits(indices: [Double], source: [Int], destination: Int, expected: [String]) throws {
         seed(["A", "B", "C"], indices: indices)
         try move(source, to: destination)
         #expect(try backlogTitles() == expected)
         #expect(try visible().map(\.backlogSortIndex) == [0, 1, 2])
     }
 
+    /// NaN sorts last, like infinity, so the view and the move agree on the
+    /// order, and the first move renumbers it away.
+    @Test func aNaNIndexSortsLastAndIsRenumbered() throws {
+        seed(["A", "B", "C"], indices: [0, .nan, 2])
+        #expect(try backlogTitles() == ["A", "C", "B"])
+        try move([2], to: 0)
+        #expect(try backlogTitles() == ["B", "A", "C"])
+        #expect(try visible().map(\.backlogSortIndex) == [0, 1, 2])
+    }
+
+    /// No room between H and C, so the window widens to B and D, which bound
+    /// three evenly spaced indices: H's stays, and only E and C are written.
+    @Test func respacingWritesOnlyTheTodosAroundTheGap() throws {
+        let todos = seed(["A", "B", "H", "C", "D", "E"], indices: [0, 1, 2, 2.0.nextUp, 5, 6])
+        store.block(todos[2], day: 1)
+        #expect(try writes { try move([4], to: 2) } == 2)
+        #expect(try backlogTitles() == ["A", "B", "E", "C", "D"])
+        #expect(try globalTitles() == ["A", "B", "H", "E", "C", "D"])
+        #expect(todos.map(\.backlogSortIndex) == [0, 1, 2, 4, 5, 3])
+    }
+
+    /// Tied neighbours widen the window over the hidden todo, which is
+    /// respaced in place; the row before the window keeps its index.
+    @Test func respacingKeepsAHiddenTodoInPlace() throws {
+        let todos = ["V1", "H", "V2", "V3"].enumerated().map { offset, title in
+            store.todo(title, sortIndex: 0, createdAt: store.now.addingTimeInterval(Double(offset)))
+        }
+        store.block(todos[1], day: 1)
+        #expect(try writes { try move([2], to: 1) } == 3)
+        #expect(try globalTitles() == ["V1", "H", "V3", "V2"])
+        #expect(todos.map(\.backlogSortIndex) == [0, 1, 3, 2])
+    }
+
     /// Each move halves the gap after A, so `Double` runs out after about 52
-    /// moves; one renumber makes room again and the order never slips.
-    @Test func repeatedMovesIntoOneGapRenumberOnce() throws {
+    /// moves; one respace makes room again and the order never slips.
+    @Test func repeatedMovesIntoOneGapRespaceOnce() throws {
         let todos = seed(["A", "B", "C"], indices: [1, 2, 3])
         var renumbers = 0
         for _ in 0..<100 {
@@ -165,12 +199,18 @@ struct BacklogReorderTests {
     }
 
     /// Random single-row drops over a backlog with hidden todos: the backlog
-    /// shows the drop, every other open todo keeps its global order, and a
-    /// move writes one record unless it had to renumber.
-    @Test func randomMovesOnlyMoveTheDraggedRow() throws {
-        let todos = seed((0..<10).map { "T\($0)" })
+    /// shows the drop, every other open todo keeps its global order, and the
+    /// indices stay distinct. Packed indices (adjacent `Double`s) leave no room
+    /// anywhere, so that run respaces over and over.
+    @Test(arguments: [false, true])
+    func randomMovesOnlyMoveTheDraggedRow(packed: Bool) throws {
+        let indices = (0..<10).reduce(into: [Double]()) { indices, offset in
+            indices.append(offset == 0 ? 1 : packed ? indices[offset - 1].nextUp : Double(offset + 1))
+        }
+        let todos = seed((0..<10).map { "T\($0)" }, indices: indices)
         for todo in [todos[0], todos[4], todos[9]] { store.block(todo, day: 1) }
         var random = SeededRandom(state: 42)
+        var respaces = 0
         for _ in 0..<300 {
             let shown = try visible()
             let source = Int.random(in: shown.indices, using: &random)
@@ -182,13 +222,26 @@ struct BacklogReorderTests {
             let written = try writes { try move([source], to: destination) }
             #expect(try backlogTitles() == expected)
             #expect(try globalTitles().filter { $0 != dragged } == others)
-            if written > 1 {
-                let global = try store.fetch(Todo.openDescriptor).sorted(by: Todo.isInBacklogOrder)
-                #expect(global.map(\.backlogSortIndex) == global.indices.map(Double.init))
-            } else {
-                #expect(written == (expected == shown.map(\.title) ? 0 : 1))
-            }
+            let stored = try store.fetch(Todo.openDescriptor).sorted(by: Todo.isInBacklogOrder).map(\.backlogSortIndex)
+            #expect(zip(stored, stored.dropFirst()).allSatisfy { $0 < $1 })
+            #expect((written == 0) == (expected == shown.map(\.title)))
+            if written > 1 { respaces += 1 }
         }
+        if packed { #expect(respaces > 0) }
+    }
+
+    /// The first row's move picks the side for all of them, so D, which
+    /// came from below, lands on A's side of H.
+    @Test func severalRowsMoveAsOneBlock() throws {
+        let todos = seed(["A", "B", "H", "C", "D"])
+        store.block(todos[2], day: 1)
+        #expect(try writes { try move([0, 3], to: 2) } == 2)
+        #expect(try backlogTitles() == ["B", "A", "D", "C"])
+        #expect(try globalTitles() == ["B", "A", "D", "H", "C"])
+        let shown = try visible().map(\.backlogSortIndex)
+        #expect(zip(shown, shown.dropFirst()).allSatisfy { $0 < $1 })
+        // Evenly spaced between B (1) and H (2).
+        #expect(todos[0].backlogSortIndex > 1 && todos[4].backlogSortIndex < 2)
     }
 
     @Test(arguments: [
