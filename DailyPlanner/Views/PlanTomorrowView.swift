@@ -160,9 +160,7 @@ struct PlanTomorrowView: View {
                 },
                 perform: handleDrop
             ),
-            // A lifted block's ghost and the bottom auto-scroll zone would be
-            // under the medium drawer.
-            onBlockDrag: { $0 ? lowerDrawer() : restoreDrawer() }
+            onBlockDrag: blockDragChanged
         )
         .overlay {
             // By committed, not drawn, blocks: an anytime-only day is
@@ -242,6 +240,18 @@ struct PlanTomorrowView: View {
         detentBeforeDrag = drawerDetent
         withAnimation(PlanStyle.drawerAnimation(reduceMotion: reduceMotion)) { drawerDetent = .peek }
         #endif
+    }
+
+    /// A lifted block's ghost and the bottom auto-scroll zone would be under
+    /// the medium drawer, so it goes down for the drag and back after it.
+    private func blockDragChanged(_ lifted: Bool) {
+        guard lifted else { return restoreDrawer() }
+        #if os(iOS)
+        // Already down: a detent left by a backlog drag cancelled outside the
+        // timeline isn't this drag's to restore, so the drawer stays down.
+        if drawerDetent == .peek { detentBeforeDrag = nil }
+        #endif
+        lowerDrawer()
     }
 
     private func restoreDrawer() {
