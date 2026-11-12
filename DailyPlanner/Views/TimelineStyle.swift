@@ -36,8 +36,12 @@ enum TimelineStyle {
     static let fullContentMinHeight: CGFloat = 44
     /// Like the height, `BlockContent` scales both widths with Dynamic Type.
     static let fullContentMinWidth: CGFloat = 120
-    /// Narrower columns show only the checkbox.
+    /// Narrower columns show only the checkbox, or a clipped title where
+    /// there's none.
     static let titleMinWidth: CGFloat = 64
+    /// A clipped title runs this close to the trailing edge, like a narrow
+    /// event's (`eventNarrowTrailingPadding`).
+    static let narrowTitleTrailingPadding: CGFloat = 2
     /// The checkbox's hit area: the block's leading 44 pt, full height.
     static let checkboxHitWidth: CGFloat = 44
 

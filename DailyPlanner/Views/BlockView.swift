@@ -123,13 +123,17 @@ struct BlockContent: View {
         /// Checkbox and the title alone: one line, or two if the block is tall
         /// enough, so a narrow column keeps more of the title.
         case compact
-        /// Checkbox only (nothing, without one); the title is in the VoiceOver
-        /// label and the Mac tooltip.
+        /// Checkbox only; the title is in the VoiceOver label and the Mac tooltip.
         case checkboxOnly
+        /// No checkbox (tomorrow), so the room it would take shows the title:
+        /// one line in the small font, cut off at the trailing edge rather
+        /// than truncated, so the few letters that fit aren't spent on an
+        /// ellipsis. Like a narrow calendar event.
+        case clippedTitle
     }
 
     private var layout: Layout {
-        if size.width < titleMinWidth { return .checkboxOnly }
+        if size.width < titleMinWidth { return onToggle == nil ? .clippedTitle : .checkboxOnly }
         if size.height >= fullContentMinHeight, size.width >= fullContentMinWidth {
             return .full
         }
@@ -151,7 +155,20 @@ struct BlockContent: View {
                     .foregroundStyle(.tint)
                     .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
             }
-            if layout != .checkboxOnly {
+            switch layout {
+            case .checkboxOnly:
+                EmptyView()
+            case .clippedTitle:
+                Text(title)
+                    .font(TimelineStyle.shortTitleFont)
+                    .foregroundStyle(isDone ? .secondary : .primary)
+                    .lineLimit(1)
+                    .fixedSize()
+                    // `minWidth: 0` holds the frame to the width on offer;
+                    // without it the frame grows to the whole title.
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    .clipped()
+            case .full, .compact:
                 VStack(alignment: .leading, spacing: 0) {
                     Text(title)
                         .font(isShort ? TimelineStyle.shortTitleFont : TimelineStyle.titleFont)
@@ -167,7 +184,7 @@ struct BlockContent: View {
             }
         }
         .padding(.leading, TimelineStyle.barWidth + TimelineStyle.horizontalPadding)
-        .padding(.trailing, TimelineStyle.horizontalPadding)
+        .padding(.trailing, layout == .clippedTitle ? TimelineStyle.narrowTitleTrailingPadding : TimelineStyle.horizontalPadding)
         .padding(.vertical, isShort ? TimelineStyle.shortVerticalPadding : TimelineStyle.verticalPadding)
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         // The whole block, not just its text, takes the move gesture.
