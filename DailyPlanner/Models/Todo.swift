@@ -76,12 +76,21 @@ extension Todo {
     /// between render and drop), or the offsets are out of range, nothing is
     /// written.
     ///
-    /// The order is global across every open todo, so hidden (scheduled) todos
-    /// keep their slots: the moved rows trade the slots the visible rows held,
-    /// then every open todo is renumbered 0..<n, writing only the values that
-    /// changed. Renumbering just the visible rows would collide with the hidden
-    /// todos' indices. Fetches the open todos itself, like `capture`, so no
-    /// caller can leave hidden ones out. Doesn't save.
+    /// The order is global across every open todo, with hidden (scheduled)
+    /// todos between the backlog rows, so only the moved todos are written
+    /// (one CloudKit record each): they go into one gap in the global order
+    /// and take indices between the gap's neighbours (the midpoint, for one
+    /// row), or steps of 1 past the first or last open todo. Every other todo
+    /// keeps its index, so hidden todos keep their place among the rows that
+    /// didn't move. When the neighbours are tied or `Double` has no room left
+    /// between them, every open todo is renumbered 0..<n in the new order
+    /// instead, writing only the values that changed.
+    ///
+    /// The gap: a row moved down lands right after the row it now follows, and
+    /// a row moved up right before the row it now precedes, so it stays on its
+    /// own side of any hidden todo between those two. Fetches the open todos
+    /// itself, like `capture`, so no caller can leave hidden ones out. Doesn't
+    /// save.
     static func moveBacklog(
         fromOffsets source: IndexSet, toOffset destination: Int,
         rendered: [UUID], today: Date, in context: ModelContext
@@ -94,15 +103,62 @@ extension Todo {
         else { return }
 
         let reordered = visible.reordered(fromOffsets: source, toOffset: destination)
-        guard reordered.map(\.id) != rendered else { return }
+        guard reordered.map(\.id) != rendered, let firstSource = source.first else { return }
 
-        let visibleIDs = Set(rendered)
-        let slots = global.indices.filter { visibleIDs.contains(global[$0].id) }
-        var arranged = global
-        for (slot, todo) in zip(slots, reordered) { arranged[slot] = todo }
-        for (index, todo) in arranged.enumerated() where todo.backlogSortIndex != Double(index) {
-            todo.backlogSortIndex = Double(index)
+        // `reordered` keeps the moved rows together, between two rows that
+        // didn't move (or an end).
+        let moved = source.map { visible[$0] }
+        let movedIDs = Set(moved.map(\.id))
+        guard let start = reordered.firstIndex(where: { movedIDs.contains($0.id) }) else { return }
+        let previous = reordered[..<start].last
+        let next = reordered[(start + moved.count)...].first
+        let movesDown = previous.map { previous in
+            visible.firstIndex { $0.id == previous.id }.map { firstSource < $0 } ?? false
+        } ?? false
+
+        var arranged = global.filter { !movedIDs.contains($0.id) }
+        let gap: Int
+        if let previous, movesDown || next == nil,
+           let index = arranged.firstIndex(where: { $0.id == previous.id }) {
+            gap = index + 1
+        } else if let next, let index = arranged.firstIndex(where: { $0.id == next.id }) {
+            gap = index
+        } else {
+            gap = arranged.endIndex
         }
+
+        let lower = gap > arranged.startIndex ? arranged[gap - 1].backlogSortIndex : nil
+        let upper = gap < arranged.endIndex ? arranged[gap].backlogSortIndex : nil
+        if let indices = sortIndices(count: moved.count, after: lower, before: upper) {
+            for (todo, index) in zip(moved, indices) where todo.backlogSortIndex != index {
+                todo.backlogSortIndex = index
+            }
+        } else {
+            arranged.insert(contentsOf: moved, at: gap)
+            for (index, todo) in arranged.enumerated() where todo.backlogSortIndex != Double(index) {
+                todo.backlogSortIndex = Double(index)
+            }
+        }
+    }
+
+    /// `count` increasing indices strictly between `lower` and `upper`, evenly
+    /// spaced, or 1 apart past whichever bound is nil. Nil when there's no room:
+    /// the bounds are tied, or a `Double` can't tell the new indices apart from
+    /// the bounds or each other (a gap halved too often, huge or non-finite
+    /// bounds).
+    private static func sortIndices(count: Int, after lower: Double?, before upper: Double?) -> [Double]? {
+        guard count > 0 else { return [] }
+        let steps = (1...count).map(Double.init)
+        let indices = switch (lower, upper) {
+        case let (lower?, upper?): steps.map { lower + (upper - lower) / Double(count + 1) * $0 }
+        case let (lower?, nil): steps.map { lower + $0 }
+        case let (nil, upper?): steps.map { upper - (Double(count + 1) - $0) }
+        case (nil, nil): steps.map { $0 - 1 }
+        }
+        let bounded = [lower].compactMap(\.self) + indices + [upper].compactMap(\.self)
+        guard indices.allSatisfy(\.isFinite), zip(bounded, bounded.dropFirst()).allSatisfy({ $0 < $1 })
+        else { return nil }
+        return indices
     }
 }
 
