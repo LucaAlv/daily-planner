@@ -41,6 +41,9 @@ struct PlanView: View {
     /// and "Review (n)": the review view itself leaves the hierarchy while
     /// skipped (a hidden one kept the large title blank).
     @State private var sessions = ReviewSessions()
+    #if os(iOS)
+    @State private var showsSettings = false
+    #endif
 
     init(skippedReviewOn: Date? = nil) {
         _skippedReviewOn = State(initialValue: skippedReviewOn)
@@ -90,22 +93,46 @@ struct PlanView: View {
                 ?? clock.tomorrow.formatted(.dateTime.weekday(.wide).day().month(.wide))
         )
         .toolbar {
+            #if os(iOS)
+            // The capacity bar's free time comes from the hour range; the Mac
+            // has a Settings window. Leading, as on Today, so the review
+            // buttons can come and go without moving it.
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Settings", systemImage: "gearshape") { showsSettings = true }
+            }
+            #endif
             if showsReview {
                 ToolbarItem {
                     Button("Skip to Plan", systemImage: "forward.end") { skippedReviewOn = clock.today }
                 }
             } else if !unreviewed.isEmpty {
-                ToolbarItem {
-                    Button("Review (\(unreviewed.count))", systemImage: "checklist") { skippedReviewOn = nil }
-                }
+                ToolbarItem { reviewButton(waiting: unreviewed.count) }
             }
         }
+        #if os(iOS)
+        .sheet(isPresented: $showsSettings) { SettingsSheet() }
+        #endif
         // On the shown day rather than around Finish: `@Query` delivers the
         // saved changes later, outside any `withAnimation`.
         .animation(ReviewStyle.dayAnimation, value: unreviewed.first)
         .animation(ReviewStyle.dayAnimation, value: showsReview)
         #if os(iOS)
         .sensoryFeedback(.success, trigger: finishedCount)
+        #endif
+    }
+
+    /// Back to review from planning, with the number of days waiting. iOS draws
+    /// a toolbar button as its icon alone, so there the count is a badge, which
+    /// VoiceOver reads as the value ("Review, 2 items"). The badge's value wins
+    /// over `accessibilityValue`, so a count in the label would be read twice.
+    /// The Mac keeps the count in the title.
+    @ViewBuilder
+    private func reviewButton(waiting: Int) -> some View {
+        #if os(iOS)
+        Button("Review", systemImage: "checklist") { skippedReviewOn = nil }
+            .badge(waiting)
+        #else
+        Button("Review (\(waiting))", systemImage: "checklist") { skippedReviewOn = nil }
         #endif
     }
 
