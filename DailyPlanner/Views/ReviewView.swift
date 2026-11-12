@@ -2,21 +2,6 @@ import os
 import SwiftData
 import SwiftUI
 
-/// A day's review choices: the draft, the open blocks marked as done with Mark
-/// as Done (a mark only counts while the block stays open, so a tick on Today
-/// takes over), and what an un-confirmed done row shows, so tapping again
-/// confirms the same time.
-@Observable
-final class ReviewSession {
-    var draft: ReviewDraft
-    var markedDone: Set<UUID> = []
-    var unconfirmedMinutes: [UUID: Int] = [:]
-
-    init(blocks: [Block]) {
-        draft = ReviewDraft(blocks: blocks)
-    }
-}
-
 /// One day's review: every block gets an outcome, done blocks get a confirmed
 /// actual time, and Finish applies it all with one save. Until then the
 /// choices live in a `ReviewSession`, so every tap is reversible.
@@ -179,9 +164,7 @@ struct ReviewView: View {
                 session.draft.setChoice(outcome?.choice, for: block)
             case .toggleDone:
                 // Back to Not done if marked, else into Done.
-                if session.markedDone.remove(block.id) == nil { session.markedDone.insert(block.id) }
-                session.draft.setChoice(nil, for: block)
-                session.unconfirmedMinutes[block.id] = nil
+                session.toggleMarkedDone(block)
             case .confirm(let minutes):
                 session.draft.setChoice(.done(actualMinutes: minutes), for: block)
             case .unconfirm(let minutes):
@@ -196,9 +179,12 @@ struct ReviewView: View {
         // since the failed save.
         guard session.draft.isComplete(for: blocks) else { return }
         do {
-            try DayReview.finish(
-                day: day, blocks: blocks, draft: session.draft, targetDay: targetDay, now: clock.currentDate, in: modelContext
-            )
+            try session.finishing {
+                try DayReview.finish(
+                    day: day, blocks: blocks, draft: session.draft, targetDay: targetDay, now: clock.currentDate,
+                    in: modelContext
+                )
+            }
             // The saved blocks no longer match the old draft (a ticked block
             // is now done, so its choice no longer applies), and this view
             // keeps drawing while it slides out. A draft rebuilt from them

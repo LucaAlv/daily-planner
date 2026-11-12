@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import os
 import SwiftData
 
@@ -119,6 +120,17 @@ nonisolated struct ReviewDraft: Sendable {
         entries[block.id] = (choice, basis)
     }
 
+    /// Clears `id`'s choice if it's a done choice made while its block was
+    /// open: Mark as Done, then a time. `ReviewSession` calls it once that
+    /// block is ticked on Today; otherwise an untick there would bring the
+    /// choice back, since the block would be open again. Any other choice
+    /// stays, so a rebuilt draft's choice for a block Finish just ticked
+    /// survives.
+    mutating func clearMarkedDoneChoice(for id: UUID) {
+        guard let entry = entries[id], entry.basis == .open, case .done = entry.choice else { return }
+        entries[id] = nil
+    }
+
     /// Every unlocked block in `blocks` has a choice that applies.
     func isComplete(for blocks: [Block]) -> Bool {
         blocks.allSatisfy { $0.isReviewLocked || choice(for: $0) != nil }
@@ -136,6 +148,87 @@ nonisolated struct ReviewDraft: Sendable {
         case .tomorrow, .backlog, .drop: false
         case nil: block.outcome == .done || (block.isOpen && markedDone.contains(block.id))
         }
+    }
+}
+
+/// A day's review choices: the draft, the open blocks moved into Done with
+/// Mark as Done, and what an un-confirmed done row shows, so tapping again
+/// confirms the same time. The evening session owns it, so it outlives the
+/// review view while planning shows instead.
+///
+/// A mark only counts while its block is open (`ReviewDraft.countsAsDone`),
+/// so a tick on Today takes over. The tick also ends the mark, with any time
+/// confirmed for it: unticking on Today afterwards says the block isn't done,
+/// so the review mustn't bring the mark back (issue #11). The block reads the
+/// same after the untick as before the tick, so the session watches each
+/// marked block's outcome, whether or not the review is on screen.
+@Observable
+final class ReviewSession {
+    var draft: ReviewDraft
+    /// Open blocks in Done through Mark as Done; changed by
+    /// `toggleMarkedDone(_:)` and ended by a tick on Today.
+    private(set) var markedDone: Set<UUID> = []
+    var unconfirmedMinutes: [UUID: Int] = [:]
+
+    /// The marked blocks being watched, each with its live watch's token. A
+    /// watch fires once, on the first change; a token no longer here makes
+    /// its watch a no-op.
+    @ObservationIgnored private var watches: [UUID: (block: Block, token: UUID)] = [:]
+
+    init(blocks: [Block]) {
+        draft = ReviewDraft(blocks: blocks)
+    }
+
+    /// Mark as Done, or Mark as Not Done on a marked block. Either way the
+    /// block starts over: no choice, and the planned time on the done row.
+    func toggleMarkedDone(_ block: Block) {
+        if markedDone.remove(block.id) == nil {
+            markedDone.insert(block.id)
+            watch(block)
+        } else {
+            watches[block.id] = nil
+        }
+        draft.setChoice(nil, for: block)
+        unconfirmedMinutes[block.id] = nil
+    }
+
+    /// Runs Finish with the marks unwatched: it ticks marked blocks itself,
+    /// and after a failed save they're open again with the marks the retry
+    /// needs. A rolled-back block can still read done until it's fetched
+    /// again, so the marks are watched afresh rather than checked.
+    func finishing(_ apply: () throws -> Void) rethrows {
+        let paused = watches.values.map(\.block)
+        watches = [:]
+        do {
+            try apply()
+        } catch {
+            for block in paused where markedDone.contains(block.id) { watch(block) }
+            throw error
+        }
+    }
+
+    private func watch(_ block: Block) {
+        let token = UUID()
+        watches[block.id] = (block, token)
+        withObservationTracking {
+            _ = block.outcomeRaw
+        } onChange: { [weak self, id = block.id] in
+            // `onChange` runs before the change lands, so look afterwards.
+            Task { @MainActor in self?.outcomeChanged(id, token: token) }
+        }
+    }
+
+    private func outcomeChanged(_ id: UUID, token: UUID) {
+        guard let watched = watches[id], watched.token == token, markedDone.contains(id) else { return }
+        if watched.block.isOpen {
+            // Changed back already, e.g. refetched after a failed Finish.
+            watch(watched.block)
+            return
+        }
+        watches[id] = nil
+        markedDone.remove(id)
+        draft.clearMarkedDoneChoice(for: id)
+        unconfirmedMinutes[id] = nil
     }
 }
 

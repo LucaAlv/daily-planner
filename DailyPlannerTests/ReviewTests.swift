@@ -195,6 +195,21 @@ struct ReviewTests {
         #expect(block.outcome == .done)
     }
 
+    /// Only a done choice made while open goes: a choice made against a done
+    /// block (a rebuilt draft after Finish) or a not-done choice stays.
+    @Test func clearMarkedDoneChoiceClearsOnlyADoneChoiceMadeWhileOpen() throws {
+        let marked = store.block(store.todo(), day: -1)
+        let ticked = doneBlock(store.todo(), day: -1)
+        let missed = store.block(store.todo(), day: -1)
+        var draft = try draft(
+            [(marked, .done(actualMinutes: 20)), (ticked, .done(actualMinutes: 30)), (missed, .backlog)], day: -1
+        )
+        for block in [marked, ticked, missed] { draft.clearMarkedDoneChoice(for: block.id) }
+        #expect(draft.choice(for: marked) == nil)
+        #expect(draft.choice(for: ticked) == .done(actualMinutes: 30))
+        #expect(draft.choice(for: missed) == .backlog)
+    }
+
     @Test func adjustedStepsAndClampsTheActualTime() {
         #expect(ReviewChoice.adjusted(45, by: 15) == 60)
         #expect(ReviewChoice.adjusted(45, by: -15) == 30)
@@ -217,6 +232,89 @@ struct ReviewTests {
             blocks: try store.fetch(), reviews: try store.fetch(), today: store.now, includingToday: true
         )
         #expect(unreviewed.isEmpty)
+    }
+
+    // MARK: Session
+
+    /// Lets `ReviewSession`'s watches run: they look at a block after it
+    /// changes, from a main-actor task.
+    func settle() async {
+        for _ in 0..<5 { await Task.yield() }
+    }
+
+    /// Issue #11: a tick on Today ends Mark as Done, with any time confirmed
+    /// for it, so unticking there leaves the block not done.
+    @Test(arguments: [false, true])
+    func markedDoneEndsWhenTickedOnToday(confirmed: Bool) async throws {
+        let block = store.block(store.todo(), day: -1)
+        let session = ReviewSession(blocks: try blocks(on: -1))
+        session.toggleMarkedDone(block)
+        if confirmed { session.draft.setChoice(.done(actualMinutes: 40), for: block) }
+        #expect(session.draft.countsAsDone(block, markedDone: session.markedDone))
+        block.markDone(at: store.now)
+        await settle()
+        block.reopen()
+        await settle()
+        #expect(session.markedDone.isEmpty)
+        #expect(session.draft.choice(for: block) == nil)
+        #expect(!session.draft.countsAsDone(block, markedDone: session.markedDone))
+    }
+
+    /// A block marked and then unmarked isn't watched any more: its later
+    /// choice survives a tick and an untick, as any not-done choice does.
+    @Test func unmarkedBlockKeepsItsChoiceAcrossATick() async throws {
+        let block = store.block(store.todo(), day: -1)
+        let session = ReviewSession(blocks: try blocks(on: -1))
+        session.toggleMarkedDone(block)
+        session.toggleMarkedDone(block)
+        session.draft.setChoice(.backlog, for: block)
+        block.markDone(at: store.now)
+        await settle()
+        block.reopen()
+        await settle()
+        #expect(session.markedDone.isEmpty)
+        #expect(session.draft.choice(for: block) == .backlog)
+    }
+
+    // Value: protects=a failed Finish keeps Mark as Done and its confirmed time for Try Again, and the mark still ends on a later tick; fails_when=Finish's own tick (rolled back) reaches the watch and drops the mark, or the watch isn't renewed after the failure; why_new=marks are watched since issue #11 and Finish ticks marked blocks; seam=none; no_claim=how the alert reads
+    @Test func failedFinishKeepsMarksForTheRetry() async throws {
+        let calendar = Calendar.current
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: .now))!
+        let tomorrow = calendar.date(byAdding: .day, value: 2, to: yesterday)!
+        let store = try ReadOnlyStore {
+            let todo = Todo(title: "Seed", backlogSortIndex: 0)
+            $0.insert(todo)
+            $0.insert(Block(todo: todo, day: yesterday, startMinute: 600, plannedMinutes: 30))
+        }
+        defer { store.remove() }
+        let all = try store.fetch(FetchDescriptor<Block>())
+        let block = try #require(all.first)
+        let session = ReviewSession(blocks: all)
+        session.toggleMarkedDone(block)
+        session.draft.setChoice(.done(actualMinutes: 20), for: block)
+
+        #expect(throws: (any Error).self) {
+            try session.finishing {
+                try DayReview.finish(
+                    day: yesterday, blocks: all, draft: session.draft, targetDay: tomorrow, now: .now,
+                    in: store.context
+                )
+            }
+        }
+        await settle()
+        // As `failedFinishRestoresLaterBlocksDeletedByDone`: read the blocks
+        // as the app's `@Query` refetch sees them.
+        _ = try store.fetch(FetchDescriptor<Block>())
+        store.context.processPendingChanges()
+        _ = try store.fetch(FetchDescriptor<Block>())
+        await settle()
+        #expect(block.isOpen)
+        #expect(session.markedDone == [block.id])
+        #expect(session.draft.choice(for: block) == .done(actualMinutes: 20))
+
+        block.markDone(at: .now)
+        await settle()
+        #expect(session.markedDone.isEmpty)
     }
 
     // MARK: Finish
