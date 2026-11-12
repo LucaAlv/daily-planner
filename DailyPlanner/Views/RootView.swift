@@ -6,15 +6,12 @@ struct RootView: View {
         case backlog, today, plan
     }
 
-    /// The main `WindowGroup`'s id, for File > New Window.
-    static let windowID = "main"
-
     @State private var selection: Section = .today
-    @State private var backlogPath = NavigationPath()
+    @State private var backlogPath: [Todo] = []
     /// Set by ⌘N; the quick-entry field takes focus and clears it.
     @State private var focusQuickEntry = false
-    /// True only in the key window, so ⌘N acts on one window.
-    @Environment(\.appearsActive) private var appearsActive
+    /// This view's window, which File > New Task posts to.
+    @State private var host = HostWindow()
 
     var body: some View {
         TabView(selection: $selection) {
@@ -29,15 +26,26 @@ struct RootView: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
-        .onReceive(NotificationCenter.default.publisher(for: .newTask)) { _ in
-            if appearsActive { newTask() }
+        .background(HostWindowReader(host: host))
+        // Every window hears the post; it names the one to act in.
+        .onReceive(NotificationCenter.default.publisher(for: .newTask)) { note in
+            if let window = host.window, note.object as AnyObject? === window { newTask() }
         }
+        #if os(macOS)
+        .onAppear {
+            // ⌘N opened this window because none was open.
+            if NewTaskCommands.newTaskInNextWindow {
+                NewTaskCommands.newTaskInNextWindow = false
+                newTask()
+            }
+        }
+        #endif
     }
 
     /// ⌘N: back to the Backlog's list, where the quick-entry field lives.
     private func newTask() {
         selection = .backlog
-        backlogPath = NavigationPath()
+        backlogPath.removeAll()
         focusQuickEntry = true
     }
 }

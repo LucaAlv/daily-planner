@@ -39,7 +39,7 @@ struct DailyPlannerApp: App {
     }
 
     var body: some Scene {
-        WindowGroup(id: RootView.windowID) {
+        WindowGroup {
             RootView()
                 .environment(clock)
                 .environment(calendarEvents)

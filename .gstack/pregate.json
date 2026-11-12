@@ -1,5 +1,7 @@
 {
   "dependencies": {
+    "DailyPlanner/*.swift": [],
+    "DailyPlanner/Services/**": [],
     "DailyPlanner/Views/**": [],
     "DailyPlanner/Models/**": [],
     "DailyPlanner/Support/**": [],
