@@ -36,6 +36,21 @@ extension Block {
     var isReviewLocked: Bool {
         !isOpen && outcome != .done
     }
+
+    /// Where a moved block went, for "Moved to …", given when its day's
+    /// review was finished. Tomorrow plans the task on the day after the
+    /// finish (`DayReview.finish`'s `targetDay`), creating a block there
+    /// unless one was already planned, and keeps no link from the moved
+    /// block. So this is that day when the task still has a block on it,
+    /// whatever its outcome since, else nil. A block of the task on a day in
+    /// between (a late review) isn't where Tomorrow sent it (issue #11).
+    func movedDay(finishedAt: Date) -> Date? {
+        guard outcome == .moved else { return nil }
+        let calendar = Calendar.current
+        let target = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: finishedAt))!
+        let isPlanned = (todo?.blocks ?? []).contains { $0 !== self && calendar.startOfDay(for: $0.day) == target }
+        return isPlanned ? target : nil
+    }
 }
 
 // MARK: - Choices

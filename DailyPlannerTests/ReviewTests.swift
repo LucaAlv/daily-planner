@@ -317,6 +317,36 @@ struct ReviewTests {
         #expect(session.markedDone.isEmpty)
     }
 
+    // MARK: Moved to
+
+    /// Issue #11: reviewed late, Tomorrow lands after the finish, so a block
+    /// of the task on a day in between isn't where it moved.
+    @Test func movedDayIsTheDayAfterTheFinishNotABlockInBetween() throws {
+        let todo = store.todo()
+        let block = store.block(todo, day: -3)
+        store.block(todo, day: -2)
+        try DayReview.finish(
+            day: store.day(-3), blocks: try store.fetch(), draft: try draft([(block, .tomorrow)], day: -3),
+            targetDay: store.day(0), now: store.day(-1), in: store.context
+        )
+        #expect(block.movedDay(finishedAt: store.day(-1)) == startOfDay(0))
+    }
+
+    /// Tomorrow creates nothing when the task is already planned there, and
+    /// a block moved on again keeps counting; a day the task has no block on
+    /// gives no day, nor does a block that wasn't moved.
+    @Test func movedDayFindsTheTargetDaysBlockWhateverItsOutcome() throws {
+        let todo = store.todo()
+        let block = store.block(todo, day: -1, outcome: .moved)
+        let planned = store.block(todo, day: 0, startMinute: 15 * 60)
+        #expect(block.movedDay(finishedAt: store.day(-1)) == startOfDay(0))
+        planned.outcome = .moved
+        store.block(todo, day: 1)
+        #expect(block.movedDay(finishedAt: store.day(-1)) == startOfDay(0))
+        #expect(block.movedDay(finishedAt: store.day(-2)) == nil)
+        #expect(store.block(todo, day: -1).movedDay(finishedAt: store.day(-1)) == nil)
+    }
+
     // MARK: Finish
 
     @Test func doneOnADoneBlockSetsActualTimeAndKeepsCompletion() throws {

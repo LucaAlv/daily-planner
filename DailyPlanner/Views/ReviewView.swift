@@ -28,6 +28,8 @@ struct ReviewView: View {
     /// The choices so far. Owned by the caller, so they outlive this view
     /// while the evening session shows planning instead ("Skip to Plan").
     let session: ReviewSession
+    /// This day's reviews, for when an earlier Finish moved a block.
+    @Query private var reviews: [DayReview]
     @State private var showsSaveError = false
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Review")
@@ -42,6 +44,10 @@ struct ReviewView: View {
         self.priorAccuracy = priorAccuracy
         self.session = session
         self.onFinished = onFinished
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: day)
+        let end = calendar.date(byAdding: .day, value: 1, to: start)!
+        _reviews = Query(filter: #Predicate<DayReview> { $0.day >= start && $0.day < end })
     }
 
     var body: some View {
@@ -148,11 +154,11 @@ struct ReviewView: View {
         return nil
     }
 
-    /// A moved block has no link to its new block, so this is the task's
-    /// earliest block after this day.
+    /// Where Tomorrow sent a moved block, from this day's last Finish. Until
+    /// a first Finish's review reaches the query (this view drawing on while
+    /// it slides out), the Finish is now.
     private func movedDay(of block: Block) -> Date? {
-        let calendar = Calendar.current
-        return (block.todo?.blocks ?? []).map(\.day).filter { calendar.startOfDay(for: $0) > day }.min()
+        block.movedDay(finishedAt: reviews.map(\.reviewedAt).max() ?? clock.currentDate)
     }
 
     // MARK: Actions
