@@ -43,11 +43,12 @@ nonisolated struct TimelineGeometry: Equatable, Sendable {
     }
 
     /// The part of a block inside the hour range, in wall-clock minutes, or nil
-    /// when none of it is. A duration below one minute counts as one, so a
-    /// corrupt block stays visible.
+    /// when none of it is. The duration is clamped like
+    /// `Block.clampedPlannedMinutes`, so a corrupt block below one minute stays
+    /// visible and a huge one can't overflow.
     func visibleSpan(start: Int, minutes: Int) -> Range<Int>? {
         let lower = max(start, hours.startMinute)
-        let upper = min(start + max(minutes, 1), hours.endMinute)
+        let upper = min(start + Block.clampedPlannedMinutes(minutes), hours.endMinute)
         return lower < upper ? lower..<upper : nil
     }
 

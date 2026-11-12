@@ -49,8 +49,12 @@ final class Block {
 
     /// `plannedMinutes` kept within `plannedMinutesRange`, so a corrupt or
     /// synced value can't skew or overflow a sum.
-    var clampedPlannedMinutes: Int {
-        min(max(plannedMinutes, Self.plannedMinutesRange.lowerBound), Self.plannedMinutesRange.upperBound)
+    var clampedPlannedMinutes: Int { Self.clampedPlannedMinutes(plannedMinutes) }
+
+    /// `minutes` kept within `plannedMinutesRange`, for code that has a
+    /// block's length but not the block.
+    nonisolated static func clampedPlannedMinutes(_ minutes: Int) -> Int {
+        min(max(minutes, plannedMinutesRange.lowerBound), plannedMinutesRange.upperBound)
     }
 
     /// No outcome yet. Checks the raw value so an outcome this build doesn't
@@ -61,10 +65,12 @@ final class Block {
 // MARK: - Today timeline
 
 extension Block {
-    /// Minutes after midnight when the block ends; nil for anytime blocks. A
-    /// duration below one minute counts as one, so a corrupt block still draws.
+    /// Minutes after midnight when the block ends; nil for anytime blocks.
+    /// Uses `clampedPlannedMinutes`, so a corrupt duration below one minute
+    /// still draws and a huge synced one can't overflow and crash every
+    /// screen that lays out the day.
     var endMinute: Int? {
-        startMinute.map { $0 + max(plannedMinutes, 1) }
+        startMinute.map { $0 + clampedPlannedMinutes }
     }
 
     /// `startMinute..<endMinute`; nil for anytime blocks.
@@ -116,7 +122,7 @@ extension Block {
     /// would start before midnight or end after the next one.
     @discardableResult func move(toStartMinute start: Int) -> Bool {
         guard isReschedulable, start != startMinute,
-              start >= 0, start + max(plannedMinutes, 1) <= 24 * 60
+              start >= 0, start + clampedPlannedMinutes <= 24 * 60
         else { return false }
         startMinute = start
         return true

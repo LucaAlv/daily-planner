@@ -12,20 +12,13 @@ nonisolated struct DayCapacity: Equatable, Sendable {
     let plannedMinutes: Int
     let freeMinutes: Int
 
-    /// The most one block counts for: a day. Only a corrupt stored or synced
-    /// length is longer, and a huge one would overflow the sum.
-    static let maxBlockMinutes = 24 * 60
-
-    /// `planned` is each block's length in minutes; a length below zero counts
-    /// as zero and one above `maxBlockMinutes` as that. The sum saturates at
-    /// `Int.max` instead of trapping. `busy` are wall-clock minute spans of
-    /// calendar events, in any order; overlapping spans are merged and spans
-    /// are clipped to `hours`.
+    /// `planned` is each block's length in minutes, clamped like
+    /// `Block.clampedPlannedMinutes` (one minute to a day), so a corrupt synced
+    /// length can't overflow the sum; the sum also saturates rather than trap.
+    /// `busy` are wall-clock minute spans of calendar events, in any order;
+    /// overlapping spans are merged and spans are clipped to `hours`.
     init(planned: [Int], hours: TimelineHours, busy: [Range<Int>] = []) {
-        plannedMinutes = planned.reduce(0) { sum, minutes in
-            let (total, overflow) = sum.addingReportingOverflow(min(max(minutes, 0), Self.maxBlockMinutes))
-            return overflow ? .max : total
-        }
+        plannedMinutes = planned.map(Block.clampedPlannedMinutes).saturatingSum()
         let range = hours.startMinute..<hours.endMinute
         freeMinutes = max(range.count - Self.busyMinutes(busy, within: range), 0)
     }
@@ -72,5 +65,16 @@ nonisolated struct DayCapacity: Equatable, Sendable {
         var spoken = "\(planned), \(Estimate.spoken(minutes: freeMinutes)) free"
         if isOver { spoken += ", \(Estimate.spoken(minutes: overMinutes)) over" }
         return spoken
+    }
+}
+
+nonisolated extension Sequence<Int> {
+    /// The sum, held at `Int.max` or `Int.min` at a step that would overflow
+    /// instead of trapping.
+    func saturatingSum() -> Int {
+        reduce(0) { sum, value in
+            let (total, overflow) = sum.addingReportingOverflow(value)
+            return overflow ? (value < 0 ? .min : .max) : total
+        }
     }
 }
