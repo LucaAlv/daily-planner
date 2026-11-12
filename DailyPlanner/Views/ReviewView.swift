@@ -30,9 +30,19 @@ struct ReviewView: View {
     let session: ReviewSession
     /// This day's reviews, for when an earlier Finish moved a block.
     @Query private var reviews: [DayReview]
-    @State private var showsSaveError = false
+    /// Kept while the alert dismisses, so its text doesn't change.
+    @State private var finishProblem = FinishProblem.saveFailed
+    @State private var showsFinishProblem = false
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Review")
+
+    /// Why Finish saved nothing.
+    private enum FinishProblem {
+        case saveFailed
+        /// Try Again found blocks that changed since the failed save (ticked
+        /// or unticked on Today, or added) and now need a choice.
+        case incomplete
+    }
 
     init(
         day: Date, blocks: [Block], targetDay: Date, priorAccuracy: EstimateAccuracy.Sample, session: ReviewSession,
@@ -68,14 +78,27 @@ struct ReviewView: View {
         .safeAreaInset(edge: .bottom) {
             finishBar(remaining: remaining, digest: remaining == 0 ? SummaryText.digest(summary) : nil)
         }
-        .alert("Couldn't save this review", isPresented: $showsSaveError) {
-            // In a Task, so the alert has finished dismissing before a second
-            // failure presents it again.
-            Button("Try Again") { Task { finish() } }
-                .keyboardShortcut(.defaultAction)
-            Button("Cancel", role: .cancel) {}
+        .alert(
+            finishProblem == .incomplete ? "Nothing was saved" : "Couldn't save this review",
+            isPresented: $showsFinishProblem
+        ) {
+            switch finishProblem {
+            case .saveFailed:
+                // In a Task, so the alert has finished dismissing before the
+                // retry presents it again.
+                Button("Try Again") { Task { finish() } }
+                    .keyboardShortcut(.defaultAction)
+                Button("Cancel", role: .cancel) {}
+            case .incomplete:
+                Button("OK", role: .cancel) {}
+            }
         } message: {
-            Text("Your choices are still here.")
+            switch finishProblem {
+            case .saveFailed:
+                Text("Your choices are still here.")
+            case .incomplete:
+                Text("Some blocks changed since, so the ones left need a choice first. Your other choices are still here.")
+            }
         }
     }
 
@@ -182,8 +205,12 @@ struct ReviewView: View {
 
     private func finish() {
         // Try Again bypasses the disabled button, and blocks may have changed
-        // since the failed save.
-        guard session.draft.isComplete(for: blocks) else { return }
+        // since the failed save. Say so, or the alert just closes.
+        guard session.draft.isComplete(for: blocks) else {
+            finishProblem = .incomplete
+            showsFinishProblem = true
+            return
+        }
         do {
             try session.finishing {
                 try DayReview.finish(
@@ -200,8 +227,10 @@ struct ReviewView: View {
             onFinished()
         } catch {
             // `finish` rolled back, and the draft is untouched for a retry.
-            Self.logger.error("Finishing a day's review failed: \(error.localizedDescription)")
-            showsSaveError = true
+            // A system error carries no task titles, so it can be public.
+            Self.logger.error("Finishing a day's review failed: \(error.localizedDescription, privacy: .public)")
+            finishProblem = .saveFailed
+            showsFinishProblem = true
         }
     }
 
