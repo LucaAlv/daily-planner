@@ -2,21 +2,6 @@ import os
 import SwiftData
 import SwiftUI
 
-/// A day's review choices: the draft, the open blocks marked as done with Mark
-/// as Done (a mark only counts while the block stays open, so a tick on Today
-/// takes over), and what an un-confirmed done row shows, so tapping again
-/// confirms the same time.
-@Observable
-final class ReviewSession {
-    var draft: ReviewDraft
-    var markedDone: Set<UUID> = []
-    var unconfirmedMinutes: [UUID: Int] = [:]
-
-    init(blocks: [Block]) {
-        draft = ReviewDraft(blocks: blocks)
-    }
-}
-
 /// One day's review: every block gets an outcome, done blocks get a confirmed
 /// actual time, and Finish applies it all with one save. Until then the
 /// choices live in a `ReviewSession`, so every tap is reversible.
@@ -43,9 +28,21 @@ struct ReviewView: View {
     /// The choices so far. Owned by the caller, so they outlive this view
     /// while the evening session shows planning instead ("Skip to Plan").
     let session: ReviewSession
-    @State private var showsSaveError = false
+    /// This day's reviews, for when an earlier Finish moved a block.
+    @Query private var reviews: [DayReview]
+    /// Kept while the alert dismisses, so its text doesn't change.
+    @State private var finishProblem = FinishProblem.saveFailed
+    @State private var showsFinishProblem = false
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Review")
+
+    /// Why Finish saved nothing.
+    private enum FinishProblem {
+        case saveFailed
+        /// Try Again found blocks that changed since the failed save (ticked
+        /// or unticked on Today, or added) and now need a choice.
+        case incomplete
+    }
 
     init(
         day: Date, blocks: [Block], targetDay: Date, priorAccuracy: EstimateAccuracy.Sample, session: ReviewSession,
@@ -57,6 +54,10 @@ struct ReviewView: View {
         self.priorAccuracy = priorAccuracy
         self.session = session
         self.onFinished = onFinished
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: day)
+        let end = calendar.date(byAdding: .day, value: 1, to: start)!
+        _reviews = Query(filter: #Predicate<DayReview> { $0.day >= start && $0.day < end })
     }
 
     var body: some View {
@@ -77,14 +78,27 @@ struct ReviewView: View {
         .safeAreaInset(edge: .bottom) {
             finishBar(remaining: remaining, digest: remaining == 0 ? SummaryText.digest(summary) : nil)
         }
-        .alert("Couldn't save this review", isPresented: $showsSaveError) {
-            // In a Task, so the alert has finished dismissing before a second
-            // failure presents it again.
-            Button("Try Again") { Task { finish() } }
-                .keyboardShortcut(.defaultAction)
-            Button("Cancel", role: .cancel) {}
+        .alert(
+            finishProblem == .incomplete ? "Nothing was saved" : "Couldn't save this review",
+            isPresented: $showsFinishProblem
+        ) {
+            switch finishProblem {
+            case .saveFailed:
+                // In a Task, so the alert has finished dismissing before the
+                // retry presents it again.
+                Button("Try Again") { Task { finish() } }
+                    .keyboardShortcut(.defaultAction)
+                Button("Cancel", role: .cancel) {}
+            case .incomplete:
+                Button("OK", role: .cancel) {}
+            }
         } message: {
-            Text("Your choices are still here.")
+            switch finishProblem {
+            case .saveFailed:
+                Text("Your choices are still here.")
+            case .incomplete:
+                Text("Some blocks changed since, so the ones left need a choice first. Your other choices are still here.")
+            }
         }
     }
 
@@ -163,11 +177,11 @@ struct ReviewView: View {
         return nil
     }
 
-    /// A moved block has no link to its new block, so this is the task's
-    /// earliest block after this day.
+    /// Where Tomorrow sent a moved block, from this day's last Finish. Until
+    /// a first Finish's review reaches the query (this view drawing on while
+    /// it slides out), the Finish is now.
     private func movedDay(of block: Block) -> Date? {
-        let calendar = Calendar.current
-        return (block.todo?.blocks ?? []).map(\.day).filter { calendar.startOfDay(for: $0) > day }.min()
+        block.movedDay(finishedAt: reviews.map(\.reviewedAt).max() ?? clock.currentDate)
     }
 
     // MARK: Actions
@@ -179,9 +193,7 @@ struct ReviewView: View {
                 session.draft.setChoice(outcome?.choice, for: block)
             case .toggleDone:
                 // Back to Not done if marked, else into Done.
-                if session.markedDone.remove(block.id) == nil { session.markedDone.insert(block.id) }
-                session.draft.setChoice(nil, for: block)
-                session.unconfirmedMinutes[block.id] = nil
+                session.toggleMarkedDone(block)
             case .confirm(let minutes):
                 session.draft.setChoice(.done(actualMinutes: minutes), for: block)
             case .unconfirm(let minutes):
@@ -193,12 +205,19 @@ struct ReviewView: View {
 
     private func finish() {
         // Try Again bypasses the disabled button, and blocks may have changed
-        // since the failed save.
-        guard session.draft.isComplete(for: blocks) else { return }
+        // since the failed save. Say so, or the alert just closes.
+        guard session.draft.isComplete(for: blocks) else {
+            finishProblem = .incomplete
+            showsFinishProblem = true
+            return
+        }
         do {
-            try DayReview.finish(
-                day: day, blocks: blocks, draft: session.draft, targetDay: targetDay, now: clock.currentDate, in: modelContext
-            )
+            try session.finishing {
+                try DayReview.finish(
+                    day: day, blocks: blocks, draft: session.draft, targetDay: targetDay, now: clock.currentDate,
+                    in: modelContext
+                )
+            }
             // The saved blocks no longer match the old draft (a ticked block
             // is now done, so its choice no longer applies), and this view
             // keeps drawing while it slides out. A draft rebuilt from them
@@ -208,8 +227,10 @@ struct ReviewView: View {
             onFinished()
         } catch {
             // `finish` rolled back, and the draft is untouched for a retry.
-            Self.logger.error("Finishing a day's review failed: \(error.localizedDescription)")
-            showsSaveError = true
+            // A system error carries no task titles, so it can be public.
+            Self.logger.error("Finishing a day's review failed: \(error.localizedDescription, privacy: .public)")
+            finishProblem = .saveFailed
+            showsFinishProblem = true
         }
     }
 
