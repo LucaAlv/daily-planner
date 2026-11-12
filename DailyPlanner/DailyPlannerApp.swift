@@ -45,6 +45,7 @@ struct DailyPlannerApp: App {
                 .environment(calendarEvents)
         }
         .modelContainer(container)
+        .commands { NewTaskCommands() }
         .onChange(of: scenePhase) { _, phase in
             // A suspended app misses the day-changed notification, so re-check
             // the date whenever it comes back (e.g. the next morning).

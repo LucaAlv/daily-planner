@@ -10,6 +10,9 @@ struct BacklogView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(Todo.openDescriptor) private var openTodos: [Todo]
 
+    /// Set by ⌘N; the quick-entry field takes focus and clears it.
+    @Binding var focusQuickEntry: Bool
+
     /// The draft title, the estimate the next captured todo gets, and whether
     /// the last save failed.
     @State private var entry = QuickEntryState()
@@ -51,7 +54,7 @@ struct BacklogView: View {
             .safeAreaInset(edge: .bottom) {
                 QuickEntryField(
                     text: $entry.title, choice: $entry.choice, saveFailed: entry.saveFailed,
-                    onReturn: submitDraft
+                    focusRequested: $focusQuickEntry, onReturn: submitDraft
                 )
             }
             .onChange(of: backlog.last?.id) { _, id in
@@ -169,6 +172,8 @@ private struct QuickEntryField: View {
     @Binding var choice: EstimateChoice
     /// Shows the save-failure message below the field.
     var saveFailed: Bool
+    /// Set from outside (⌘N) to focus the field; cleared once handled.
+    @Binding var focusRequested: Bool
     /// Called on return; true keeps the field focused, false ends editing.
     var onReturn: () -> Bool
 
@@ -188,6 +193,13 @@ private struct QuickEntryField: View {
         }
         .padding()
         .background(.bar)
+        // `initial`, so a request made before the Backlog was first shown
+        // still lands once the field exists.
+        .onChange(of: focusRequested, initial: true) { _, requested in
+            guard requested else { return }
+            focusRequested = false
+            requestFocus()
+        }
     }
 
     /// Every picker action lands here, and it's the only place that focuses
@@ -327,7 +339,7 @@ private struct BacklogPreview: View {
     }
 
     var body: some View {
-        NavigationStack { BacklogView() }
+        NavigationStack { BacklogView(focusQuickEntry: .constant(false)) }
             .environment(DayClock())
             .modelContainer(container)
     }
