@@ -254,7 +254,7 @@ struct BlockContent: View {
 
     private func move(to newStart: Int, with reschedule: Reschedule) {
         guard reschedule.onMove(newStart) else { return }
-        let newEnd = newStart + max(block.plannedMinutes, 1)
+        let newEnd = BlockLength.end(start: newStart, minutes: block.plannedMinutes)
         announce("Moved to \(TimelineHours.label(forMinute: newStart)) to \(TimelineHours.label(forMinute: newEnd))")
     }
 

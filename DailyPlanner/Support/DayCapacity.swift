@@ -12,11 +12,14 @@ nonisolated struct DayCapacity: Equatable, Sendable {
     let plannedMinutes: Int
     let freeMinutes: Int
 
-    /// `planned` is each block's length in minutes; a length below zero counts
-    /// as zero. `busy` are wall-clock minute spans of calendar events, in any
-    /// order; overlapping spans are merged and spans are clipped to `hours`.
+    /// `planned` is each block's length in minutes, counted as
+    /// `BlockLength.clamped` (one minute to a day, as the timeline draws it),
+    /// so a corrupt synced length can't overflow the sum; the sum also
+    /// saturates rather than trap. `busy` are wall-clock minute spans of
+    /// calendar events, in any order; overlapping spans are merged and spans
+    /// are clipped to `hours`.
     init(planned: [Int], hours: TimelineHours, busy: [Range<Int>] = []) {
-        plannedMinutes = planned.reduce(0) { $0 + max($1, 0) }
+        plannedMinutes = planned.map(BlockLength.clamped).saturatingSum()
         let range = hours.startMinute..<hours.endMinute
         freeMinutes = max(range.count - Self.busyMinutes(busy, within: range), 0)
     }

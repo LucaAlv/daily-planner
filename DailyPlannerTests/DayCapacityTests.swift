@@ -27,8 +27,38 @@ struct DayCapacityTests {
         #expect(DayCapacity(planned: [60, 60], hours: hours).plannedMinutes == 120)
     }
 
-    @Test func negativeLengthsCountAsZero() {
-        #expect(DayCapacity(planned: [60, -30, 0], hours: hours).plannedMinutes == 60)
+    /// As in `Block.clampedPlannedMinutes`, which the day summary uses.
+    @Test func lengthsBelowAMinuteCountAsOne() {
+        #expect(DayCapacity(planned: [60, -30, 0], hours: hours).plannedMinutes == 62)
+    }
+
+    @Test func aBlockCountsForAtMostADay() {
+        #expect(DayCapacity(planned: [24 * 60], hours: hours).plannedMinutes == 24 * 60)
+        #expect(DayCapacity(planned: [24 * 60 + 1], hours: hours).plannedMinutes == 24 * 60)
+    }
+
+    /// A corrupt synced `plannedMinutes` used to overflow the sum and trap the
+    /// Plan tab on every launch.
+    @Test func hugeLengthsDontOverflow() {
+        let capacity = DayCapacity(planned: [Int.max, Int.max, Int.min, 30], hours: TimelineHours(start: 9, end: 17))
+        #expect(capacity.plannedMinutes == 2 * 24 * 60 + 1 + 30)
+        #expect(capacity.overMinutes == 2 * 24 * 60 + 1 + 30 - 480)
+        #expect(capacity.label == "48h 31m planned · 8h free")
+    }
+
+    @Test func manyHugeBlocksDontOverflow() {
+        let planned = Array(repeating: Int.max, count: 100_000)
+        #expect(DayCapacity(planned: planned, hours: hours).plannedMinutes == 100_000 * 24 * 60)
+    }
+
+    /// Unreachable through `init` (the per-block clamp would need about 6×10¹⁵
+    /// blocks), so the sum is tested on its own.
+    @Test func saturatingSumHoldsAtTheLimits() {
+        #expect([1, 2, 3].saturatingSum() == 6)
+        #expect([Int]().saturatingSum() == 0)
+        #expect([Int.max, 1].saturatingSum() == .max)
+        #expect([Int.max, 1, -1].saturatingSum() == .max - 1)
+        #expect([Int.min, -1].saturatingSum() == .min)
     }
 
     @Test func overlappingBusySpansAreMerged() {
