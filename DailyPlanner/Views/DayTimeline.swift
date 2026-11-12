@@ -99,7 +99,8 @@ private struct TimelineScroller: View {
     /// aiming at now as its layout settles; after that, their scrolling wins.
     @State private var userScrolledDay: Date?
     @State private var isNowVisible = true
-    /// A block is lifted, so the finger or pointer moves it instead of the timeline.
+    /// A block is lifted, so the finger or pointer moves it instead of the
+    /// timeline, which then scrolls only by itself near its edges.
     @State private var isDragging = false
     /// Where the visible area starts, kept out of view state so following it
     /// doesn't redraw the timeline on every scroll frame.
@@ -125,10 +126,13 @@ private struct TimelineScroller: View {
         var visibleHeight: CGFloat = 0
         var contentHeight: CGFloat = 0
 
+        /// The largest content y at the top of the visible area.
+        var maxY: CGFloat { max(0, contentHeight - visibleHeight) }
+
         /// `y` is the content's y at the top of the visible area: `scrollTo(y:)`
         /// measures from below the top inset, unlike `contentOffset`.
         func clamped(_ y: CGFloat) -> CGFloat {
-            min(max(y, 0), max(0, contentHeight - visibleHeight))
+            min(max(y, 0), maxY)
         }
     }
 
@@ -151,9 +155,9 @@ private struct TimelineScroller: View {
             TimelineContent(
                 day: day, geometry: geometry, gutterWidth: gutterWidth, verticalInset: verticalInset,
                 blocks: blocks, events: events, nowMinute: nowMinute, nowLineMinute: visibleNowMinute,
-                minHeight: viewport.visibleHeight,
+                viewport: viewport,
                 onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal, drop: drop,
-                isDragging: $isDragging
+                isDragging: $isDragging, scrollOffset: offset, onAutoScroll: autoScroll(to:)
             )
             // A new start hour moves everything on the grid; `keepTopTime`
             // moves the view by as much at once, so animating the content
@@ -235,6 +239,18 @@ private struct TimelineScroller: View {
         }
     }
 
+    /// Moves the view for a block drag held near an edge, one frame at a time.
+    /// Counts as the user's scrolling, so a late layout pass doesn't aim back
+    /// at now.
+    private func autoScroll(to y: CGFloat) {
+        if userScrolledDay != day { userScrolledDay = day }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            position.scrollTo(y: y)
+        }
+    }
+
     private func scrollToNowUntilUserScrolls() {
         guard viewport.visibleHeight > 0, userScrolledDay != day else { return }
         scrollToNow()
@@ -272,9 +288,10 @@ private struct TimelineContent: View {
     let nowMinute: Int?
     /// Now when it's inside the hour range, so there's a line to draw.
     let nowLineMinute: Int?
-    /// The visible height. A timeline that takes drops fills at least that
-    /// much, so a short range doesn't leave a dead area below its last line.
-    let minHeight: CGFloat
+    /// The visible and content heights. A timeline that takes drops fills at
+    /// least the visible height, so a short range doesn't leave a dead area
+    /// below its last line; edge auto-scroll reads both.
+    let viewport: TimelineScroller.Viewport
     let onToggle: ((Block) -> Void)?
     let onMove: (Block, Int) -> Bool
     let onResize: (Block, Int) -> Bool
@@ -282,8 +299,29 @@ private struct TimelineContent: View {
     let removal: BlockRemoval?
     let drop: TimelineDrop?
     @Binding var isDragging: Bool
+    /// The scroll view's live offset, for edge auto-scroll.
+    let scrollOffset: TimelineScroller.ScrollOffset
+    /// Scrolls the view to a content y at its top, for edge auto-scroll.
+    let onAutoScroll: (CGFloat) -> Void
 
     typealias Lift = BlockLift<ObjectIdentifier>
+
+    /// A block drag's pointer and edge auto-scroll. A class, so following
+    /// every touch sample and scroll frame doesn't redraw the timeline; only
+    /// the preview's grid steps do.
+    final class DragTracker {
+        /// The block whose drag began last and the pointer's scroll-content y
+        /// there. Kept past the drag's end, for the Mac's drop rebuild.
+        var start: (id: ObjectIdentifier, y: CGFloat)?
+        /// The pointer in the visible area and its edge zones, while a block is lifted.
+        var edge: EdgeAutoScroll?
+        /// The offset auto-scroll last asked for. Frames build on it rather
+        /// than on `ScrollOffset.y`, which may not have caught up yet, unless
+        /// something else moved the view (`EdgeAutoScroll.frameBase`).
+        var scrollY: CGFloat = 0
+        /// When the last auto-scroll frame ran.
+        var lastFrame: Date?
+    }
 
     /// The lifted block and where it would land, fed by both platforms'
     /// gestures. Cleared on drop and cancel, and when its block leaves the
@@ -304,6 +342,10 @@ private struct TimelineContent: View {
     @State private var drops = 0
     /// Where a task dragged over the grid would land.
     @State private var hoverStart: Int?
+    @State private var tracker = DragTracker()
+    /// The lifted block's pointer holds in an edge zone, and the view can
+    /// still scroll that way, so a frame clock runs.
+    @State private var isAutoScrolling = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -378,7 +420,9 @@ private struct TimelineContent: View {
                             span: preview.startMinute..<preview.endMinute, hasCheckbox: onToggle != nil
                         )
                         .offset(x: ghost.frame.minX, y: ghost.frame.minY)
-                        .animation(reduceMotion ? nil : TimelineStyle.stepAnimation, value: ghost.frame)
+                        // No step animation while the grid scrolls under it,
+                        // where the steps come faster than it runs.
+                        .animation(reduceMotion || isAutoScrolling ? nil : TimelineStyle.stepAnimation, value: ghost.frame)
                         .transition(.opacity)
                         .id(preview.id)
                     }
@@ -395,13 +439,27 @@ private struct TimelineContent: View {
                     if let pillMinute, let pillPosition {
                         DragPill(minute: pillMinute, gutterWidth: gutterWidth)
                             .offset(y: geometry.y(forMinute: pillPosition))
-                            .animation(reduceMotion ? nil : TimelineStyle.stepAnimation, value: pillMinute)
+                            .animation(reduceMotion || isAutoScrolling ? nil : TimelineStyle.stepAnimation, value: pillMinute)
                             .transition(.opacity)
                     }
                 }
             }
         }
-        .onChange(of: preview != nil) { _, dragging in isDragging = dragging }
+        .background {
+            if isAutoScrolling {
+                TimelineView(.animation) { context in
+                    Color.clear
+                        .onChange(of: context.date, initial: true) { _, date in autoScrollFrame(at: date) }
+                }
+            }
+        }
+        .onChange(of: preview != nil) { _, dragging in
+            isDragging = dragging
+            if !dragging {
+                tracker.edge = nil
+                isAutoScrolling = false
+            }
+        }
         // Without this, a lift whose gesture vanished would keep the timeline
         // unscrollable and turn every other hold down.
         .onChange(of: movableIDs) { _, ids in
@@ -415,7 +473,7 @@ private struct TimelineContent: View {
         }
         .pointerStyle(preview.map { $0.kind == .move ? .grabActive : .frameResize(position: .bottom) })
         #endif
-        .dragFeedback(preview: preview, drops: drops)
+        .dragFeedback(preview: preview, drops: drops, isAutoScrolling: isAutoScrolling)
         .frame(
             maxWidth: .infinity,
             minHeight: geometry.contentHeight, maxHeight: geometry.contentHeight,
@@ -428,7 +486,7 @@ private struct TimelineContent: View {
         .padding(.leading, TimelineStyle.leadingInset)
         // A drop below the last line maps past the range's end, and placement
         // clamps it to the last slot.
-        .frame(minHeight: drop == nil ? nil : minHeight, alignment: .top)
+        .frame(minHeight: drop == nil ? nil : viewport.visibleHeight, alignment: .top)
         // Outside the padding, so a drop in the inset still lands: a drag's
         // auto-scroll at the top can carry the first hour line below the pointer.
         .dropTarget(drop.map { drop in
@@ -573,12 +631,20 @@ private struct TimelineContent: View {
             guard new.begin(id: id, kind: kind(at: location, in: placement), start: start, minutes: block.plannedMinutes)
             else { return false }
             droppedID = nil
+            tracker.start = (id, contentY(location.y))
+            tracker.edge = EdgeAutoScroll(
+                pointerY: contentY(location.y) - scrollOffset.y, visibleHeight: viewport.visibleHeight
+            )
             withAnimation(reduceMotion ? nil : TimelineStyle.liftAnimation) { lift = new }
-        case .changed(let translation):
-            changeLift { $0.update(id: id, translation: translation, geometry: geometry) }
-        case .ended(let translation):
+        case .changed(let y):
+            guard lift.liftedID == id, let travel = travel(to: y, for: id) else { break }
+            changeLift { $0.update(id: id, translation: travel, geometry: geometry) }
+            tracker.edge?.move(to: contentY(y) - scrollOffset.y, visibleHeight: viewport.visibleHeight)
+            followEdge()
+        case .ended(let y):
             var new = lift
-            let drop = new.end(id: id, translation: translation, geometry: geometry)
+            // A lift always has its start; 0 drops in place if not.
+            let drop = new.end(id: id, translation: travel(to: y, for: id) ?? 0, geometry: geometry)
             // A drop lands in place under the ghost, whose shadow fades out;
             // a cancel or in-place drop fades the ghost and brings the origin back.
             withAnimation(drop == nil ? TimelineStyle.cancelAnimation : TimelineStyle.ghostFadeAnimation) { lift = new }
@@ -611,6 +677,63 @@ private struct TimelineContent: View {
         withAnimation(animation) { lift = new }
     }
 
+    /// A y in the "timeline" space as scroll-content y: that space starts
+    /// `verticalInset` into the content.
+    private func contentY(_ y: CGFloat) -> CGFloat {
+        y + verticalInset
+    }
+
+    /// The pointer's travel since `id`'s drag began, to `y` in the "timeline"
+    /// space, held inside the visible area (`EdgeAutoScroll`). Nil when the
+    /// last drag that began was another block's.
+    private func travel(to y: CGFloat, for id: ObjectIdentifier) -> CGFloat? {
+        guard let start = tracker.start, start.id == id else { return nil }
+        return EdgeAutoScroll.travel(
+            from: start.y, to: contentY(y), offset: scrollOffset.y, visibleHeight: viewport.visibleHeight
+        )
+    }
+
+    /// The preview's span in scroll-content y once it can't follow the
+    /// pointer any further (a bound, or a resize's shortest length), so
+    /// auto-scroll doesn't leave it behind. Nil while it can.
+    private var stuckSpan: ClosedRange<CGFloat>? {
+        guard let preview, preview.isAtLimit else { return nil }
+        return contentY(geometry.y(forMinute: preview.startMinute))...contentY(geometry.y(forMinute: preview.endMinute))
+    }
+
+    /// Starts or stops edge auto-scroll for where the pointer is now.
+    private func followEdge() {
+        let canScroll = tracker.edge?.canScroll(from: scrollOffset.y, maxOffset: viewport.maxY, stuck: stuckSpan) ?? false
+        guard canScroll != isAutoScrolling else { return }
+        if canScroll {
+            tracker.scrollY = scrollOffset.y
+            tracker.lastFrame = nil
+        }
+        isAutoScrolling = canScroll
+    }
+
+    /// One frame of edge auto-scroll: scrolls at the pointer's speed for the
+    /// time since the last frame, then moves the preview to the time now
+    /// under the pointer, which stays put while the grid slides under it.
+    /// Stops at the content's ends, once the pointer leaves its zone, or once
+    /// the preview can't follow.
+    private func autoScrollFrame(at date: Date) {
+        let base = EdgeAutoScroll.frameBase(requested: tracker.scrollY, actual: scrollOffset.y)
+        guard let edge = tracker.edge, let start = tracker.start, let id = lift.liftedID, start.id == id,
+              edge.canScroll(from: base, maxOffset: viewport.maxY, stuck: stuckSpan)
+        else {
+            isAutoScrolling = false
+            return
+        }
+        let elapsed = tracker.lastFrame.map { date.timeIntervalSince($0) } ?? 0
+        tracker.lastFrame = date
+        let y = edge.offset(after: elapsed, from: base, maxOffset: viewport.maxY)
+        tracker.scrollY = y
+        guard y != base else { return }
+        onAutoScroll(y)
+        changeLift { $0.update(id: id, translation: edge.travel(from: start.y, offset: y), geometry: geometry) }
+    }
+
     /// Writes a drop, provided its block is still on the timeline (by
     /// identity) and still reschedulable. Returns whether it saved a change.
     @discardableResult
@@ -628,26 +751,30 @@ private struct TimelineContent: View {
 
     #if os(macOS)
     /// A plain drag: a wheel or trackpad scroll doesn't compete with it. The
-    /// translation is in the "timeline" space, so the block moving under the
-    /// pointer doesn't feed back into it.
+    /// locations are in the "timeline" space, so the block moving under the
+    /// pointer doesn't feed back into it, while the grid auto-scrolling under
+    /// it does.
     private func macDrag(for placement: Placement) -> some Gesture {
         DragGesture(minimumDistance: TimelineStyle.macDragThreshold, coordinateSpace: .named("timeline"))
             .updating($isMacDragging) { _, dragging, _ in dragging = true }
             .onChanged { value in
                 if lift.liftedID == nil { handle(.began(value.startLocation), for: placement) }
-                handle(.changed(value.translation.height), for: placement)
+                handle(.changed(value.location.y), for: placement)
             }
             .onEnded { value in
                 let block = placement.block
                 if lift.liftedID == ObjectIdentifier(block) {
-                    handle(.ended(value.translation.height), for: placement)
+                    handle(.ended(value.location.y), for: placement)
                 } else if let start = block.startMinute,
                           let drop = Lift.drop(
                               id: ObjectIdentifier(block), kind: kind(at: value.startLocation, in: placement),
                               start: start, minutes: block.plannedMinutes,
-                              translation: value.translation.height, geometry: geometry
+                              translation: travel(to: value.location.y, for: ObjectIdentifier(block))
+                                  ?? value.translation.height,
+                              geometry: geometry
                           ) {
-                    // The cancel path cleared the lift first: rebuild the drop.
+                    // The cancel path cleared the lift first: rebuild the drop,
+                    // from this drag's own start when it's the one tracked.
                     commit(drop)
                 }
             }
@@ -760,11 +887,14 @@ private struct TimelineDropDelegate: DropDelegate {
     }
 }
 
-/// A block drag's events. Locations and translations are in the "timeline"
-/// space; translations are vertical, measured from where the drag began.
+/// A block drag's events, with the pointer's location in the "timeline"
+/// space. The block follows the pointer's travel through that space since
+/// `.began`, which includes the grid auto-scrolling under it.
 private enum DragPhase {
     case began(CGPoint)
+    /// The pointer's y.
     case changed(CGFloat)
+    /// The pointer's y on release.
     case ended(CGFloat)
     case cancelled
 }
@@ -784,8 +914,6 @@ private struct BlockHoldDrag: UIGestureRecognizerRepresentable {
     let onPhase: (DragPhase) -> Bool
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        /// Where the hold was recognised; translations are measured from it.
-        var startY: CGFloat = 0
         /// Whether `onPhase` accepted the hold at recognition.
         var isLifting = false
 
@@ -823,12 +951,11 @@ private struct BlockHoldDrag: UIGestureRecognizerRepresentable {
         let coordinator = context.coordinator
         switch recognizer.state {
         case .began:
-            coordinator.startY = location.y
             coordinator.isLifting = onPhase(.began(location))
         case .changed:
-            if coordinator.isLifting { _ = onPhase(.changed(location.y - coordinator.startY)) }
+            if coordinator.isLifting { _ = onPhase(.changed(location.y)) }
         case .ended:
-            if coordinator.isLifting { _ = onPhase(.ended(location.y - coordinator.startY)) }
+            if coordinator.isLifting { _ = onPhase(.ended(location.y)) }
             coordinator.isLifting = false
         default:
             if coordinator.isLifting { _ = onPhase(.cancelled) }
@@ -977,12 +1104,13 @@ private extension View {
 
     /// iOS haptics for a drag: a firm tap on lift, a tick per 15-minute step,
     /// a rigid tap on reaching a bound, and a light tap when a drop saves.
-    /// Nothing on a cancel or an in-place drop.
+    /// Nothing on a cancel or an in-place drop, and no step ticks while the
+    /// grid auto-scrolls, where they would run into a buzz.
     @ViewBuilder
-    func dragFeedback(preview: BlockLift<ObjectIdentifier>.Preview?, drops: Int) -> some View {
+    func dragFeedback(preview: BlockLift<ObjectIdentifier>.Preview?, drops: Int, isAutoScrolling: Bool) -> some View {
         #if os(iOS)
         let liftedID: ObjectIdentifier? = preview?.id
-        let step: [Int]? = preview.map { [$0.startMinute, $0.minutes] }
+        let step: [Int]? = isAutoScrolling ? nil : preview.map { [$0.startMinute, $0.minutes] }
         let isAtLimit: Bool = preview?.isAtLimit ?? false
         self
             .sensoryFeedback(.impact(weight: .medium), trigger: liftedID) { (old: ObjectIdentifier?, new: ObjectIdentifier?) in
