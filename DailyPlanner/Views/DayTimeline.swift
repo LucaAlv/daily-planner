@@ -35,11 +35,16 @@ struct DayTimeline: View {
     var removal: BlockRemoval?
     /// Accepts backlog tasks dragged onto the grid when set; Today doesn't pass one.
     var drop: TimelineDrop?
+    /// Told when a block is lifted (true) and when it's dropped or the drag is
+    /// cancelled (false). Not for `drop`'s system drags. Plan lowers its
+    /// drawer with it, so the lifted block stays in sight; Today doesn't pass one.
+    var onBlockDrag: ((Bool) -> Void)?
 
     var body: some View {
         TimelineScroller(
             day: day, hours: hours, blocks: blocks, events: events, nowMinute: nowMinute,
-            onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal, drop: drop
+            onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal, drop: drop,
+            onBlockDrag: onBlockDrag
         )
             // Everything inside scales with the labels, so it shares their cap;
             // otherwise the gutter would outgrow the capped labels.
@@ -84,6 +89,7 @@ private struct TimelineScroller: View {
     let onOpen: ((Block) -> Void)?
     let removal: BlockRemoval?
     let drop: TimelineDrop?
+    let onBlockDrag: ((Bool) -> Void)?
 
     @ScaledMetric(relativeTo: .caption) private var gutterWidth = TimelineStyle.gutterWidth
     /// Room above the first and below the last hour line for half a label,
@@ -169,6 +175,7 @@ private struct TimelineScroller: View {
             }
         }
         .scrollDisabled(isDragging)
+        .onChange(of: isDragging) { _, dragging in onBlockDrag?(dragging) }
         .scrollPosition($position)
         .onScrollGeometryChange(for: Viewport.self) { scroll in
             Viewport(

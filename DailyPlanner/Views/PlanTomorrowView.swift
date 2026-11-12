@@ -159,7 +159,8 @@ struct PlanTomorrowView: View {
                     return (TimelineDrop.Ghost(title: drop.todo.title, minutes: drop.minutes), start)
                 },
                 perform: handleDrop
-            )
+            ),
+            onBlockDrag: blockDragChanged
         )
         .overlay {
             // By committed, not drawn, blocks: an anytime-only day is
@@ -181,14 +182,9 @@ struct PlanTomorrowView: View {
         dragged = TimelineDrop.Ghost(
             title: todo.title, minutes: todo.estimateMinutes ?? PlanStyle.unknownEstimateGhostMinutes
         )
-        #if os(iOS)
-        // Out of the way, so the timeline shows. A drag cancelled outside the
-        // timeline reports nothing, so the drawer then stays down until pulled up.
-        if sizeClass == .compact, drawerDetent != .peek {
-            detentBeforeDrag = drawerDetent
-            withAnimation(PlanStyle.drawerAnimation(reduceMotion: reduceMotion)) { drawerDetent = .peek }
-        }
-        #endif
+        // A drag cancelled outside the timeline reports nothing, so the drawer
+        // then stays down until pulled up.
+        lowerDrawer()
     }
 
     /// A decoded drop. A stale id (foreign text, a task planned meanwhile), or a
@@ -234,6 +230,28 @@ struct PlanTomorrowView: View {
             return BlockDrag.placedStart(atMinute: minute, minutes: minutes, bounds: bounds)
         }
         return BlockDrag.appendedStart(after: blocks.compactMap(\.minuteSpan), minutes: minutes, bounds: bounds)
+    }
+
+    /// Drops the drawer to peek for a drag, so the timeline shows, and keeps
+    /// where it was for `restoreDrawer`.
+    private func lowerDrawer() {
+        #if os(iOS)
+        guard sizeClass == .compact, drawerDetent != .peek else { return }
+        detentBeforeDrag = drawerDetent
+        withAnimation(PlanStyle.drawerAnimation(reduceMotion: reduceMotion)) { drawerDetent = .peek }
+        #endif
+    }
+
+    /// A lifted block's ghost and the bottom auto-scroll zone would be under
+    /// the medium drawer, so it goes down for the drag and back after it.
+    private func blockDragChanged(_ lifted: Bool) {
+        guard lifted else { return restoreDrawer() }
+        #if os(iOS)
+        // Already down: a detent left by a backlog drag cancelled outside the
+        // timeline isn't this drag's to restore, so the drawer stays down.
+        if drawerDetent == .peek { detentBeforeDrag = nil }
+        #endif
+        lowerDrawer()
     }
 
     private func restoreDrawer() {
