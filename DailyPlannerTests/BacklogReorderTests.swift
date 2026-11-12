@@ -112,8 +112,6 @@ struct BacklogReorderTests {
         // A step of 1 is lost past a huge index.
         ([0, 1e300, 1e301], [0], 3, ["B", "C", "A"]),
         ([-1e301, -1e300, 0], [2], 0, ["C", "A", "B"]),
-        // A corrupt synced index that isn't finite renumbers everything.
-        ([0, 1, .infinity], [0], 3, ["B", "C", "A"]),
     ] as [([Double], [Int], Int, [String])])
     func noRoomRespacesUntilItFits(indices: [Double], source: [Int], destination: Int, expected: [String]) throws {
         seed(["A", "B", "C"], indices: indices)
@@ -122,14 +120,47 @@ struct BacklogReorderTests {
         #expect(try visible().map(\.backlogSortIndex) == [0, 1, 2])
     }
 
-    /// NaN sorts last, like infinity, so the view and the move agree on the
-    /// order, and the first move renumbers it away.
-    @Test func aNaNIndexSortsLastAndIsRenumbered() throws {
+    /// SQLite stores NaN as NULL, which reads back as 0, so a NaN index can't
+    /// outlive a save (or a CloudKit import, which saves). Infinity is stored.
+    @Test func aSaveTurnsANaNIndexIntoZeroButKeepsInfinity() throws {
+        store.todo("A", sortIndex: .nan)
+        store.todo("B", sortIndex: .infinity)
+        try store.context.save()
+        let fresh = ModelContext(store.container)
+        let stored = try fresh.fetch(FetchDescriptor<Todo>(sortBy: [SortDescriptor(\.title)]))
+        #expect(stored.map(\.backlogSortIndex) == [0, .infinity])
+    }
+
+    /// Only an unsaved NaN can reach the order (see above). It sorts last,
+    /// like infinity, so the view and the move agree; moving it gives it a
+    /// finite index like any moved row, and the others keep theirs. Unsaved,
+    /// since a save would turn it into 0.
+    @Test func anUnsavedNaNIndexSortsLastAndMovesLikeAnyRow() throws {
         seed(["A", "B", "C"], indices: [0, .nan, 2])
         #expect(try backlogTitles() == ["A", "C", "B"])
         try move([2], to: 0)
         #expect(try backlogTitles() == ["B", "A", "C"])
-        #expect(try visible().map(\.backlogSortIndex) == [0, 1, 2])
+        #expect(try visible().map(\.backlogSortIndex) == [-1, 0, 2])
+    }
+
+    /// Non-finite indices sort to the ends; any move heals them next to their
+    /// finite neighbours and leaves the rest alone, so one corrupt row costs
+    /// one write, not a renumber.
+    @Test func nonFiniteIndicesAreHealedWithoutRenumberingTheRest() throws {
+        let todos = seed(["A", "B", "C", "D", "E"], indices: [0, 1, 2, .infinity, -.infinity])
+        #expect(try backlogTitles() == ["E", "A", "B", "C", "D"])
+        #expect(try writes { try move([1], to: 3) } == 3)
+        #expect(try backlogTitles() == ["E", "B", "A", "C", "D"])
+        #expect(todos.map(\.backlogSortIndex) == [1.5, 1, 2, 3, 0])
+    }
+
+    /// Ties on index and creation fall back to the id, compared as a `UUID`;
+    /// its byte order is the `uuidString` order `Block.timeline` uses.
+    @Test func tiesSortByIDInUUIDStringOrder() throws {
+        let created = store.now
+        for offset in 0..<20 { store.todo("T\(offset)", sortIndex: 0, createdAt: created) }
+        let shown = try visible()
+        #expect(shown.map(\.id.uuidString) == shown.map(\.id.uuidString).sorted())
     }
 
     /// No room between H and C, so the window widens to B and D, which bound

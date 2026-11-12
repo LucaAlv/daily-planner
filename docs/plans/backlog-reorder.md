@@ -7,9 +7,11 @@ Branch: `claude/backlog-todos-planning-743df6` · Base: `main` @ 28cfd1a (quick-
 > moved todo: it takes the midpoint of its global neighbours, or a step of 1
 > past either end. When the neighbours are tied or `Double` has no room left,
 > the todos around the gap are respaced too, in a window that triples until
-> there's room, so a fallback writes a few records rather than all of them. A
-> non-finite index (corrupt synced data) renumbers every open todo once, and
-> NaN sorts last so the order stays total. That replaces Design step 5 and the
+> there's room, so a fallback writes a few records rather than all of them. An
+> infinite index (corrupt synced data, sorted to an end) gets a finite one
+> next to its neighbours in the same pass. NaN can't be stored (a save turns
+> it into 0), but an unsaved one sorts last so the order stays total. That
+> replaces Design step 5 and the
 > first two Known limits below. Rows that didn't move keep their index, so a
 > hidden todo keeps its place among them, and the moved row stays on its own
 > side of any hidden todo in the gap it lands in (a row moved down lands right
