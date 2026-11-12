@@ -165,6 +165,20 @@ struct BlockDragPlaceTests {
         #expect(BlockDrag.placedStart(atMinute: 700, minutes: 600, bounds: workday) == 540)
     }
 
+    @Test func blockLongerThanALateRangeEndsAtMidnight() {
+        // A 6h task on a 20:00–24:00 range would start at 20:00 and cross
+        // midnight, which `Todo.plan` refuses; it starts at 18:00 instead.
+        let evening = 1200..<1440
+        #expect(BlockDrag.placedStart(atMinute: 1300, minutes: 360, bounds: evening) == 1080)
+        // A task that fits the range keeps the range's clamp.
+        #expect(BlockDrag.placedStart(atMinute: 1300, minutes: 120, bounds: evening) == 1305)
+    }
+
+    @Test func blockLongerThanTheDayStartsAtMidnight() {
+        // `Todo.plan` refuses it anyway; the start just never goes negative.
+        #expect(BlockDrag.placedStart(atMinute: 700, minutes: 1500, bounds: day) == 0)
+    }
+
     @Test func boundsNeverExceedTheDay() {
         let wide = -60..<1500
         #expect(BlockDrag.placedStart(atMinute: 1430, minutes: 60, bounds: wide) == 1380)
@@ -211,5 +225,11 @@ struct BlockDragAppendTests {
 
     @Test func noRoomLeftClampsToFit() {
         #expect(BlockDrag.appendedStart(after: [1380..<1430], minutes: 60, bounds: day) == 1380)
+    }
+
+    @Test func blockLongerThanALateRangeEndsAtMidnight() {
+        let evening = 1200..<1440
+        #expect(BlockDrag.appendedStart(after: [], minutes: 360, bounds: evening) == 1080)
+        #expect(BlockDrag.appendedStart(after: [1200..<1260], minutes: 360, bounds: evening) == 1080)
     }
 }

@@ -15,6 +15,9 @@ struct TodayView: View {
     @Query private var allBlocks: [Block]
     /// The task a tapped block opened, pushed on Today's stack.
     @State private var openedTodo: Todo?
+    #if os(iOS)
+    @State private var showsSettings = false
+    #endif
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Today")
 
@@ -74,6 +77,17 @@ struct TodayView: View {
         .navigationTitle("Today")
         // The day comes only from `clock.today`, so it rolls over at midnight.
         .navigationSubtitle(clock.today.formatted(date: .complete, time: .omitted))
+        #if os(iOS)
+        // Here because the hour range is Today's; the Mac has a Settings window.
+        // Leading, so the timeline's Now button can come and go without
+        // moving it.
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Settings", systemImage: "gearshape") { showsSettings = true }
+            }
+        }
+        .sheet(isPresented: $showsSettings) { SettingsSheet() }
+        #endif
     }
 
     private func open(_ block: Block) {

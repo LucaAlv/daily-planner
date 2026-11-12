@@ -157,8 +157,9 @@ struct PlanTests {
         #expect(try store.fetch(FetchDescriptor<Block>()).isEmpty)
     }
 
-    /// Start below midnight, a block ending past midnight, and the exact fit.
-    @Test(arguments: [(-15, 30, false), (23 * 60 + 45, 30, false), (23 * 60 + 30, 30, true), (0, 30, true)])
+    /// Start below midnight, a block ending past midnight (23:45), and the
+    /// exact fit (23:30). Typed explicitly: the literal times out type-checking.
+    @Test(arguments: [(-15, 30, false), (1425, 30, false), (1410, 30, true), (0, 30, true)] as [(Int, Int, Bool)])
     func planRequiresTheBlockToFitTheDay(start: Int, minutes: Int, fits: Bool) throws {
         let todo = store.todo()
         #expect((try plan(todo, start: start, minutes: minutes) != nil) == fits)

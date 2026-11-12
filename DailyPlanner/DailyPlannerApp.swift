@@ -53,5 +53,12 @@ struct DailyPlannerApp: App {
                 calendarEvents.refresh()
             }
         }
+        #if os(macOS)
+        // iPhone and iPad open it from Today's toolbar instead.
+        Settings {
+            SettingsView()
+                .frame(width: 420)
+        }
+        #endif
     }
 }

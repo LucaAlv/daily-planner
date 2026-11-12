@@ -3,7 +3,8 @@ import UniformTypeIdentifiers
 
 /// A scrollable vertical day timeline, like Calendar's day view: one labelled
 /// hour line per hour of `hours`, both ends included, with `blocks` laid out in
-/// columns, `events` in a lane of their own and a now-line when `nowMinute` is set.
+/// columns, `events` in a lane of their own and a now-line when `nowMinute`
+/// falls inside `hours`. Blocks are missed or current by `nowMinute` either way.
 ///
 /// Reusable for Plan Tomorrow: there `nowMinute` is nil, so there's no
 /// now-line, no "missed" style and no scroll to now.
@@ -62,8 +63,10 @@ struct TimelineDrop {
     /// The slot a drop is waiting on while its estimate prompt is open.
     var pending: (ghost: Ghost, start: Int)?
     /// A drop's todo id, its unsnapped minute and the day shown when it
-    /// happened, which is captured before the payload decodes.
-    var perform: (UUID, Double, Date) -> Void
+    /// happened, which is captured before the payload decodes. Main-actor
+    /// isolated, which makes it Sendable, so the payload's completion handler
+    /// can carry it back to the main actor.
+    var perform: @MainActor (UUID, Double, Date) -> Void
 }
 
 /// The scroll view and its scroll-to-now logic. Lives below `DayTimeline` so
@@ -98,6 +101,22 @@ private struct TimelineScroller: View {
     @State private var isNowVisible = true
     /// A block is lifted, so the finger or pointer moves it instead of the timeline.
     @State private var isDragging = false
+    /// Where the visible area starts, kept out of view state so following it
+    /// doesn't redraw the timeline on every scroll frame.
+    @State private var offset = ScrollOffset()
+
+    /// The content's y at the top of the visible area, as `scrollTo(y:)`
+    /// measures it. A class, so writing it invalidates nothing.
+    final class ScrollOffset {
+        var y: CGFloat = 0
+    }
+
+    /// What moves the view when it changes: a new day aims at now again, and a
+    /// new start hour moves every time on the grid by whole hours.
+    struct Anchor: Equatable {
+        var day: Date
+        var startHour: Int
+    }
 
     /// What the scroll math needs from the scroll view, in content coordinates.
     struct Viewport: Equatable {
@@ -131,15 +150,20 @@ private struct TimelineScroller: View {
         ScrollView(.vertical) {
             TimelineContent(
                 day: day, geometry: geometry, gutterWidth: gutterWidth, verticalInset: verticalInset,
-                blocks: blocks, events: events, nowMinute: visibleNowMinute,
+                blocks: blocks, events: events, nowMinute: nowMinute, nowLineMinute: visibleNowMinute,
+                minHeight: viewport.visibleHeight,
                 onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal, drop: drop,
                 isDragging: $isDragging
             )
+            // A new start hour moves everything on the grid; `keepTopTime`
+            // moves the view by as much at once, so animating the content
+            // would slide it past and back. `disablesAnimations` also stops
+            // the ghosts' and pill's own `.animation(_:value:)`.
+            .transaction(value: hours.start) {
+                $0.animation = nil
+                $0.disablesAnimations = true
+            }
         }
-        // A drop can shrink the hours widened around the blocks (the only
-        // block before the Settings start moved later), and then the grid
-        // jumps under the finger. Accepted for now (R9): no UI creates such
-        // a block yet. Revisit with the Settings screen.
         .scrollDisabled(isDragging)
         .scrollPosition($position)
         .onScrollGeometryChange(for: Viewport.self) { scroll in
@@ -154,6 +178,11 @@ private struct TimelineScroller: View {
             // drop that changes the hours must not move the view.
             if new.visibleHeight != old.visibleHeight { scrollToNowUntilUserScrolls() }
         }
+        .onScrollGeometryChange(for: CGFloat.self) { scroll in
+            scroll.contentOffset.y + scroll.contentInsets.top
+        } action: { [offset] _, y in
+            offset.y = y
+        }
         .onScrollPhaseChange { _, phase in
             if phase == .interacting { userScrolledDay = day }
         }
@@ -165,8 +194,14 @@ private struct TimelineScroller: View {
         } action: { _, visible in
             isNowVisible = visible
         }
-        // Geometry doesn't change at midnight, so the new day needs its own trigger.
-        .onChange(of: day) { scrollToNowUntilUserScrolls() }
+        .onChange(of: Anchor(day: day, startHour: hours.start)) { old, new in
+            if new.day != old.day {
+                // Geometry doesn't change at midnight, so the new day needs its own trigger.
+                scrollToNowUntilUserScrolls()
+            } else {
+                keepTopTime(startMovedBy: new.startHour - old.startHour)
+            }
+        }
         .toolbar {
             if visibleNowMinute != nil, !isNowVisible {
                 ToolbarItem {
@@ -178,17 +213,43 @@ private struct TimelineScroller: View {
         }
     }
 
+    /// Scrolls by the hours the range gained or lost at its start, so the time
+    /// at the top of the view stays there instead of the grid jumping by those
+    /// hours: when Settings changes the start while the timeline shows, or a
+    /// drop or removal shrinks the range widened around an early block.
+    ///
+    /// Two limits. A view at the top stays there when the start moves
+    /// earlier, so the added hours show, e.g. a long task placed above the
+    /// range (`BlockDrag.placedStart`). And a shrink can't scroll above the
+    /// top: when the removed hours are on screen, as they are when the early
+    /// block was just dragged, the grid still moves up by what was visible of
+    /// them (R9, see TODOS).
+    private func keepTopTime(startMovedBy hours: Int) {
+        guard !(hours < 0 && offset.y <= 0.5) else { return }
+        // `geometry` already has the new start; `viewport` still has the old height.
+        let maxY = max(0, geometry.contentHeight + 2 * verticalInset - viewport.visibleHeight)
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            position.scrollTo(y: min(max(0, offset.y - CGFloat(hours) * pointsPerHour), maxY))
+        }
+    }
+
     private func scrollToNowUntilUserScrolls() {
         guard viewport.visibleHeight > 0, userScrolledDay != day else { return }
         scrollToNow()
     }
 
-    /// Puts now a third of the way down the visible area. Without a now-line,
-    /// shows the first block near the top, or else the top of the day.
+    /// Puts now a third of the way down the visible area. When now is past
+    /// the range's end (a Settings range that ends before the evening), shows
+    /// the end of the day, the edge nearest now. Otherwise, without a
+    /// now-line, shows the first block near the top, or else the top of the day.
     private func scrollToNow() {
         let target: CGFloat
         if let visibleNowMinute {
             target = contentY(forMinute: visibleNowMinute) - viewport.visibleHeight / 3
+        } else if let nowMinute, nowMinute > hours.endMinute {
+            target = .infinity
         } else if let first = blocks.compactMap(\.startMinute).min() {
             target = geometry.y(forMinute: max(first, hours.startMinute))
         } else {
@@ -207,8 +268,13 @@ private struct TimelineContent: View {
     let verticalInset: CGFloat
     let blocks: [Block]
     let events: [DayEvents.Timed]
-    /// Only set when inside the hour range.
+    /// Now, for which blocks are missed or current, even outside the hour range.
     let nowMinute: Int?
+    /// Now when it's inside the hour range, so there's a line to draw.
+    let nowLineMinute: Int?
+    /// The visible height. A timeline that takes drops fills at least that
+    /// much, so a short range doesn't leave a dead area below its last line.
+    let minHeight: CGFloat
     let onToggle: ((Block) -> Void)?
     let onMove: (Block, Int) -> Bool
     let onResize: (Block, Int) -> Bool
@@ -260,7 +326,7 @@ private struct TimelineContent: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            HourGrid(geometry: geometry, gutterWidth: gutterWidth, nowMinute: nowMinute, dragMinute: pillMinute)
+            HourGrid(geometry: geometry, gutterWidth: gutterWidth, nowMinute: nowLineMinute, dragMinute: pillPosition)
             // The content height is fixed, so reading the width here has no
             // layout feedback.
             GeometryReader { proxy in
@@ -287,9 +353,9 @@ private struct TimelineContent: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
 
-                    if let nowMinute {
-                        NowLine(minute: nowMinute, gutterWidth: gutterWidth, hidesLabel: isDragPillNear(nowMinute))
-                            .offset(y: geometry.y(forMinute: nowMinute))
+                    if let nowLineMinute {
+                        NowLine(minute: nowLineMinute, gutterWidth: gutterWidth, hidesLabel: isDragPillNear(nowLineMinute))
+                            .offset(y: geometry.y(forMinute: nowLineMinute))
                     }
 
                     ForEach(placements) { placement in
@@ -326,9 +392,9 @@ private struct TimelineContent: View {
                             .transition(.opacity)
                     }
 
-                    if let pillMinute {
+                    if let pillMinute, let pillPosition {
                         DragPill(minute: pillMinute, gutterWidth: gutterWidth)
-                            .offset(y: geometry.y(forMinute: pillMinute))
+                            .offset(y: geometry.y(forMinute: pillPosition))
                             .animation(reduceMotion ? nil : TimelineStyle.stepAnimation, value: pillMinute)
                             .transition(.opacity)
                     }
@@ -360,6 +426,9 @@ private struct TimelineContent: View {
         .coordinateSpace(.named("timeline"))
         .padding(.vertical, verticalInset)
         .padding(.leading, TimelineStyle.leadingInset)
+        // A drop below the last line maps past the range's end, and placement
+        // clamps it to the last slot.
+        .frame(minHeight: drop == nil ? nil : minHeight, alignment: .top)
         // Outside the padding, so a drop in the inset still lands: a drag's
         // auto-scroll at the top can carry the first hour line below the pointer.
         .dropTarget(drop.map { drop in
@@ -378,6 +447,13 @@ private struct TimelineContent: View {
     /// The edge a block drag moves, or where a dragged task would start.
     private var pillMinute: Int? {
         preview?.movingEdge ?? droppingTask?.start
+    }
+
+    /// Where the pill is drawn: on the first line when a task too long for
+    /// the range would start above it (`BlockDrag.placedStart`). Its label
+    /// keeps the real start.
+    private var pillPosition: Int? {
+        pillMinute.map { max($0, geometry.hours.startMinute) }
     }
 
     /// A block's content with its drag gesture, its open tap and, on the Mac,
@@ -469,7 +545,7 @@ private struct TimelineContent: View {
 
     /// The now pill fades when the drag pill would sit on it.
     private func isDragPillNear(_ minute: Int) -> Bool {
-        guard let edge = pillMinute else { return false }
+        guard let edge = pillPosition else { return false }
         return abs(edge - minute) <= TimelineStyle.nowLabelClearance
     }
 
