@@ -199,6 +199,12 @@ struct ReviewView: View {
             try DayReview.finish(
                 day: day, blocks: blocks, draft: session.draft, targetDay: targetDay, now: clock.currentDate, in: modelContext
             )
+            // The saved blocks no longer match the old draft (a ticked block
+            // is now done, so its choice no longer applies), and this view
+            // keeps drawing while it slides out. A draft rebuilt from them
+            // gives the same summary and digest instead of a flash of
+            // "1 left" and pending rows.
+            session.draft = ReviewDraft(blocks: blocks)
             onFinished()
         } catch {
             // `finish` rolled back, and the draft is untouched for a retry.

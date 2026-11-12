@@ -178,6 +178,38 @@ struct DaySummaryTests {
         #expect(try summary(day: -1) == figures())
     }
 
+    /// `ReviewView` rebuilds its draft from the saved blocks after Finish, so
+    /// the outgoing view keeps showing the same figures, digest and a
+    /// complete draft while the next day slides in.
+    @Test func draftRebuiltAfterFinishKeepsTheSummary() throws {
+        let confirmed = doneBlock(day: -1, planned: 30, actual: 45)
+        doneBlock(day: -1, planned: 60, actual: 2000)
+        let pending = doneBlock(day: -1, planned: 60)
+        let marked = store.block(store.todo(), day: -1, plannedMinutes: 15)
+        let tomorrow = store.block(store.todo(), day: -1, plannedMinutes: 30)
+        let backlog = store.block(store.todo(), day: -1, plannedMinutes: 45)
+        let drop = store.block(store.todo(), day: -1, plannedMinutes: 20)
+        let draft = try draft(day: -1, [
+            (confirmed, .done(actualMinutes: 50)), (pending, .done(actualMinutes: 90)),
+            (marked, .done(actualMinutes: 20)), (tomorrow, .tomorrow), (backlog, .backlog), (drop, .drop),
+        ])
+        let before = try summary(day: -1, draft: draft, markedDone: [marked.id])
+        #expect(before.pendingCount == 0)
+
+        try DayReview.finish(
+            day: store.day(-1), blocks: try store.fetch(), draft: draft,
+            targetDay: store.day(1), now: store.now, in: store.context
+        )
+        let blocks = Block.review(on: store.day(-1), from: try store.fetch())
+        let rebuilt = ReviewDraft(blocks: blocks)
+
+        #expect(try summary(day: -1, draft: rebuilt, markedDone: [marked.id]) == before)
+        #expect(SummaryText.digest(try summary(day: -1, draft: rebuilt)) == SummaryText.digest(before))
+        #expect(rebuilt.isComplete(for: blocks))
+        // The stale draft is what the view showed before the rebuild.
+        #expect(try summary(day: -1, draft: draft, markedDone: [marked.id]).pendingCount == 1)
+    }
+
     // MARK: EstimateAccuracy
 
     @Test func ratioIsNilWithoutABasis() {

@@ -469,7 +469,7 @@ source). P1 blocks shipping; P2 should land on the same branch.
 - [x] **P1** Tests: everything under "Tests".
 - [x] **P2** Models: prefill repair log with public UUID; silent `finish` guard; `nonisolated` planned-minutes range.
 - [x] **P2** Tests/previews: `Store.block(actualMinutes:)`; preview history helper; the previews under Verification.
-- [ ] **P2** Docs: `docs/SPEC.md:70`, TODOS ticks, #11.
+- [x] **P2** Docs: `docs/SPEC.md:70`, TODOS ticks, #11.
 
 ## Review record
 
