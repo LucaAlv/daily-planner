@@ -128,7 +128,8 @@ struct BlockContent: View {
         /// No checkbox (tomorrow), so the room it would take shows the title:
         /// one line in the small font, cut off at the trailing edge rather
         /// than truncated, so the few letters that fit aren't spent on an
-        /// ellipsis. Like a narrow calendar event.
+        /// ellipsis. Shares a narrow calendar event's font and trailing
+        /// padding, though `EventContent` truncates its title instead.
         case clippedTitle
     }
 

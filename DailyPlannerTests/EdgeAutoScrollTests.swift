@@ -106,6 +106,81 @@ struct EdgeAutoScrollTests {
         #expect(dragged(to: 300).offset(after: 0.1, from: 500, maxOffset: 1000) == 500)
     }
 
+    @Test func pixelRoundedEndsCountAsTheEnd() {
+        #expect(!dragged(to: 0).canScroll(from: 0.3, maxOffset: 1000))
+        #expect(!dragged(to: height).canScroll(from: 999.7, maxOffset: 1000))
+    }
+
+    // MARK: Following the pointer
+
+    @Test func thePointerIsHeldInsideTheVisibleArea() {
+        #expect(dragged(to: 300).heldPointerY == 300)
+        #expect(dragged(to: -80).heldPointerY == 0)
+        #expect(dragged(to: height + 80).heldPointerY == height)
+    }
+
+    @Test func travelAddsTheScrollUnderAStillPointer() {
+        // Began at content y 400 with the view's top at 100: visible y 300.
+        let scroll = Scroll(pointerY: 300, visibleHeight: height)
+        #expect(scroll.travel(from: 400, offset: 100) == 0)
+        #expect(scroll.travel(from: 400, offset: 250) == 150)
+        #expect(scroll.travel(from: 400, offset: 0) == -100)
+    }
+
+    @Test func aPointerPastAnEdgeTravelsAsIfAtTheEdge() {
+        let past = dragged(to: -50)
+        let atEdge = dragged(to: 0)
+        #expect(past.travel(from: 400, offset: 100) == atEdge.travel(from: 400, offset: 100))
+        #expect(past.travel(from: 400, offset: 100) == -300)
+        let below = dragged(to: height + 50)
+        #expect(below.travel(from: 400, offset: 100) == height + 100 - 400)
+    }
+
+    @Test(arguments: [(150.0, 100.0), (60.0, 100.0), (900.0, 100.0), (300.0, 0.0)])
+    func anEventsTravelMatchesTheTrackedPointer(y: Double, offset: Double) {
+        var scroll = Scroll(pointerY: 300, visibleHeight: height)
+        scroll.move(to: CGFloat(y - offset), visibleHeight: height)
+        let tracked = scroll.travel(from: 400, offset: CGFloat(offset))
+        let event = Scroll.travel(from: 400, to: CGFloat(y), offset: CGFloat(offset), visibleHeight: height)
+        #expect(tracked == event)
+    }
+
+    // MARK: A drag that can't follow
+
+    @Test func aStuckDragScrollsUpOnlyUntilItClearsTheZone() {
+        let up = dragged(to: 10)
+        #expect(up.canScroll(from: 500, maxOffset: 1000, stuck: 520...535))
+        #expect(!up.canScroll(from: 500, maxOffset: 1000, stuck: 550...565))
+        // Above the view, it comes back into sight first.
+        #expect(up.canScroll(from: 500, maxOffset: 1000, stuck: 300...360))
+    }
+
+    @Test func aStuckDragScrollsDownOnlyUntilItClearsTheZone() {
+        let down = dragged(to: height - 10)
+        #expect(down.canScroll(from: 100, maxOffset: 1000, stuck: 600...680))
+        #expect(!down.canScroll(from: 100, maxOffset: 1000, stuck: 600...640))
+        // Below the view, it comes back into sight first.
+        #expect(down.canScroll(from: 100, maxOffset: 1000, stuck: 900...960))
+    }
+
+    @Test func aStuckDragStillStopsAtTheContentsEnds() {
+        #expect(!dragged(to: 0).canScroll(from: 0, maxOffset: 1000, stuck: -100...0))
+        #expect(!dragged(to: height).canScroll(from: 1000, maxOffset: 1000, stuck: 2000...2100))
+    }
+
+    // MARK: Frames
+
+    @Test func framesBuildOnTheRequestedOffset() {
+        #expect(Scroll.frameBase(requested: 100, actual: 103) == 100)
+        #expect(Scroll.frameBase(requested: 100, actual: 100 - Scroll.resyncDistance) == 100)
+    }
+
+    @Test func framesResyncWhenSomethingElseMovedTheView() {
+        // A new start hour moved the view by an hour while auto-scrolling.
+        #expect(Scroll.frameBase(requested: 400, actual: 340) == 340)
+        #expect(Scroll.frameBase(requested: 400, actual: 460) == 460)
+    }
+
     @Test func aHitchOrBackwardsClockDoesNotThrowTheView() {
         let scroll = dragged(to: height)
         let capped = 100 + Scroll.maxSpeed * CGFloat(Scroll.maxElapsed)

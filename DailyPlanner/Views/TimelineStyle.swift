@@ -39,8 +39,8 @@ enum TimelineStyle {
     /// Narrower columns show only the checkbox, or a clipped title where
     /// there's none.
     static let titleMinWidth: CGFloat = 64
-    /// A clipped title runs this close to the trailing edge, like a narrow
-    /// event's (`eventNarrowTrailingPadding`).
+    /// A narrow column's title (a clipped block title, a narrow event's) runs
+    /// this close to the trailing edge.
     static let narrowTitleTrailingPadding: CGFloat = 2
     /// The checkbox's hit area: the block's leading 44 pt, full height.
     static let checkboxHitWidth: CGFloat = 44
@@ -81,7 +81,7 @@ enum TimelineStyle {
     static let eventLaneGap: CGFloat = 6
     /// Narrower event columns show only the fill; scaled with `.caption2`.
     static let eventNarrowTitleMinWidth: CGFloat = 40
-    static let eventNarrowTrailingPadding: CGFloat = 2
+    static let eventNarrowTrailingPadding = narrowTitleTrailingPadding
     /// Grey like a missed or done block, told apart by the hairline, the
     /// calendar's colour on the bar and the missing checkbox.
     static func eventFill(in colorScheme: ColorScheme) -> Color {
