@@ -62,8 +62,10 @@ struct TimelineDrop {
     /// The slot a drop is waiting on while its estimate prompt is open.
     var pending: (ghost: Ghost, start: Int)?
     /// A drop's todo id, its unsnapped minute and the day shown when it
-    /// happened, which is captured before the payload decodes.
-    var perform: (UUID, Double, Date) -> Void
+    /// happened, which is captured before the payload decodes. Main-actor
+    /// isolated, which makes it Sendable, so the payload's completion handler
+    /// can carry it back to the main actor.
+    var perform: @MainActor (UUID, Double, Date) -> Void
 }
 
 /// The scroll view and its scroll-to-now logic. Lives below `DayTimeline` so
