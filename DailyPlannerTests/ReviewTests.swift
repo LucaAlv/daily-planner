@@ -186,6 +186,19 @@ struct ReviewTests {
         #expect(ReviewDraft(blocks: try blocks(on: -1)).choice(for: block) == nil)
     }
 
+    /// Issue #11: an open review drops a time confirmed for a tick that was
+    /// undone and redone on Today, whether prefilled or chosen in the review.
+    @Test(arguments: [false, true])
+    func confirmedTimeLapsesWhenReTickedUnderAnOpenReview(prefilled: Bool) throws {
+        let block = doneBlock(store.todo(), day: -1, actual: prefilled ? 45 : nil)
+        let draft = try draft(prefilled ? [] : [(block, .done(actualMinutes: 45))], day: -1)
+        #expect(draft.choice(for: block) == .done(actualMinutes: 45))
+        block.reopen()
+        block.markDone(at: store.now)
+        #expect(draft.choice(for: block) == nil)
+        #expect(!draft.isComplete(for: try blocks(on: -1)))
+    }
+
     @Test func choiceMadeWhileOpenExpiresWhenTickedOnToday() throws {
         let block = store.block(store.todo(), day: -1)
         let draft = try draft([(block, .backlog)], day: -1)

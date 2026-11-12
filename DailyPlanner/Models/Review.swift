@@ -77,20 +77,24 @@ nonisolated enum ReviewChoice: Equatable, Sendable {
 
 /// The choices made while reviewing one day, held in memory until Finish.
 ///
-/// Each choice remembers whether its block was open or done when it was made.
-/// Blocks can change underneath the review (ticked or unticked on Today, closed
-/// by another day's Drop), so a choice only counts while its block is unlocked
-/// and still in that state; otherwise the block needs a fresh choice.
+/// Each choice remembers whether its block was open or done when it was made,
+/// and for a done block, when it was ticked. Blocks can change underneath the
+/// review (ticked or unticked on Today, closed by another day's Drop), so a
+/// choice only counts while its block is unlocked and still in that state;
+/// otherwise the block needs a fresh choice. An untick and a re-tick on Today
+/// make a new tick, so a time confirmed for the old one no longer applies, as
+/// `Block.reopen` drops a stored one (issue #11).
 /// `nonisolated` like the models, which apply it in `DayReview.finish`.
 nonisolated struct ReviewDraft: Sendable {
-    private enum Basis {
-        case open, done
+    private enum Basis: Equatable {
+        case open
+        case done(completedAt: Date?)
 
         init?(_ block: Block) {
             if block.isOpen {
                 self = .open
             } else if block.outcome == .done {
-                self = .done
+                self = .done(completedAt: block.completedAt)
             } else {
                 return nil
             }
@@ -114,7 +118,7 @@ nonisolated struct ReviewDraft: Sendable {
                         "Clamped the stored actual time of block \(block.id.uuidString, privacy: .public) from \(stored, privacy: .public) to \(actualMinutes, privacy: .public) minutes"
                     )
                 }
-                entries[block.id] = (.done(actualMinutes: actualMinutes), .done)
+                entries[block.id] = (.done(actualMinutes: actualMinutes), .done(completedAt: block.completedAt))
             }
         }
     }
