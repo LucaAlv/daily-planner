@@ -33,7 +33,8 @@ nonisolated enum BlockDrag {
     /// minimum.
     static func resizedMinutes(start: Int, minutes: Int, deltaMinutes: Double, bounds: Range<Int>) -> Int {
         guard deltaMinutes != 0, deltaMinutes.isFinite else { return minutes }
-        return clampedMinutes(end: nearestLine(to: Double(start + minutes) + deltaMinutes), start: start, minutes: minutes, bounds: bounds)
+        let end = BlockLength.end(start: start, minutes: minutes)
+        return clampedMinutes(end: nearestLine(to: Double(end) + deltaMinutes), start: start, minutes: minutes, bounds: bounds)
     }
 
     /// One accessibility step of the start: the next grid line strictly
@@ -52,7 +53,8 @@ nonisolated enum BlockDrag {
     /// the step would change nothing.
     static func steppedMinutes(start: Int, minutes: Int, by direction: Int, bounds: Range<Int>) -> Int {
         guard direction != 0 else { return minutes }
-        let stepped = clampedMinutes(end: nextLine(from: start + minutes, direction: direction), start: start, minutes: minutes, bounds: bounds)
+        let end = BlockLength.end(start: start, minutes: minutes)
+        let stepped = clampedMinutes(end: nextLine(from: end, direction: direction), start: start, minutes: minutes, bounds: bounds)
         return direction > 0 ? max(stepped, minutes) : min(stepped, minutes)
     }
 
@@ -83,7 +85,7 @@ nonisolated enum BlockDrag {
     /// end at midnight; the timeline widens to show it. Not for moves: a
     /// drawn range always fits the blocks already on it.
     private static func endingByMidnight(_ start: Int, minutes: Int) -> Int {
-        max(min(start, 24 * 60 - max(minutes, 1)), 0)
+        max(min(start, 24 * 60 - BlockLength.clamped(minutes)), 0)
     }
 
     private static func nearestLine(to minute: Double) -> Int {
@@ -101,11 +103,11 @@ nonisolated enum BlockDrag {
         (max(bounds.lowerBound, 0), min(bounds.upperBound, 24 * 60))
     }
 
-    /// A duration below one minute counts as one, as on the timeline, so a
-    /// corrupt block can't start at the upper bound.
+    /// The length counts as `BlockLength.clamped`, as on the timeline, so a
+    /// corrupt block below one minute can't start at the upper bound.
     private static func clampedStart(_ start: Int, minutes: Int, bounds: Range<Int>) -> Int {
         let (lower, upper) = dayBounds(bounds)
-        return max(min(start, upper - max(minutes, 1)), lower)
+        return max(min(start, upper - BlockLength.clamped(minutes)), lower)
     }
 
     private static func clampedMinutes(end: Int, start: Int, minutes: Int, bounds: Range<Int>) -> Int {

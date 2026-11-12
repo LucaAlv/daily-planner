@@ -45,17 +45,11 @@ final class Block {
 
     /// What the review summary accepts as a block's planned length: at least
     /// a minute, at most a day.
-    nonisolated static let plannedMinutesRange = 1...(24 * 60)
+    nonisolated static let plannedMinutesRange = BlockLength.range
 
     /// `plannedMinutes` kept within `plannedMinutesRange`, so a corrupt or
     /// synced value can't skew or overflow a sum.
-    var clampedPlannedMinutes: Int { Self.clampedPlannedMinutes(plannedMinutes) }
-
-    /// `minutes` kept within `plannedMinutesRange`, for code that has a
-    /// block's length but not the block.
-    nonisolated static func clampedPlannedMinutes(_ minutes: Int) -> Int {
-        min(max(minutes, plannedMinutesRange.lowerBound), plannedMinutesRange.upperBound)
-    }
+    var clampedPlannedMinutes: Int { BlockLength.clamped(plannedMinutes) }
 
     /// No outcome yet. Checks the raw value so an outcome this build doesn't
     /// know (e.g. synced from a newer version) still counts as closed.
@@ -66,11 +60,11 @@ final class Block {
 
 extension Block {
     /// Minutes after midnight when the block ends; nil for anytime blocks.
-    /// Uses `clampedPlannedMinutes`, so a corrupt duration below one minute
-    /// still draws and a huge synced one can't overflow and crash every
+    /// `BlockLength.end`, so a corrupt duration below one minute still draws
+    /// and a huge synced length or start can't overflow and crash every
     /// screen that lays out the day.
     var endMinute: Int? {
-        startMinute.map { $0 + clampedPlannedMinutes }
+        startMinute.map { BlockLength.end(start: $0, minutes: plannedMinutes) }
     }
 
     /// `startMinute..<endMinute`; nil for anytime blocks.
@@ -122,7 +116,7 @@ extension Block {
     /// would start before midnight or end after the next one.
     @discardableResult func move(toStartMinute start: Int) -> Bool {
         guard isReschedulable, start != startMinute,
-              start >= 0, start + clampedPlannedMinutes <= 24 * 60
+              start >= 0, BlockLength.end(start: start, minutes: plannedMinutes) <= 24 * 60
         else { return false }
         startMinute = start
         return true

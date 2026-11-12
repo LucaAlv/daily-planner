@@ -25,7 +25,7 @@ nonisolated struct BlockLift<ID: Hashable>: Equatable {
         /// so the preview has stopped.
         let isAtLimit: Bool
 
-        var endMinute: Int { startMinute + max(minutes, 1) }
+        var endMinute: Int { BlockLength.end(start: startMinute, minutes: minutes) }
         /// The edge that follows the drag: the start for a move, the end for a resize.
         var movingEdge: Int { kind == .move ? startMinute : endMinute }
     }
@@ -118,8 +118,9 @@ nonisolated struct BlockLift<ID: Hashable>: Equatable {
             return Preview(id: id, kind: kind, startMinute: start, minutes: originMinutes, isAtLimit: start != wanted)
         case .resize:
             let minutes = BlockDrag.resizedMinutes(start: originStart, minutes: originMinutes, deltaMinutes: delta, bounds: bounds)
-            let wanted = TimeGrid.snapped(Double(originStart + originMinutes) + delta)
-            return Preview(id: id, kind: kind, startMinute: originStart, minutes: minutes, isAtLimit: originStart + minutes != wanted)
+            let wanted = TimeGrid.snapped(Double(BlockLength.end(start: originStart, minutes: originMinutes)) + delta)
+            let end = BlockLength.end(start: originStart, minutes: minutes)
+            return Preview(id: id, kind: kind, startMinute: originStart, minutes: minutes, isAtLimit: end != wanted)
         }
     }
 
