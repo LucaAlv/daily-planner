@@ -31,6 +31,25 @@ struct DayCapacityTests {
         #expect(DayCapacity(planned: [60, -30, 0], hours: hours).plannedMinutes == 60)
     }
 
+    @Test func aBlockCountsForAtMostADay() {
+        #expect(DayCapacity(planned: [24 * 60], hours: hours).plannedMinutes == 24 * 60)
+        #expect(DayCapacity(planned: [24 * 60 + 1], hours: hours).plannedMinutes == 24 * 60)
+    }
+
+    /// A corrupt synced `plannedMinutes` used to overflow the sum and trap the
+    /// Plan tab on every launch.
+    @Test func hugeLengthsDontOverflow() {
+        let capacity = DayCapacity(planned: [Int.max, Int.max, Int.min, 30], hours: TimelineHours(start: 9, end: 17))
+        #expect(capacity.plannedMinutes == 2 * 24 * 60 + 30)
+        #expect(capacity.overMinutes == 2 * 24 * 60 + 30 - 480)
+        #expect(capacity.label == "48h 30m planned · 8h free")
+    }
+
+    @Test func manyHugeBlocksDontOverflow() {
+        let planned = Array(repeating: Int.max, count: 100_000)
+        #expect(DayCapacity(planned: planned, hours: hours).plannedMinutes == 100_000 * 24 * 60)
+    }
+
     @Test func overlappingBusySpansAreMerged() {
         let busy = [9 * 60..<11 * 60, 10 * 60..<12 * 60, 12 * 60..<13 * 60, 9 * 60..<9 * 60 + 30]
         // 9:00–13:00 once.

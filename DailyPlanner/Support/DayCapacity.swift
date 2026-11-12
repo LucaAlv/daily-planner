@@ -12,11 +12,20 @@ nonisolated struct DayCapacity: Equatable, Sendable {
     let plannedMinutes: Int
     let freeMinutes: Int
 
+    /// The most one block counts for: a day. Only a corrupt stored or synced
+    /// length is longer, and a huge one would overflow the sum.
+    static let maxBlockMinutes = 24 * 60
+
     /// `planned` is each block's length in minutes; a length below zero counts
-    /// as zero. `busy` are wall-clock minute spans of calendar events, in any
-    /// order; overlapping spans are merged and spans are clipped to `hours`.
+    /// as zero and one above `maxBlockMinutes` as that. The sum saturates at
+    /// `Int.max` instead of trapping. `busy` are wall-clock minute spans of
+    /// calendar events, in any order; overlapping spans are merged and spans
+    /// are clipped to `hours`.
     init(planned: [Int], hours: TimelineHours, busy: [Range<Int>] = []) {
-        plannedMinutes = planned.reduce(0) { $0 + max($1, 0) }
+        plannedMinutes = planned.reduce(0) { sum, minutes in
+            let (total, overflow) = sum.addingReportingOverflow(min(max(minutes, 0), Self.maxBlockMinutes))
+            return overflow ? .max : total
+        }
         let range = hours.startMinute..<hours.endMinute
         freeMinutes = max(range.count - Self.busyMinutes(busy, within: range), 0)
     }
