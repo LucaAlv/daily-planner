@@ -158,7 +158,7 @@ struct PlanTests {
     }
 
     /// Start below midnight, a block ending past midnight, and the exact fit.
-    @Test(arguments: [(-15, 30, false), (23 * 60 + 45, 30, false), (23 * 60 + 30, 30, true), (0, 30, true)])
+    @Test(arguments: [(-15, 30, false), (23 * 60 + 45, 30, false), (23 * 60 + 30, 30, true), (0, 30, true)] as [(Int, Int, Bool)])
     func planRequiresTheBlockToFitTheDay(start: Int, minutes: Int, fits: Bool) throws {
         let todo = store.todo()
         #expect((try plan(todo, start: start, minutes: minutes) != nil) == fits)
