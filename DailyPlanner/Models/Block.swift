@@ -43,6 +43,16 @@ final class Block {
 
     var isAnytime: Bool { startMinute == nil }
 
+    /// What the review summary accepts as a block's planned length: at least
+    /// a minute, at most a day.
+    nonisolated static let plannedMinutesRange = 1...(24 * 60)
+
+    /// `plannedMinutes` kept within `plannedMinutesRange`, so a corrupt or
+    /// synced value can't skew or overflow a sum.
+    var clampedPlannedMinutes: Int {
+        min(max(plannedMinutes, Self.plannedMinutesRange.lowerBound), Self.plannedMinutesRange.upperBound)
+    }
+
     /// No outcome yet. Checks the raw value so an outcome this build doesn't
     /// know (e.g. synced from a newer version) still counts as closed.
     var isOpen: Bool { outcomeRaw == nil }

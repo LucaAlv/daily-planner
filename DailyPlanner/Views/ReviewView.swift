@@ -30,6 +30,9 @@ struct ReviewView: View {
     let blocks: [Block]
     /// Where Tomorrow puts blocks.
     let targetDay: Date
+    /// The stored confirmed times of the days before `day` in the summary's
+    /// window (`EstimateAccuracy.earlierSample`), computed once by the caller.
+    let priorAccuracy: EstimateAccuracy.Sample
     /// Called after a successful save; the day then leaves `unreviewedDays`.
     let onFinished: () -> Void
 
@@ -44,22 +47,36 @@ struct ReviewView: View {
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Review")
 
-    init(day: Date, blocks: [Block], targetDay: Date, session: ReviewSession, onFinished: @escaping () -> Void) {
+    init(
+        day: Date, blocks: [Block], targetDay: Date, priorAccuracy: EstimateAccuracy.Sample, session: ReviewSession,
+        onFinished: @escaping () -> Void
+    ) {
         self.day = day
         self.blocks = blocks
         self.targetDay = targetDay
+        self.priorAccuracy = priorAccuracy
         self.session = session
         self.onFinished = onFinished
     }
 
     var body: some View {
         let remaining = blocks.filter { !$0.isReviewLocked && session.draft.choice(for: $0) == nil }.count
+        // Once per render, outside the minute timer: every tap changes it,
+        // the clock doesn't.
+        let summary = DaySummary(day: day, from: blocks, draft: session.draft, markedDone: session.markedDone)
+        let window = EstimateAccuracy.window(earlier: priorAccuracy, current: summary.accuracySample)
         // Redraws every minute so "Later today" turns into a missed block.
         TimelineView(.everyMinute) { _ in
-            list(nowMinute: day == clock.today
-                ? TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today) : nil)
+            list(
+                nowMinute: day == clock.today
+                    ? TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today) : nil,
+                summary: summary, window: window
+            )
         }
-        .safeAreaInset(edge: .bottom) { finishBar(remaining: remaining) }
+        // Pending done rows are among `remaining`, so a digest shown at zero is final.
+        .safeAreaInset(edge: .bottom) {
+            finishBar(remaining: remaining, digest: remaining == 0 ? SummaryText.digest(summary) : nil)
+        }
         .alert("Couldn't save this review", isPresented: $showsSaveError) {
             // In a Task, so the alert has finished dismissing before a second
             // failure presents it again.
@@ -73,12 +90,16 @@ struct ReviewView: View {
 
     // MARK: List
 
-    private func list(nowMinute: Int?) -> some View {
+    private func list(nowMinute: Int?, summary: DaySummary, window: EstimateAccuracy.Window?) -> some View {
         let rows = blocks.map { row(for: $0, nowMinute: nowMinute) }
+        let laterToday = rows.filter { if case .notDone(_, true) = $0.kind { true } else { false } }.count
         return List {
             section("Done", rows.filter { if case .done = $0.kind { true } else { false } })
             section("Not done", rows.filter { if case .notDone = $0.kind { true } else { false } })
             section("Already decided", rows.filter { if case .decided = $0.kind { true } else { false } })
+            if summary.plannedCount > 0 {
+                ReviewSummarySection(summary: summary, window: window, laterToday: laterToday)
+            }
         }
         #if os(iOS)
         .listStyle(.insetGrouped)
@@ -123,14 +144,9 @@ struct ReviewView: View {
         )
     }
 
-    /// A done choice puts the row in Done and a not-done choice in Not done;
-    /// without a choice, the block's own state decides, or Mark as Done.
+    /// The same rule as the summary's Done count, so the two can't disagree.
     private func isShownDone(_ block: Block) -> Bool {
-        switch session.draft.choice(for: block) {
-        case .done: return true
-        case .tomorrow, .backlog, .drop: return false
-        case nil: return block.outcome == .done || (block.isOpen && session.markedDone.contains(block.id))
-        }
+        session.draft.countsAsDone(block, markedDone: session.markedDone)
     }
 
     /// "Also planned Thu" when the task has an open block after this day, else
@@ -183,6 +199,12 @@ struct ReviewView: View {
             try DayReview.finish(
                 day: day, blocks: blocks, draft: session.draft, targetDay: targetDay, now: clock.currentDate, in: modelContext
             )
+            // The saved blocks no longer match the old draft (a ticked block
+            // is now done, so its choice no longer applies), and this view
+            // keeps drawing while it slides out. A draft rebuilt from them
+            // gives the same summary and digest instead of a flash of
+            // "1 left" and pending rows.
+            session.draft = ReviewDraft(blocks: blocks)
             onFinished()
         } catch {
             // `finish` rolled back, and the draft is untouched for a retry.
@@ -198,17 +220,27 @@ struct ReviewView: View {
         day == clock.today ? "Finish Today" : "Finish \(day.formatted(.dateTime.weekday(.wide)))"
     }
 
-    private func finishBar(remaining: Int) -> some View {
+    /// "N left" while rows wait, then the day's digest in the same place.
+    private func finishBar(remaining: Int, digest: SummaryText.Digest?) -> some View {
         HStack {
-            if remaining > 0 {
-                Text("\(remaining) left")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    // Read as the button's value instead.
-                    .accessibilityHidden(true)
+            Group {
+                if remaining > 0 {
+                    Text("\(remaining) left")
+                } else if let digest {
+                    // The full digest, else the short one, else nothing: the
+                    // button never gives way.
+                    ViewThatFits(in: .horizontal) {
+                        Text(digest.full).lineLimit(1)
+                        Text(digest.short).lineLimit(1)
+                        Color.clear.frame(width: 0, height: 0)
+                    }
+                }
             }
-            Spacer()
+            .font(ReviewStyle.digestFont)
+            .foregroundStyle(.secondary)
+            // Read as the button's value instead.
+            .accessibilityHidden(true)
+            Spacer(minLength: 0)
             Button(finishTitle, action: finish)
                 .buttonStyle(.borderedProminent)
                 #if os(iOS)
@@ -216,7 +248,11 @@ struct ReviewView: View {
                 #endif
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(remaining > 0)
-                .accessibilityValue(remaining > 0 ? "\(remaining) left" : "")
+                // Never truncated, but wraps rather than running off a narrow
+                // screen at accessibility sizes ("Finish Wednesday").
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
+                .accessibilityValue(remaining > 0 ? "\(remaining) left" : digest?.spoken ?? "")
         }
         .padding()
         .background(.bar)

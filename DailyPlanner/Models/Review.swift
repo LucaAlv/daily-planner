@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SwiftData
 
 // The evening review: which blocks a day's review shows, the choices made for
@@ -82,11 +83,21 @@ nonisolated struct ReviewDraft: Sendable {
 
     private var entries: [UUID: (choice: ReviewChoice, basis: Basis)] = [:]
 
+    private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Review")
+
     /// Prefills done blocks whose actual time was already confirmed, e.g. in an
-    /// earlier review of the same day.
+    /// earlier review of the same day. A stored time outside
+    /// `ReviewChoice.actualMinutesRange` is clamped here, so Finish writes the
+    /// repaired value back (issue #11); the repair is logged without the title.
     init(blocks: [Block]) {
         for block in blocks where block.outcome == .done {
-            if let actualMinutes = block.actualMinutes {
+            if let stored = block.actualMinutes {
+                let actualMinutes = ReviewChoice.clamped(stored)
+                if actualMinutes != stored {
+                    Self.logger.error(
+                        "Clamped the stored actual time of block \(block.id.uuidString, privacy: .public) from \(stored, privacy: .public) to \(actualMinutes, privacy: .public) minutes"
+                    )
+                }
                 entries[block.id] = (.done(actualMinutes: actualMinutes), .done)
             }
         }
@@ -111,6 +122,20 @@ nonisolated struct ReviewDraft: Sendable {
     /// Every unlocked block in `blocks` has a choice that applies.
     func isComplete(for blocks: [Block]) -> Bool {
         blocks.allSatisfy { $0.isReviewLocked || choice(for: $0) != nil }
+    }
+
+    /// Whether `block` counts as done in this review: the one rule behind the
+    /// Done section and the summary's Done count. A done choice counts, a
+    /// not-done choice doesn't; without one that applies, a done block
+    /// counts, and an open block counts while Mark as Done (`markedDone`)
+    /// holds it. Locked blocks never count: they take no choice, and a
+    /// `markedDone` id only applies while the block is open.
+    func countsAsDone(_ block: Block, markedDone: Set<UUID>) -> Bool {
+        switch choice(for: block) {
+        case .done: true
+        case .tomorrow, .backlog, .drop: false
+        case nil: block.outcome == .done || (block.isOpen && markedDone.contains(block.id))
+        }
     }
 }
 
@@ -157,7 +182,8 @@ extension DayReview {
                     if todo.isOpen { finished.append(todo) }
                     block.markDone(at: now)
                 }
-                block.actualMinutes = actualMinutes
+                // Already clamped by every path that makes a choice; a guard.
+                block.actualMinutes = ReviewChoice.clamped(actualMinutes)
             case .tomorrow:
                 close(block, as: .moved)
                 let alreadyPlanned = (todo.blocks ?? []).contains {

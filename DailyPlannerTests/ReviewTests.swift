@@ -78,6 +78,55 @@ struct ReviewTests {
         #expect(!open.isReviewLocked && !unconfirmed.isReviewLocked && !confirmed.isReviewLocked)
     }
 
+    /// Issue #11: a stored time outside 5...1440 is repaired by the prefill.
+    @Test(arguments: [(3, 5), (2000, 1440), (40, 40)] as [(Int, Int)])
+    func draftPrefillClampsTheStoredActualTime(stored: Int, prefilled: Int) throws {
+        let block = doneBlock(store.todo(), day: -1, actual: stored)
+        #expect(ReviewDraft(blocks: try blocks(on: -1)).choice(for: block) == .done(actualMinutes: prefilled))
+    }
+
+    @Test func finishWritesTheClampedPrefill() throws {
+        let block = doneBlock(store.todo(), day: -1, actual: 2000)
+        try finish(day: -1, ReviewDraft(blocks: try blocks(on: -1)))
+        #expect(block.actualMinutes == 1440)
+    }
+
+    /// `finish` clamps on its own: `setChoice` takes any `Int`, so its guard,
+    /// not the prefill, is what keeps an out-of-range choice out of the store.
+    @Test(arguments: [(2000, 1440), (-5, 5)] as [(Int, Int)])
+    func finishClampsAnOutOfRangeChoice(chosen: Int, written: Int) throws {
+        let block = store.block(store.todo(), day: -1)
+        try finish(day: -1, try draft([(block, .done(actualMinutes: chosen))], day: -1))
+        #expect(block.actualMinutes == written)
+    }
+
+    @Test func countsAsDoneFollowsTheChoiceThenTheBlock() throws {
+        let open = store.block(store.todo(), day: -1)
+        let done = doneBlock(store.todo(), day: -1)
+        let openDone = store.block(store.todo(), day: -1)
+        let doneMoved = doneBlock(store.todo(), day: -1)
+        var draft = ReviewDraft(blocks: try blocks(on: -1))
+        draft.setChoice(.done(actualMinutes: 40), for: openDone)
+        draft.setChoice(.tomorrow, for: doneMoved)
+        #expect(!draft.countsAsDone(open, markedDone: []))
+        #expect(draft.countsAsDone(open, markedDone: [open.id]))
+        #expect(draft.countsAsDone(done, markedDone: []))
+        #expect(draft.countsAsDone(openDone, markedDone: []))
+        #expect(!draft.countsAsDone(doneMoved, markedDone: []))
+    }
+
+    /// Mark as Done only holds an open block; a block locked under the review
+    /// never counts, whatever the draft or `markedDone` still say.
+    @Test func countsAsDoneIgnoresMarksOnLockedBlocks() throws {
+        let marked = store.block(store.todo(), day: -1)
+        let chosen = store.block(store.todo(), day: -1)
+        let draft = try draft([(chosen, .done(actualMinutes: 30))], day: -1)
+        marked.outcome = .dropped
+        chosen.outcome = .dropped
+        #expect(!draft.countsAsDone(marked, markedDone: [marked.id]))
+        #expect(!draft.countsAsDone(chosen, markedDone: [chosen.id]))
+    }
+
     @Test func draftIsCompleteOnlyWhenEveryUnlockedBlockHasAChoice() throws {
         let open = store.block(store.todo(), day: -1)
         let done = doneBlock(store.todo(), day: -1)

@@ -56,15 +56,17 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] Morning gate: on first launch after a skipped evening, review unreviewed days before showing Today
 - [x] Done blocks: confirm actual time with one tap (defaults to planned, −/+ 15m · 30m · 1h · 2h · custom)
 - [x] Not-done blocks: outcome picker (Tomorrow · Backlog · Drop)
-- [ ] Day summary: planned vs. actual time
-- [ ] Day summary: blocks done vs. planned
-- [ ] Day summary: estimate accuracy for the day ("tasks took 1.3× your estimates")
-- [ ] Decide whether estimate accuracy compares actual time with `Todo.estimateMinutes` or `Block.plannedMinutes` (Today resizes change the latter); Today's task detail can also edit `estimateMinutes` after a block is done
-- [ ] Day summary: running 14-day average of estimate accuracy
+- [x] Day summary: planned vs. actual time
+- [x] Day summary: blocks done vs. planned
+- [x] Day summary: estimate accuracy for the day ("took 1.3× the planned time")
+- [x] Decide whether estimate accuracy compares actual time with `Todo.estimateMinutes` or `Block.plannedMinutes`: `Block.plannedMinutes`, so a resize before doing a block counts as replanning (D1 in `docs/plans/review-day-summary.md`)
+- [x] Day summary: running 14-day average of estimate accuracy
 - [x] Save a `DayReview` when a day's review is finished
 - [x] Decide how blocks added to a day after its review get reviewed
 - [ ] Morning gate: decide Tomorrow's target day for reviews finished after midnight (the evening session passes `today + 1`)
 - [ ] Catch-up shortcut: send a day's remaining not-done blocks to Backlog in one tap, if long catch-up reviews prove tedious
+- [ ] Mac: check the Finish bar in a very narrow window. The label may truncate ("Finish Wednesday"), since a macOS button doesn't wrap the way iOS's does at large text sizes; a minimum width for the review's column would fix it
+- [ ] After Finish, decided Not done rows move to "Already decided" while the finished day slides out (the summary stays right). Freeze the rows too, if it shows
 
 ### Step 2: Plan tomorrow
 
@@ -72,6 +74,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Drag a task from the backlog onto the timeline to create a block
 - [x] Ask for an estimate on drop when the task has none
 - [x] Capacity bar: "6h 30m planned · 9h free" (free = visible hour range minus calendar events; ships with no events subtracted: `DayCapacity` takes the busy spans, and the calendar item below passes them)
+- [ ] Capacity bar: show the 14-day accuracy factor next to it ("≈8h at your recent pace"), using `EstimateAccuracy` from the review day summary (`docs/plans/review-day-summary.md`, E1). Wait until confirms left at the planned default (which read 1.0×) are understood, so the factor doesn't just echo the plan
 - [ ] Calendar events on Plan Tomorrow: show them on tomorrow's timeline and pass their busy spans to the capacity bar (`CalendarEventStore` caches one day, so widen that). Busy rule: timed events count unless "Show As: Free"; all-day events fill the range only when explicitly busy, tentative or unavailable. Checked on the iOS 26 simulator and a Mac with real calendars: subscribed calendars report "not supported" (`.unknown`), so holidays don't count, but all-day events on calDAV calendars report busy, so one fills the whole bar: decide whether the rule should keep that. All-day events end at 23:59:59
 - [x] Drop flow: define what happens when a task is longer than the visible hour range: it starts at the range start and the timeline widens to fit it; if it would then run past midnight, it starts early enough to end at midnight (D3 in `docs/plans/settings-hour-range.md`). Before, `Todo.plan` refused a block past midnight, so the drop, Add to Tomorrow or estimate prompt created nothing
 - [ ] Show tomorrow's anytime blocks on Plan Tomorrow, with Remove from Tomorrow: Review's Tomorrow can carry one forward, and it then counts in the capacity bar but shows nowhere (plan R6, R11)
@@ -105,4 +108,5 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] Store days time-zone independently (before the CloudKit switch): `Block.day`/`DayReview.day` are local-midnight instants that shift a day when the time zone changes. Also: `DayClock` only redraws views when the start of today moves, so switching between zones that agree today but differed in the past can leave past-day grouping stale until the next redraw. `DayEvents.interval(of:)` is the one place calendar events turn a day into instants
 - [ ] Backlog reorder: switch to midpoint insertion (one record write per move, renumber fallback for tied neighbours or exhausted `Double` precision) before CloudKit; the full renumber writes every shifted row (see `docs/plans/backlog-reorder.md`)
 - [ ] Clamp `DayCapacity`'s planned sum (each block to a day, saturating add) before the CloudKit switch: a corrupt synced `plannedMinutes` would trap the Plan tab on every launch
+- [ ] Decide how Finish treats a stored actual time outside today's range before the CloudKit switch: it writes the clamped value back (issue #11's repair), so an older build re-reviewing a day would cut down a time a newer build allows. Writing back only times the user changed keeps both builds' values
 - [ ] Switch to CloudKit (`.automatic`) and add iCloud/CloudKit entitlements once the Apple Developer account exists
