@@ -39,7 +39,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Drag a block to move it (snaps to 15 minutes)
 - [x] Drag a block's bottom edge to change its length
 - [ ] R9: keep the grid still when a drop or removal shrinks the range widened around an early block while the removed hours are on screen. `TimelineScroller.keepTopTime` covers Settings changes and hours already scrolled off, but can't scroll above the top: keep drawing the old start until those hours scroll away or the view reappears (only for block changes, not Settings changes, so ⌘, still applies live)
-- [ ] Auto-scroll the timeline while dragging a block near the top or bottom edge
+- [x] Auto-scroll the timeline while dragging a block near the top or bottom edge. Not checked yet: the Mac's bottom edge, a resize near an edge, and a physical iPhone
 - [ ] One-time TipKit hint: "Hold a block to move it. Drag its bottom edge to change its length." anchored to the first missed block
 - [ ] Calendar-style selection handles (44 pt grabber that can extend past the edge) for resizing short blocks on touch
 - [x] Tap a block to open the task and its checklist
@@ -79,6 +79,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Drop flow: define what happens when a task is longer than the visible hour range: it starts at the range start and the timeline widens to fit it; if it would then run past midnight, it starts early enough to end at midnight (D3 in `docs/plans/settings-hour-range.md`). Before, `Todo.plan` refused a block past midnight, so the drop, Add to Tomorrow or estimate prompt created nothing
 - [ ] Show tomorrow's anytime blocks on Plan Tomorrow, with Remove from Tomorrow: Review's Tomorrow can carry one forward, and it then counts in the capacity bar but shows nowhere (plan R6, R11)
 - [ ] Auto-scroll during a backlog drag: on iOS the system does it, including above the iPhone drawer; the Mac scrolls at the bottom edge but not the top (spike S6)
+- [x] iPhone: the backlog drawer drops to its peek height while a timeline block is dragged, so the block and the bottom auto-scroll zone don't hide under it
 - [ ] Open the estimate prompt as a popover at the drop slot on Mac and iPad, not a sheet (needs an anchor from `DayTimeline`, plan D14)
 - [ ] A backlog row dragged onto a text field (quick entry, task detail) inserts the task's raw UUID: drags are visible only to this process, but it still counts as text (plan R13)
 - [ ] Drag a backlog row between two Mac windows: refused for now, because the target window didn't start the drag, which is also how foreign text is turned away
@@ -86,19 +87,19 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] Ticking a task done on Today keeps its open block on tomorrow (D16 runs only in review): clean it up on Today, or rely on Remove from Tomorrow
 - [ ] D16: make the later-block cleanup independent of review row order (a done block sent to Tomorrow plus an open block of the same task marked Done)
 - [ ] Tomorrow's title goes blank once the timeline scrolls (no inline title), and the large title draws under the capacity bar on overscroll
-- [ ] Narrow blocks on tomorrow (no checkbox) draw blank: show a clipped title
-- [ ] Show the "Review (n)" count on iOS (the toolbar shows only the icon)
+- [x] Narrow blocks on tomorrow (no checkbox) show a clipped title instead of drawing blank
+- [x] Show the "Review (n)" count on iOS (the toolbar showed only the icon)
 
 ## Settings
 
 - [x] Timeline hour range: a Settings window on the Mac (⌘,), a gear on Today on iPhone and iPad; the pickers offer only valid pairs (`docs/plans/settings-hour-range.md`)
-- [ ] Open Settings from the Plan tab on iPhone and iPad (the capacity bar's free time comes from the range): `PlanView` owns that toolbar, and was on the day-summary branch when Settings shipped
+- [x] Open Settings from the Plan tab on iPhone and iPad (the capacity bar's free time comes from the range)
 - [ ] Evening reminder (off by default): daily notification at a chosen time that opens the evening session
 - [ ] Calendar events: access status with a button to open System Settings, and which calendars show (EventKit can't read Calendar.app's visibility ticks, so Today shows calendars hidden there, and birthday calendars stay hidden until this exists)
 
 ## Device & input
 
-- [ ] Keyboard shortcuts on Mac/iPad: ⌘N new task, return to save
+- [x] Keyboard shortcuts on Mac/iPad: ⌘N new task, return to save. Not checked yet: the iPad's hold-⌘ shortcut list (the simulator wouldn't show it) and a physical keyboard
 - [ ] App-wide undo (⌘Z, shake) through `ModelContext.undoManager` for ticks, moves and resizes
 - [ ] Re-check block drag versus scrolling, and dragging a task out of Plan Tomorrow's drawer (it passed on the simulator), on a physical iPhone
 - [ ] ⌥↑/⌥↓ move and ⌥⇧↑/⌥⇧↓ resize the focused block via `.onKeyPress`, using `BlockDrag.stepped*`; return opens its task
@@ -106,7 +107,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 ## Sync
 
 - [ ] Store days time-zone independently (before the CloudKit switch): `Block.day`/`DayReview.day` are local-midnight instants that shift a day when the time zone changes. Also: `DayClock` only redraws views when the start of today moves, so switching between zones that agree today but differed in the past can leave past-day grouping stale until the next redraw. `DayEvents.interval(of:)` is the one place calendar events turn a day into instants
-- [ ] Backlog reorder: switch to midpoint insertion (one record write per move, renumber fallback for tied neighbours or exhausted `Double` precision) before CloudKit; the full renumber writes every shifted row (see `docs/plans/backlog-reorder.md`)
-- [ ] Clamp `DayCapacity`'s planned sum (each block to a day, saturating add) before the CloudKit switch: a corrupt synced `plannedMinutes` would trap the Plan tab on every launch
+- [x] Backlog reorder: midpoint insertion before CloudKit, one record write per move; when neighbours are tied or out of `Double` precision, only the rows around the gap are respaced (see `docs/plans/backlog-reorder.md`)
+- [x] Clamp block lengths before the CloudKit switch: `DayCapacity`'s planned sum, block end minutes and drags count each length as one minute to a day (`BlockLength`) and add without trapping, so a corrupt synced `plannedMinutes` can't crash the Plan or Today tab
 - [ ] Decide how Finish treats a stored actual time outside today's range before the CloudKit switch: it writes the clamped value back (issue #11's repair), so an older build re-reviewing a day would cut down a time a newer build allows. Writing back only times the user changed keeps both builds' values
 - [ ] Switch to CloudKit (`.automatic`) and add iCloud/CloudKit entitlements once the Apple Developer account exists
