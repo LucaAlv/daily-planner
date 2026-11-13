@@ -302,7 +302,11 @@ struct SampleEventsTests {
     @Test(arguments: [0, 12, 23])
     func drawAtAnyHour(hour: Int) {
         let now = Calendar.current.date(bySettingHour: hour, minute: 50, second: 0, of: store.now)!
-        let events = DayEvents(events: SampleEvents.events(now: now), on: now)
+        let samples = SampleEvents.events(now: now)
+        #expect(DayEvents(events: samples, on: now).allDay.count == 4)
+        // The store's default selection hides the birthday, as on a device.
+        let shown = samples.filter { CalendarSelection().isShown(calendarID: $0.calendarID, in: SampleEvents.calendars) }
+        let events = DayEvents(events: shown, on: now)
         #expect(events.allDay.count == 3)
         #expect(events.timed.count == 5)
         #expect(EventLane(events: events.timed, hours: .default).isReserved)
