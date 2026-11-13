@@ -25,6 +25,9 @@ struct RootView: View {
     /// The day the morning gate last fired, as reference-date seconds (0:
     /// never). Shared by every window, so it fires in one only.
     @AppStorage("morningGateDay") private var morningGateDay: Double = 0
+    /// Set when ⌘N opened this window, so the gate doesn't take it away from
+    /// the Backlog's quick entry. The next activation can still fire it.
+    @State private var openedForNewTask = false
     @State private var backlogPath: [Todo] = []
     /// Set by ⌘N; the quick-entry field takes focus and clears it.
     @State private var focusQuickEntry = false
@@ -47,6 +50,14 @@ struct RootView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { activate() }
         }
+        #if os(macOS)
+        // The Mac's scene phase doesn't change on an app switch, only on
+        // minimise and new windows, so an app left open overnight would
+        // never activate.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            activate()
+        }
+        #endif
         .background(HostWindowReader(host: host))
         // Every window hears the post; it names the one to act in.
         .onReceive(NotificationCenter.default.publisher(for: .newTask)) { note in
@@ -57,6 +68,7 @@ struct RootView: View {
             // ⌘N opened this window because none was open.
             if NewTaskCommands.newTaskInNextWindow {
                 NewTaskCommands.newTaskInNextWindow = false
+                openedForNewTask = true
                 newTask()
             }
         }
@@ -77,9 +89,14 @@ struct RootView: View {
 
     /// The morning gate: selects the Plan tab and nothing more. Fetched here
     /// rather than through `@Query`, which would redraw every tab on every
-    /// block change.
+    /// block change, and only when the gate hasn't fired today.
     private func openPlanIfGateIsDue() {
+        if openedForNewTask {
+            openedForNewTask = false
+            return
+        }
         let lastGateDay = morningGateDay == 0 ? nil : Date(timeIntervalSinceReferenceDate: morningGateDay)
+        if let lastGateDay, Calendar.current.isDate(lastGateDay, inSameDayAs: clock.today) { return }
         guard let blocks = try? modelContext.fetch(FetchDescriptor<Block>()),
               let reviews = try? modelContext.fetch(FetchDescriptor<DayReview>()),
               DayReview.gateIsDue(blocks: blocks, reviews: reviews, today: clock.today, lastGateDay: lastGateDay)

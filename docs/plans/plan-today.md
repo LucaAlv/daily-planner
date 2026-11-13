@@ -10,6 +10,21 @@ gate flow with `-clockOffsetDays`, drops and Remove on today, the after-midnight
 review, iPad, and the Mac (two windows, a relaunch over a store from `main` for
 R6).
 
+**Review fixes (2026-11-13, after the PR #37 review):**
+- The carry target was the reviewed day (a shadowed binding in `PlanView`).
+  The step logic now lives in `Models/PlanStep.swift`, with tests.
+- D2 changed, with the user's answer: today is reviewed only when P is
+  tomorrow *and* it's 18:00 or later. Before, picking Tomorrow in the morning
+  made today, still under way, a review step that hid the switch.
+- D16 also deletes a block this `finish` carried to today when the same review
+  completes the task.
+- When P changes under an open review (the 18:00 flip, or a past P moved up
+  to today), its carry-over choices are cleared, so a row chosen as "Today"
+  never lands on tomorrow.
+- The Mac also activates on `NSApplication.didBecomeActiveNotification`, the
+  gate checks `morningGateDay` before fetching, and a window ⌘N opened skips
+  the gate once.
+
 ## Goal
 
 The Plan tab can only plan `clock.tomorrow`. A day that wasn't planned the

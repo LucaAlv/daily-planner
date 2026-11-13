@@ -73,8 +73,8 @@ plan today, before going to Today.
 
 **Step 2: Plan tomorrow (or today).**
 - A Today · Tomorrow switch picks the day: Today before 18:00, Tomorrow from
-  18:00, or either by hand. Review covers the unreviewed days before the chosen
-  day.
+  18:00, or either by hand. Review covers the unreviewed past days, plus today
+  when Tomorrow is chosen from 18:00 (a day still under way isn't reviewed).
 - Two panes. The backlog sits on the left on Mac and iPad; on iPhone it's a
   pull-up drawer. The chosen day's timeline fills the rest.
 - On today, new blocks start no earlier than now, the timeline shows today's

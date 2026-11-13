@@ -16,6 +16,10 @@ private final class ReviewSessions {
     }
 
     func reset() { current = nil }
+
+    /// The planned day changed under the open review: its carry-over choices
+    /// would now land on another day than the label said, so they're cleared.
+    func clearCarryChoices() { current?.session.draft.clearCarryChoices() }
 }
 
 /// The Plan tab, which plans one day, P: today or tomorrow (`planDay`, owned by
@@ -58,50 +62,50 @@ struct PlanView: View {
     }
 
     var body: some View {
-        let day = PlanDay.clamped(planDay, today: clock.today)
-        let isToday = day == clock.today
-        // Every unreviewed day before P: today counts when P is tomorrow.
-        let unreviewed = DayReview.unreviewedDays(
-            blocks: allBlocks, reviews: reviews, today: clock.today, includingToday: !isToday
+        let step = PlanStep(
+            planDay: planDay, now: clock.currentDate, today: clock.today, blocks: allBlocks, reviews: reviews,
+            skippedReviewOn: skippedReviewOn
         )
-        let showsReview = unreviewed.first != nil && skippedReviewOn != clock.today
-        let reviewDay = showsReview ? unreviewed.first : nil
+        let plannedDay = step.plannedDay
+        let unreviewed = step.unreviewed
+        let reviewDay = step.reviewDay
+        let showsReview = reviewDay != nil
         // A real container (not Group), so the transition and animation apply
         // to the switch between steps and days rather than to each branch.
         ZStack {
-            if let day = reviewDay {
+            if let reviewed = reviewDay {
                 ReviewView(
-                    day: day,
-                    blocks: Block.review(on: day, from: allBlocks),
-                    // P, never `day + 1`: a past day's carry-over goes to the
-                    // day being planned, and keeps going there after midnight.
-                    targetDay: day,
-                    carryTitle: isToday ? "Today" : "Tomorrow",
+                    day: reviewed,
+                    blocks: Block.review(on: reviewed, from: allBlocks),
+                    // P, never `reviewed + 1`: a past day's carry-over goes to
+                    // the day being planned, and keeps going there after midnight.
+                    targetDay: step.carryTarget,
+                    carryTitle: step.carryTitle,
                     // Here, once per render, rather than per tap in the review.
                     priorAccuracy: EstimateAccuracy.earlierSample(
-                        endingOn: day, days: EstimateAccuracy.windowDays, history: allBlocks
+                        endingOn: reviewed, days: EstimateAccuracy.windowDays, history: allBlocks
                     ),
-                    session: sessions.session(for: day, blocks: Block.review(on: day, from: allBlocks)),
+                    session: sessions.session(for: reviewed, blocks: Block.review(on: reviewed, from: allBlocks)),
                     onFinished: {
                         finishedCount += 1
                         sessions.reset()
                     }
                 )
                 // A fresh session for every day.
-                .id(day)
+                .id(reviewed)
                 .transition(ReviewStyle.dayTransition(reduceMotion: reduceMotion))
             }
             if !showsReview {
-                PlanDayView(day: day)
+                PlanDayView(day: plannedDay)
                     .transition(ReviewStyle.dayTransition(reduceMotion: reduceMotion))
             }
         }
         // Here rather than on each branch, so the title changes value instead
         // of swapping views mid-transition.
-        .navigationTitle(reviewDay.map(dayName) ?? (isToday ? "Today" : "Tomorrow"))
+        .navigationTitle(reviewDay.map(dayName) ?? (step.isPlanningToday ? "Today" : "Tomorrow"))
         .navigationSubtitle(
             reviewDay.map { subtitle(for: $0, waiting: unreviewed.count) }
-                ?? day.formatted(.dateTime.weekday(.wide).day().month(.wide))
+                ?? plannedDay.formatted(.dateTime.weekday(.wide).day().month(.wide))
         )
         #if os(iOS)
         // The switch sits in the bar's centre, so the title stays inline; the
@@ -110,7 +114,7 @@ struct PlanView: View {
         #endif
         .toolbar {
             if !showsReview {
-                ToolbarItem(placement: .principal) { daySwitch(day) }
+                ToolbarItem(placement: .principal) { daySwitch(plannedDay) }
             }
             #if os(iOS)
             // The capacity bar's free time comes from the hour range; the Mac
@@ -133,6 +137,7 @@ struct PlanView: View {
         #endif
         // On the shown day rather than around Finish: `@Query` delivers the
         // saved changes later, outside any `withAnimation`.
+        .onChange(of: PlanDay.clamped(planDay, today: clock.today)) { sessions.clearCarryChoices() }
         .animation(ReviewStyle.dayAnimation, value: unreviewed.first)
         .animation(ReviewStyle.dayAnimation, value: showsReview)
         #if os(iOS)

@@ -406,6 +406,47 @@ struct ReviewTests {
         #expect(!todo.hasOpenBlock(onOrAfter: startOfDay(0)))
     }
 
+    /// D16 with the morning gate: a carry-over to today, then Done on another
+    /// block of the task, leaves no open block on today.
+    @Test func doneRemovesABlockJustCarriedToToday() throws {
+        let todo = store.todo()
+        let first = store.block(todo, day: -1, startMinute: 9 * 60)
+        let second = store.block(todo, day: -1, startMinute: 15 * 60)
+        try DayReview.finish(
+            day: store.day(-1), blocks: try store.fetch(),
+            draft: try draft([(first, .tomorrow), (second, .done(actualMinutes: 30))], day: -1),
+            targetDay: store.day(0), now: store.now, in: store.context
+        )
+        #expect(todo.completedAt == store.now)
+        #expect(blocks(of: todo, on: 0).isEmpty)
+        #expect(!todo.hasOpenBlock(onOrAfter: startOfDay(0)))
+    }
+
+    /// An open block already on today wasn't created by this review, so a
+    /// Done elsewhere leaves it: today's plan isn't this review's to undo.
+    @Test func doneKeepsABlockAlreadyPlannedToday() throws {
+        let todo = store.todo()
+        let old = store.block(todo, day: -1)
+        let planned = store.block(todo, day: 0, startMinute: 15 * 60)
+        try DayReview.finish(
+            day: store.day(-1), blocks: try store.fetch(), draft: try draft([(old, .done(actualMinutes: 30))], day: -1),
+            targetDay: store.day(0), now: store.now, in: store.context
+        )
+        #expect(planned.isOpen)
+    }
+
+    /// The planned day changed under an open review: only carry-over choices go.
+    @Test func clearCarryChoicesKeepsTheOtherChoices() throws {
+        let carried = store.block(store.todo(), day: -1, startMinute: 9 * 60)
+        let backlog = store.block(store.todo(), day: -1, startMinute: 10 * 60)
+        let done = doneBlock(store.todo(), day: -1, startMinute: 11 * 60)
+        var draft = try draft([(carried, .tomorrow), (backlog, .backlog), (done, .done(actualMinutes: 20))], day: -1)
+        draft.clearCarryChoices()
+        #expect(draft.choice(for: carried) == nil)
+        #expect(draft.choice(for: backlog) == .backlog)
+        #expect(draft.choice(for: done) == .done(actualMinutes: 20))
+    }
+
     @Test func movedDayPrefersMovedToAndFallsBackForOldBlocks() throws {
         let todo = store.todo()
         let recorded = store.block(todo, day: -2, outcome: .moved)
