@@ -40,7 +40,7 @@ struct TodayView: View {
         VStack(spacing: 0) {
             if !dayEvents.allDay.isEmpty || !anytime.isEmpty {
                 VStack(spacing: 0) {
-                    if !dayEvents.allDay.isEmpty { AllDayEventsRow(events: dayEvents.allDay) }
+                    if !dayEvents.allDay.isEmpty { AllDayEventsRow(events: dayEvents.allDay, opensEvents: true) }
                     if !anytime.isEmpty {
                         AnytimeStrip(
                             blocks: anytime,
@@ -59,7 +59,7 @@ struct TodayView: View {
                     day: clock.today, hours: hours, blocks: blocks, events: dayEvents.timed,
                     nowMinute: TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today),
                     onToggle: { editing.toggle($0, at: clock.currentDate) },
-                    onMove: editing.move, onResize: editing.resize, onOpen: open
+                    onMove: editing.move, onResize: editing.resize, onOpen: open, opensEvents: true
                 )
             }
             .overlay {

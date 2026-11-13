@@ -26,13 +26,15 @@ struct EventFill: View {
     }
 }
 
-/// A timed event's title and times, sized to its frame. Read-only: no checkbox,
-/// no gestures and no actions.
+/// A timed event's title and times, sized to its frame. Read-only: no checkbox
+/// and no drag; a tap opens its details when `opens` is set.
 struct EventContent: View {
     let event: DayEvents.Timed
     let size: CGSize
     /// Drawn duration in minutes (after clipping to the hour range).
     let minutes: Int
+    /// Opens the event's details on a tap; Plan Tomorrow leaves it off.
+    var opens = false
 
     /// Scales like `BlockContent`'s tiers, so events and blocks change layout
     /// at the same sizes.
@@ -42,8 +44,8 @@ struct EventContent: View {
 
     private var isShort: Bool { minutes < TimelineStyle.shortMinutes }
     /// Too narrow for the normal title and the times, as overlapping events
-    /// are in the lane. There's no tap to read a blank box, so it still gets
-    /// what fits of the title in the smallest font.
+    /// are in the lane. It still gets what fits of the title in the smallest
+    /// font, since not every timeline opens events.
     private var isNarrow: Bool { size.width < titleMinWidth }
     private var hasRoomForTimes: Bool { size.height >= fullContentMinHeight }
     private var title: String { event.event.title }
@@ -80,16 +82,17 @@ struct EventContent: View {
         // Events aren't on the 15-minute grid, so one can be shorter than a line.
         .clipShape(TimelineStyle.shape)
         #if os(iOS)
-        // A swipe starting here scrolls, and a tap does nothing.
-        .allowsHitTesting(false)
+        // A swipe starting here scrolls either way; without `opens` a tap
+        // does nothing.
+        .allowsHitTesting(opens)
         #else
-        // Only for the tooltip; there's no click action.
         .contentShape(TimelineStyle.shape)
         .help("\(title)\n\(start) – \(end) · \(event.event.calendarTitle)")
         #endif
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title), \(start) to \(end), calendar event, \(event.event.calendarTitle)")
         .accessibilitySortPriority(Double(24 * 60 - event.startMinute))
+        .opensEvent(event.event, isEnabled: opens)
     }
 }
 
@@ -101,15 +104,18 @@ struct EventContent: View {
 /// block column.
 struct AllDayEventsRow: View {
     let events: [CalendarEvent]
+    /// Opens an event's details on a tap.
+    var opensEvents = false
 
     var body: some View {
-        AllDayEventsContent(events: events)
+        AllDayEventsContent(events: events, opensEvents: opensEvents)
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 }
 
 private struct AllDayEventsContent: View {
     let events: [CalendarEvent]
+    let opensEvents: Bool
 
     @ScaledMetric(relativeTo: .caption) private var gutterWidth = TimelineStyle.gutterWidth
     @ScaledMetric(relativeTo: .caption) private var rowHeight = TimelineStyle.allDayRowHeight
@@ -144,7 +150,7 @@ private struct AllDayEventsContent: View {
     @ViewBuilder
     private var rows: some View {
         let list = VStack(spacing: TimelineStyle.allDayRowSpacing) {
-            ForEach(events) { AllDayEventView(event: $0, height: rowHeight) }
+            ForEach(events) { AllDayEventView(event: $0, height: rowHeight, opens: opensEvents) }
         }
         if events.count > visibleRows.full {
             ScrollView(.vertical) { list }
@@ -159,6 +165,7 @@ private struct AllDayEventsContent: View {
 private struct AllDayEventView: View {
     let event: CalendarEvent
     let height: CGFloat
+    let opens: Bool
 
     var body: some View {
         Text(event.title)
@@ -173,5 +180,6 @@ private struct AllDayEventView: View {
             .help("\(event.title)\nAll day · \(event.calendarTitle)")
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(event.title), all day, calendar event, \(event.calendarTitle)")
+            .opensEvent(event, isEnabled: opens)
     }
 }

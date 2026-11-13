@@ -39,12 +39,15 @@ struct DayTimeline: View {
     /// cancelled (false). Not for `drop`'s system drags. Plan lowers its
     /// drawer with it, so the lifted block stays in sight; Today doesn't pass one.
     var onBlockDrag: ((Bool) -> Void)?
+    /// Opens an event's details on a tap. Today passes true; Plan Tomorrow's
+    /// events stay untappable for now.
+    var opensEvents = false
 
     var body: some View {
         TimelineScroller(
             day: day, hours: hours, blocks: blocks, events: events, nowMinute: nowMinute,
             onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal, drop: drop,
-            onBlockDrag: onBlockDrag
+            onBlockDrag: onBlockDrag, opensEvents: opensEvents
         )
             // Everything inside scales with the labels, so it shares their cap;
             // otherwise the gutter would outgrow the capped labels.
@@ -93,6 +96,7 @@ private struct TimelineScroller: View {
     let removal: BlockRemoval?
     let drop: TimelineDrop?
     let onBlockDrag: ((Bool) -> Void)?
+    let opensEvents: Bool
 
     @ScaledMetric(relativeTo: .caption) private var gutterWidth = TimelineStyle.gutterWidth
     /// Room above the first and below the last hour line for half a label,
@@ -166,7 +170,7 @@ private struct TimelineScroller: View {
                 blocks: blocks, events: events, nowMinute: nowMinute, nowLineMinute: visibleNowMinute,
                 viewport: viewport,
                 onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal, drop: drop,
-                isDragging: $isDragging, scrollOffset: offset, onAutoScroll: autoScroll(to:)
+                opensEvents: opensEvents, isDragging: $isDragging, scrollOffset: offset, onAutoScroll: autoScroll(to:)
             )
             // A new start hour moves everything on the grid; `keepTopTime`
             // moves the view by as much at once, so animating the content
@@ -308,6 +312,7 @@ private struct TimelineContent: View {
     let onOpen: ((Block) -> Void)?
     let removal: BlockRemoval?
     let drop: TimelineDrop?
+    let opensEvents: Bool
     @Binding var isDragging: Bool
     /// The scroll view's live offset, for edge auto-scroll.
     let scrollOffset: TimelineScroller.ScrollOffset
@@ -419,7 +424,10 @@ private struct TimelineContent: View {
                     }
 
                     ForEach(eventPlacements) { placement in
-                        EventContent(event: placement.event, size: placement.frame.size, minutes: placement.minutes)
+                        EventContent(
+                            event: placement.event, size: placement.frame.size, minutes: placement.minutes,
+                            opens: opensEvents
+                        )
                             .offset(x: placement.frame.minX, y: placement.frame.minY)
                     }
 
