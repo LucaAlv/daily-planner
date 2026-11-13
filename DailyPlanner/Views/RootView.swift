@@ -1,12 +1,33 @@
+import SwiftData
 import SwiftUI
 
 /// Tab bar on iPhone, sidebar on iPad and Mac.
+///
+/// Also owns the Plan tab's planned day and the morning gate, since only this
+/// view knows both the tab selection and the scene phase. Each activation
+/// re-reads the clock, lets the planned day follow the standard day if that
+/// changed (`PlanDay.resolved`), and, the first time on a calendar day with a
+/// past day unreviewed, opens the Plan tab (`DayReview.gateIsDue`).
 struct RootView: View {
     enum Section: Hashable {
         case backlog, today, plan
     }
 
+    @Environment(DayClock.self) private var clock
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
+
     @State private var selection: Section = .today
+    /// The Plan tab's day, P. Replaced on the first activation.
+    @State private var planDay = Calendar.current.startOfDay(for: .now)
+    /// The standard day last applied to `planDay`; nil before the first activation.
+    @State private var appliedStandard: Date?
+    /// The day the morning gate last fired, as reference-date seconds (0:
+    /// never). Shared by every window, so it fires in one only.
+    @AppStorage("morningGateDay") private var morningGateDay: Double = 0
+    /// Set when ⌘N opened this window, so the gate doesn't take it away from
+    /// the Backlog's quick entry. The next activation can still fire it.
+    @State private var openedForNewTask = false
     @State private var backlogPath: [Todo] = []
     /// Set by ⌘N; the quick-entry field takes focus and clears it.
     @State private var focusQuickEntry = false
@@ -22,10 +43,21 @@ struct RootView: View {
                 NavigationStack { TodayView() }
             }
             Tab("Plan", systemImage: "moon.stars", value: .plan) {
-                NavigationStack { PlanView() }
+                NavigationStack { PlanView(planDay: $planDay) }
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { activate() }
+        }
+        #if os(macOS)
+        // The Mac's scene phase doesn't change on an app switch, only on
+        // minimise and new windows, so an app left open overnight would
+        // never activate.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            activate()
+        }
+        #endif
         .background(HostWindowReader(host: host))
         // Every window hears the post; it names the one to act in.
         .onReceive(NotificationCenter.default.publisher(for: .newTask)) { note in
@@ -36,10 +68,41 @@ struct RootView: View {
             // ⌘N opened this window because none was open.
             if NewTaskCommands.newTaskInNextWindow {
                 NewTaskCommands.newTaskInNextWindow = false
+                openedForNewTask = true
                 newTask()
             }
         }
         #endif
+    }
+
+    /// A launch or a return from the background. Refreshes the clock first,
+    /// since the app's own refresh may run after this.
+    private func activate() {
+        clock.refresh()
+        let now = clock.currentDate
+        planDay = PlanDay.resolved(
+            current: appliedStandard == nil ? nil : planDay, lastStandard: appliedStandard, now: now
+        )
+        appliedStandard = PlanDay.standard(now: now)
+        openPlanIfGateIsDue()
+    }
+
+    /// The morning gate: selects the Plan tab and nothing more. Fetched here
+    /// rather than through `@Query`, which would redraw every tab on every
+    /// block change, and only when the gate hasn't fired today.
+    private func openPlanIfGateIsDue() {
+        if openedForNewTask {
+            openedForNewTask = false
+            return
+        }
+        let lastGateDay = morningGateDay == 0 ? nil : Date(timeIntervalSinceReferenceDate: morningGateDay)
+        if let lastGateDay, Calendar.current.isDate(lastGateDay, inSameDayAs: clock.today) { return }
+        guard let blocks = try? modelContext.fetch(FetchDescriptor<Block>()),
+              let reviews = try? modelContext.fetch(FetchDescriptor<DayReview>()),
+              DayReview.gateIsDue(blocks: blocks, reviews: reviews, today: clock.today, lastGateDay: lastGateDay)
+        else { return }
+        selection = .plan
+        morningGateDay = clock.today.timeIntervalSinceReferenceDate
     }
 
     /// ⌘N: back to the Backlog's list, where the quick-entry field lives.

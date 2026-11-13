@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// The backlog on the Plan tab: rows to drag onto tomorrow's timeline, in the
+/// The backlog on the Plan tab: rows to drag onto the planned day's timeline, in the
 /// Backlog tab's order. Capture and reordering stay in that tab, and rows don't
 /// open the task, since that would push over the planning view.
 struct PlanBacklogList: View {
     let backlog: [Todo]
+    /// "Add to Today" or "Add to Tomorrow".
+    let addTitle: String
     /// A row's drag began. Can run twice for one drag (iPad does).
     var onDragStart: (Todo) -> Void
     /// The way to plan a task without dragging it.
@@ -31,11 +33,11 @@ struct PlanBacklogList: View {
                             .padding(PlanStyle.dragPreviewPadding)
                             .background(.background, in: TimelineStyle.shape)
                     }
-                    .accessibilityAction(named: "Add to Tomorrow") { onAdd(todo) }
+                    .accessibilityAction(named: addTitle) { onAdd(todo) }
                     #if os(macOS)
                     // A long press is the drag on iOS.
                     .contextMenu {
-                        Button("Add to Tomorrow") { onAdd(todo) }
+                        Button(addTitle) { onAdd(todo) }
                     }
                     #endif
             }

@@ -74,9 +74,28 @@ nonisolated enum BlockDrag {
         guard let end = spans.map(\.upperBound).max() else {
             return endingByMidnight(clampedStart(dayBounds(bounds).lower, minutes: minutes, bounds: bounds), minutes: minutes)
         }
+        return endingByMidnight(clampedStart(firstLine(atOrAfter: end), minutes: minutes, bounds: bounds), minutes: minutes)
+    }
+
+    /// The first grid line at or after `minute`, e.g. now on today's timeline.
+    static func firstLine(atOrAfter minute: Int) -> Int {
         let step = TimeGrid.step
-        let line = Int((Double(end) / Double(step)).rounded(.up)) * step
-        return endingByMidnight(clampedStart(line, minutes: minutes, bounds: bounds), minutes: minutes)
+        return Int((Double(minute) / Double(step)).rounded(.up)) * step
+    }
+
+    /// The bounds a new block is placed into (`placedStart`, `appendedStart`)
+    /// on `hours`, starting no earlier than `earliest` (a grid line, e.g. the
+    /// first one after now on today). Never empty or backwards: an earliest
+    /// start past the range end widens it to one grid step past that start,
+    /// and one at midnight is kept a step before it. A block that can't fit
+    /// before midnight still ends there (`endingByMidnight`), even if it then
+    /// starts before `earliest`.
+    static func placementBounds(hours: TimelineHours, earliest: Int?) -> Range<Int> {
+        let lower = hours.startMinute, upper = hours.endMinute
+        guard let earliest else { return lower..<upper }
+        let step = TimeGrid.step
+        let start = min(max(earliest, lower), 24 * 60 - step)
+        return start..<max(upper, start + step)
     }
 
     /// A new block longer than `bounds` starts at the lower bound and can then

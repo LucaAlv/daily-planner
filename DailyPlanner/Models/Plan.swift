@@ -18,9 +18,11 @@ extension Todo {
     ///
     /// Returns nil and changes nothing when the todo isn't plannable on
     /// `today` (it already has an open block, e.g. from Review's Tomorrow, or
-    /// it's closed), `day` isn't after `today` (a drop decoded just after
-    /// midnight targets what is now today), `minutes` isn't positive, or the
-    /// block wouldn't fit `0..<1440`. This re-check is the duplicate guard for
+    /// it's closed), `day` is before `today` (a drop decoded after midnight
+    /// that targets what is now yesterday), `minutes` isn't positive, or the
+    /// block wouldn't fit `0..<1440`. The start isn't checked against now:
+    /// the caller places a block on today after now (`BlockDrag.placementBounds`),
+    /// except one that must end at midnight. This re-check is the duplicate guard for
     /// a stale drop, a second window or a sync that landed meanwhile.
     ///
     /// Saves. On failure the block is removed and the estimate restored, so
@@ -31,7 +33,7 @@ extension Todo {
     ) throws -> Block? {
         let calendar = Calendar.current
         let target = calendar.startOfDay(for: day)
-        guard isPlannable(today: today), target > calendar.startOfDay(for: today),
+        guard isPlannable(today: today), target >= calendar.startOfDay(for: today),
               // Subtracted, not added: a corrupt synced estimate can be huge.
               minutes > 0, startMinute >= 0, minutes <= 24 * 60 - startMinute
         else { return nil }
@@ -73,25 +75,56 @@ extension Block {
             .sorted { ($0.startMinute ?? 0, $0.id.uuidString) < ($1.startMinute ?? 0, $1.id.uuidString) }
     }
 
-    /// Takes an open block off a future day by deleting it: it never happened,
-    /// so there's no outcome to record, and its todo returns to the backlog by
-    /// derivation. Review can't do this, since it excludes future days.
+    /// Takes an open block off the plan by deleting it: it never happened, so
+    /// there's no outcome to record, and its todo returns to the backlog by
+    /// derivation. For a block on a later day, or a timed block on today that
+    /// starts after `now`'s minute. One that has started, or was missed, goes
+    /// through the review instead, so the miss counts.
     ///
-    /// Returns false and changes nothing for a block that is closed or on
-    /// `today` or earlier. Saves. On failure the error is rethrown with the
-    /// removal still pending in memory, as Today and Backlog leave a failed
-    /// save: the block is out of the plan either way, and the next save
-    /// retries it. Never `rollback()`, which would also discard every other
+    /// Returns false and changes nothing for a block that is closed, on an
+    /// earlier day, or on today and anytime or started by `now`. Saves. On
+    /// failure the error is rethrown with the removal still pending in
+    /// memory, as Today and Backlog leave a failed save: the block is out of
+    /// the plan either way, and the next save retries it. Never `rollback()`, which would also discard every other
     /// pending edit in the shared context (see `plan`).
     @discardableResult
-    func removeFromPlan(today: Date, in context: ModelContext) throws -> Bool {
-        let calendar = Calendar.current
-        guard isOpen, calendar.startOfDay(for: day) > calendar.startOfDay(for: today) else { return false }
+    func removeFromPlan(today: Date, now: Date, in context: ModelContext) throws -> Bool {
+        guard isRemovableFromPlan(today: today, now: now) else { return false }
         // Out of the relationship first: `Todo.hasOpenBlock` reads it, and an
         // unsaved delete can otherwise stay in `blocks`.
         todo?.blocks?.removeAll { $0 === self }
         context.delete(self)
         try context.save()
         return true
+    }
+
+    /// Whether `removeFromPlan` would take this block off: open, and on a day
+    /// after `today`, or on today, timed and starting after `now`'s minute.
+    func isRemovableFromPlan(today: Date, now: Date) -> Bool {
+        let calendar = Calendar.current
+        guard isOpen else { return false }
+        let start = calendar.startOfDay(for: day)
+        let today = calendar.startOfDay(for: today)
+        if start > today { return true }
+        guard start == today, let startMinute,
+              let nowMinute = TimelineGeometry.minuteIfToday(now: now, today: today, calendar: calendar)
+        else { return false }
+        return startMinute > nowMinute
+    }
+
+    /// The planned minutes still ahead on today, for the capacity bar: each
+    /// open timed block that hasn't ended counts only its minutes after
+    /// `nowMinute`, and open anytime blocks count in full. Done blocks are
+    /// work already behind, and moved, backlog and dropped blocks live
+    /// elsewhere (`committed(on:from:)`).
+    static func remaining(on day: Date, nowMinute: Int, from blocks: [Block]) -> [Int] {
+        committed(on: day, from: blocks).compactMap { block in
+            guard block.isOpen else { return nil }
+            guard let startMinute = block.startMinute, let endMinute = block.endMinute else {
+                return block.plannedMinutes
+            }
+            guard endMinute > nowMinute else { return nil }
+            return endMinute - max(startMinute, nowMinute)
+        }
     }
 }

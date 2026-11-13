@@ -38,16 +38,19 @@ extension Block {
     }
 
     /// Where a moved block went, for "Moved to …", given when its day's
-    /// review was finished. Tomorrow plans the task on the day after the
-    /// finish (`DayReview.finish`'s `targetDay`), creating a block there
-    /// unless one was already planned, and keeps no link from the moved
-    /// block. So this is that day when the task still has a block on it,
-    /// whatever its outcome since, else nil. A block of the task on a day in
-    /// between (a late review) isn't where Tomorrow sent it (issue #11).
+    /// review was finished. Tomorrow plans the task on the session's planned
+    /// day (`DayReview.finish`'s `targetDay`), creating a block there unless
+    /// one was already planned, and records that day in `movedTo`. So this is
+    /// that day when the task still has a block on it, whatever its outcome
+    /// since, else nil. A block moved before `movedTo` existed falls back to
+    /// the day after the finish, where the evening session always sent it. A
+    /// block of the task on a day in between (a late review) isn't where
+    /// Tomorrow sent it (issue #11).
     func movedDay(finishedAt: Date) -> Date? {
         guard outcome == .moved else { return nil }
         let calendar = Calendar.current
-        let target = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: finishedAt))!
+        let target = movedTo.map(calendar.startOfDay(for:))
+            ?? calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: finishedAt))!
         let isPlanned = (todo?.blocks ?? []).contains { $0 !== self && calendar.startOfDay(for: $0.day) == target }
         return isPlanned ? target : nil
     }
@@ -148,6 +151,14 @@ nonisolated struct ReviewDraft: Sendable {
     mutating func clearMarkedDoneChoice(for id: UUID) {
         guard let entry = entries[id], entry.basis == .open, case .done = entry.choice else { return }
         entries[id] = nil
+    }
+
+    /// Clears every carry-over choice (`.tomorrow`). The Plan tab calls it
+    /// when its planned day changes under an open review (the 18:00 flip, or
+    /// a past P moved up to today), so a block chosen for "Today" never lands
+    /// on tomorrow: those rows ask again, under the new label.
+    mutating func clearCarryChoices() {
+        entries = entries.filter { $0.value.choice != .tomorrow }
     }
 
     /// Every unlocked block in `blocks` has a choice that applies.
@@ -251,6 +262,22 @@ final class ReviewSession {
     }
 }
 
+// MARK: - Morning gate
+
+extension DayReview {
+    /// Whether the morning gate opens the Plan tab on this activation: it
+    /// hasn't fired on `today` yet (`lastGateDay`, any time on the day it
+    /// last fired) and a past day is unreviewed. Today alone doesn't count:
+    /// it's still under way.
+    static func gateIsDue(blocks: [Block], reviews: [DayReview], today: Date, lastGateDay: Date?) -> Bool {
+        let calendar = Calendar.current
+        if let lastGateDay, calendar.startOfDay(for: lastGateDay) == calendar.startOfDay(for: today) {
+            return false
+        }
+        return !unreviewedDays(blocks: blocks, reviews: reviews, today: today, includingToday: false).isEmpty
+    }
+}
+
 // MARK: - Finishing a day
 
 extension DayReview {
@@ -266,8 +293,9 @@ extension DayReview {
     /// task planned for tomorrow and then finished in review isn't drawn or
     /// counted there. Blocks given Tomorrow,
     /// Backlog or Drop lose their actual time, so only done blocks carry one.
-    /// `targetDay` is where Tomorrow puts blocks (the evening session passes
-    /// today + 1).
+    /// `targetDay` is where Tomorrow puts blocks: the session's planned day,
+    /// today (the morning gate) or tomorrow (the evening session). The moved
+    /// block records it in `movedTo`.
     ///
     /// Call it when `draft.isComplete(for:)`; a block left undecided keeps the
     /// day in `unreviewedDays` anyway.
@@ -285,6 +313,8 @@ extension DayReview {
 
         var drops: [Block] = []
         var finished: [Todo] = []
+        // Blocks this call creates for the carry-over outcome.
+        var carried: [Block] = []
         for block in Block.review(on: start, from: blocks) {
             guard let choice = draft.choice(for: block), let todo = block.todo else { continue }
             switch choice {
@@ -298,6 +328,7 @@ extension DayReview {
                 block.actualMinutes = ReviewChoice.clamped(actualMinutes)
             case .tomorrow:
                 close(block, as: .moved)
+                block.movedTo = target
                 let alreadyPlanned = (todo.blocks ?? []).contains {
                     $0.isOpen && calendar.startOfDay(for: $0.day) == target
                 }
@@ -306,6 +337,7 @@ extension DayReview {
                         todo: todo, day: target, startMinute: block.startMinute, plannedMinutes: block.plannedMinutes
                     )
                     context.insert(moved)
+                    carried.append(moved)
                 }
             case .backlog:
                 close(block, as: .backlog)
@@ -323,13 +355,15 @@ extension DayReview {
             }
         }
         // A task this review just finished leaves nothing planned after today,
-        // including a block a Tomorrow row above created. Done on a block that
-        // was already done, or on a task another block had already finished,
-        // finishes nothing: a later block is then deliberate replanning, as
-        // it is after Backlog.
+        // nor the block a carry-over row above created, which can be on today
+        // itself (the morning gate). Done on a block that was already done, or
+        // on a task another block had already finished, finishes nothing: a
+        // later block is then deliberate replanning, as it is after Backlog.
         let today = calendar.startOfDay(for: now)
         for todo in finished {
-            let later = (todo.blocks ?? []).filter { $0.isOpen && calendar.startOfDay(for: $0.day) > today }
+            let later = (todo.blocks ?? []).filter { block in
+                block.isOpen && (calendar.startOfDay(for: block.day) > today || carried.contains { $0 === block })
+            }
             for block in later {
                 // Out of the relationship first: `Todo.hasOpenBlock` reads it.
                 todo.blocks?.removeAll { $0 === block }

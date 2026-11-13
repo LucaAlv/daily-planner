@@ -32,7 +32,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Anytime strip above the timeline
 - [ ] A way to create anytime blocks: nothing does yet, except Review's Tomorrow carrying one forward. Candidates: Plan Tomorrow's strip as a drop target (needs its own empty state, since Today hides the strip when empty), or a Backlog "Add to Today (anytime)" action that needs no drag infrastructure
 - [ ] Drag a block between the Anytime strip and the timeline (anytime ↔ timed; shares the drop-on-grid target with Plan Tomorrow's backlog drag). Until then an anytime block can't be given a time
-- [ ] Scope Today's block fetch to the day: `TodayView` queries every block ever stored and filters in Swift (twice, with the strip). Rebuild a day-scoped query at midnight once history gets long
+- [ ] Scope Today's block fetch to the day: `TodayView` queries every block ever stored and filters in Swift (twice, with the strip). Rebuild a day-scoped query at midnight once history gets long. The morning gate adds one more all-block fetch per activation (`RootView`, plan-today R4)
 - [x] iOS: the large title is no longer a blur while Today's inset (all-day row or Anytime strip) shows: the inset is a sibling above the timeline, as `CapacityBar` is on Plan Tomorrow. A mask on the scroll view doesn't work, because it cuts the title too. The title stays large while the inset shows, on purpose, at a cost of about 70 pt of grid
 - [x] Block height matches planned duration
 - [x] Overlapping blocks laid out side by side in columns
@@ -54,7 +54,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 ### Step 1: Review
 
 - [x] Review covers every unreviewed past day plus today
-- [ ] Morning gate: on first launch after a skipped evening, review unreviewed days before showing Today
+- [x] Morning gate: on first launch after a skipped evening, review unreviewed days before showing Today
 - [x] Done blocks: confirm actual time with one tap (defaults to planned, −/+ 15m · 30m · 1h · 2h · custom)
 - [x] Not-done blocks: outcome picker (Tomorrow · Backlog · Drop)
 - [x] Day summary: planned vs. actual time
@@ -64,31 +64,31 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Day summary: running 14-day average of estimate accuracy
 - [x] Save a `DayReview` when a day's review is finished
 - [x] Decide how blocks added to a day after its review get reviewed
-- [ ] Morning gate: decide Tomorrow's target day for reviews finished after midnight (the evening session passes `today + 1`)
-- [ ] Catch-up shortcut: send a day's remaining not-done blocks to Backlog in one tap, if long catch-up reviews prove tedious
+- [x] Morning gate: decide Tomorrow's target day for reviews finished after midnight (the evening session passes `today + 1`)
+- [ ] Catch-up shortcut: send a day's remaining not-done blocks to Backlog in one tap, if long catch-up reviews prove tedious. The morning gate makes catch-up reviews more frequent, and a block carried to today keeps its start, so it can come back missed in tonight's review (plan-today R5)
 - [ ] Mac: check the Finish bar in a very narrow window. The label may truncate ("Finish Wednesday"), since a macOS button doesn't wrap the way iOS's does at large text sizes; a minimum width for the review's column would fix it
 - [ ] After Finish, decided Not done rows move to "Already decided" while the finished day slides out (the summary stays right). Freeze the rows too, if it shows
 
 ### Step 2: Plan tomorrow
 
 - [x] Two-pane layout: backlog left on Mac/iPad, pull-up drawer on iPhone; tomorrow's timeline fills the rest
-- [ ] Plan today, not only tomorrow: the Plan tab is fixed to `clock.tomorrow`, so a day that wasn't planned the evening before can't be planned that morning. Candidates: a Today · Tomorrow switch on Plan, or the backlog as a drop source on Today. Decide whether a drop may land before the now-line, and how it fits the morning gate (review unreviewed days first?)
+- [x] Plan today, not only tomorrow: the Plan tab is fixed to `clock.tomorrow`, so a day that wasn't planned the evening before can't be planned that morning. Candidates: a Today · Tomorrow switch on Plan, or the backlog as a drop source on Today. Decide whether a drop may land before the now-line, and how it fits the morning gate (review unreviewed days first?)
 - [x] Drag a task from the backlog onto the timeline to create a block
 - [x] Ask for an estimate on drop when the task has none
 - [x] Capacity bar: "6h 30m planned · 9h free" (free = visible hour range minus calendar events; ships with no events subtracted: `DayCapacity` takes the busy spans, and the calendar item below passes them)
-- [ ] Capacity bar: show the 14-day accuracy factor next to it ("≈8h at your recent pace"), using `EstimateAccuracy` from the review day summary (`docs/plans/review-day-summary.md`, E1). Wait until confirms left at the planned default (which read 1.0×) are understood, so the factor doesn't just echo the plan
-- [ ] Calendar events on Plan Tomorrow: show them on tomorrow's timeline and pass their busy spans to the capacity bar (`CalendarEventStore` caches one day, so widen that). Busy rule: timed events count unless "Show As: Free"; all-day events fill the range only when explicitly busy, tentative or unavailable. Checked on the iOS 26 simulator and a Mac with real calendars: subscribed calendars report "not supported" (`.unknown`), so holidays don't count, but all-day events on calDAV calendars report busy, so one fills the whole bar: decide whether the rule should keep that. All-day events end at 23:59:59
+- [ ] Capacity bar: show the 14-day accuracy factor next to it ("≈8h at your recent pace"), using `EstimateAccuracy` from the review day summary (`docs/plans/review-day-summary.md`, E1). Applies to both days; on today it scales the remaining planned time. Wait until confirms left at the planned default (which read 1.0×) are understood, so the factor doesn't just echo the plan
+- [ ] Calendar events on Plan Tomorrow: Plan Today already shows today's events, read-only (plan-today D11). Left: show tomorrow's (`CalendarEventStore` caches one day, so widen that), and pass busy spans to both days' capacity bars. Busy rule: timed events count unless "Show As: Free"; all-day events fill the range only when explicitly busy, tentative or unavailable. Checked on the iOS 26 simulator and a Mac with real calendars: subscribed calendars report "not supported" (`.unknown`), so holidays don't count, but all-day events on calDAV calendars report busy, so one fills the whole bar: decide whether the rule should keep that. All-day events end at 23:59:59
 - [x] Drop flow: define what happens when a task is longer than the visible hour range: it starts at the range start and the timeline widens to fit it; if it would then run past midnight, it starts early enough to end at midnight (D3 in `docs/plans/settings-hour-range.md`). Before, `Todo.plan` refused a block past midnight, so the drop, Add to Tomorrow or estimate prompt created nothing
-- [ ] Show tomorrow's anytime blocks on Plan Tomorrow, with Remove from Tomorrow: Review's Tomorrow can carry one forward, and it then counts in the capacity bar but shows nowhere (plan R6, R11)
+- [ ] Show the planned day's anytime blocks on Plan, with Remove (today's already show on the Today tab, so tomorrow is the real gap): Review's Tomorrow can carry one forward, and it then counts in the capacity bar but shows nowhere (plan R6, R11)
 - [ ] Auto-scroll during a backlog drag: on iOS the system does it, including above the iPhone drawer; the Mac scrolls at the bottom edge but not the top (spike S6)
 - [x] iPhone: the backlog drawer drops to its peek height while a timeline block is dragged, so the block and the bottom auto-scroll zone don't hide under it
 - [ ] Open the estimate prompt as a popover at the drop slot on Mac and iPad, not a sheet (needs an anchor from `DayTimeline`, plan D14)
 - [ ] A backlog row dragged onto a text field (quick entry, task detail) inserts the task's raw UUID: drags are visible only to this process, but it still counts as text (plan R13)
 - [ ] Drag a backlog row between two Mac windows: refused for now, because the target window didn't start the drag, which is also how foreign text is turned away
-- [ ] Decide what "Remove from Tomorrow" does to a completed task's replanned block (the task stays completed and leaves every list)
+- [ ] Decide what "Remove from Today" / "Remove from Tomorrow" does to a completed task's replanned block (the task stays completed and leaves every list)
 - [ ] Ticking a task done on Today keeps its open block on tomorrow (D16 runs only in review): clean it up on Today, or rely on Remove from Tomorrow
 - [ ] D16: make the later-block cleanup independent of review row order (a done block sent to Tomorrow plus an open block of the same task marked Done)
-- [ ] Tomorrow's title goes blank once the timeline scrolls (no inline title), and the large title draws under the capacity bar on overscroll
+- [ ] Tomorrow's title goes blank once the timeline scrolls, and the large title draws under the capacity bar on overscroll: Plan now uses the inline title on iPhone with the Today · Tomorrow switch in the bar (plan-today D13). Check on a device while scrolling and overscrolling, then tick
 - [x] Narrow blocks on tomorrow (no checkbox) show a clipped title instead of drawing blank
 - [x] Show the "Review (n)" count on iOS (the toolbar showed only the icon)
 
@@ -96,7 +96,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 
 - [x] Timeline hour range: a Settings window on the Mac (⌘,), a gear on Today on iPhone and iPad; the pickers offer only valid pairs (`docs/plans/settings-hour-range.md`)
 - [x] Open Settings from the Plan tab on iPhone and iPad (the capacity bar's free time comes from the range)
-- [ ] Evening reminder (off by default): daily notification at a chosen time that opens the evening session
+- [ ] Evening reminder (off by default): daily notification at a chosen time that opens the evening session. Its hour can replace `PlanDay.eveningHour` (18:00)
 - [ ] Calendar events: access status with a button to open System Settings, and which calendars show (EventKit can't read Calendar.app's visibility ticks, so Today shows calendars hidden there, and birthday calendars stay hidden until this exists)
 
 ## Device & input
