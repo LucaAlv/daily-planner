@@ -3,8 +3,9 @@
 Branch: `claude/plan-calendar-events-ecf9c7` · Base: `main` @ 9d97e15 (calendar
 settings and opening a calendar event, #38)
 
-**Status (2026-11-13): planned, waiting for approval.** Two questions are open
-for you (see "Open questions"). Nothing is built yet.
+**Status (2026-11-13): planned, waiting for approval.** D3 is answered: all-day
+events never count. One question is still open (D2, see "Open questions").
+Nothing is built yet.
 
 ## Goal
 
@@ -83,8 +84,8 @@ files local to events, capacity and one footer string (R5).
 
 ## Decisions
 
-D2 and D3 are open questions for you. The rest follow from the todo, the
-SPEC or earlier plans.
+D2 is an open question for you. D3's all-day half was answered on
+2026-11-13 (A). The rest follow from the todo, the SPEC or earlier plans.
 
 - **D1: Plan shows the planned day's events on both days.** Tomorrow gets
   what Plan Today already has: timed events in the lane, all-day events in the
@@ -92,7 +93,7 @@ SPEC or earlier plans.
   hint hides behind visible events, as it already does on today (it would run
   into them).
 
-- **D2: Events on Plan open on tap, on both days.** *(Open question 2.)*
+- **D2: Events on Plan open on tap, on both days.** *(Open question 1.)*
   Pass `opensEvents: true` to `DayTimeline` and `AllDayEventsRow`, as Today
   does: the same read-only popover on the Mac and iPad, a sheet on iPhone.
   calendar-settings D5 left Plan untappable "until that todo decides", and
@@ -103,7 +104,8 @@ SPEC or earlier plans.
   - Cost: two arguments, plus R6 (drops over a tappable event).
   - Recommended: yes.
 
-- **D3: The busy rule.** *(Open question 1, for the all-day half.)*
+- **D3: The busy rule.** *(The all-day half was answered on 2026-11-13: A,
+  never count.)*
 
   | Event | Counts as busy? |
   | --- | --- |
@@ -112,7 +114,7 @@ SPEC or earlier plans.
   | Timed, "not supported" (`.unknown`: subscribed calendars) | Yes (R2) |
   | Timed, covering the whole day (a multi-day event's middle day) | Yes, the whole day |
   | Zero-length (start = end) | No: it takes no time |
-  | All-day | **No** (recommended), whatever its Show As |
+  | All-day | **No**, whatever its Show As |
 
   **The all-day question.** The todo's rule fills the whole range for an
   all-day event that's busy, tentative or unavailable. PR #22's facts: holidays
@@ -121,9 +123,9 @@ SPEC or earlier plans.
   "Trash day" on your own calendar would leave "0m free" and turn the bar amber
   whenever anything is planned.
 
-  The options:
+  The options, with A chosen:
 
-  - **A. All-day events never count.** *(Recommended.)* One rule you can say
+  - **A. All-day events never count.** *(Chosen.)* One rule you can say
     in a sentence: "Timed events take free time unless shown as Free; all-day
     events never do." Personal all-day events are mostly markers (a visit, a
     trip, a deadline, a birthday dinner), not hours you can't work in. A bar
@@ -137,14 +139,14 @@ SPEC or earlier plans.
       a lane column over the whole range). It's rare, and counting it keeps
       one event behaving the same on all its days: its first and last days
       count from the lane.
-  - **B. Keep the todo's rule.** Busy, tentative and unavailable all-day events
+  - **B. Keep the todo's rule.** *(Rejected.)* Busy, tentative and unavailable all-day events
     fill the range. Holidays don't. The way out for a marker is Show As: Free
     on each event. Apple Community threads report that iCloud events often
     don't offer Show As, especially in the Mac Calendar, and that the default
     for all-day events varies by OS version. So for iCloud calendars the only
     reliable way out would be hiding the calendar in Settings, which also
     hides its events.
-  - **C. Only "unavailable" all-day events count.** That's Exchange or
+  - **C. Only "unavailable" all-day events count.** *(Rejected.)* That's Exchange or
     Outlook's Out of Office: an explicit choice, unlike calDAV's default busy.
     iCloud and most calDAV calendars never report it, so in practice this is A
     plus a rule you'd rarely see. And for a personal planner, "out of the
@@ -214,10 +216,9 @@ SPEC or earlier plans.
 - **E4: The busy rule lives in `DayEvents`.** A `busy: [Range<Int>]` property
   next to `timed` and `allDay`, built from the same classification, so the lane
   and the bar can't disagree about where an event is. `PlanDayView` passes
-  `dayEvents.busy` to `DayCapacity` on both days. Under A it's the lane's spans
-  that aren't free and aren't zero-length, plus `0..<1440` for each whole-day
-  timed event that isn't free. B and C add `0..<1440` for the all-day events
-  they count.
+  `dayEvents.busy` to `DayCapacity` on both days. It's the lane's spans that
+  aren't free and aren't zero-length, plus `0..<1440` for each whole-day timed
+  event that isn't free. All-day events never add a span.
 - **E5: `-seedEvents` gets tomorrow.** `SampleEvents.events(now:)` adds events
   on the day after `now`, at fixed times, chosen so the bar reads a round
   number (Settings range 06:00–24:00, 18h):
@@ -226,10 +227,11 @@ SPEC or earlier plans.
   - "Design review" 14:00–15:00 and "1:1 with Alex" 14:30–15:30, busy,
     overlapping (1h 30m once merged)
   - "Gym" 07:00–08:00, free (doesn't count)
-  - "Sam's visit", all-day, Home, **busy** (counts only under B)
-  - "Founders' Day", all-day, Holidays, `.unknown` (never counts)
+  - "Sam's visit", all-day, Home, **busy** (doesn't count: all-day, like a
+    real iCloud one)
+  - "Founders' Day", all-day, Holidays, `.unknown` (doesn't count)
 
-  Under A tomorrow reads "Nothing planned · 15h free"; under B, "0m free".
+  Tomorrow reads "Nothing planned · 15h free".
   `allDayEvent` gains an `availability` parameter (default `.free`, so existing
   callers don't change).
 - **E6: Delete the DEBUG calendar-facts log.** `logCalendarFactsOnce` and its
@@ -303,7 +305,7 @@ The new files need `xcodegen generate`. Not touched: `DayCapacity`,
 One commit per step.
 
 1. **Support, test first.** `CalendarEventCache` and `DayEvents.busy` with
-   their tests, under the answer to D3.
+   their tests.
 2. **Store.** The cache, the refetch of each cached day, the time zone clear,
    and E6's deletions.
 3. **Plan and samples.** The `PlanDayView` hunks, E5's samples, previews.
@@ -325,13 +327,12 @@ Europe/Berlin calendar `CalendarEventTests` already builds.
     24:00 on its first.
   - A whole-day timed event counts `0..<1440`.
   - A zero-length event doesn't count.
-  - All-day events, under A: none count, for every availability and for both
-    end conventions (next midnight and 23:59:59). Under B or C: the cases that
-    answer says.
+  - All-day events never count, for every availability and for both end
+    conventions (next midnight and 23:59:59).
   - On the spring-forward day, busy spans equal the lane's spans.
 - **Capacity from events** (`DayCapacityTests`): the E5 day (two overlapping
-  meetings, a free one, an all-day busy one, a holiday) reads 15h free under
-  A. On today at 14:00, a 13:30–14:30 meeting counts 30 minutes.
+  meetings, a free one, an all-day busy one, a holiday) reads 15h free.
+  On today at 14:00, a 13:30–14:30 meeting counts 30 minutes.
 - **`CalendarEventCacheTests`** (new):
   - A stored day is returned; an unknown day is nil.
   - A third day drops the least recently used: store A, store B, read A,
@@ -348,7 +349,7 @@ EventKit and notifications, and the views. The checks below cover them.
 **iPhone 17 Pro simulator with `-seedEvents`:**
 
 - Plan on Tomorrow shows E5's events in the lane and the all-day row, and the
-  bar reads "Nothing planned · 15h free" (A). Dropping a 1h task makes it
+  bar reads "Nothing planned · 15h free". Dropping a 1h task makes it
   "1h planned · 15h free".
 - Switching to Today and back shows each day's events with no visible hitch.
   The DEBUG log shows one fetch for the first switch and none after (E3).
@@ -363,7 +364,7 @@ EventKit and notifications, and the views. The checks below cover them.
 **Mac with real calendars:**
 
 - On a day with a known meeting, free time drops by its length. A personal
-  all-day event doesn't change the bar (A). A holiday doesn't.
+  all-day event doesn't change the bar, and neither does a holiday.
 - An event added or moved in Calendar.app updates the lane and the bar on
   Plan Tomorrow without a relaunch, while the Today tab stays right (both
   cached days refetch).
@@ -401,8 +402,8 @@ EventKit and notifications, and the views. The checks below cover them.
   an event still reaches the timeline's drop delegate, and that a tap-and-hold
   on an event doesn't start a drag. If it breaks, keep Plan's timed events
   untappable and open only the all-day row.
-- **R7: Whole-day timed events count from the all-day row** (D3 A's second
-  cost). Rare. If it confuses, count them only on the days they're in the
+- **R7: Whole-day timed events count from the all-day row** (the second cost
+  under D3's A). Rare. If it confuses, count them only on the days they're in the
   lane.
 
 ## Docs
@@ -416,7 +417,7 @@ EventKit and notifications, and the views. The checks below cover them.
   counts from now."
 - Capacity bar: "Free time is the visible hour range minus calendar events:
   timed events count unless shown as Free, all-day events don't, and
-  overlapping events count once." (Worded for A; adjusted to the answer.)
+  overlapping events count once."
 
 **`docs/TODOS.md`:** tick "Calendar events on Plan Tomorrow". Add, under Step
 2, the follow-ups this slice leaves: R4's free-event style, and R2's
@@ -445,9 +446,12 @@ do, the confirm's default needs rethinking before the factor means anything.
 
 ## Open questions
 
-1. **All-day events and free time (D3).** A: never count (recommended). B:
-   keep the todo's rule (busy, tentative and unavailable all-day events fill
-   the bar; your iCloud all-day events would). C: only Out of Office
-   (`.unavailable`) ones count.
-2. **Events on Plan open on tap (D2).** Yes, as on Today (recommended), or
+1. **Events on Plan open on tap (D2).** Yes, as on Today (recommended), or
    leave Plan's events untappable.
+
+## Answered questions
+
+1. **All-day events and free time (D3),** answered on 2026-11-13: A, all-day
+   events never count, whatever their Show As. B (the todo's rule, under which
+   iCloud all-day events would fill the bar) and C (only Out of Office) were
+   rejected.
