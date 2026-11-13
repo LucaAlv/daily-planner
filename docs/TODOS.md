@@ -23,6 +23,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Manual drag-to-reorder of backlog tasks (`backlogSortIndex`)
 - [x] Subtle marker on tasks without an estimate
 - [x] Show an inline message when saving a captured task fails (currently silent, logged only)
+- [ ] Tab from the quick-entry field to the estimate chips, and each further Tab steps through 15m · 30m · 1h · 2h · Custom (⇧Tab back); return still saves the task with the chosen estimate. Decide whether Tab selects the chip it lands on or only focuses it (space to pick), and what Tab does on Custom's Stepper. Hardware keyboard only (Mac, iPad, iPhone with a keyboard)
 
 ## 2. Today (timeline)
 
@@ -71,6 +72,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 ### Step 2: Plan tomorrow
 
 - [x] Two-pane layout: backlog left on Mac/iPad, pull-up drawer on iPhone; tomorrow's timeline fills the rest
+- [ ] Plan today, not only tomorrow: the Plan tab is fixed to `clock.tomorrow`, so a day that wasn't planned the evening before can't be planned that morning. Candidates: a Today · Tomorrow switch on Plan, or the backlog as a drop source on Today. Decide whether a drop may land before the now-line, and how it fits the morning gate (review unreviewed days first?)
 - [x] Drag a task from the backlog onto the timeline to create a block
 - [x] Ask for an estimate on drop when the task has none
 - [x] Capacity bar: "6h 30m planned · 9h free" (free = visible hour range minus calendar events; ships with no events subtracted: `DayCapacity` takes the busy spans, and the calendar item below passes them)
