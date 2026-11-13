@@ -45,14 +45,14 @@ struct BlockEditing {
         }
     }
 
-    /// Takes an open block off a future day (see `Block.removeFromPlan`), which
+    /// Takes an open block off the plan (see `Block.removeFromPlan`), which
     /// saves itself. Returns whether it was removed: a failed save is logged
     /// and the removal stays pending, like the other edits here.
     @discardableResult
-    func remove(_ block: Block, today: Date) -> Bool {
+    func remove(_ block: Block, today: Date, now: Date) -> Bool {
         do {
             return try withAnimation(animation(TimelineStyle.dropAnimation)) {
-                try block.removeFromPlan(today: today, in: context)
+                try block.removeFromPlan(today: today, now: now, in: context)
             }
         } catch {
             logger.error("Saving a block removal failed: \(error.localizedDescription)")

@@ -103,7 +103,7 @@ private struct EmptyDayMessage: View {
             Text("Nothing scheduled today")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            Text("Plan tomorrow from the Plan tab.")
+            Text("Plan your day from the Plan tab.")
                 .font(.footnote)
                 .foregroundStyle(.tertiary)
         }

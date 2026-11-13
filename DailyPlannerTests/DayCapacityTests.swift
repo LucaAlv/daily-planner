@@ -135,4 +135,25 @@ struct DayCapacityTests {
         #expect(capacity.spokenLabel == "9 hours 30 minutes planned, 8 hours free, 1 hour 30 minutes over")
         #expect(capacity.label == "9h 30m planned · 8h free")
     }
+
+    // MARK: Counting from now (D10)
+
+    @Test func fromInsideTheRangeCountsFreeTimeFromThere() {
+        #expect(DayCapacity(planned: [], hours: hours, from: 14 * 60).freeMinutes == 10 * 60)
+    }
+
+    @Test func fromBeforeTheRangeCountsTheWholeRange() {
+        #expect(DayCapacity(planned: [], hours: hours, from: 5 * 60).freeMinutes == 18 * 60)
+    }
+
+    @Test func fromPastTheRangeLeavesNoFreeTime() {
+        let capacity = DayCapacity(planned: [30], hours: TimelineHours(start: 6, end: 17), from: 18 * 60)
+        #expect(capacity.freeMinutes == 0)
+        #expect(capacity.label == "30m planned · 0m free")
+    }
+
+    @Test func busyTimeBeforeFromDoesntCount() {
+        let capacity = DayCapacity(planned: [], hours: hours, busy: [9 * 60..<11 * 60, 13 * 60..<15 * 60], from: 14 * 60)
+        #expect(capacity.freeMinutes == 9 * 60)
+    }
 }

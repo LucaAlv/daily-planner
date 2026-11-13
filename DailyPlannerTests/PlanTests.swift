@@ -148,13 +148,13 @@ struct PlanTests {
         #expect(try store.fetch(FetchDescriptor<Block>()).isEmpty)
     }
 
-    /// A drop decoded just after midnight targets what is now today; it's
-    /// refused rather than landing there silently.
-    @Test func planRejectsToday() throws {
+    /// Plan Today: the start isn't checked against now, the caller places it.
+    @Test func planOnTodayCreatesABlock() throws {
         let todo = store.todo()
-        #expect(try plan(todo, day: today) == nil)
-        #expect(todo.estimateMinutes == nil)
-        #expect(try store.fetch(FetchDescriptor<Block>()).isEmpty)
+        let block = try #require(try plan(todo, day: today, start: 8 * 60))
+        #expect(block.day == today)
+        #expect(block.startMinute == 8 * 60)
+        #expect(!todo.isPlannable(today: today))
     }
 
     /// Start below midnight, a block ending past midnight (23:45), and the
@@ -282,7 +282,7 @@ struct PlanTests {
         otherBlock.markDone(at: .now)
         let todo = try #require(block.todo)
 
-        #expect(throws: (any Error).self) { try block.removeFromPlan(today: today, in: store.context) }
+        #expect(throws: (any Error).self) { try block.removeFromPlan(today: today, now: .now, in: store.context) }
         store.context.processPendingChanges()
         #expect(todo.isPlannable(today: today))
         #expect(Todo.backlog(from: try store.fetch(Todo.openDescriptor), today: today).map(\.id) == [todo.id])
@@ -337,7 +337,7 @@ struct PlanTests {
         let todo = store.todo()
         let block = try #require(try plan(todo))
         #expect(try backlog().isEmpty)
-        #expect(try block.removeFromPlan(today: today, in: store.context))
+        #expect(try block.removeFromPlan(today: today, now: .now, in: store.context))
         #expect(try store.fetch(FetchDescriptor<Block>()).isEmpty)
         #expect(try backlog().map(\.id) == [todo.id])
         #expect(!store.context.hasChanges)
@@ -352,8 +352,51 @@ struct PlanTests {
         let done = store.block(todo, day: 1, outcome: .done)
         let moved = store.block(todo, day: 1, outcome: .moved)
         for block in [past, current, done, moved] {
-            #expect(try !block.removeFromPlan(today: today, in: store.context))
+            #expect(try !block.removeFromPlan(today: today, now: store.now, in: store.context))
         }
         #expect(try store.fetch(FetchDescriptor<Block>()).count == 4)
+    }
+
+    // MARK: Plan today
+
+    /// `store.now` is noon on today.
+    @Test func removeOnTodayTakesOnlyABlockThatHasntStarted() throws {
+        let later = store.block(store.todo("Later"), day: 0, startMinute: 13 * 60)
+        let started = store.block(store.todo("Started"), day: 0, startMinute: 11 * 60 + 45)
+        let atNow = store.block(store.todo("At now"), day: 0, startMinute: 12 * 60)
+        let missed = store.block(store.todo("Missed"), day: 0, startMinute: 8 * 60)
+        let anytime = store.block(store.todo("Anytime"), day: 0, startMinute: nil)
+        let doneLater = store.block(store.todo("Done later"), day: 0, startMinute: 15 * 60, outcome: .done)
+        for block in [started, atNow, missed, anytime, doneLater] {
+            #expect(!block.isRemovableFromPlan(today: today, now: store.now))
+            #expect(try !block.removeFromPlan(today: today, now: store.now, in: store.context))
+        }
+        #expect(later.isRemovableFromPlan(today: today, now: store.now))
+        #expect(try later.removeFromPlan(today: today, now: store.now, in: store.context))
+        #expect(try store.fetch(FetchDescriptor<Block>()).count == 5)
+    }
+
+    /// Any open block on a later day goes, started or not by the clock.
+    @Test func removeOnALaterDayIgnoresTheTime() throws {
+        let early = store.block(store.todo(), day: 1, startMinute: 6 * 60)
+        let anytime = store.block(store.todo(), day: 1, startMinute: nil)
+        #expect(early.isRemovableFromPlan(today: today, now: store.now))
+        #expect(anytime.isRemovableFromPlan(today: today, now: store.now))
+    }
+
+    @Test func remainingCountsOnlyWhatsLeftOfOpenBlocks() throws {
+        let now = 12 * 60
+        store.block(store.todo("Spans now"), day: 0, startMinute: 11 * 60 + 30, plannedMinutes: 60)
+        store.block(store.todo("Ended"), day: 0, startMinute: 9 * 60, plannedMinutes: 60)
+        store.block(store.todo("Ends at now"), day: 0, startMinute: 11 * 60, plannedMinutes: 60)
+        store.block(store.todo("Later"), day: 0, startMinute: 15 * 60, plannedMinutes: 45)
+        store.block(store.todo("Anytime"), day: 0, startMinute: nil, plannedMinutes: 20)
+        store.block(store.todo("Done"), day: 0, startMinute: 14 * 60, plannedMinutes: 30, outcome: .done)
+        store.block(store.todo("Moved"), day: 0, startMinute: 14 * 60, outcome: .moved)
+        store.block(store.todo("Backlog"), day: 0, startMinute: 14 * 60, outcome: .backlog)
+        store.block(store.todo("Dropped"), day: 0, startMinute: nil, outcome: .dropped)
+        store.block(store.todo("Tomorrow"), day: 1, startMinute: 14 * 60)
+        let remaining = Block.remaining(on: today, nowMinute: now, from: try store.fetch())
+        #expect(remaining.sorted() == [20, 30, 45])
     }
 }

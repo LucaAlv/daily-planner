@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// columns, `events` in a lane of their own and a now-line when `nowMinute`
 /// falls inside `hours`. Blocks are missed or current by `nowMinute` either way.
 ///
-/// Reusable for Plan Tomorrow: there `nowMinute` is nil, so there's no
+/// Reusable for Plan: on tomorrow `nowMinute` is nil, so there's no
 /// now-line, no "missed" style and no scroll to now.
 ///
 /// Not named `TimelineView`, which is SwiftUI's periodic-update view.
@@ -67,6 +67,9 @@ struct TimelineDrop {
     var hover: Ghost?
     /// The slot a drop is waiting on while its estimate prompt is open.
     var pending: (ghost: Ghost, start: Int)?
+    /// The earliest start a drop takes, a grid line: the first one after now
+    /// on today, so a new block never starts in the past. Nil places anywhere.
+    var earliestStart: Int? = nil
     /// A drop's todo id, its unsnapped minute and the day shown when it
     /// happened, which is captured before the payload decodes. Main-actor
     /// isolated, which makes it Sendable, so the payload's completion handler
@@ -543,7 +546,7 @@ private struct TimelineContent: View {
             block: block, state: placement.state, size: placement.frame.size, minutes: placement.minutes,
             span: block.minuteSpan ?? 0..<0, onToggle: onToggle.map { toggle in { droppedID = nil; toggle(block) } },
             reschedule: reschedule,
-            removal: block.isOpen ? removal : nil,
+            removal: removal.flatMap { block.isOpen && $0.allows(block) ? $0 : nil },
             onOpen: openAction
         )
         #if os(iOS)
@@ -870,7 +873,7 @@ private struct TimelineDropDelegate: DropDelegate {
         guard let hover = drop.hover else { return DropProposal(operation: .forbidden) }
         hoverStart = BlockDrag.placedStart(
             atMinute: minute(of: info), minutes: hover.minutes,
-            bounds: geometry.hours.startMinute..<geometry.hours.endMinute
+            bounds: BlockDrag.placementBounds(hours: geometry.hours, earliest: drop.earliestStart)
         )
         return DropProposal(operation: .copy)
     }

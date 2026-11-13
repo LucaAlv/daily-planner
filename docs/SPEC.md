@@ -57,22 +57,28 @@ around one habit: **review today and plan tomorrow, every evening.**
 One flow, two steps.
 
 **Step 1: Review.** Covers *every unreviewed past day plus today*, so skipped
-evenings don't get lost. If the evening session was skipped, the first launch
-the next morning asks you to review the unreviewed days before showing Today.
+evenings don't get lost. If the evening session was skipped, the first time the
+app opens on a new day it shows the Plan tab: review the unreviewed days, then
+plan today, before going to Today.
 - **Done blocks:** confirm the actual time with one tap. Buttons default to the
   planned duration, with −/+ adjustments (15m · 30m · 1h · 2h · custom).
-- **Not-done blocks:** pick an outcome for each: **Tomorrow** (goes onto
-  tomorrow's plan), **Backlog** (back to the brain dump) or **Drop** (the task
-  is cancelled).
+- **Not-done blocks:** pick an outcome for each: **Tomorrow** (goes onto the
+  plan of the day being planned; it reads **Today** when that's today),
+  **Backlog** (back to the brain dump) or **Drop** (the task is cancelled).
 - **Day summary:**
   - planned time versus actual time
   - blocks done versus planned
   - estimate accuracy for the day ("took 1.3× the planned time"; compared with `Block.plannedMinutes`)
   - a running 14-day average of that accuracy figure
 
-**Step 2: Plan tomorrow.**
+**Step 2: Plan tomorrow (or today).**
+- A Today · Tomorrow switch picks the day: Today before 18:00, Tomorrow from
+  18:00, or either by hand. Review covers the unreviewed days before the chosen
+  day.
 - Two panes. The backlog sits on the left on Mac and iPad; on iPhone it's a
-  pull-up drawer. Tomorrow's timeline fills the rest.
+  pull-up drawer. The chosen day's timeline fills the rest.
+- On today, new blocks start no earlier than now, the timeline shows today's
+  calendar events, and the capacity bar counts from now.
 - Drag a task from the backlog onto the timeline. If it has no estimate, the app
   asks for one on drop.
 - **Capacity bar:** "6h 30m planned · 9h free". Free time is the visible hour

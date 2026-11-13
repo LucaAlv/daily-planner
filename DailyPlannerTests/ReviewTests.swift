@@ -360,6 +360,87 @@ struct ReviewTests {
         #expect(store.block(todo, day: -1).movedDay(finishedAt: store.day(-1)) == nil)
     }
 
+    // MARK: Morning gate
+
+    /// The gate carries to today: the block keeps its start even though that
+    /// time has passed (D8), and records where it went.
+    @Test func tomorrowWithTodayAsTheTargetLandsOnTodayAtItsStart() throws {
+        let todo = store.todo()
+        let block = store.block(todo, day: -1, startMinute: 7 * 60, plannedMinutes: 45)
+        try DayReview.finish(
+            day: store.day(-1), blocks: try store.fetch(), draft: try draft([(block, .tomorrow)], day: -1),
+            targetDay: store.day(0), now: store.now, in: store.context
+        )
+        let moved = try #require(blocks(of: todo, on: 0).first)
+        #expect(blocks(of: todo, on: 0).count == 1)
+        #expect(moved.isOpen)
+        #expect(moved.startMinute == 7 * 60)
+        #expect(moved.plannedMinutes == 45)
+        #expect(block.movedTo == startOfDay(0))
+        #expect(block.movedDay(finishedAt: store.now) == startOfDay(0))
+        #expect(blocks(of: todo, on: 1).isEmpty)
+    }
+
+    @Test func tomorrowWithTodayAsTheTargetCreatesNoDuplicate() throws {
+        let todo = store.todo()
+        let block = store.block(todo, day: -1)
+        store.block(todo, day: 0, startMinute: 15 * 60)
+        try DayReview.finish(
+            day: store.day(-1), blocks: try store.fetch(), draft: try draft([(block, .tomorrow)], day: -1),
+            targetDay: store.day(0), now: store.now, in: store.context
+        )
+        #expect(blocks(of: todo, on: 0).map(\.startMinute) == [15 * 60])
+    }
+
+    /// A Drop of another block of the task closes the one just carried to today.
+    @Test func dropClosesABlockJustCarriedToToday() throws {
+        let todo = store.todo()
+        let first = store.block(todo, day: -1, startMinute: 9 * 60)
+        let second = store.block(todo, day: -1, startMinute: 15 * 60)
+        try DayReview.finish(
+            day: store.day(-1), blocks: try store.fetch(),
+            draft: try draft([(first, .tomorrow), (second, .drop)], day: -1),
+            targetDay: store.day(0), now: store.now, in: store.context
+        )
+        #expect(blocks(of: todo, on: 0).allSatisfy { $0.outcome == .dropped })
+        #expect(!todo.hasOpenBlock(onOrAfter: startOfDay(0)))
+    }
+
+    @Test func movedDayPrefersMovedToAndFallsBackForOldBlocks() throws {
+        let todo = store.todo()
+        let recorded = store.block(todo, day: -2, outcome: .moved)
+        recorded.movedTo = startOfDay(-1)
+        store.block(todo, day: -1)
+        // Without `movedTo` it would read the day after the finish.
+        #expect(recorded.movedDay(finishedAt: store.day(-1)) == startOfDay(-1))
+
+        let old = store.block(todo, day: -3, outcome: .moved)
+        store.block(todo, day: 0)
+        #expect(old.movedDay(finishedAt: store.day(-1)) == startOfDay(0))
+    }
+
+    @Test func movedDayIsNilWhenTheTaskHasNoBlockOnMovedTo() throws {
+        let block = store.block(store.todo(), day: -1, outcome: .moved)
+        block.movedTo = startOfDay(0)
+        #expect(block.movedDay(finishedAt: store.day(-1)) == nil)
+    }
+
+    @Test func gateIsDueForAnUnreviewedPastDayOncePerDay() throws {
+        store.block(store.todo(), day: -1)
+        let blocks: [Block] = try store.fetch()
+        let reviews: [DayReview] = try store.fetch()
+        #expect(DayReview.gateIsDue(blocks: blocks, reviews: reviews, today: store.now, lastGateDay: nil))
+        #expect(DayReview.gateIsDue(blocks: blocks, reviews: reviews, today: store.now, lastGateDay: store.day(-1)))
+        #expect(!DayReview.gateIsDue(blocks: blocks, reviews: reviews, today: store.now, lastGateDay: startOfDay(0)))
+    }
+
+    @Test func gateIsNotDueForTodayAloneNothingOrOrphans() throws {
+        #expect(!DayReview.gateIsDue(blocks: [], reviews: [], today: store.now, lastGateDay: nil))
+        store.block(store.todo(), day: 0)
+        store.block(store.todo(), day: -2).todo = nil
+        #expect(!DayReview.gateIsDue(blocks: try store.fetch(), reviews: [], today: store.now, lastGateDay: nil))
+    }
+
     // MARK: Finish
 
     @Test func doneOnADoneBlockSetsActualTimeAndKeepsCompletion() throws {

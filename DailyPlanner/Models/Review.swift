@@ -38,16 +38,19 @@ extension Block {
     }
 
     /// Where a moved block went, for "Moved to …", given when its day's
-    /// review was finished. Tomorrow plans the task on the day after the
-    /// finish (`DayReview.finish`'s `targetDay`), creating a block there
-    /// unless one was already planned, and keeps no link from the moved
-    /// block. So this is that day when the task still has a block on it,
-    /// whatever its outcome since, else nil. A block of the task on a day in
-    /// between (a late review) isn't where Tomorrow sent it (issue #11).
+    /// review was finished. Tomorrow plans the task on the session's planned
+    /// day (`DayReview.finish`'s `targetDay`), creating a block there unless
+    /// one was already planned, and records that day in `movedTo`. So this is
+    /// that day when the task still has a block on it, whatever its outcome
+    /// since, else nil. A block moved before `movedTo` existed falls back to
+    /// the day after the finish, where the evening session always sent it. A
+    /// block of the task on a day in between (a late review) isn't where
+    /// Tomorrow sent it (issue #11).
     func movedDay(finishedAt: Date) -> Date? {
         guard outcome == .moved else { return nil }
         let calendar = Calendar.current
-        let target = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: finishedAt))!
+        let target = movedTo.map(calendar.startOfDay(for:))
+            ?? calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: finishedAt))!
         let isPlanned = (todo?.blocks ?? []).contains { $0 !== self && calendar.startOfDay(for: $0.day) == target }
         return isPlanned ? target : nil
     }
@@ -251,6 +254,22 @@ final class ReviewSession {
     }
 }
 
+// MARK: - Morning gate
+
+extension DayReview {
+    /// Whether the morning gate opens the Plan tab on this activation: it
+    /// hasn't fired on `today` yet (`lastGateDay`, any time on the day it
+    /// last fired) and a past day is unreviewed. Today alone doesn't count:
+    /// it's still under way.
+    static func gateIsDue(blocks: [Block], reviews: [DayReview], today: Date, lastGateDay: Date?) -> Bool {
+        let calendar = Calendar.current
+        if let lastGateDay, calendar.startOfDay(for: lastGateDay) == calendar.startOfDay(for: today) {
+            return false
+        }
+        return !unreviewedDays(blocks: blocks, reviews: reviews, today: today, includingToday: false).isEmpty
+    }
+}
+
 // MARK: - Finishing a day
 
 extension DayReview {
@@ -266,8 +285,9 @@ extension DayReview {
     /// task planned for tomorrow and then finished in review isn't drawn or
     /// counted there. Blocks given Tomorrow,
     /// Backlog or Drop lose their actual time, so only done blocks carry one.
-    /// `targetDay` is where Tomorrow puts blocks (the evening session passes
-    /// today + 1).
+    /// `targetDay` is where Tomorrow puts blocks: the session's planned day,
+    /// today (the morning gate) or tomorrow (the evening session). The moved
+    /// block records it in `movedTo`.
     ///
     /// Call it when `draft.isComplete(for:)`; a block left undecided keeps the
     /// day in `unreviewedDays` anyway.
@@ -298,6 +318,7 @@ extension DayReview {
                 block.actualMinutes = ReviewChoice.clamped(actualMinutes)
             case .tomorrow:
                 close(block, as: .moved)
+                block.movedTo = target
                 let alreadyPlanned = (todo.blocks ?? []).contains {
                     $0.isOpen && calendar.startOfDay(for: $0.day) == target
                 }

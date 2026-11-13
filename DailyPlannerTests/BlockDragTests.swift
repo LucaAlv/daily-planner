@@ -233,3 +233,57 @@ struct BlockDragAppendTests {
         #expect(BlockDrag.appendedStart(after: [1200..<1260], minutes: 360, bounds: evening) == 1080)
     }
 }
+
+/// D7: new blocks on today start no earlier than the first grid line after now.
+struct BlockDragPlacementBoundsTests {
+    let hours = TimelineHours.default
+
+    func bounds(now: Int, hours: TimelineHours? = nil) -> Range<Int> {
+        BlockDrag.placementBounds(hours: hours ?? self.hours, earliest: BlockDrag.firstLine(atOrAfter: now))
+    }
+
+    @Test func noEarliestIsTheDrawnRange() {
+        #expect(BlockDrag.placementBounds(hours: hours, earliest: nil) == 360..<1440)
+    }
+
+    @Test func aDropAboveNowLandsOnTheFirstLineAfterIt() {
+        let bounds = bounds(now: 14 * 60 + 7)
+        #expect(BlockDrag.placedStart(atMinute: 9 * 60, minutes: 30, bounds: bounds) == 14 * 60 + 15)
+        #expect(BlockDrag.placedStart(atMinute: 16 * 60, minutes: 30, bounds: bounds) == 16 * 60)
+    }
+
+    @Test func nowOnAGridLineIsAValidStart() {
+        #expect(BlockDrag.placedStart(atMinute: 9 * 60, minutes: 30, bounds: bounds(now: 14 * 60 + 15)) == 14 * 60 + 15)
+    }
+
+    @Test func nowBeforeTheRangeLeavesItUnchanged() {
+        #expect(bounds(now: 5 * 60) == 360..<1440)
+    }
+
+    @Test func nowPastTheRangeEndLandsPastIt() {
+        let workday = TimelineHours(start: 6, end: 17)
+        let bounds = bounds(now: 18 * 60 + 10, hours: workday)
+        #expect(!bounds.isEmpty)
+        #expect(BlockDrag.placedStart(atMinute: 9 * 60, minutes: 60, bounds: bounds) == 18 * 60 + 15)
+    }
+
+    /// settings-hour-range D3 wins: a 2h task at 23:30 ends at midnight.
+    @Test func aTaskThatCantFitBeforeMidnightEndsThere() {
+        #expect(BlockDrag.placedStart(atMinute: 9 * 60, minutes: 120, bounds: bounds(now: 23 * 60 + 30)) == 22 * 60)
+    }
+
+    @Test func justBeforeMidnightTheBoundsArentEmpty() {
+        let bounds = bounds(now: 23 * 60 + 58)
+        #expect(!bounds.isEmpty)
+        #expect(bounds.upperBound <= 24 * 60)
+        let start = BlockDrag.placedStart(atMinute: 9 * 60, minutes: 30, bounds: bounds)
+        #expect(start + 30 <= 24 * 60)
+    }
+
+    @Test func appendingStartsAfterTheLaterOfTheLastBlockAndNow() {
+        let bounds = bounds(now: 14 * 60 + 7)
+        #expect(BlockDrag.appendedStart(after: [9 * 60..<10 * 60], minutes: 30, bounds: bounds) == 14 * 60 + 15)
+        #expect(BlockDrag.appendedStart(after: [14 * 60..<15 * 60], minutes: 30, bounds: bounds) == 15 * 60)
+        #expect(BlockDrag.appendedStart(after: [], minutes: 30, bounds: bounds) == 14 * 60 + 15)
+    }
+}

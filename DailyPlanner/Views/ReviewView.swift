@@ -13,8 +13,11 @@ import SwiftUI
 struct ReviewView: View {
     let day: Date
     let blocks: [Block]
-    /// Where Tomorrow puts blocks.
+    /// Where Tomorrow puts blocks: the Plan tab's planned day.
     let targetDay: Date
+    /// What the not-done outcome that carries a block to `targetDay` reads:
+    /// "Tomorrow", or "Today" when the planned day is today.
+    let carryTitle: String
     /// The stored confirmed times of the days before `day` in the summary's
     /// window (`EstimateAccuracy.earlierSample`), computed once by the caller.
     let priorAccuracy: EstimateAccuracy.Sample
@@ -45,12 +48,13 @@ struct ReviewView: View {
     }
 
     init(
-        day: Date, blocks: [Block], targetDay: Date, priorAccuracy: EstimateAccuracy.Sample, session: ReviewSession,
-        onFinished: @escaping () -> Void
+        day: Date, blocks: [Block], targetDay: Date, carryTitle: String = "Tomorrow",
+        priorAccuracy: EstimateAccuracy.Sample, session: ReviewSession, onFinished: @escaping () -> Void
     ) {
         self.day = day
         self.blocks = blocks
         self.targetDay = targetDay
+        self.carryTitle = carryTitle
         self.priorAccuracy = priorAccuracy
         self.session = session
         self.onFinished = onFinished
@@ -153,7 +157,7 @@ struct ReviewView: View {
         }
         return ReviewRow.Model(
             block: block, day: day, kind: kind,
-            hint: block.isReviewLocked ? nil : hint(for: block),
+            hint: block.isReviewLocked ? nil : hint(for: block), carryTitle: carryTitle,
             isMarkedDone: block.isOpen && isShownDone(block)
         )
     }
@@ -340,6 +344,8 @@ private struct ReviewRow: View {
         let day: Date
         let kind: Kind
         let hint: Hint?
+        /// What `.tomorrow` reads: "Tomorrow", or "Today" for the morning gate.
+        let carryTitle: String
         /// In Done through Mark as Done, so its ⋯ menu offers Mark as Not Done.
         let isMarkedDone: Bool
     }
@@ -530,12 +536,12 @@ private struct ReviewRow: View {
         if isLarge {
             Picker("Outcome", selection: selection) {
                 Text("Choose").tag(Outcome?.none)
-                ForEach(Outcome.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+                ForEach(Outcome.allCases, id: \.self) { Text(outcomeTitle($0)).tag(Optional($0)) }
             }
             .pickerStyle(.menu)
         } else {
             Picker("Outcome", selection: selection) {
-                ForEach(Outcome.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+                ForEach(Outcome.allCases, id: \.self) { Text(outcomeTitle($0)).tag(Optional($0)) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -543,6 +549,11 @@ private struct ReviewRow: View {
     }
 
     // MARK: Text
+
+    /// The carry-over outcome is named by the day it carries to.
+    private func outcomeTitle(_ outcome: Outcome) -> String {
+        outcome == .tomorrow ? model.carryTitle : outcome.title
+    }
 
     private var isDecided: Bool {
         if case .decided = model.kind { true } else { false }
@@ -610,7 +621,7 @@ private struct ReviewRow: View {
         case .done(let minutes, let isConfirmed):
             "done \(Estimate.spoken(minutes: minutes))\(isConfirmed ? "" : ", not confirmed")"
         case .notDone(let outcome, _):
-            outcome?.title ?? "not decided"
+            outcome.map(outcomeTitle) ?? "not decided"
         case .decided(let outcome, let movedTo):
             decidedText(outcome, movedTo: movedTo)
         }
@@ -636,7 +647,7 @@ private struct ReviewRow: View {
             }
         case .notDone:
             ForEach(Outcome.allCases, id: \.self) { outcome in
-                Button(outcome.title) { onAction(.outcome(outcome)) }
+                Button(outcomeTitle(outcome)) { onAction(.outcome(outcome)) }
             }
             Button("Mark as Done") { onAction(.toggleDone) }
         case .decided:

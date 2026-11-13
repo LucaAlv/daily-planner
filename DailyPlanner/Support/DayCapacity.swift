@@ -17,10 +17,13 @@ nonisolated struct DayCapacity: Equatable, Sendable {
     /// so a corrupt synced length can't overflow the sum; the sum also
     /// saturates rather than trap. `busy` are wall-clock minute spans of
     /// calendar events, in any order; overlapping spans are merged and spans
-    /// are clipped to `hours`.
-    init(planned: [Int], hours: TimelineHours, busy: [Range<Int>] = []) {
+    /// are clipped to `hours`. `from` is a minute free time counts from
+    /// (now, on today): free time before it is gone, and from past the range
+    /// end there is none.
+    init(planned: [Int], hours: TimelineHours, busy: [Range<Int>] = [], from: Int? = nil) {
         plannedMinutes = planned.map(BlockLength.clamped).saturatingSum()
-        let range = hours.startMinute..<hours.endMinute
+        let lower = min(max(hours.startMinute, from ?? hours.startMinute), hours.endMinute)
+        let range = lower..<hours.endMinute
         freeMinutes = max(range.count - Self.busyMinutes(busy, within: range), 0)
     }
 

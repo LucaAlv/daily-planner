@@ -27,6 +27,11 @@ final class Block {
     /// Entered during review, since overlapping blocks make timestamps unreliable.
     var actualMinutes: Int?
     var completedAt: Date?
+    /// Where Review's Tomorrow outcome carried a moved block: the start of the
+    /// planned day it went to (today or tomorrow, from the morning gate or the
+    /// evening session). Nil for every other block, and for blocks moved by
+    /// builds before it existed (`movedDay(finishedAt:)` infers those).
+    var movedTo: Date?
     var todo: Todo?
 
     init(todo: Todo, day: Date, startMinute: Int?, plannedMinutes: Int) {

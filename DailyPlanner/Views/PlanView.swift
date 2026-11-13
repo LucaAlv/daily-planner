@@ -18,11 +18,18 @@ private final class ReviewSessions {
     func reset() { current = nil }
 }
 
-/// The evening session. Step 1 reviews the oldest unreviewed day (today
-/// included); once every day has an outcome, or on "Skip to Plan", Step 2
-/// plans tomorrow. Derives its state from `DayClock.today`, so it refreshes at
-/// midnight and on foreground.
+/// The Plan tab, which plans one day, P: today or tomorrow (`planDay`, owned by
+/// `RootView`, which follows the standard day and runs the morning gate). Step 1
+/// reviews the oldest unreviewed day before P (today too when P is tomorrow,
+/// the evening session), carrying not-done blocks to P; once every day has an
+/// outcome, or on "Skip to Plan", Step 2 plans P, with a Today · Tomorrow
+/// switch. Derives its state from `DayClock.today`, so it refreshes at midnight
+/// and on foreground.
 struct PlanView: View {
+    /// P as last set; read through `PlanDay.clamped`, so a day left behind by
+    /// midnight shows as today.
+    @Binding var planDay: Date
+
     @Environment(DayClock.self) private var clock
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // All blocks, filtered in Swift: a dated predicate would freeze at init
@@ -45,14 +52,17 @@ struct PlanView: View {
     @State private var showsSettings = false
     #endif
 
-    init(skippedReviewOn: Date? = nil) {
+    init(planDay: Binding<Date>, skippedReviewOn: Date? = nil) {
+        _planDay = planDay
         _skippedReviewOn = State(initialValue: skippedReviewOn)
     }
 
     var body: some View {
-        // This tab is the evening session, so today counts as reviewable.
+        let day = PlanDay.clamped(planDay, today: clock.today)
+        let isToday = day == clock.today
+        // Every unreviewed day before P: today counts when P is tomorrow.
         let unreviewed = DayReview.unreviewedDays(
-            blocks: allBlocks, reviews: reviews, today: clock.today, includingToday: true
+            blocks: allBlocks, reviews: reviews, today: clock.today, includingToday: !isToday
         )
         let showsReview = unreviewed.first != nil && skippedReviewOn != clock.today
         let reviewDay = showsReview ? unreviewed.first : nil
@@ -63,9 +73,10 @@ struct PlanView: View {
                 ReviewView(
                     day: day,
                     blocks: Block.review(on: day, from: allBlocks),
-                    // From the clock, never `day + 1`: a past day's Tomorrow
-                    // still means the day after today.
-                    targetDay: clock.tomorrow,
+                    // P, never `day + 1`: a past day's carry-over goes to the
+                    // day being planned, and keeps going there after midnight.
+                    targetDay: day,
+                    carryTitle: isToday ? "Today" : "Tomorrow",
                     // Here, once per render, rather than per tap in the review.
                     priorAccuracy: EstimateAccuracy.earlierSample(
                         endingOn: day, days: EstimateAccuracy.windowDays, history: allBlocks
@@ -81,18 +92,26 @@ struct PlanView: View {
                 .transition(ReviewStyle.dayTransition(reduceMotion: reduceMotion))
             }
             if !showsReview {
-                PlanTomorrowView()
+                PlanDayView(day: day)
                     .transition(ReviewStyle.dayTransition(reduceMotion: reduceMotion))
             }
         }
         // Here rather than on each branch, so the title changes value instead
         // of swapping views mid-transition.
-        .navigationTitle(reviewDay.map(dayName) ?? "Tomorrow")
+        .navigationTitle(reviewDay.map(dayName) ?? (isToday ? "Today" : "Tomorrow"))
         .navigationSubtitle(
             reviewDay.map { subtitle(for: $0, waiting: unreviewed.count) }
-                ?? clock.tomorrow.formatted(.dateTime.weekday(.wide).day().month(.wide))
+                ?? day.formatted(.dateTime.weekday(.wide).day().month(.wide))
         )
+        #if os(iOS)
+        // The switch sits in the bar's centre, so the title stays inline; the
+        // bar never goes blank as the timeline scrolls.
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .toolbar {
+            if !showsReview {
+                ToolbarItem(placement: .principal) { daySwitch(day) }
+            }
             #if os(iOS)
             // The capacity bar's free time comes from the hour range; the Mac
             // has a Settings window. Leading, as on Today, so the review
@@ -136,6 +155,18 @@ struct PlanView: View {
         #endif
     }
 
+    /// Today | Tomorrow, for the planning step. Sets P to the clock's day, so
+    /// the pick is a date.
+    private func daySwitch(_ day: Date) -> some View {
+        Picker("Day", selection: Binding(get: { day }, set: { planDay = $0 })) {
+            Text("Today").tag(clock.today)
+            Text("Tomorrow").tag(clock.tomorrow)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+    }
+
     /// "Today", "Yesterday", else the weekday. From `clock.today` rather than
     /// `isDateInToday`, so a fixed preview clock agrees.
     private func dayName(_ day: Date) -> String {
@@ -174,8 +205,14 @@ private struct PlanPreview: View {
 
     /// Whether review starts skipped, as after "Skip to Plan".
     let skipped: Bool
+    @State private var planDay: Date
 
-    init(_ samples: [Sample], reviewedDaysAgo: [Int] = [], hour: Int = 20, skipped: Bool = false) {
+    /// `planToday` plans today, as the morning gate does; else P is the
+    /// standard day for `hour`.
+    init(
+        _ samples: [Sample], reviewedDaysAgo: [Int] = [], hour: Int = 20, skipped: Bool = false,
+        planToday: Bool? = nil
+    ) {
         self.skipped = skipped
         let calendar = Calendar.current
         let now = calendar.date(from: DateComponents(year: 2026, month: 10, day: 30, hour: hour))!
@@ -204,10 +241,12 @@ private struct PlanPreview: View {
             context.insert(DayReview(day: day(-daysAgo)))
         }
         clock = DayClock(now: { now })
+        let standard = PlanDay.standard(now: now)
+        _planDay = State(initialValue: planToday.map { $0 ? day(0) : day(1) } ?? standard)
     }
 
     var body: some View {
-        NavigationStack { PlanView(skippedReviewOn: skipped ? clock.today : nil) }
+        NavigationStack { PlanView(planDay: $planDay, skippedReviewOn: skipped ? clock.today : nil) }
             .environment(clock)
             .modelContainer(container)
     }
@@ -392,5 +431,25 @@ private struct PlanPreview: View {
 #Preview("Skipped, accessibility3") {
     PlanPreview(PlanPreview.planned + PlanPreview.today, skipped: true)
         .dynamicTypeSize(.accessibility3)
+}
+/// The morning gate at 08:30: yesterday is unreviewed and P is today, so the
+/// not-done outcome reads "Today" and carries there.
+#Preview("Morning gate") {
+    PlanPreview(PlanPreview.nothingDone.map { sample in
+        var sample = sample
+        sample.daysAgo = 1
+        return sample
+    }, hour: 8)
+}
+
+/// From 18:00 the gate runs the evening session: yesterday, then today,
+/// carrying to tomorrow.
+#Preview("Evening, yesterday unreviewed") {
+    PlanPreview(PlanPreview.reReview + PlanPreview.today, reviewedDaysAgo: [1], hour: 19)
+}
+
+/// Morning, nothing to review: straight to planning today.
+#Preview("Plan today") {
+    PlanPreview([], hour: 10)
 }
 #endif

@@ -1,12 +1,30 @@
+import SwiftData
 import SwiftUI
 
 /// Tab bar on iPhone, sidebar on iPad and Mac.
+///
+/// Also owns the Plan tab's planned day and the morning gate, since only this
+/// view knows both the tab selection and the scene phase. Each activation
+/// re-reads the clock, lets the planned day follow the standard day if that
+/// changed (`PlanDay.resolved`), and, the first time on a calendar day with a
+/// past day unreviewed, opens the Plan tab (`DayReview.gateIsDue`).
 struct RootView: View {
     enum Section: Hashable {
         case backlog, today, plan
     }
 
+    @Environment(DayClock.self) private var clock
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
+
     @State private var selection: Section = .today
+    /// The Plan tab's day, P. Replaced on the first activation.
+    @State private var planDay = Calendar.current.startOfDay(for: .now)
+    /// The standard day last applied to `planDay`; nil before the first activation.
+    @State private var appliedStandard: Date?
+    /// The day the morning gate last fired, as reference-date seconds (0:
+    /// never). Shared by every window, so it fires in one only.
+    @AppStorage("morningGateDay") private var morningGateDay: Double = 0
     @State private var backlogPath: [Todo] = []
     /// Set by ⌘N; the quick-entry field takes focus and clears it.
     @State private var focusQuickEntry = false
@@ -22,10 +40,13 @@ struct RootView: View {
                 NavigationStack { TodayView() }
             }
             Tab("Plan", systemImage: "moon.stars", value: .plan) {
-                NavigationStack { PlanView() }
+                NavigationStack { PlanView(planDay: $planDay) }
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { activate() }
+        }
         .background(HostWindowReader(host: host))
         // Every window hears the post; it names the one to act in.
         .onReceive(NotificationCenter.default.publisher(for: .newTask)) { note in
@@ -40,6 +61,31 @@ struct RootView: View {
             }
         }
         #endif
+    }
+
+    /// A launch or a return from the background. Refreshes the clock first,
+    /// since the app's own refresh may run after this.
+    private func activate() {
+        clock.refresh()
+        let now = clock.currentDate
+        planDay = PlanDay.resolved(
+            current: appliedStandard == nil ? nil : planDay, lastStandard: appliedStandard, now: now
+        )
+        appliedStandard = PlanDay.standard(now: now)
+        openPlanIfGateIsDue()
+    }
+
+    /// The morning gate: selects the Plan tab and nothing more. Fetched here
+    /// rather than through `@Query`, which would redraw every tab on every
+    /// block change.
+    private func openPlanIfGateIsDue() {
+        let lastGateDay = morningGateDay == 0 ? nil : Date(timeIntervalSinceReferenceDate: morningGateDay)
+        guard let blocks = try? modelContext.fetch(FetchDescriptor<Block>()),
+              let reviews = try? modelContext.fetch(FetchDescriptor<DayReview>()),
+              DayReview.gateIsDue(blocks: blocks, reviews: reviews, today: clock.today, lastGateDay: lastGateDay)
+        else { return }
+        selection = .plan
+        morningGateDay = clock.today.timeIntervalSinceReferenceDate
     }
 
     /// ⌘N: back to the Backlog's list, where the quick-entry field lives.
