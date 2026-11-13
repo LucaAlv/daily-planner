@@ -4,15 +4,7 @@ import Foundation
 import Observation
 import os
 
-/// Whether the app may read calendar events. Anything but `.granted` shows the
-/// timeline without events and never prompts again.
-enum CalendarAccess: Equatable {
-    enum Reason: Equatable { case denied, restricted, writeOnly }
-
-    case notDetermined
-    case granted
-    case unavailable(Reason)
-
+extension CalendarAccess {
     /// Switches on `.fullAccess`, not the deprecated `.authorized` alias.
     init(_ status: EKAuthorizationStatus) {
         switch status {

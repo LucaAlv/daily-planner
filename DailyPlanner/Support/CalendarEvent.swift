@@ -23,6 +23,28 @@ nonisolated struct CalendarEvent: Equatable, Sendable, Identifiable {
     let end: Date
     let isAllDay: Bool
     let availability: Availability
+    /// `EKCalendar.calendarIdentifier`, for the calendar selection. Nil for
+    /// events built by hand, which then always show.
+    var calendarID: String? = nil
+    /// For the event details, which then need no EventKit. Part of equality,
+    /// so an edited location redraws Today.
+    var location: String? = nil
+    var url: URL? = nil
+    var notes: String? = nil
+
+    /// The first and last day an all-day event covers, as start-of-days, and
+    /// how many days that is. EventKit ends an all-day event either at the
+    /// next midnight or at 23:59:59, so an end exactly at a midnight belongs
+    /// to the day before. Also fine for a timed event.
+    func allDayDays(calendar: Calendar = .current) -> (first: Date, last: Date, count: Int) {
+        let first = calendar.startOfDay(for: start)
+        let endDay = calendar.startOfDay(for: end)
+        let last = end > start && end == endDay
+            ? calendar.date(byAdding: .day, value: -1, to: endDay)!
+            : max(endDay, first)
+        let count = (calendar.dateComponents([.day], from: first, to: last).day ?? 0) + 1
+        return (first, last, count)
+    }
 }
 
 /// One day's events, split into timed ones for the timeline and all-day ones
