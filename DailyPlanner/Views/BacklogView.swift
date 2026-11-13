@@ -211,12 +211,26 @@ private struct QuickEntryField: View {
         requestFocus()
     }
 
+    /// A hardware Tab, ⇧Tab, ↑ or ↓ in the field. The caret stays put, so the
+    /// flow is type, Tab, return. Returns false when the key isn't an estimate
+    /// key right now (↑/↓ without Custom), so the field handles it as usual.
+    /// Leaves focus alone and plays no haptic, unlike a chip tap.
+    private func handleKey(_ key: EstimateKey) -> Bool {
+        guard let new = choice.pressing(key) else { return false }
+        guard new != choice else { return true }
+        withAnimation(BacklogStyle.choiceAnimation(reduceMotion: reduceMotion)) { choice = new }
+        // Clicks don't need this: the chip's selected trait already reads.
+        AccessibilityNotification.Announcement(new.spoken).post()
+        return true
+    }
+
     #if os(iOS)
     @State private var focusRequest = 0
 
     private var field: some View {
         KeyboardKeepingTextField(
-            placeholder: "New task", text: $text, focusRequest: focusRequest, onReturn: onReturn
+            placeholder: "New task", text: $text, focusRequest: focusRequest,
+            canHandle: { choice.pressing($0) != nil }, onKey: { _ = handleKey($0) }, onReturn: onReturn
         )
     }
 
@@ -225,6 +239,11 @@ private struct QuickEntryField: View {
     }
     #else
     @FocusState private var isFocused: Bool
+    /// The AppKit field behind the `TextField`, captured when it gains focus,
+    /// so the key monitor acts only on keys its own field editor receives.
+    @State private var entryField = WeakTextField()
+    /// The local key-down monitor, installed while the field is focused.
+    @State private var keyMonitor: Any?
 
     // No `selection:` binding: SwiftUI keeps the caret's `String.Index` and
     // applies it to the cleared draft after a capture, which traps.
@@ -234,6 +253,64 @@ private struct QuickEntryField: View {
             .submitLabel(.done)
             .onSubmit { isFocused = onReturn() }
             .textFieldStyle(.roundedBorder)
+            .onChange(of: isFocused) { _, focused in
+                if focused {
+                    captureEntryField()
+                    installKeyMonitor()
+                } else {
+                    removeKeyMonitor()
+                }
+            }
+            // A tab switch or a pushed detail keeps `isFocused`, so nothing
+            // above fires when quick entry comes back.
+            .onAppear { if isFocused { installKeyMonitor() } }
+            .onDisappear(perform: removeKeyMonitor)
+    }
+
+    /// A turn later, once the field's editor is the window's first responder.
+    private func captureEntryField() {
+        let entryField = entryField
+        DispatchQueue.main.async {
+            let editor = NSApp.keyWindow?.firstResponder as? NSTextView
+            entryField.field = editor?.isFieldEditor == true ? editor?.delegate as? NSTextField : nil
+        }
+    }
+
+    /// A local monitor rather than `.onKeyPress`: the system takes ⇧Tab
+    /// before SwiftUI sees it. Returning nil swallows the key.
+    private func installKeyMonitor() {
+        guard keyMonitor == nil else { return }
+        let entryField = entryField
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard let key = Self.estimateKey(for: event),
+                  let field = entryField.field, let window = field.window, event.window === window,
+                  // Quick entry's own editor, not another field in the window.
+                  let editor = window.firstResponder as? NSTextView, editor.isFieldEditor,
+                  editor.delegate === field,
+                  // An input method composing text keeps Tab and the arrows.
+                  !editor.hasMarkedText(),
+                  handleKey(key)
+            else { return event }
+            return nil
+        }
+    }
+
+    private func removeKeyMonitor() {
+        guard let keyMonitor else { return }
+        NSEvent.removeMonitor(keyMonitor)
+        self.keyMonitor = nil
+    }
+
+    /// Tab, ⇧Tab, ↑ and ↓ with nothing else held, so ⌃Tab still moves focus on.
+    private static func estimateKey(for event: NSEvent) -> EstimateKey? {
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard modifiers.isDisjoint(with: [.control, .option, .command]) else { return nil }
+        switch event.keyCode {
+        case 48: return modifiers.contains(.shift) ? .backTab : .tab
+        case 126 where !modifiers.contains(.shift): return .up
+        case 125 where !modifiers.contains(.shift): return .down
+        default: return nil
+        }
     }
 
     /// A click on a chip leaves focus in the field, so this only acts when the
@@ -251,6 +328,13 @@ private struct QuickEntryField: View {
     #endif
 }
 
+#if os(macOS)
+/// Holds quick entry's `NSTextField` without keeping it alive.
+private final class WeakTextField {
+    weak var field: NSTextField?
+}
+#endif
+
 #if os(iOS)
 /// A `UITextField`, because returning false from `textFieldShouldReturn` keeps
 /// the keyboard up. SwiftUI's field ends editing on return, and re-focusing it
@@ -260,11 +344,16 @@ private struct KeyboardKeepingTextField: UIViewRepresentable {
     @Binding var text: String
     /// Each new value focuses the field and raises the keyboard.
     var focusRequest: Int
+    /// Whether a hardware key changes the estimate right now. Reads the live
+    /// choice, which can be ahead of the last `updateUIView`.
+    var canHandle: (EstimateKey) -> Bool
+    /// A hardware Tab, ⇧Tab, ↑ or ↓ that changes the estimate.
+    var onKey: (EstimateKey) -> Void
     /// Called on return; false ends editing and dismisses the keyboard.
     var onReturn: () -> Bool
 
-    func makeUIView(context: Context) -> UITextField {
-        let field = UITextField()
+    func makeUIView(context: Context) -> EstimateKeyTextField {
+        let field = EstimateKeyTextField()
         field.borderStyle = .roundedRect
         field.font = .preferredFont(forTextStyle: .body)
         field.adjustsFontForContentSizeCategory = true
@@ -274,8 +363,10 @@ private struct KeyboardKeepingTextField: UIViewRepresentable {
         return field
     }
 
-    func updateUIView(_ field: UITextField, context: Context) {
+    func updateUIView(_ field: EstimateKeyTextField, context: Context) {
         context.coordinator.parent = self
+        field.canHandle = canHandle
+        field.onKey = onKey
         field.placeholder = placeholder
         if field.text != text { field.text = text }
         if focusRequest != context.coordinator.lastFocusRequest {
@@ -285,7 +376,7 @@ private struct KeyboardKeepingTextField: UIViewRepresentable {
         }
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView field: UITextField, context: Context) -> CGSize? {
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView field: EstimateKeyTextField, context: Context) -> CGSize? {
         guard let width = proposal.width else { return nil }
         return CGSize(width: width, height: field.intrinsicContentSize.height)
     }
@@ -317,6 +408,52 @@ private struct KeyboardKeepingTextField: UIViewRepresentable {
             field.text = parent.text
             return false
         }
+    }
+}
+
+/// Takes hardware Tab, ⇧Tab, ↑ and ↓ ahead of text input and focus movement
+/// when they change the estimate. Key commands fire only for hardware keys,
+/// so the on-screen keyboard is unaffected.
+private final class EstimateKeyTextField: UITextField {
+    var canHandle: (EstimateKey) -> Bool = { _ in false }
+    var onKey: (EstimateKey) -> Void = { _ in }
+
+    private static let commands = [
+        command("\t", [], #selector(tab)),
+        command("\t", .shift, #selector(backTab)),
+        command(UIKeyCommand.inputUpArrow, [], #selector(up)),
+        command(UIKeyCommand.inputDownArrow, [], #selector(down)),
+    ]
+
+    private static func command(
+        _ input: String, _ modifiers: UIKeyModifierFlags, _ action: Selector
+    ) -> UIKeyCommand {
+        let command = UIKeyCommand(input: input, modifierFlags: modifiers, action: action)
+        command.wantsPriorityOverSystemBehavior = true
+        return command
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        (super.keyCommands ?? []) + Self.commands
+    }
+
+    @objc private func tab() { onKey(.tab) }
+    @objc private func backTab() { onKey(.backTab) }
+    @objc private func up() { onKey(.up) }
+    @objc private func down() { onKey(.down) }
+
+    /// False when the key isn't ours right now, so UIKit's own behaviour runs:
+    /// while an input method composes text, or ↑/↓ without Custom.
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        let key: EstimateKey? = switch action {
+        case #selector(tab): .tab
+        case #selector(backTab): .backTab
+        case #selector(up): .up
+        case #selector(down): .down
+        default: nil
+        }
+        guard let key else { return super.canPerformAction(action, withSender: sender) }
+        return markedTextRange == nil && canHandle(key)
     }
 }
 #endif

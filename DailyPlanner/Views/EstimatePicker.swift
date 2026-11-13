@@ -24,17 +24,17 @@ struct EstimatePicker: View {
                             isSelected: choice == .preset(preset)
                         ) {
                             chipTaps += 1
-                            change(to: choice.tapping(preset: preset), proxy: proxy)
+                            onChange(choice.tapping(preset: preset))
                         }
                         .id(preset)
                     }
                     chip("Custom", accessibilityLabel: "Custom", isSelected: choice.customMinutes != nil) {
                         chipTaps += 1
-                        change(to: choice.tappingCustom(), proxy: proxy)
+                        onChange(choice.tappingCustom())
                     }
                     .id("custom")
                     if let minutes = choice.customMinutes {
-                        stepper(minutes: minutes, proxy: proxy)
+                        stepper(minutes: minutes)
                             .id("stepper")
                     }
                 }
@@ -45,6 +45,9 @@ struct EstimatePicker: View {
             .defaultScrollAnchor(.trailing, for: .sizeChanges)
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.never)
+            // Watches `choice` rather than scrolling from the taps, so a change
+            // made elsewhere (quick entry's Tab) scrolls too.
+            .onChange(of: choice) { _, new in scroll(to: new, proxy: proxy) }
         }
         #if os(iOS)
         .sensoryFeedback(.selection, trigger: chipTaps)
@@ -60,10 +63,10 @@ struct EstimatePicker: View {
             .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    private func stepper(minutes: Int, proxy: ScrollViewProxy) -> some View {
+    private func stepper(minutes: Int) -> some View {
         let value = Binding(
             get: { choice.customMinutes ?? Estimate.customDefault },
-            set: { change(to: choice.settingCustom($0), proxy: proxy) }
+            set: { onChange(choice.settingCustom($0)) }
         )
         return Stepper(value: value, in: Estimate.range, step: TimeGrid.step) {
             Text(Estimate.short(minutes: minutes))
@@ -75,23 +78,18 @@ struct EstimatePicker: View {
         .accessibilityValue(Estimate.spoken(minutes: minutes))
     }
 
-    /// Reports the change and scrolls the active control into view, which at
-    /// large text sizes may be off screen.
-    private func change(to new: EstimateChoice, proxy: ScrollViewProxy) {
-        onChange(new)
+    /// Scrolls the active control into view, which at large text sizes may
+    /// be off screen.
+    private func scroll(to new: EstimateChoice, proxy: ScrollViewProxy) {
         switch new {
         case .none:
             break
         case .preset(let preset):
             withAnimation { proxy.scrollTo(preset) }
         case .custom:
-            // Keeps the Stepper in view as it steps; on the Custom tap it
+            // Keeps the Stepper in view as it steps; when Custom turns on it
             // doesn't exist yet, and `defaultScrollAnchor` covers that.
-            scrollToStepper(proxy)
+            withAnimation { proxy.scrollTo("stepper", anchor: .trailing) }
         }
-    }
-
-    private func scrollToStepper(_ proxy: ScrollViewProxy) {
-        withAnimation { proxy.scrollTo("stepper", anchor: .trailing) }
     }
 }

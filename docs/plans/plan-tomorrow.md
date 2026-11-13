@@ -907,6 +907,9 @@ confidence: confirm each against the code before acting on it.
   `hasItemsConforming(to:)`, which needs an exported type declaration
   (Info.plist through `project.yml`, the D3 cost). Clearing the drag state
   on `dropExited` is cheap either way.
+  - Status (2026-11-13): fixed by a private exported type,
+    `UTType.planDragItem`, so the payload is no longer text and the timeline
+    takes only that type. See `docs/plans/quick-entry-keyboard.md` (D8).
 
 ## PR breakdown
 

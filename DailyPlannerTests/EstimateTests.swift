@@ -78,3 +78,60 @@ struct EstimateChoiceFromStoredTests {
         #expect(choice.minutes == (minutes.flatMap { $0 > 0 ? $0 : nil }))
     }
 }
+
+struct EstimateKeyTests {
+    private func run(_ key: EstimateKey, from start: EstimateChoice, times: Int) -> [EstimateChoice?] {
+        var choice: EstimateChoice? = start
+        return (0..<times).map { _ in
+            choice = choice?.pressing(key)
+            return choice
+        }
+    }
+
+    @Test func tabRunsThroughThePresetsAndCustomBackToNone() {
+        #expect(run(.tab, from: .none, times: 6) == [
+            .preset(15), .preset(30), .preset(60), .preset(120), .custom(45), EstimateChoice.none,
+        ])
+    }
+
+    @Test func backTabRunsTheCycleBackwards() {
+        #expect(run(.backTab, from: .none, times: 6) == [
+            .custom(45), .preset(120), .preset(60), .preset(30), .preset(15), EstimateChoice.none,
+        ])
+    }
+
+    @Test func stepsStartFromTheSelectedChoice() {
+        #expect(EstimateChoice.custom(90).pressing(.tab) == EstimateChoice.none)
+        #expect(EstimateChoice.custom(90).pressing(.backTab) == .preset(120))
+        #expect(EstimateChoice.preset(60).pressing(.tab) == .preset(120))
+    }
+
+    @Test func arrowsStepCustomByTheGrid() {
+        #expect(EstimateChoice.custom(45).pressing(.up) == .custom(60))
+        #expect(EstimateChoice.custom(60).pressing(.down) == .custom(45))
+    }
+
+    @Test func arrowsAtTheLimitsAreHandledAndClamped() {
+        #expect(EstimateChoice.custom(15).pressing(.down) == .custom(15))
+        #expect(EstimateChoice.custom(720).pressing(.up) == .custom(720))
+    }
+
+    @Test(arguments: [EstimateChoice.none, .preset(30)], [EstimateKey.up, .down])
+    func arrowsWithoutCustomAreLeftToTheField(_ choice: EstimateChoice, _ key: EstimateKey) {
+        #expect(choice.pressing(key) == nil)
+    }
+
+    @Test func anOffListPresetStepsLikeNone() {
+        #expect(EstimateChoice.preset(45).pressing(.tab) == .preset(15))
+        #expect(EstimateChoice.preset(45).pressing(.backTab) == .custom(45))
+    }
+
+    @Test(arguments: [
+        (EstimateChoice.none, "No estimate"),
+        (.preset(30), "Estimate 30 minutes"),
+        (.custom(75), "Custom estimate 1 hour 15 minutes"),
+    ])
+    func spoken(_ choice: EstimateChoice, expected: String) {
+        #expect(choice.spoken == expected)
+    }
+}
