@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 #endif
 
-/// The app's settings: the hour range Today and Plan Tomorrow show, and which
+/// The app's settings: the hour range Today and Plan show, and which
 /// calendar events Today shows.
 ///
 /// A window of its own on the Mac (Daily Planner › Settings…, ⌘,), with a

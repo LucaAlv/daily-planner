@@ -33,7 +33,7 @@ struct EventContent: View {
     let size: CGSize
     /// Drawn duration in minutes (after clipping to the hour range).
     let minutes: Int
-    /// Opens the event's details on a tap; Plan Tomorrow leaves it off.
+    /// Opens the event's details on a tap; Plan leaves it off.
     var opens = false
 
     /// Scales like `BlockContent`'s tiers, so events and blocks change layout

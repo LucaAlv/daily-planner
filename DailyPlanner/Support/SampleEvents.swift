@@ -58,7 +58,7 @@ enum SampleEvents {
 
             Agenda
             1. Timeline drag and drop
-            2. The capacity bar on Plan Tomorrow
+            2. The capacity bar on Plan
             3. Calendar settings
 
             Please read the plan before the meeting: https://example.com/plan

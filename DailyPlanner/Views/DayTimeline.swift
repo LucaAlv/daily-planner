@@ -39,7 +39,7 @@ struct DayTimeline: View {
     /// cancelled (false). Not for `drop`'s system drags. Plan lowers its
     /// drawer with it, so the lifted block stays in sight; Today doesn't pass one.
     var onBlockDrag: ((Bool) -> Void)?
-    /// Opens an event's details on a tap. Today passes true; Plan Tomorrow's
+    /// Opens an event's details on a tap. Today passes true; Plan's
     /// events stay untappable for now.
     var opensEvents = false
 
