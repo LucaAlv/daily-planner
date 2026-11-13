@@ -84,7 +84,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] iPhone: the backlog drawer drops to its peek height while a timeline block is dragged, so the block and the bottom auto-scroll zone don't hide under it
 - [ ] Open the estimate prompt as a popover at the drop slot on Mac and iPad, not a sheet (needs an anchor from `DayTimeline`, plan D14)
 - [ ] A backlog row dragged onto a text field (quick entry, task detail) inserts the task's raw UUID: drags are visible only to this process, but it still counts as text (plan R13)
-- [ ] Drag a backlog row between two Mac windows: refused for now, because the target window didn't start the drag, which is also how foreign text is turned away
+- [ ] Drag a backlog row between two Mac windows: refused for now, because the target window didn't start the drag (`hover` is nil there). Foreign text is turned away by type, so `hover` is the only thing refusing the second window
 - [ ] Decide what "Remove from Today" / "Remove from Tomorrow" does to a completed task's replanned block (the task stays completed and leaves every list)
 - [ ] Ticking a task done on Today keeps its open block on tomorrow (D16 runs only in review): clean it up on Today, or rely on Remove from Tomorrow
 - [ ] D16: make the later-block cleanup independent of review row order (a done block sent to Tomorrow plus an open block of the same task marked Done)

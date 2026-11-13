@@ -63,7 +63,8 @@ struct TimelineDrop {
     }
 
     /// The task being dragged. Nil refuses the drag: only a drag this view
-    /// began sets one, so text from another app is turned down.
+    /// began sets one, so a row from another window is turned down. Drags that
+    /// aren't a `PlanDragItem` are refused by type before this is asked.
     var hover: Ghost?
     /// The slot a drop is waiting on while its estimate prompt is open.
     var pending: (ghost: Ghost, start: Int)?
@@ -863,7 +864,7 @@ private struct TimelineDropDelegate: DropDelegate {
     }
 
     func validateDrop(info: DropInfo) -> Bool {
-        drop.hover != nil && info.hasItemsConforming(to: [.plainText])
+        drop.hover != nil && info.hasItemsConforming(to: [.planDragItem])
     }
 
     /// A copy, never a move, even for our own drag: `hover` can outlive a
@@ -887,7 +888,7 @@ private struct TimelineDropDelegate: DropDelegate {
     func performDrop(info: DropInfo) -> Bool {
         let minute = minute(of: info)
         hoverStart = nil
-        guard drop.hover != nil, let provider = info.itemProviders(for: [.plainText]).first else { return false }
+        guard drop.hover != nil, let provider = info.itemProviders(for: [.planDragItem]).first else { return false }
         let perform = drop.perform, day = day
         _ = provider.loadTransferable(type: PlanDragItem.self) { result in
             guard case .success(let item) = result else { return }
@@ -1096,7 +1097,7 @@ private extension View {
     func dropTarget(_ delegate: TimelineDropDelegate?) -> some View {
         if let delegate {
             contentShape(Rectangle())
-                .onDrop(of: [.plainText], delegate: delegate)
+                .onDrop(of: [.planDragItem], delegate: delegate)
         } else {
             self
         }
