@@ -229,8 +229,8 @@ private struct QuickEntryField: View {
 
     private var field: some View {
         KeyboardKeepingTextField(
-            placeholder: "New task", text: $text, focusRequest: focusRequest, choice: choice,
-            onKey: { _ = handleKey($0) }, onReturn: onReturn
+            placeholder: "New task", text: $text, focusRequest: focusRequest,
+            canHandle: { choice.pressing($0) != nil }, onKey: { _ = handleKey($0) }, onReturn: onReturn
         )
     }
 
@@ -239,8 +239,9 @@ private struct QuickEntryField: View {
     }
     #else
     @FocusState private var isFocused: Bool
-    /// The field's window, so the key monitor only acts on keys sent to it.
-    @State private var host = HostWindow()
+    /// The AppKit field behind the `TextField`, captured when it gains focus,
+    /// so the key monitor acts only on keys its own field editor receives.
+    @State private var entryField = WeakTextField()
     /// The local key-down monitor, installed while the field is focused.
     @State private var keyMonitor: Any?
 
@@ -252,22 +253,40 @@ private struct QuickEntryField: View {
             .submitLabel(.done)
             .onSubmit { isFocused = onReturn() }
             .textFieldStyle(.roundedBorder)
-            .background(HostWindowReader(host: host))
             .onChange(of: isFocused) { _, focused in
-                if focused { installKeyMonitor() } else { removeKeyMonitor() }
+                if focused {
+                    captureEntryField()
+                    installKeyMonitor()
+                } else {
+                    removeKeyMonitor()
+                }
             }
+            // A tab switch or a pushed detail keeps `isFocused`, so nothing
+            // above fires when quick entry comes back.
+            .onAppear { if isFocused { installKeyMonitor() } }
             .onDisappear(perform: removeKeyMonitor)
+    }
+
+    /// A turn later, once the field's editor is the window's first responder.
+    private func captureEntryField() {
+        let entryField = entryField
+        DispatchQueue.main.async {
+            let editor = NSApp.keyWindow?.firstResponder as? NSTextView
+            entryField.field = editor?.isFieldEditor == true ? editor?.delegate as? NSTextField : nil
+        }
     }
 
     /// A local monitor rather than `.onKeyPress`: the system takes ⇧Tab
     /// before SwiftUI sees it. Returning nil swallows the key.
     private func installKeyMonitor() {
         guard keyMonitor == nil else { return }
-        let host = host
+        let entryField = entryField
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard let key = Self.estimateKey(for: event),
-                  let window = host.window, event.window === window,
+                  let field = entryField.field, let window = field.window, event.window === window,
+                  // Quick entry's own editor, not another field in the window.
                   let editor = window.firstResponder as? NSTextView, editor.isFieldEditor,
+                  editor.delegate === field,
                   // An input method composing text keeps Tab and the arrows.
                   !editor.hasMarkedText(),
                   handleKey(key)
@@ -309,6 +328,13 @@ private struct QuickEntryField: View {
     #endif
 }
 
+#if os(macOS)
+/// Holds quick entry's `NSTextField` without keeping it alive.
+private final class WeakTextField {
+    weak var field: NSTextField?
+}
+#endif
+
 #if os(iOS)
 /// A `UITextField`, because returning false from `textFieldShouldReturn` keeps
 /// the keyboard up. SwiftUI's field ends editing on return, and re-focusing it
@@ -318,8 +344,9 @@ private struct KeyboardKeepingTextField: UIViewRepresentable {
     @Binding var text: String
     /// Each new value focuses the field and raises the keyboard.
     var focusRequest: Int
-    /// Decides which hardware keys are estimate keys (`EstimateChoice.pressing`).
-    var choice: EstimateChoice
+    /// Whether a hardware key changes the estimate right now. Reads the live
+    /// choice, which can be ahead of the last `updateUIView`.
+    var canHandle: (EstimateKey) -> Bool
     /// A hardware Tab, ⇧Tab, ↑ or ↓ that changes the estimate.
     var onKey: (EstimateKey) -> Void
     /// Called on return; false ends editing and dismisses the keyboard.
@@ -338,7 +365,7 @@ private struct KeyboardKeepingTextField: UIViewRepresentable {
 
     func updateUIView(_ field: EstimateKeyTextField, context: Context) {
         context.coordinator.parent = self
-        field.choice = choice
+        field.canHandle = canHandle
         field.onKey = onKey
         field.placeholder = placeholder
         if field.text != text { field.text = text }
@@ -388,7 +415,7 @@ private struct KeyboardKeepingTextField: UIViewRepresentable {
 /// when they change the estimate. Key commands fire only for hardware keys,
 /// so the on-screen keyboard is unaffected.
 private final class EstimateKeyTextField: UITextField {
-    var choice = EstimateChoice.none
+    var canHandle: (EstimateKey) -> Bool = { _ in false }
     var onKey: (EstimateKey) -> Void = { _ in }
 
     private static let commands = [
@@ -426,7 +453,7 @@ private final class EstimateKeyTextField: UITextField {
         default: nil
         }
         guard let key else { return super.canPerformAction(action, withSender: sender) }
-        return markedTextRange == nil && choice.pressing(key) != nil
+        return markedTextRange == nil && canHandle(key)
     }
 }
 #endif

@@ -92,44 +92,26 @@ nonisolated enum EstimateKey: Sendable {
 }
 
 extension EstimateChoice {
-    /// The Tab cycle: none, the presets, Custom, then back to none.
-    private enum Stop: Equatable {
-        case none, preset(Int), custom
-    }
-
-    private static let stops: [Stop] = [.none] + Estimate.presets.map(Stop.preset) + [.custom]
-
-    /// Where this choice sits in the Tab cycle. A preset outside
-    /// `Estimate.presets` can't come from quick entry; it steps like none.
-    private var stop: Stop {
-        switch self {
-        case .none: .none
-        case .preset(let minutes): Estimate.presets.contains(minutes) ? .preset(minutes) : .none
-        case .custom: .custom
-        }
-    }
-
-    private init(_ stop: Stop) {
-        switch stop {
-        case .none: self = .none
-        case .preset(let minutes): self = .preset(minutes)
-        // Always the default, from either direction: passing a preset on the
-        // way here with Tab is incidental, unlike a click (`tappingCustom`).
-        case .custom: self = .custom(Estimate.customDefault)
-        }
-    }
+    /// The Tab cycle. Custom always enters at the default, from either
+    /// direction: passing a preset on the way with Tab is incidental, unlike a
+    /// click (`tappingCustom`).
+    private static let cycle: [EstimateChoice] =
+        [.none] + Estimate.presets.map(EstimateChoice.preset) + [.custom(Estimate.customDefault)]
 
     /// Tab: none → 15m → 30m → 1h → 2h → Custom (45m) → none; ⇧Tab backwards.
     /// ↑/↓: step Custom by `TimeGrid.step`, clamped to `Estimate.range`. Nil
     /// when the key isn't an estimate key in this state (↑/↓ without Custom),
     /// so the field keeps it.
     func pressing(_ key: EstimateKey) -> EstimateChoice? {
-        let stops = Self.stops
         switch key {
         case .tab, .backTab:
-            let index = stops.firstIndex(of: stop) ?? 0
-            let offset = key == .tab ? 1 : stops.count - 1
-            return EstimateChoice(stops[(index + offset) % stops.count])
+            let cycle = Self.cycle
+            // Any Custom value sits at Custom's place; a preset outside
+            // `Estimate.presets` can't come from quick entry and steps like none.
+            let place: EstimateChoice = customMinutes != nil ? .custom(Estimate.customDefault) : self
+            let index = cycle.firstIndex(of: place) ?? 0
+            let offset = key == .tab ? 1 : cycle.count - 1
+            return cycle[(index + offset) % cycle.count]
         case .up, .down:
             guard let minutes = customMinutes else { return nil }
             return settingCustom(minutes + (key == .up ? TimeGrid.step : -TimeGrid.step))
