@@ -85,3 +85,63 @@ nonisolated enum EstimateChoice: Equatable, Sendable {
         return .custom(min(max(minutes, Estimate.range.lowerBound), Estimate.range.upperBound))
     }
 }
+
+/// A hardware key quick entry turns into an estimate change.
+nonisolated enum EstimateKey: Sendable {
+    case tab, backTab, up, down
+}
+
+extension EstimateChoice {
+    /// The Tab cycle: none, the presets, Custom, then back to none.
+    private enum Stop: Equatable {
+        case none, preset(Int), custom
+    }
+
+    private static let stops: [Stop] = [.none] + Estimate.presets.map(Stop.preset) + [.custom]
+
+    /// Where this choice sits in the Tab cycle. A preset outside
+    /// `Estimate.presets` can't come from quick entry; it steps like none.
+    private var stop: Stop {
+        switch self {
+        case .none: .none
+        case .preset(let minutes): Estimate.presets.contains(minutes) ? .preset(minutes) : .none
+        case .custom: .custom
+        }
+    }
+
+    private init(_ stop: Stop) {
+        switch stop {
+        case .none: self = .none
+        case .preset(let minutes): self = .preset(minutes)
+        // Always the default, from either direction: passing a preset on the
+        // way here with Tab is incidental, unlike a click (`tappingCustom`).
+        case .custom: self = .custom(Estimate.customDefault)
+        }
+    }
+
+    /// Tab: none → 15m → 30m → 1h → 2h → Custom (45m) → none; ⇧Tab backwards.
+    /// ↑/↓: step Custom by `TimeGrid.step`, clamped to `Estimate.range`. Nil
+    /// when the key isn't an estimate key in this state (↑/↓ without Custom),
+    /// so the field keeps it.
+    func pressing(_ key: EstimateKey) -> EstimateChoice? {
+        let stops = Self.stops
+        switch key {
+        case .tab, .backTab:
+            let index = stops.firstIndex(of: stop) ?? 0
+            let offset = key == .tab ? 1 : stops.count - 1
+            return EstimateChoice(stops[(index + offset) % stops.count])
+        case .up, .down:
+            guard let minutes = customMinutes else { return nil }
+            return settingCustom(minutes + (key == .up ? TimeGrid.step : -TimeGrid.step))
+        }
+    }
+
+    /// "Estimate 30 minutes", "Custom estimate 45 minutes", "No estimate".
+    var spoken: String {
+        switch self {
+        case .none: "No estimate"
+        case .preset(let minutes): "Estimate \(Estimate.spoken(minutes: minutes))"
+        case .custom(let minutes): "Custom estimate \(Estimate.spoken(minutes: minutes))"
+        }
+    }
+}
