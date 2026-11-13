@@ -47,9 +47,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] Open narrow blocks by touch or pointer: a block under 64 pt wide is mostly checkbox and only VoiceOver can open it; revisit with the Calendar-style selection handles TODO
 - [x] Muted, highlighted style for past blocks that aren't done
 - [x] Apple Calendar events as read-only, greyed blocks (EventKit)
-- [x] Open a calendar event read-only: `EKEventViewController` on iOS, a SwiftUI popover on the Mac and as iOS's fallback (`docs/plans/calendar-settings.md`)
-- [ ] Decide on `EKEventViewController`'s write actions: on the iOS 26 simulator it shows Delete Event and changeable Calendar and Alert pickers even with `allowsEditing = false`, against the usage string's "It never changes your calendars". Either reword the usage string or show `EventDetailsView` on iOS too
-- [ ] Check an invitation in `EKEventViewController` on a physical iPhone: does it offer Accept, Maybe and Decline?
+- [x] Open a calendar event read-only: a SwiftUI popover on both platforms, a sheet on iPhone. Not `EKEventViewController`: on the iOS 26 simulator it offers Delete Event and changeable Calendar and Alert pickers even with `allowsEditing = false`, against the usage string (`docs/plans/calendar-settings.md`)
 
 ## 3. Review + Plan Tomorrow (evening session)
 

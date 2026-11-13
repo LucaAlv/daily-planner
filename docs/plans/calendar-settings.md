@@ -382,6 +382,15 @@ it offers Accept, Maybe and Decline (R2).
 - `xcodebuild test` passes on macOS and on an iOS simulator.
 - The checks above are done, or the PR lists what wasn't verified.
 
+## Changed during implementation
+
+- **D4 on iOS:** the SwiftUI details view, not `EKEventViewController`.
+  On the iOS 26 simulator the controller showed Delete Event and changeable
+  Calendar and Alert pickers even with `allowsEditing = false`, worse than
+  R2 expected. Asked on 2026-11-13; the answer was the read-only view
+  everywhere. D6 (the store's `EKEvent` map) went with it. Attendee lists
+  and invitation replies aren't shown.
+
 ## Answered questions
 
 Asked on 2026-11-13, before implementation. Each went with the

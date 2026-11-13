@@ -1,16 +1,13 @@
 import SwiftUI
-#if os(iOS)
-import EventKit
-import EventKitUI
-#endif
 
 /// A calendar event's details, read-only: title, when, calendar, location,
 /// link and notes with their links detected, so a meeting link in an
 /// invitation is one click away.
 ///
-/// The Mac's event popover, since the Mac has no `EventKitUI`. On iOS the
-/// fallback when there's no `EKEvent` to hand to `EKEventViewController`:
-/// with `-seedEvents`, in previews, or for an event deleted before the tap.
+/// Both platforms use it. The Mac has no `EventKitUI`, and iOS's
+/// `EKEventViewController` offers Delete Event and changeable Calendar and
+/// Alert pickers even with `allowsEditing = false`, against the usage
+/// string's "It never changes your calendars".
 struct EventDetailsView: View {
     let event: CalendarEvent
 
@@ -95,81 +92,26 @@ struct EventDetailsView: View {
     }
 }
 
-#if os(iOS)
-/// `EKEventViewController`, read-only, in a navigation controller of its own:
-/// it pushes its own screens (the invitee list), which mustn't land on a
-/// SwiftUI stack.
-struct EventKitEventView: UIViewControllerRepresentable {
-    let event: EKEvent
-    /// Done, or the event went away.
-    let onDone: () -> Void
-
-    func makeUIViewController(context: Context) -> UINavigationController {
-        let controller = EKEventViewController()
-        controller.event = event
-        controller.allowsEditing = false
-        controller.allowsCalendarPreview = false
-        controller.delegate = context.coordinator
-        return UINavigationController(rootViewController: controller)
-    }
-
-    func updateUIViewController(_ navigationController: UINavigationController, context: Context) {
-        context.coordinator.onDone = onDone
-    }
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(onDone: onDone)
-    }
-
-    final class Coordinator: NSObject, EKEventViewDelegate {
-        var onDone: () -> Void
-
-        init(onDone: @escaping () -> Void) {
-            self.onDone = onDone
-        }
-
-        func eventViewController(_ controller: EKEventViewController, didCompleteWith action: EKEventViewAction) {
-            onDone()
-        }
-    }
-}
-#endif
-
 // MARK: - Opening
 
 /// Opens `event` read-only on a tap or click, and as a VoiceOver button.
 ///
-/// The popover anchors to the event. On iPhone it adapts to a sheet. On iOS it
-/// shows `EKEventViewController` when the store has the `EKEvent`, and
-/// `EventDetailsView` otherwise. An event that goes away (deleted, moved,
-/// midnight) takes its popover with it, because the view goes away.
+/// The popover anchors to the event; on iPhone it adapts to a sheet. An event
+/// that goes away (deleted, moved, midnight) takes its popover with it,
+/// because the view goes away.
 private struct EventOpening: ViewModifier {
     let event: CalendarEvent
 
-    /// One presentation of the details. An item rather than a flag plus a
-    /// separate state, so the popover reads the `EKEvent` looked up at the
-    /// tap: with `isPresented`, its content could still see the old value.
-    struct Presentation: Identifiable {
-        let id = UUID()
-        #if os(iOS)
-        /// This occurrence, refreshed; nil shows `EventDetailsView`.
-        let ekEvent: EKEvent?
-        #endif
-    }
-
-    @State private var presentation: Presentation?
-    #if os(iOS)
-    @Environment(CalendarEventStore.self) private var store: CalendarEventStore?
-    #endif
+    @State private var isPresented = false
 
     func body(content: Content) -> some View {
         content
             .contentShape(TimelineStyle.shape)
-            .onTapGesture(perform: open)
-            .accessibilityAction { open() }
+            .onTapGesture { isPresented = true }
+            .accessibilityAction { isPresented = true }
             .accessibilityAddTraits(.isButton)
             .accessibilityHint("Shows the event's details")
-            .popover(item: $presentation, arrowEdge: arrowEdge) { details(for: $0) }
+            .popover(isPresented: $isPresented, arrowEdge: arrowEdge) { details }
     }
 
     private var arrowEdge: Edge {
@@ -180,35 +122,20 @@ private struct EventOpening: ViewModifier {
         #endif
     }
 
-    private func open() {
-        #if os(iOS)
-        presentation = Presentation(ekEvent: store?.ekEvent(for: event))
-        #else
-        presentation = Presentation()
-        #endif
-    }
-
     @ViewBuilder
-    private func details(for presentation: Presentation) -> some View {
+    private var details: some View {
         #if os(iOS)
-        Group {
-            if let ekEvent = presentation.ekEvent {
-                EventKitEventView(event: ekEvent) { self.presentation = nil }
-                    .ignoresSafeArea(edges: .bottom)
-            } else {
-                NavigationStack {
-                    ScrollView { EventDetailsView(event: event) }
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button(role: .close) { self.presentation = nil }
-                            }
-                        }
-                        .navigationBarTitleDisplayMode(.inline)
+        NavigationStack {
+            ScrollView { EventDetailsView(event: event) }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(role: .close) { isPresented = false }
+                    }
                 }
-            }
+                .navigationBarTitleDisplayMode(.inline)
         }
-        // The popover's size on iPad; the wrapped controller has none.
-        .frame(idealWidth: 375, idealHeight: presentation.ekEvent == nil ? 420 : 560)
+        // The popover's size on iPad.
+        .frame(idealWidth: 375, idealHeight: 420)
         .presentationCompactAdaptation(.sheet)
         .presentationDetents([.medium, .large])
         #else

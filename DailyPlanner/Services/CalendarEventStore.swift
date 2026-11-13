@@ -60,10 +60,6 @@ final class CalendarEventStore {
     /// The last day fetched and its events. One day is enough for Today; Plan
     /// Tomorrow can widen it when it shows events too.
     @ObservationIgnored private var cached: (day: Date, events: [CalendarEvent])?
-    /// The cached day's `EKEvent`s by `CalendarEvent.id`, for the event view
-    /// on iOS. Replaced on every fetch, even one whose events compare equal,
-    /// so details the timeline doesn't map (attendee replies) stay fresh.
-    @ObservationIgnored private var ekEvents: [String: EKEvent] = [:]
     @ObservationIgnored private let defaults: UserDefaults
     #if DEBUG
     @ObservationIgnored private var fixedEvents: [CalendarEvent] = []
@@ -139,19 +135,9 @@ final class CalendarEventStore {
         }
         let start = Calendar.current.startOfDay(for: day)
         if let cached, cached.day == start { return cached.events }
-        let fetched = fetch(start, from: store)
-        cached = (start, fetched.events)
-        ekEvents = fetched.ekEvents
-        return fetched.events
-    }
-
-    /// The `EKEvent` behind `event`, refreshed, for the event view on iOS. Nil
-    /// in the stub, for an event off the cached day, and for one deleted since
-    /// the fetch. Not `event(withIdentifier:)`, which returns a recurring
-    /// event's first occurrence instead of this one.
-    func ekEvent(for event: CalendarEvent) -> EKEvent? {
-        guard access == .granted, let ekEvent = ekEvents[event.id], ekEvent.refresh() else { return nil }
-        return ekEvent
+        let events = fetch(start, from: store)
+        cached = (start, events)
+        return events
     }
 
     /// Shows or hides a calendar's events, and redraws every timeline at once.
@@ -159,7 +145,6 @@ final class CalendarEventStore {
         selection.setShown(shown, for: calendar.id)
         defaults.set(selection.stored, forKey: CalendarSelection.defaultsKey)
         cached = nil
-        ekEvents = [:]
         revision += 1
     }
 
@@ -198,7 +183,6 @@ final class CalendarEventStore {
             // A status read can lag at `.notDetermined` right after a grant;
             // that never downgrades a granted store.
             cached = nil
-            ekEvents = [:]
             access = status
         }
         loadCalendars()
@@ -208,7 +192,6 @@ final class CalendarEventStore {
     private func becomeGranted() {
         store?.reset()
         cached = nil
-        ekEvents = [:]
         access = .granted
         loadCalendars()
     }
@@ -237,15 +220,14 @@ final class CalendarEventStore {
     /// changed, so a sync burst or a same-state foreground doesn't redraw Today.
     private func refetch() {
         guard let store, access == .granted, let cached else { return }
-        let fetched = fetch(cached.day, from: store)
-        ekEvents = fetched.ekEvents
-        if fetched.events != cached.events {
-            self.cached = (cached.day, fetched.events)
+        let events = fetch(cached.day, from: store)
+        if events != cached.events {
+            self.cached = (cached.day, events)
             revision += 1
         }
     }
 
-    private func fetch(_ day: Date, from store: EKEventStore) -> (events: [CalendarEvent], ekEvents: [String: EKEvent]) {
+    private func fetch(_ day: Date, from store: EKEventStore) -> [CalendarEvent] {
         #if DEBUG
         let started = ContinuousClock.now
         #endif
@@ -254,23 +236,17 @@ final class CalendarEventStore {
         let calendars = store.calendars(for: .event).filter { selection.isShown(Self.calendarInfo($0)) }
         // An empty list isn't passed on: the predicate may read it as "all".
         // With every calendar off, Today shows none.
-        guard !calendars.isEmpty else { return ([], [:]) }
+        guard !calendars.isEmpty else { return [] }
         let interval = DayEvents.interval(of: day)
         let predicate = store.predicateForEvents(withStart: interval.start, end: interval.end, calendars: calendars)
         let fetched = store.events(matching: predicate)
-        var events: [CalendarEvent] = []
-        var ekEvents: [String: EKEvent] = [:]
-        for ekEvent in fetched {
-            guard let event = Self.calendarEvent(ekEvent) else { continue }
-            events.append(event)
-            ekEvents[event.id] = ekEvent
-        }
+        let events = fetched.compactMap(Self.calendarEvent)
         #if DEBUG
         let elapsed = ContinuousClock.now - started
         Self.logger.notice("Calendar fetch: \(events.count, privacy: .public) of \(fetched.count, privacy: .public) events in \(calendars.count, privacy: .public) calendars, \(elapsed.formatted(.units(allowed: [.milliseconds], fractionalPart: .show(length: 1))), privacy: .public)")
         logCalendarFactsOnce(from: store, calendars: calendars, start: interval.start)
         #endif
-        return (events, ekEvents)
+        return events
     }
 
     /// Nil for events the timeline hides: cancelled ones and declined invitations.
