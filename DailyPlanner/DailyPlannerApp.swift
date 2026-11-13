@@ -64,7 +64,8 @@ struct DailyPlannerApp: App {
         // iPhone and iPad open it from Today's toolbar instead.
         Settings {
             SettingsView()
-                .frame(width: 420)
+                .frame(width: 460)
+                .environment(calendarEvents)
         }
         #endif
     }
