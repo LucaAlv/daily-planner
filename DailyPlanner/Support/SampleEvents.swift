@@ -10,19 +10,19 @@ enum SampleEvents {
     typealias SampleCalendar = CalendarInfo
 
     static let work = CalendarInfo(
-        id: "sample.work", title: "Work", color: .init(red: 0.2, green: 0.47, blue: 0.96), accountTitle: "iCloud", kind: .other
+        id: "sample.work", title: "Work", color: .init(red: 0.2, green: 0.47, blue: 0.96), accountID: "sample.icloud", accountTitle: "iCloud", kind: .other
     )
     static let home = CalendarInfo(
-        id: "sample.home", title: "Home", color: .init(red: 0.2, green: 0.72, blue: 0.35), accountTitle: "iCloud", kind: .other
+        id: "sample.home", title: "Home", color: .init(red: 0.2, green: 0.72, blue: 0.35), accountID: "sample.icloud", accountTitle: "iCloud", kind: .other
     )
     static let holidays = CalendarInfo(
         id: "sample.holidays", title: "Holidays", color: .init(red: 0.65, green: 0.35, blue: 0.85),
-        accountTitle: "Subscribed Calendars", kind: .subscription
+        accountID: "sample.subscribed", accountTitle: "Subscribed Calendars", kind: .subscription
     )
     /// Hidden until turned on in Settings, like a real birthday calendar.
     static let birthdays = CalendarInfo(
         id: "sample.birthdays", title: "Birthdays", color: .init(red: 0.55, green: 0.55, blue: 0.58),
-        accountTitle: "Other", kind: .birthday
+        accountID: "sample.other", accountTitle: "Other", kind: .birthday
     )
 
     /// What the stub store lists in Settings: "3 of 4 shown" by default.

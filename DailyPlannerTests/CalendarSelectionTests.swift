@@ -4,9 +4,12 @@ import Testing
 @Suite("Calendar selection")
 struct CalendarSelectionTests {
     func calendar(
-        _ id: String, _ title: String? = nil, account: String = "iCloud", kind: CalendarInfo.Kind = .other
+        _ id: String, _ title: String? = nil, account: String = "iCloud", accountID: String? = nil,
+        kind: CalendarInfo.Kind = .other
     ) -> CalendarInfo {
-        CalendarInfo(id: id, title: title ?? id, color: nil, accountTitle: account, kind: kind)
+        CalendarInfo(
+            id: id, title: title ?? id, color: nil, accountID: accountID ?? account, accountTitle: account, kind: kind
+        )
     }
 
     // MARK: Default rule
@@ -105,6 +108,26 @@ struct CalendarSelectionTests {
         #expect(list.sections.map(\.accountTitle) == ["Exchange", "iCloud", "On My Mac"])
         #expect(list.sections[1].calendars.map(\.title) == ["Home", "work"])
         #expect(list.sections[2].calendars.map(\.title) == ["Calendar 9", "Calendar 10"])
+    }
+
+    @Test func accountsWithTheSameTitleStaySeparate() {
+        let list = CalendarList([
+            calendar("1", "Calendar", account: "Exchange", accountID: "ex-a"),
+            calendar("2", "Calendar", account: "Exchange", accountID: "ex-b"),
+            calendar("3", "Work", account: "", accountID: "untitled"),
+            calendar("4", "Home", account: "Other", accountID: "other"),
+        ])
+        #expect(list.sections.map(\.id) == ["untitled", "ex-a", "ex-b", "other"])
+        #expect(list.sections.map(\.accountTitle) == ["", "Exchange", "Exchange", "Other"])
+        #expect(list.sections.allSatisfy { $0.calendars.count == 1 })
+    }
+
+    @Test func idAndKindFollowTheSameRule() {
+        var selection = CalendarSelection()
+        #expect(selection.isShown(id: "work", kind: .other))
+        #expect(!selection.isShown(id: "bd", kind: .birthday))
+        selection.setShown(true, for: "bd")
+        #expect(selection.isShown(id: "bd", kind: .birthday))
     }
 
     @Test func listSummaryCountsShown() {

@@ -33,6 +33,7 @@ struct SettingsView: View {
             .formStyle(.grouped)
             .tabItem { Label("Calendars", systemImage: "calendar") }
         }
+        .task { calendarEvents?.listCalendars() }
         #else
         Form {
             TimelineSettingsSection()
@@ -51,6 +52,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .task { calendarEvents?.listCalendars() }
         #endif
     }
 }
@@ -172,7 +174,7 @@ private struct CalendarToggleSections: View {
                     #endif
                 }
             } header: {
-                Text(section.accountTitle.isEmpty ? "Other" : section.accountTitle)
+                Text(section.accountTitle.isEmpty ? "Untitled Account" : section.accountTitle)
             } footer: {
                 if section.id == sections.last?.id { footer }
             }

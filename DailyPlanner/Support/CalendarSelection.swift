@@ -15,7 +15,10 @@ nonisolated struct CalendarInfo: Equatable, Sendable, Identifiable {
     let id: String
     let title: String
     let color: CalendarEvent.RGB?
-    /// The account (`EKSource`) it belongs to, such as "iCloud" or "On My Mac".
+    /// The account (`EKSource.sourceIdentifier`) it belongs to. Two accounts
+    /// can share a title, such as two Exchange accounts.
+    let accountID: String
+    /// The account's title, such as "iCloud" or "On My Mac"; may be empty.
     let accountTitle: String
     let kind: Kind
 }
@@ -56,7 +59,12 @@ nonisolated struct CalendarSelection: Equatable, Sendable {
     var stored: [String: Bool] { choices }
 
     func isShown(_ calendar: CalendarInfo) -> Bool {
-        choices[calendar.id] ?? (calendar.kind != .birthday)
+        isShown(id: calendar.id, kind: calendar.kind)
+    }
+
+    /// For the fetch, which has only the identifier and type at hand.
+    func isShown(id: String, kind: CalendarInfo.Kind) -> Bool {
+        choices[id] ?? (kind != .birthday)
     }
 
     mutating func setShown(_ shown: Bool, for calendarID: String) {
@@ -82,21 +90,27 @@ nonisolated struct CalendarSelection: Equatable, Sendable {
 /// within each. Calendar.app's own order isn't exposed.
 nonisolated struct CalendarList: Equatable, Sendable {
     struct Section: Equatable, Sendable, Identifiable {
+        let accountID: String
         let accountTitle: String
         let calendars: [CalendarInfo]
 
-        var id: String { accountTitle }
+        var id: String { accountID }
     }
 
     let sections: [Section]
 
     init(_ calendars: [CalendarInfo]) {
-        let byAccount = Dictionary(grouping: calendars, by: \.accountTitle)
-        sections = byAccount.keys.sorted(by: Self.ordered).map { account in
-            let calendars = byAccount[account]!.sorted {
+        let byAccount = Dictionary(grouping: calendars, by: \.accountID)
+        sections = byAccount.map { accountID, calendars in
+            let sorted = calendars.sorted {
                 $0.title == $1.title ? $0.id < $1.id : Self.ordered($0.title, $1.title)
             }
-            return Section(accountTitle: account, calendars: calendars)
+            return Section(accountID: accountID, accountTitle: sorted[0].accountTitle, calendars: sorted)
+        }
+        .sorted {
+            $0.accountTitle == $1.accountTitle
+                ? $0.accountID < $1.accountID
+                : Self.ordered($0.accountTitle, $1.accountTitle)
         }
     }
 

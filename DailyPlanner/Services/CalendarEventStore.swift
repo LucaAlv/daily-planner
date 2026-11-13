@@ -49,7 +49,8 @@ final class CalendarEventStore {
     /// fetches on the first render.
     private(set) var access: CalendarAccess
     private(set) var revision = 0
-    /// The event calendars, for Settings. Empty without full access.
+    /// The event calendars, for Settings. Empty without full access, and
+    /// until Settings first asks (`listCalendars()`).
     private(set) var calendars: [CalendarInfo] = []
     private(set) var selection: CalendarSelection
 
@@ -61,6 +62,9 @@ final class CalendarEventStore {
     /// Tomorrow can widen it when it shows events too.
     @ObservationIgnored private var cached: (day: Date, events: [CalendarEvent])?
     @ObservationIgnored private let defaults: UserDefaults
+    /// Settings has shown the list, so changes keep it current. Until then
+    /// nothing reads `calendars`, so launch doesn't build it.
+    @ObservationIgnored private var isListingCalendars = false
     #if DEBUG
     @ObservationIgnored private var fixedEvents: [CalendarEvent] = []
     @ObservationIgnored private var loggedCalendarFacts = false
@@ -74,7 +78,6 @@ final class CalendarEventStore {
         self.defaults = defaults
         access = CalendarAccess(EKEventStore.authorizationStatus(for: .event))
         selection = CalendarSelection(stored: defaults.object(forKey: CalendarSelection.defaultsKey))
-        loadCalendars()
         // The store lives as long as the app, so the observers are never removed.
         _ = notificationCenter.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
             // `queue: .main` guarantees the main thread, whoever posted.
@@ -86,7 +89,9 @@ final class CalendarEventStore {
         }
         #if os(macOS)
         // The Mac's `scenePhase` doesn't change on an app switch, so a grant
-        // made in System Settings would otherwise wait for a relaunch.
+        // made in System Settings would otherwise wait for a relaunch. This
+        // also covers launch, so the app's `scenePhase` handler skips the
+        // store on the Mac.
         _ = notificationCenter.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
@@ -111,6 +116,7 @@ final class CalendarEventStore {
     ) {
         store = nil
         access = .granted
+        isListingCalendars = true
         self.defaults = defaults
         selection = CalendarSelection(stored: defaults.object(forKey: CalendarSelection.defaultsKey))
         self.calendars = calendars
@@ -138,6 +144,12 @@ final class CalendarEventStore {
         let events = fetch(start, from: store)
         cached = (start, events)
         return events
+    }
+
+    /// Loads the calendar list for Settings and keeps it current from then on.
+    func listCalendars() {
+        isListingCalendars = true
+        loadCalendars()
     }
 
     /// Shows or hides a calendar's events, and redraws every timeline at once.
@@ -199,21 +211,25 @@ final class CalendarEventStore {
     /// Reads the event calendars for Settings; none without full access.
     /// Assigns only on a change, so a refresh doesn't redraw Settings.
     private func loadCalendars() {
-        guard let store else { return }
+        guard let store, isListingCalendars else { return }
         let loaded = access == .granted ? store.calendars(for: .event).map(Self.calendarInfo) : []
         if loaded != calendars { calendars = loaded }
     }
 
     private static func calendarInfo(_ calendar: EKCalendar) -> CalendarInfo {
-        let kind: CalendarInfo.Kind = switch calendar.type {
+        CalendarInfo(
+            id: calendar.calendarIdentifier, title: calendar.title, color: rgb(calendar.cgColor),
+            accountID: calendar.source?.sourceIdentifier ?? "", accountTitle: calendar.source?.title ?? "",
+            kind: kind(of: calendar)
+        )
+    }
+
+    private static func kind(of calendar: EKCalendar) -> CalendarInfo.Kind {
+        switch calendar.type {
         case .birthday: .birthday
         case .subscription: .subscription
         default: .other
         }
-        return CalendarInfo(
-            id: calendar.calendarIdentifier, title: calendar.title, color: rgb(calendar.cgColor),
-            accountTitle: calendar.source?.title ?? "", kind: kind
-        )
     }
 
     /// Refetches the cached day and bumps `revision` only if its events
@@ -233,7 +249,9 @@ final class CalendarEventStore {
         #endif
         // Birthday calendars are hidden by the selection's default rule;
         // subscribed ones such as holidays show.
-        let calendars = store.calendars(for: .event).filter { selection.isShown(Self.calendarInfo($0)) }
+        let calendars = store.calendars(for: .event).filter {
+            selection.isShown(id: $0.calendarIdentifier, kind: Self.kind(of: $0))
+        }
         // An empty list isn't passed on: the predicate may read it as "all".
         // With every calendar off, Today shows none.
         guard !calendars.isEmpty else { return [] }
