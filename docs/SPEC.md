@@ -50,6 +50,7 @@ around one habit: **review today and plan tomorrow, every evening.**
   - drag a block to move it (snaps to 15 minutes)
   - drag a block's bottom edge to change its length
   - tap a block to open the task and its checklist
+  - tap a calendar event to see its details (read-only)
 - Past blocks that aren't done get a muted, highlighted style.
 - **Calendar events** from Apple Calendar appear as read-only, greyed blocks.
 
@@ -88,6 +89,7 @@ plan today, before going to Today.
 On the Mac in the Settings window (⌘,); on iPhone and iPad from a button on Today.
 
 - Timeline hour range.
+- Calendar events: access, and which calendars show.
 - **Evening reminder** (off by default): a daily notification at a time you
   choose. It opens the evening session.
 

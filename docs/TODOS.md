@@ -47,7 +47,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] Open narrow blocks by touch or pointer: a block under 64 pt wide is mostly checkbox and only VoiceOver can open it; revisit with the Calendar-style selection handles TODO
 - [x] Muted, highlighted style for past blocks that aren't done
 - [x] Apple Calendar events as read-only, greyed blocks (EventKit)
-- [ ] Open a calendar event read-only (iOS `EKEventViewController`; the Mac has no `EventKitUI`, so a tap does nothing for now)
+- [x] Open a calendar event read-only: a SwiftUI popover on both platforms, a sheet on iPhone. Not `EKEventViewController`: on the iOS 26 simulator it offers Delete Event and changeable Calendar and Alert pickers even with `allowsEditing = false`, against the usage string (`docs/plans/calendar-settings.md`)
 
 ## 3. Review + Plan Tomorrow (evening session)
 
@@ -97,7 +97,8 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Timeline hour range: a Settings window on the Mac (⌘,), a gear on Today on iPhone and iPad; the pickers offer only valid pairs (`docs/plans/settings-hour-range.md`)
 - [x] Open Settings from the Plan tab on iPhone and iPad (the capacity bar's free time comes from the range)
 - [ ] Evening reminder (off by default): daily notification at a chosen time that opens the evening session. Its hour can replace `PlanDay.eveningHour` (18:00)
-- [ ] Calendar events: access status with a button to open System Settings, and which calendars show (EventKit can't read Calendar.app's visibility ticks, so Today shows calendars hidden there, and birthday calendars stay hidden until this exists)
+- [x] Calendar events: access status with a button to open System Settings, and which calendars show, per device; birthday calendars off until turned on (`docs/plans/calendar-settings.md`)
+- [ ] "Open System Settings" on the iOS 26 simulator lands on the Settings app's root, not Daily Planner's page; check on a device
 
 ## Device & input
 

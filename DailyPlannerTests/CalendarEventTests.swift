@@ -172,4 +172,56 @@ struct CalendarEventTests {
         #expect(DayEvents.empty.isEmpty)
         #expect(!day(30, event("a", date(30, 9), date(30, 10))).isEmpty)
     }
+    // MARK: All-day days
+
+    @Test func oneDayAllDayEventEndingAtNextMidnightIsOneDay() {
+        let days = event("a", date(30), date(31), allDay: true).allDayDays(calendar: berlin)
+        #expect(days.count == 1)
+        #expect(days.first == date(30))
+        #expect(days.last == date(30))
+    }
+
+    @Test func oneDayAllDayEventEndingAt235959IsOneDay() {
+        let end = date(31).addingTimeInterval(-1)
+        let days = event("a", date(30), end, allDay: true).allDayDays(calendar: berlin)
+        #expect(days.count == 1)
+        #expect(days.last == date(30))
+    }
+
+    @Test func threeDayAllDayEventIsThreeDays() {
+        #expect(event("a", date(28), date(31), allDay: true).allDayDays(calendar: berlin).count == 3)
+        let end = date(31).addingTimeInterval(-1)
+        let days = event("a", date(28), end, allDay: true).allDayDays(calendar: berlin)
+        #expect(days.count == 3)
+        #expect(days.first == date(28))
+        #expect(days.last == date(30))
+    }
+
+    @Test func zeroLengthEventIsOneDay() {
+        #expect(event("a", date(30), date(30), allDay: true).allDayDays(calendar: berlin).count == 1)
+    }
+
+    // MARK: Links in notes
+
+    @Test func urlInNotesBecomesALink() {
+        let notes = EventLinks.attributed("Join at https://meet.example.com/abc today")
+        let links = notes.runs.compactMap { run in run.link.map { (String(notes[run.range].characters), $0) } }
+        #expect(links.count == 1)
+        #expect(links.first?.0 == "https://meet.example.com/abc")
+        #expect(links.first?.1 == URL(string: "https://meet.example.com/abc"))
+        #expect(String(notes.characters) == "Join at https://meet.example.com/abc today")
+    }
+
+    @Test func notesWithoutALinkStayPlain() {
+        let notes = EventLinks.attributed("Bring the slides")
+        #expect(notes.runs.allSatisfy { $0.link == nil })
+        #expect(String(notes.characters) == "Bring the slides")
+    }
+
+    @Test func detailsAreCompared() {
+        let plain = event("a", date(30, 9), date(30, 10))
+        var moved = plain
+        moved.location = "Room 2"
+        #expect(plain != moved)
+    }
 }

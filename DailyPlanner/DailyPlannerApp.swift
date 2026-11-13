@@ -57,14 +57,18 @@ struct DailyPlannerApp: App {
             // the date whenever it comes back (e.g. the next morning).
             if phase == .active {
                 clock.refresh()
+                #if !os(macOS)
+                // The Mac's store refreshes itself on activation.
                 calendarEvents.refresh()
+                #endif
             }
         }
         #if os(macOS)
         // iPhone and iPad open it from Today's toolbar instead.
         Settings {
             SettingsView()
-                .frame(width: 420)
+                .frame(width: 460)
+                .environment(calendarEvents)
         }
         #endif
     }
