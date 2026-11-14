@@ -38,14 +38,16 @@ extension Block {
     }
 
     /// Where a moved block went, for "Moved to …", given when its day's
-    /// review was finished. Tomorrow plans the task on the session's planned
-    /// day (`DayReview.finish`'s `targetDay`), creating a block there unless
-    /// one was already planned, and records that day in `movedTo`. So this is
-    /// that day when the task still has a block on it, whatever its outcome
-    /// since, else nil. A block moved before `movedTo` existed falls back to
-    /// the day after the finish, where the evening session always sent it. A
-    /// block of the task on a day in between (a late review) isn't where
-    /// Tomorrow sent it (issue #11).
+    /// review was finished. Tomorrow records in `movedTo` the day the task is
+    /// planned on afterwards: the session's planned day (`DayReview.finish`'s
+    /// `targetDay`), where it adds or moves a block unless one is already
+    /// there, or an earlier day the task was already planned on (D7). So this
+    /// is that day when the task still has a block on it, whatever its
+    /// outcome since, else nil: also after a Tomorrow that carried nothing
+    /// because the review finished the task. A block moved before `movedTo`
+    /// existed falls back to the day after the finish, where the evening
+    /// session always sent it. A block of the task on a day in between (a
+    /// late review) isn't where Tomorrow sent it (issue #11).
     func movedDay(finishedAt: Date) -> Date? {
         guard outcome == .moved else { return nil }
         let calendar = Calendar.current
@@ -491,12 +493,19 @@ extension DayReview {
             FetchDescriptor<DayReview>(predicate: #Predicate { $0.day >= start && $0.day < end })
         )
 
+        let today = calendar.startOfDay(for: now)
         // Read before any change: a close in the first pass changes the
-        // state a later row's choice was made against.
+        // state a later row's choice was made against. Each Tomorrow row's
+        // category comes from the same snapshot (D8), so it agrees with the
+        // hint the row showed and with `finished` below.
         let reviewed = Block.review(on: start, from: blocks)
-        let decided = reviewed.compactMap { block -> (block: Block, todo: Todo, choice: ReviewChoice)? in
+        let decided = reviewed.compactMap {
+            block -> (block: Block, todo: Todo, choice: ReviewChoice, category: CarryOutcome?)? in
             guard let choice = draft.choice(for: block), let todo = block.todo else { return nil }
-            return (block, todo, choice)
+            let category = choice == .tomorrow
+                ? draft.carryOutcome(for: block, from: reviewed, markedDone: [], target: target, today: today)
+                : nil
+            return (block, todo, choice, category)
         }
         var finished: [Todo] = []
         for row in decided where !finished.contains(where: { $0 === row.todo })
@@ -505,32 +514,24 @@ extension DayReview {
         }
 
         var drops: [Block] = []
-        // Blocks this call creates for the carry-over outcome.
+        // Blocks this call adds or moves for the carry-over outcome.
         var carried: [Block] = []
-        for (block, todo, choice) in decided {
+        for (block, todo, choice, category) in decided {
             switch choice {
             case .done:
                 continue
             case .tomorrow:
-                close(block, as: .moved)
-                block.movedTo = target
-                let alreadyPlanned = (todo.blocks ?? []).contains {
-                    $0.isOpen && calendar.startOfDay(for: $0.day) == target
-                }
-                if !alreadyPlanned {
-                    let moved = Block(
-                        todo: todo, day: target, startMinute: block.startMinute, plannedMinutes: block.plannedMinutes
-                    )
-                    context.insert(moved)
-                    carried.append(moved)
-                }
+                carry(
+                    block, todo: todo, outcome: category ?? .carry(to: target), target: target, carried: &carried,
+                    in: context
+                )
             case .backlog:
                 close(block, as: .backlog)
             case .drop:
                 drops.append(block)
             }
         }
-        for (block, _, choice) in decided {
+        for (block, _, choice, _) in decided {
             guard case .done(let actualMinutes) = choice else { continue }
             if block.isOpen { block.markDone(at: now) }
             // Already clamped by every path that makes a choice; a guard.
@@ -550,7 +551,6 @@ extension DayReview {
         // itself (the morning gate). Done on a block that was already done, or
         // on a task another block still finishes, finishes nothing: a later
         // block is then deliberate replanning, as it is after Backlog.
-        let today = calendar.startOfDay(for: now)
         for todo in finished {
             let later = (todo.blocks ?? []).filter { block in
                 block.isOpen && (calendar.startOfDay(for: block.day) > today || carried.contains { $0 === block })
@@ -591,6 +591,50 @@ extension DayReview {
         context.processPendingChanges()
         _ = try? context.fetch(FetchDescriptor<Block>())
         _ = try? context.fetch(FetchDescriptor<Todo>())
+    }
+
+    /// Tomorrow on `block` (D7): closes it as moved and plans its task by
+    /// `outcome`, the category decided before Finish changed anything. The
+    /// write follows the live `todo.blocks`, so a second Tomorrow row of the
+    /// same task finds the block the first one added or moved. `target` is a
+    /// start of day.
+    /// - `carry(to:)`: a block on `target` with `block`'s start and length,
+    ///   unless the task already has an open one there.
+    /// - `moves(from:)`: the task's open block after `target` moves there,
+    ///   keeping its own start and length.
+    /// - `stays(on:)`: nothing added; `movedTo` is that day.
+    /// - `wontCarry`: nothing added; `movedTo` is `target`, where D16 leaves
+    ///   nothing, so the row reads "Moved".
+    private static func carry(
+        _ block: Block, todo: Todo, outcome: CarryOutcome, target: Date, carried: inout [Block],
+        in context: ModelContext
+    ) {
+        let calendar = Calendar.current
+        close(block, as: .moved)
+        let open = (todo.blocks ?? []).filter { $0 !== block && $0.isOpen }
+        let isPlannedOnTarget = open.contains { calendar.startOfDay(for: $0.day) == target }
+        switch outcome {
+        case .stays(let day):
+            block.movedTo = day
+            return
+        case .wontCarry:
+            block.movedTo = target
+            return
+        case .moves:
+            block.movedTo = target
+            if !isPlannedOnTarget,
+               let later = open.filter({ calendar.startOfDay(for: $0.day) > target }).min(by: { $0.day < $1.day }) {
+                later.day = target
+                carried.append(later)
+                return
+            }
+        case .carry:
+            block.movedTo = target
+        }
+        guard !isPlannedOnTarget else { return }
+        let moved = Block(todo: todo, day: target, startMinute: block.startMinute, plannedMinutes: block.plannedMinutes)
+        context.insert(moved)
+        carried.append(moved)
     }
 
     /// Gives a block a not-done outcome, undoing a done tick first.
