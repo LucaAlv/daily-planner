@@ -1,0 +1,143 @@
+import Foundation
+import Testing
+
+/// What `RootView` does to the Plan tab's state on each event. The #37 tests
+/// of `activate()` (the tab follows the standard day only when it changed)
+/// live here since the logic moved out of the view, plus the evening start
+/// from Settings.
+@Suite("Plan activation")
+struct PlanActivationTests {
+    /// Fixed, so the DST cases don't depend on the machine's time zone.
+    let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
+        return calendar
+    }()
+
+    /// Saturday 14 November 2026 at `hour:minute`, shifted by `days`.
+    func date(days: Int = 0, _ hour: Int, _ minute: Int = 0) -> Date {
+        let base = calendar.date(from: DateComponents(year: 2026, month: 11, day: 14, hour: hour, minute: minute))!
+        return calendar.date(byAdding: .day, value: days, to: base)!
+    }
+
+    func day(_ days: Int) -> Date {
+        calendar.startOfDay(for: date(days: days, 12))
+    }
+
+    let eighteen = EveningTime.default
+    let twentyOne = EveningTime(minuteOfDay: 21 * 60)
+
+    /// A state already applied once: P and the standard day as given, under
+    /// `evening`.
+    func applied(_ planDay: Date, standard: Date, evening: EveningTime = .default) -> PlanActivation {
+        PlanActivation(planDay: planDay, appliedStandard: standard, appliedEvening: evening)
+    }
+
+    func apply(
+        _ event: PlanActivation.Event, to state: PlanActivation, stored: EveningTime = .default, now: Date
+    ) -> PlanActivation {
+        state.applying(event, stored: stored, now: now, calendar: calendar)
+    }
+
+    // MARK: activate: the #37 contract under the default start
+
+    @Test func theFirstActivationTakesTheStandardDay() {
+        let first = PlanActivation(planDay: day(-3))
+        let morning = apply(.activate, to: first, now: date(9))
+        #expect(morning == applied(day(0), standard: day(0)))
+        let evening = apply(.activate, to: first, now: date(19))
+        #expect(evening == applied(day(1), standard: day(1)))
+    }
+
+    @Test func aHandPickSurvivesAnActivationThatKeepsTheStandardDay() {
+        // Today picked at 19:00 (standard: tomorrow), active again at 19:05.
+        let state = applied(day(0), standard: day(1))
+        #expect(apply(.activate, to: state, now: date(19, 5)) == state)
+    }
+
+    @Test func aChangedStandardDayReplacesAHandPick() {
+        // Applied at 08:00 (today), active again at 19:00.
+        let state = applied(day(1), standard: day(0))
+        #expect(apply(.activate, to: state, now: date(19)) == applied(day(1), standard: day(1)))
+        // A pick of today at 08:00, standard unchanged by 17:59: stays.
+        let picked = applied(day(0), standard: day(0))
+        #expect(apply(.activate, to: picked, now: date(17, 59)) == picked)
+    }
+
+    @Test func thePlannedDayStaysOnTodayOrTomorrow() {
+        // Sunday applied at 23:59 Saturday is still Sunday at 00:40, now today.
+        let state = applied(day(1), standard: day(1))
+        #expect(apply(.activate, to: state, now: date(days: 1, 0, 40)).planDay == day(1))
+        // A day left behind by days away comes up to today.
+        let stale = applied(day(-2), standard: day(-2))
+        #expect(apply(.activate, to: stale, now: date(9)).planDay == day(0))
+    }
+
+    @Test func activatingTwiceChangesNothing() {
+        // The Mac runs `activate()` twice on launch.
+        let once = apply(.activate, to: PlanActivation(planDay: day(0)), now: date(19))
+        #expect(apply(.activate, to: once, now: date(19)) == once)
+    }
+
+    // MARK: activate: another start
+
+    @Test func activationAppliesTheStoredStart() {
+        let state = applied(day(1), standard: day(1))
+        let result = apply(.activate, to: state, stored: twentyOne, now: date(19, 5))
+        #expect(result == applied(day(0), standard: day(0), evening: twentyOne))
+    }
+
+    // MARK: settingsClosed
+
+    @Test func closingSettingsAppliesANewStart() {
+        // Tomorrow applied at 19:00 under 18:00; the start moved to 21:00.
+        let state = applied(day(1), standard: day(1))
+        let result = apply(.settingsClosed, to: state, stored: twentyOne, now: date(19, 5))
+        #expect(result == applied(day(0), standard: day(0), evening: twentyOne))
+    }
+
+    @Test func aNewStartThatKeepsTheStandardDayKeepsAHandPick() {
+        // Today picked by hand at 19:00 under 18:00; 18:30 is still evening.
+        let state = applied(day(0), standard: day(1))
+        let result = apply(.settingsClosed, to: state, stored: EveningTime(minuteOfDay: 18 * 60 + 30), now: date(19, 5))
+        #expect(result.planDay == day(0))
+        #expect(result.appliedStandard == day(1))
+        #expect(result.appliedEvening == EveningTime(minuteOfDay: 18 * 60 + 30))
+    }
+
+    @Test func anUnchangedStartChangesNothing() {
+        // A hand pick, the start untouched: closing Settings leaves it.
+        let state = applied(day(0), standard: day(1))
+        #expect(apply(.settingsClosed, to: state, now: date(19, 5)) == state)
+    }
+
+    /// Opened at 17:55, closed at 18:05 with no change: P doesn't flip
+    /// mid-use. The next activation does that, as it always has.
+    @Test func anUnchangedStartIgnoresTheEveningPassingWhileSettingsWasOpen() {
+        let state = applied(day(0), standard: day(0))
+        #expect(apply(.settingsClosed, to: state, now: date(18, 5)) == state)
+        #expect(apply(.activate, to: state, now: date(18, 5)) == applied(day(1), standard: day(1)))
+    }
+
+    @Test func closingSettingsBeforeTheFirstActivationChangesNothing() {
+        let first = PlanActivation(planDay: day(0))
+        #expect(apply(.settingsClosed, to: first, stored: twentyOne, now: date(19)) == first)
+    }
+
+    // MARK: Order
+
+    /// Activation and Settings closing, in either order and alone, leave the
+    /// same P, standard day and evening start for the same time and stored
+    /// start (the start moved to 21:00 at 19:05).
+    @Test func activationAndSettingsClosingCommute() {
+        let state = applied(day(1), standard: day(1))
+        let now = date(19, 5)
+        let activate = apply(.activate, to: state, stored: twentyOne, now: now)
+        let activateThenClose = apply(.settingsClosed, to: activate, stored: twentyOne, now: now)
+        let close = apply(.settingsClosed, to: state, stored: twentyOne, now: now)
+        let closeThenActivate = apply(.activate, to: close, stored: twentyOne, now: now)
+        #expect(activate == activateThenClose)
+        #expect(activate == closeThenActivate)
+        #expect(activate == close)
+    }
+}

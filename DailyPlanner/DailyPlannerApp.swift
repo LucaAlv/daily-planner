@@ -33,10 +33,17 @@ struct DailyPlannerApp: App {
         }
         #if DEBUG
         // `-clockOffsetDays N` shifts the app's clock by N days, so a planned
-        // day can become yesterday for testing the morning gate.
+        // day can become yesterday for testing the morning gate;
+        // `-clockOffsetMinutes M` shifts it by minutes too, so the evening
+        // start can be checked in the morning. One clock for both.
         let offsetDays = UserDefaults.standard.integer(forKey: "clockOffsetDays")
-        if offsetDays != 0 {
-            _clock = State(initialValue: DayClock(now: { Calendar.current.date(byAdding: .day, value: offsetDays, to: .now)! }))
+        let offsetMinutes = UserDefaults.standard.integer(forKey: "clockOffsetMinutes")
+        if offsetDays != 0 || offsetMinutes != 0 {
+            _clock = State(initialValue: DayClock(now: {
+                let calendar = Calendar.current
+                let shifted = calendar.date(byAdding: .day, value: offsetDays, to: .now)!
+                return calendar.date(byAdding: .minute, value: offsetMinutes, to: shifted)!
+            }))
         }
         if ProcessInfo.processInfo.arguments.contains(SampleEvents.launchArgument) {
             _calendarEvents = State(initialValue: CalendarEventStore(fixedEvents: SampleEvents.events(now: .now)))
