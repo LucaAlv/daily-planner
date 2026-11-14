@@ -9,13 +9,13 @@ None.
 Branch: `claude/plan-calendar-events-ecf9c7` · Base: `main` @ 9d97e15 (calendar
 settings and opening a calendar event, #38)
 
-**Status (2026-11-14): gate answered, waiting for final approval.** D3 is
-answered: all-day events never count. At /autoplan's gate you took every
-recommendation (`rec`): the taste calls stand (D2, D7, D8, D9 and D3's
-whole-day rule), capacity hours become a TODO for a later slice (R8, uc1b),
-and free events get their own look in this slice (D10, uc2b). The eng review
-runs again on these changes, then the gate asks for approval once more. See
-"Answered questions". Nothing is built yet.
+**Status (2026-11-14): approved, not built yet.** D3 is answered: all-day
+events never count. At /autoplan's first gate you took every recommendation
+(`rec`): the taste calls stand (D2, D7, D8, D9 and D3's whole-day rule),
+capacity hours become a TODO for a later slice (R8, uc1b), and free events
+get their own look in this slice (D10, uc2b). The eng review ran again on
+those changes, and at the second gate you approved the plan (`rec`: d10 a,
+p1 a). See "Answered questions".
 
 ## Goal
 
@@ -140,8 +140,8 @@ todo, the SPEC or earlier plans.
   does on a day without events: `PlanDayView` can't see the timeline's
   hover (the `dragged` ghost survives a cancelled drag), and a hover
   callback from `DayTimeline` belongs after the anytime batch's PR 2 drop
-  rework (a TODO). *(Codex, eng review's second pass; a taste call at the
-  gate.)*
+  rework (a TODO). *(Codex, eng review's second pass; a taste call,
+  confirmed at the second gate, d10 a.)*
 
 - **D2: Events on Plan open on tap, on both days.** *(Auto-decided yes by
   /autoplan as a taste call; confirmed at the gate, d1 a.)*
@@ -1119,8 +1119,8 @@ already do.
 
 ## Open questions
 
-None. The gate answered them on 2026-11-14 (see below); only its final
-approval is left.
+None. The gates answered them on 2026-11-14 (see below), and the plan is
+approved.
 
 ## Answered questions
 
@@ -1145,6 +1145,10 @@ approval is left.
    - d9 a: no extra Settings line about all-day events.
    - p1 b: take the recommended changes; approval comes at the next gate,
      after the eng review of these changes.
+3. **The second /autoplan gate,** answered on 2026-11-14 with `rec`:
+   - d10 a: the drag hint hides while the estimate prompt waits; hiding it
+     during a live drag is a TODO after the anytime batch's PR 2 (C7).
+   - p1 a: approved as-is.
 
 ## Acceptance criteria
 
