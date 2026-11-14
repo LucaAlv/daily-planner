@@ -261,7 +261,7 @@ struct ReviewTests {
     func markedDoneEndsWhenTickedOnToday(confirmed: Bool) async throws {
         let block = store.block(store.todo(), day: -1)
         let session = ReviewSession(blocks: try blocks(on: -1))
-        session.toggleMarkedDone(block)
+        session.toggleMark(block)
         if confirmed { session.draft.setChoice(.done(actualMinutes: 40), for: block) }
         #expect(session.draft.countsAsDone(block, markedDone: session.markedDone))
         block.markDone(at: store.now)
@@ -278,8 +278,8 @@ struct ReviewTests {
     @Test func unmarkedBlockKeepsItsChoiceAcrossATick() async throws {
         let block = store.block(store.todo(), day: -1)
         let session = ReviewSession(blocks: try blocks(on: -1))
-        session.toggleMarkedDone(block)
-        session.toggleMarkedDone(block)
+        session.toggleMark(block)
+        session.toggleMark(block)
         session.draft.setChoice(.backlog, for: block)
         block.markDone(at: store.now)
         await settle()
@@ -303,7 +303,7 @@ struct ReviewTests {
         let all = try store.fetch(FetchDescriptor<Block>())
         let block = try #require(all.first)
         let session = ReviewSession(blocks: all)
-        session.toggleMarkedDone(block)
+        session.toggleMark(block)
         session.draft.setChoice(.done(actualMinutes: 20), for: block)
 
         #expect(throws: (any Error).self) {
@@ -327,6 +327,158 @@ struct ReviewTests {
 
         block.markDone(at: .now)
         await settle()
+        #expect(session.markedDone.isEmpty)
+    }
+
+    // MARK: Mark as Not Done
+
+    /// Issue #11: a ticked block moves to Not done and needs an outcome; a
+    /// prefilled confirmed time goes. Finish then unticks and closes it.
+    @Test func markingATickedBlockNotDoneAsksForAnOutcome() throws {
+        let block = doneBlock(store.todo(), day: -1, actual: 40)
+        let session = ReviewSession(blocks: try blocks(on: -1))
+        #expect(session.draft.choice(for: block) == .done(actualMinutes: 40))
+        session.toggleMark(block)
+        #expect(session.draft.isMarkedNotDone(block))
+        #expect(!session.draft.countsAsDone(block, markedDone: session.markedDone))
+        #expect(session.draft.choice(for: block) == nil)
+        #expect(!session.draft.isComplete(for: try blocks(on: -1)))
+        session.draft.setChoice(.backlog, for: block)
+        #expect(session.draft.choice(for: block) == .backlog)
+        #expect(session.draft.isComplete(for: try blocks(on: -1)))
+        try finish(day: -1, session.draft)
+        #expect(block.outcome == .backlog)
+        #expect(block.completedAt == nil)
+        #expect(block.actualMinutes == nil)
+        #expect(block.todo?.completedAt == nil)
+    }
+
+    @Test func togglingTheMarkAgainPutsTheBlockBackInDone() throws {
+        let block = doneBlock(store.todo(), day: -1)
+        let session = ReviewSession(blocks: try blocks(on: -1))
+        session.toggleMark(block)
+        session.toggleMark(block)
+        #expect(!session.draft.isMarkedNotDone(block))
+        #expect(session.draft.countsAsDone(block, markedDone: session.markedDone))
+        #expect(session.draft.choice(for: block) == nil)
+    }
+
+    /// An untick on Today puts the block in Not done anyway, and a choice
+    /// made against the done block no longer applies; a re-tick is a new
+    /// tick, so the row is back in Done.
+    @Test func anUntickOrAReTickOnTodayEndsTheMark() throws {
+        let block = doneBlock(store.todo(), day: -1)
+        let session = ReviewSession(blocks: try blocks(on: -1))
+        session.toggleMark(block)
+        session.draft.setChoice(.backlog, for: block)
+        block.reopen()
+        #expect(!session.draft.isMarkedNotDone(block))
+        #expect(session.draft.choice(for: block) == nil)
+        #expect(!session.draft.countsAsDone(block, markedDone: session.markedDone))
+        block.markDone(at: store.now)
+        #expect(!session.draft.isMarkedNotDone(block))
+        #expect(session.draft.countsAsDone(block, markedDone: session.markedDone))
+    }
+
+    @Test func notDoneMarksRefuseOpenAndLockedBlocks() throws {
+        let open = store.block(store.todo(), day: -1)
+        let locked = store.block(store.todo(), day: -1, outcome: .backlog)
+        var draft = ReviewDraft(blocks: try blocks(on: -1))
+        #expect(draft.toggleNotDoneMark(for: open, minutes: 30) == .refused)
+        #expect(draft.toggleNotDoneMark(for: locked, minutes: 30) == .refused)
+        #expect(!draft.isMarkedNotDone(open))
+        #expect(!draft.isMarkedNotDone(locked))
+        #expect(!draft.countsAsDone(open, markedDone: []))
+    }
+
+    /// An adjusted time survives Mark as Not Done and back, unconfirmed.
+    @Test func aMarkRoundTripKeepsTheTimeTheRowShowed() throws {
+        let block = doneBlock(store.todo(), day: -1)
+        let session = ReviewSession(blocks: try blocks(on: -1))
+        session.draft.setChoice(.done(actualMinutes: 45), for: block)
+        session.toggleMark(block)
+        #expect(session.unconfirmedMinutes[block.id] == nil)
+        session.toggleMark(block)
+        #expect(session.draft.countsAsDone(block, markedDone: session.markedDone))
+        #expect(session.draft.choice(for: block) == nil)
+        #expect(session.shownMinutes(for: block) == 45)
+    }
+
+    /// A mark made against an earlier tick doesn't apply, so one toggle
+    /// marks the block again rather than removing the stale mark.
+    @Test func aStaleMarkIsReplacedByOneToggle() throws {
+        let block = doneBlock(store.todo(), day: -1)
+        let session = ReviewSession(blocks: try blocks(on: -1))
+        session.toggleMark(block)
+        block.reopen()
+        block.markDone(at: store.now)
+        session.toggleMark(block)
+        #expect(session.draft.isMarkedNotDone(block))
+        #expect(!session.draft.countsAsDone(block, markedDone: session.markedDone))
+        var draft = ReviewDraft(blocks: try blocks(on: -1))
+        draft.toggleNotDoneMark(for: block, minutes: 30)
+        block.reopen()
+        block.markDone(at: store.day(-1))
+        #expect(draft.toggleNotDoneMark(for: block, minutes: 30) == .marked)
+    }
+
+    /// A stale mark's minutes don't come back: the re-ticked row shows the
+    /// planned length.
+    @Test func aStaleMarksMinutesDontComeBack() throws {
+        let block = doneBlock(store.todo(), day: -1)
+        let session = ReviewSession(blocks: try blocks(on: -1))
+        session.draft.setChoice(.done(actualMinutes: 45), for: block)
+        session.toggleMark(block)
+        block.reopen()
+        block.markDone(at: store.now)
+        #expect(session.shownMinutes(for: block) == 30)
+    }
+
+    /// By section, not state: a done block with a not-done choice and no mark
+    /// is in Not done, and the toggle just clears the choice.
+    @Test func toggleMarkFollowsTheRowsSection() throws {
+        let block = doneBlock(store.todo(), day: -1)
+        let session = ReviewSession(blocks: try blocks(on: -1))
+        session.draft.setChoice(.tomorrow, for: block)
+        #expect(!session.draft.countsAsDone(block, markedDone: session.markedDone))
+        session.toggleMark(block)
+        #expect(session.draft.choice(for: block) == nil)
+        #expect(!session.draft.isMarkedNotDone(block))
+        #expect(session.draft.countsAsDone(block, markedDone: session.markedDone))
+    }
+
+    /// One tap brings a marked row with an outcome back to Done, unconfirmed.
+    @Test func oneToggleBringsAMarkedRowWithAnOutcomeBackToDone() throws {
+        let block = doneBlock(store.todo(), day: -1)
+        let session = ReviewSession(blocks: try blocks(on: -1))
+        session.toggleMark(block)
+        session.draft.setChoice(.backlog, for: block)
+        session.toggleMark(block)
+        #expect(session.draft.countsAsDone(block, markedDone: session.markedDone))
+        #expect(session.draft.choice(for: block) == nil)
+        #expect(session.shownMinutes(for: block) == 30)
+    }
+
+    /// The planned day changed: the carry choice goes, the mark stays, so the
+    /// row asks again in Not done rather than jumping back to Done.
+    @Test func clearCarryChoicesKeepsANotDoneMark() throws {
+        let block = doneBlock(store.todo(), day: -1)
+        var draft = ReviewDraft(blocks: try blocks(on: -1))
+        draft.toggleNotDoneMark(for: block, minutes: 30)
+        draft.setChoice(.tomorrow, for: block)
+        draft.clearCarryChoices()
+        #expect(draft.choice(for: block) == nil)
+        #expect(draft.isMarkedNotDone(block))
+        #expect(!draft.countsAsDone(block, markedDone: []))
+    }
+
+    @Test func toggleMarkOnAnOpenBlockStillMarksItDone() throws {
+        let block = store.block(store.todo(), day: -1)
+        let session = ReviewSession(blocks: try blocks(on: -1))
+        session.toggleMark(block)
+        #expect(session.markedDone == [block.id])
+        #expect(session.draft.countsAsDone(block, markedDone: session.markedDone))
+        session.toggleMark(block)
         #expect(session.markedDone.isEmpty)
     }
 
@@ -744,8 +896,8 @@ struct ReviewTests {
         #expect(try store.fetch(FetchDescriptor<DayReview>()).isEmpty)
     }
 
-    // Value: protects=after a failed Finish a done block reopened by a not-done choice reads done again at once, so Try Again still applies the correction instead of seeing it closed, skipping it as locked and saving the day reviewed; fails_when=finish rethrows without refetching the rolled-back models; why_new=D4 refreshes them in finish, and the test does no fetch of its own; seam=none; no_claim=what the app's @Query shows
-    @Test func failedFinishReadsARolledBackDoneBlockAsDone() throws {
+    // Value: protects=after a failed Finish a done block marked not done reads done again at once, so Try Again still applies the correction instead of seeing it closed, skipping it as locked and saving the day reviewed; fails_when=finish rethrows without refetching the rolled-back models; why_new=D4 refreshes them in finish, and the test does no fetch of its own; seam=none; no_claim=what the app's @Query shows
+    @Test func failedFinishKeepsAMarkedDoneBlockDoneForTheRetry() throws {
         let today = Calendar.current.startOfDay(for: .now)
         let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today)!
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
@@ -762,6 +914,7 @@ struct ReviewTests {
         let block = try #require(all.first)
         let todo = try #require(block.todo)
         var draft = ReviewDraft(blocks: all)
+        draft.toggleNotDoneMark(for: block, minutes: 30)
         draft.setChoice(.backlog, for: block)
 
         #expect(throws: (any Error).self) {
@@ -772,6 +925,7 @@ struct ReviewTests {
         #expect(block.outcome == .done)
         #expect(block.completedAt == ticked)
         #expect(todo.completedAt == ticked)
+        #expect(draft.isMarkedNotDone(block))
         #expect(draft.choice(for: block) == .backlog)
         #expect(draft.isComplete(for: all))
     }

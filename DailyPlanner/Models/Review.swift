@@ -87,8 +87,21 @@ nonisolated enum ReviewChoice: Equatable, Sendable {
 /// otherwise the block needs a fresh choice. An untick and a re-tick on Today
 /// make a new tick, so a time confirmed for the old one no longer applies, as
 /// `Block.reopen` drops a stored one (issue #11).
+///
+/// Mark as Not Done lives here too, tied the same way to the tick it was made
+/// against (`toggleNotDoneMark(for:minutes:)`).
 /// `nonisolated` like the models, which apply it in `DayReview.finish`.
 nonisolated struct ReviewDraft: Sendable {
+    /// What `toggleNotDoneMark(for:minutes:)` did.
+    nonisolated enum NotDoneToggle: Equatable, Sendable {
+        case marked
+        /// A mark that applied was removed: `minutes` is the time its row
+        /// showed when it was marked.
+        case unmarked(minutes: Int)
+        /// An open or locked block: nothing changed.
+        case refused
+    }
+
     private enum Basis: Equatable {
         case open
         case done(completedAt: Date?)
@@ -105,6 +118,9 @@ nonisolated struct ReviewDraft: Sendable {
     }
 
     private var entries: [UUID: (choice: ReviewChoice, basis: Basis)] = [:]
+    /// Done blocks moved into Not done with Mark as Not Done, each with the
+    /// tick it was made against and the minutes its row showed.
+    private var markedNotDone: [UUID: (basis: Basis, minutes: Int)] = [:]
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Review")
 
@@ -151,6 +167,31 @@ nonisolated struct ReviewDraft: Sendable {
     mutating func clearMarkedDoneChoice(for id: UUID) {
         guard let entry = entries[id], entry.basis == .open, case .done = entry.choice else { return }
         entries[id] = nil
+    }
+
+    /// Mark as Not Done on a done block, or the mark's removal when one still
+    /// applies. A mark holds while the block is done with the tick it was made
+    /// against: an untick on Today puts the block in Not done anyway, and a
+    /// re-tick is a new tick, so the row is back in Done. Unlike Mark as Done
+    /// (`ReviewSession.markedDone`) it needs no watch: a done block has a tick
+    /// time to compare against. `minutes` is the time the row showed, given
+    /// back on removal; a stale mark is replaced.
+    @discardableResult
+    mutating func toggleNotDoneMark(for block: Block, minutes: Int) -> NotDoneToggle {
+        guard block.outcome == .done, let basis = Basis(block) else { return .refused }
+        if let mark = markedNotDone[block.id], mark.basis == basis {
+            markedNotDone[block.id] = nil
+            return .unmarked(minutes: mark.minutes)
+        }
+        markedNotDone[block.id] = (basis, minutes)
+        return .marked
+    }
+
+    /// Whether Mark as Not Done holds `block`: it's still done with the tick
+    /// the mark was made against.
+    func isMarkedNotDone(_ block: Block) -> Bool {
+        guard block.outcome == .done, let mark = markedNotDone[block.id] else { return false }
+        return mark.basis == Basis(block)
     }
 
     /// Clears every carry-over choice (`.tomorrow`). The Plan tab calls it
@@ -203,15 +244,17 @@ nonisolated struct ReviewDraft: Sendable {
 
     /// Whether `block` counts as done in this review: the one rule behind the
     /// Done section and the summary's Done count. A done choice counts, a
-    /// not-done choice doesn't; without one that applies, a done block
-    /// counts, and an open block counts while Mark as Done (`markedDone`)
-    /// holds it. Locked blocks never count: they take no choice, and a
-    /// `markedDone` id only applies while the block is open.
+    /// not-done choice doesn't; without one that applies, a done block counts
+    /// unless Mark as Not Done holds it (`isMarkedNotDone`), and an open block
+    /// counts while Mark as Done (`markedDone`) holds it. Locked blocks never
+    /// count: they take no choice, and both marks apply only to an open or a
+    /// done block.
     func countsAsDone(_ block: Block, markedDone: Set<UUID>) -> Bool {
         switch choice(for: block) {
         case .done: true
         case .tomorrow, .backlog, .drop: false
-        case nil: block.outcome == .done || (block.isOpen && markedDone.contains(block.id))
+        case nil:
+            (block.outcome == .done && !isMarkedNotDone(block)) || (block.isOpen && markedDone.contains(block.id))
         }
     }
 }
@@ -221,17 +264,21 @@ nonisolated struct ReviewDraft: Sendable {
 /// confirms the same time. The evening session owns it, so it outlives the
 /// review view while planning shows instead.
 ///
-/// A mark only counts while its block is open (`ReviewDraft.countsAsDone`),
-/// so a tick on Today takes over. The tick also ends the mark, with any time
-/// confirmed for it: unticking on Today afterwards says the block isn't done,
-/// so the review mustn't bring the mark back (issue #11). The block reads the
-/// same after the untick as before the tick, so the session watches each
-/// marked block's outcome, whether or not the review is on screen.
+/// The two marks live in different places. Mark as Not Done, on a done block,
+/// is on the draft, tied to the tick it was made against, as a choice is.
+/// Mark as Done, on an open block, is a set here: an open block has no tick
+/// time to tie it to. It only counts while its block is open
+/// (`ReviewDraft.countsAsDone`), so a tick on Today takes over. The tick also
+/// ends the mark, with any time confirmed for it: unticking on Today
+/// afterwards says the block isn't done, so the review mustn't bring the mark
+/// back (issue #11). The block reads the same after the untick as before the
+/// tick, so the session watches each marked block's outcome, whether or not
+/// the review is on screen.
 @Observable
 final class ReviewSession {
     var draft: ReviewDraft
-    /// Open blocks in Done through Mark as Done; changed by
-    /// `toggleMarkedDone(_:)` and ended by a tick on Today.
+    /// Open blocks in Done through Mark as Done; changed by `toggleMark(_:)`
+    /// and ended by a tick on Today.
     private(set) var markedDone: Set<UUID> = []
     var unconfirmedMinutes: [UUID: Int] = [:]
 
@@ -244,17 +291,48 @@ final class ReviewSession {
         draft = ReviewDraft(blocks: blocks)
     }
 
-    /// Mark as Done, or Mark as Not Done on a marked block. Either way the
-    /// block starts over: no choice, and the planned time on the done row.
-    func toggleMarkedDone(_ block: Block) {
-        if markedDone.remove(block.id) == nil {
-            markedDone.insert(block.id)
-            watch(block)
+    /// The minutes a done row shows: its confirmed time, else the time it
+    /// showed before it was unconfirmed or marked (`unconfirmedMinutes`),
+    /// else the stored actual time, else the planned length, clamped.
+    func shownMinutes(for block: Block) -> Int {
+        if case .done(let minutes) = draft.choice(for: block) { return ReviewChoice.clamped(minutes) }
+        return ReviewChoice.clamped(unconfirmedMinutes[block.id] ?? block.actualMinutes ?? block.plannedMinutes)
+    }
+
+    /// Mark as Done or Mark as Not Done, by the row's section
+    /// (`ReviewDraft.countsAsDone`) rather than the block's state. Either way
+    /// the block's choice goes, so the row asks again:
+    /// - an open block in Done leaves Mark as Done, with its minutes;
+    /// - an open block in Not done gets Mark as Done;
+    /// - a done block in Done is marked not done, keeping the minutes it
+    ///   showed;
+    /// - a done block in Not done loses its mark and shows those minutes
+    ///   again, unconfirmed. One with a not-done choice and no mark (which
+    ///   `setChoice` allows) just loses the choice.
+    func toggleMark(_ block: Block) {
+        let isInDone = draft.countsAsDone(block, markedDone: markedDone)
+        if block.isOpen {
+            if isInDone {
+                markedDone.remove(block.id)
+                watches[block.id] = nil
+            } else {
+                markedDone.insert(block.id)
+                watch(block)
+            }
+            draft.setChoice(nil, for: block)
+            unconfirmedMinutes[block.id] = nil
+        } else if isInDone {
+            let minutes = shownMinutes(for: block)
+            draft.setChoice(nil, for: block)
+            if !draft.isMarkedNotDone(block) { draft.toggleNotDoneMark(for: block, minutes: minutes) }
+            unconfirmedMinutes[block.id] = nil
         } else {
-            watches[block.id] = nil
+            draft.setChoice(nil, for: block)
+            if draft.isMarkedNotDone(block),
+               case .unmarked(let minutes) = draft.toggleNotDoneMark(for: block, minutes: shownMinutes(for: block)) {
+                unconfirmedMinutes[block.id] = minutes
+            }
         }
-        draft.setChoice(nil, for: block)
-        unconfirmedMinutes[block.id] = nil
     }
 
     /// Runs Finish with the marks unwatched: it ticks marked blocks itself,

@@ -197,7 +197,7 @@ struct ReviewView: View {
                 session.draft.setChoice(outcome?.choice, for: block)
             case .toggleDone:
                 // Back to Not done if marked, else into Done.
-                session.toggleMarkedDone(block)
+                session.toggleMark(block)
             case .confirm(let minutes):
                 session.draft.setChoice(.done(actualMinutes: minutes), for: block)
             case .unconfirm(let minutes):
