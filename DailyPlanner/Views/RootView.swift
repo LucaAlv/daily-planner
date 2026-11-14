@@ -5,9 +5,10 @@ import SwiftUI
 ///
 /// Also owns the Plan tab's planned day and the morning gate, since only this
 /// view knows both the tab selection and the scene phase. Each activation
-/// re-reads the clock, lets the planned day follow the standard day if that
-/// changed (`PlanDay.resolved`), and, the first time on a calendar day with a
-/// past day unreviewed, opens the Plan tab (`DayReview.gateIsDue`).
+/// re-reads the clock and the evening start from Settings, lets the planned
+/// day follow the standard day if that changed (`PlanActivation`), and, the
+/// first time on a calendar day with a past day unreviewed, opens the Plan tab
+/// (`DayReview.gateIsDue`).
 struct RootView: View {
     enum Section: Hashable {
         case backlog, today, plan
@@ -18,10 +19,10 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var selection: Section = .today
-    /// The Plan tab's day, P. Replaced on the first activation.
-    @State private var planDay = Calendar.current.startOfDay(for: .now)
-    /// The standard day last applied to `planDay`; nil before the first activation.
-    @State private var appliedStandard: Date?
+    /// The Plan tab's day, P, with the standard day and evening start last
+    /// applied to it. Replaced on the first activation; assigned only from
+    /// `PlanActivation`, here and in `EveningSessionHandling`.
+    @State private var plan = PlanActivation(planDay: Calendar.current.startOfDay(for: .now))
     /// The day the morning gate last fired, as reference-date seconds (0:
     /// never). Shared by every window, so it fires in one only.
     @AppStorage("morningGateDay") private var morningGateDay: Double = 0
@@ -43,7 +44,8 @@ struct RootView: View {
                 NavigationStack { TodayView() }
             }
             Tab("Plan", systemImage: "moon.stars", value: .plan) {
-                NavigationStack { PlanView(planDay: $planDay) }
+                // Before the first activation nothing is applied, so the stored start reads.
+                NavigationStack { PlanView(planDay: $plan.planDay, evening: plan.appliedEvening ?? .stored()) }
             }
         }
         .tabViewStyle(.sidebarAdaptable)
@@ -58,6 +60,7 @@ struct RootView: View {
             activate()
         }
         #endif
+        .eveningSessionHandling(plan: $plan)
         .background(HostWindowReader(host: host))
         // Every window hears the post; it names the one to act in.
         .onReceive(NotificationCenter.default.publisher(for: .newTask)) { note in
@@ -79,11 +82,7 @@ struct RootView: View {
     /// since the app's own refresh may run after this.
     private func activate() {
         clock.refresh()
-        let now = clock.currentDate
-        planDay = PlanDay.resolved(
-            current: appliedStandard == nil ? nil : planDay, lastStandard: appliedStandard, now: now
-        )
-        appliedStandard = PlanDay.standard(now: now)
+        plan = plan.applying(.activate, stored: .stored(), now: clock.currentDate)
         openPlanIfGateIsDue()
     }
 

@@ -24,15 +24,18 @@ private final class ReviewSessions {
 
 /// The Plan tab, which plans one day, P: today or tomorrow (`planDay`, owned by
 /// `RootView`, which follows the standard day and runs the morning gate). Step 1
-/// reviews the oldest unreviewed day before P (today too when P is tomorrow,
-/// the evening session), carrying not-done blocks to P; once every day has an
-/// outcome, or on "Skip to Plan", Step 2 plans P, with a Today · Tomorrow
-/// switch. Derives its state from `DayClock.today`, so it refreshes at midnight
-/// and on foreground.
+/// reviews the oldest unreviewed day before P (today too when P is tomorrow
+/// and the evening has started, the evening session), carrying not-done blocks
+/// to P; once every day has an outcome, or on "Skip to Plan", Step 2 plans P,
+/// with a Today · Tomorrow switch. Derives its state from `DayClock.today`, so
+/// it refreshes at midnight and on foreground.
 struct PlanView: View {
     /// P as last set; read through `PlanDay.clamped`, so a day left behind by
     /// midnight shows as today.
     @Binding var planDay: Date
+    /// The evening start `RootView` has applied (Settings), which decides
+    /// whether today can be reviewed.
+    let evening: EveningTime
 
     @Environment(DayClock.self) private var clock
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -44,10 +47,10 @@ struct PlanView: View {
     /// Drives the success haptic. Lives here because the finished day's
     /// `ReviewView` is gone by the time the save has landed.
     @State private var finishedCount = 0
-    /// The day review was skipped on, so the skip ends at midnight. Nothing is
+    /// When review was skipped, so the skip ends at midnight. Nothing is
     /// written: the days stay unreviewed, and a relaunch shows review again.
     /// (`@SceneStorage` would carry it over a relaunch.)
-    @State private var skippedReviewOn: Date?
+    @State private var skippedAt: Date?
     /// The shown day's review choices, kept here so they survive "Skip to Plan"
     /// and "Review (n)": the review view itself leaves the hierarchy while
     /// skipped (a hidden one kept the large title blank).
@@ -56,15 +59,16 @@ struct PlanView: View {
     @State private var showsSettings = false
     #endif
 
-    init(planDay: Binding<Date>, skippedReviewOn: Date? = nil) {
+    init(planDay: Binding<Date>, evening: EveningTime, skippedAt: Date? = nil) {
         _planDay = planDay
-        _skippedReviewOn = State(initialValue: skippedReviewOn)
+        self.evening = evening
+        _skippedAt = State(initialValue: skippedAt)
     }
 
     var body: some View {
         let step = PlanStep(
             planDay: planDay, now: clock.currentDate, today: clock.today, blocks: allBlocks, reviews: reviews,
-            skippedReviewOn: skippedReviewOn
+            evening: evening, skippedAt: skippedAt
         )
         let plannedDay = step.plannedDay
         let unreviewed = step.unreviewed
@@ -126,7 +130,7 @@ struct PlanView: View {
             #endif
             if showsReview {
                 ToolbarItem {
-                    Button("Skip to Plan", systemImage: "forward.end") { skippedReviewOn = clock.today }
+                    Button("Skip to Plan", systemImage: "forward.end") { skippedAt = clock.currentDate }
                 }
             } else if !unreviewed.isEmpty {
                 ToolbarItem { reviewButton(waiting: unreviewed.count) }
@@ -153,10 +157,10 @@ struct PlanView: View {
     @ViewBuilder
     private func reviewButton(waiting: Int) -> some View {
         #if os(iOS)
-        Button("Review", systemImage: "checklist") { skippedReviewOn = nil }
+        Button("Review", systemImage: "checklist") { skippedAt = nil }
             .badge(waiting)
         #else
-        Button("Review (\(waiting))", systemImage: "checklist") { skippedReviewOn = nil }
+        Button("Review (\(waiting))", systemImage: "checklist") { skippedAt = nil }
         #endif
     }
 
@@ -212,13 +216,17 @@ private struct PlanPreview: View {
     let skipped: Bool
     @State private var planDay: Date
 
+    /// The evening start the preview applies.
+    let evening: EveningTime
+
     /// `planToday` plans today, as the morning gate does; else P is the
-    /// standard day for `hour`.
+    /// standard day for `hour` under `evening`.
     init(
         _ samples: [Sample], reviewedDaysAgo: [Int] = [], hour: Int = 20, skipped: Bool = false,
-        planToday: Bool? = nil
+        planToday: Bool? = nil, evening: EveningTime = .default
     ) {
         self.skipped = skipped
+        self.evening = evening
         let calendar = Calendar.current
         let now = calendar.date(from: DateComponents(year: 2026, month: 10, day: 30, hour: hour))!
         container = try! ModelContainer(
@@ -246,12 +254,14 @@ private struct PlanPreview: View {
             context.insert(DayReview(day: day(-daysAgo)))
         }
         clock = DayClock(now: { now })
-        let standard = PlanDay.standard(now: now)
+        let standard = PlanDay.standard(now: now, evening: evening)
         _planDay = State(initialValue: planToday.map { $0 ? day(0) : day(1) } ?? standard)
     }
 
     var body: some View {
-        NavigationStack { PlanView(planDay: $planDay, skippedReviewOn: skipped ? clock.today : nil) }
+        NavigationStack {
+            PlanView(planDay: $planDay, evening: evening, skippedAt: skipped ? clock.currentDate : nil)
+        }
             .environment(clock)
             .modelContainer(container)
     }
@@ -451,6 +461,14 @@ private struct PlanPreview: View {
 /// carrying to tomorrow.
 #Preview("Evening, yesterday unreviewed") {
     PlanPreview(PlanPreview.reReview + PlanPreview.today, reviewedDaysAgo: [1], hour: 19)
+}
+
+/// With the evening starting at 21:30, 20:00 is still today: only yesterday
+/// is reviewed, and it carries to today.
+#Preview("Before a 21:30 evening start") {
+    PlanPreview(
+        PlanPreview.reReview + PlanPreview.today, reviewedDaysAgo: [1], evening: EveningTime(minuteOfDay: 21 * 60 + 30)
+    )
 }
 
 /// Morning, nothing to review: straight to planning today.

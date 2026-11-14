@@ -96,7 +96,14 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 
 - [x] Timeline hour range: a Settings window on the Mac (⌘,), a gear on Today on iPhone and iPad; the pickers offer only valid pairs (`docs/plans/settings-hour-range.md`)
 - [x] Open Settings from the Plan tab on iPhone and iPad (the capacity bar's free time comes from the range)
-- [ ] Evening reminder (off by default): daily notification at a chosen time that opens the evening session. Its hour can replace `PlanDay.eveningHour` (18:00)
+- [x] Evening start: a Settings time (default 18:00, any minute 12:00–23:59) replaces `PlanDay.eveningHour`; Plan turns to Tomorrow and reviews today from it, and a new time applies when Settings closes (`docs/plans/evening-reminder.md`, PR 1; `docs/adr/0001-evening-start.md`)
+- [ ] Evening reminder (off by default): daily notification at the evening start that opens the evening session (`docs/plans/evening-reminder.md`, PR 2)
+- [ ] Offer the evening reminder from the Plan tab, for example once after the first finished evening session: off by default and only in Settings, it's easy to miss (`docs/plans/evening-reminder.md`)
+- [ ] A Snooze action on the evening reminder: a second, one-off request after a snooze length to choose (`docs/plans/evening-reminder.md`)
+- [ ] Choose the evening reminder's weekdays: up to seven repeating requests, one per weekday, so it stays quiet on days it doesn't apply (`docs/plans/evening-reminder.md`)
+- [ ] An "Open Evening Session" App Intent, shared by Shortcuts automations, Siri, the Action button and the reminder's tap
+- [ ] Evening reminder: tell the user when Focus, Scheduled Summary or notification styles that are all off will hide it (`scheduledDeliverySetting`, the per-style settings); Time Sensitive delivery once the developer account exists
+- [ ] End a morning "Skip to Plan" at the evening start once Plan is on Tomorrow, if daily use shows a morning skip hiding the evening review (`docs/plans/evening-reminder.md`, was D11)
 - [x] Calendar events: access status with a button to open System Settings, and which calendars show, per device; birthday calendars off until turned on (`docs/plans/calendar-settings.md`)
 - [ ] "Open System Settings" on the iOS 26 simulator lands on the Settings app's root, not Daily Planner's page; check on a device
 
@@ -113,4 +120,5 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Backlog reorder: midpoint insertion before CloudKit, one record write per move; when neighbours are tied or out of `Double` precision, only the rows around the gap are respaced (see `docs/plans/backlog-reorder.md`)
 - [x] Clamp block lengths before the CloudKit switch: `DayCapacity`'s planned sum, block end minutes and drags count each length as one minute to a day (`BlockLength`) and add without trapping, so a corrupt synced `plannedMinutes` can't crash the Plan or Today tab
 - [ ] Decide how Finish treats a stored actual time outside today's range before the CloudKit switch: it writes the clamped value back (issue #11's repair), so an older build re-reviewing a day would cut down a time a newer build allows. Writing back only times the user changed keeps both builds' values
+- [ ] Sync the evening start before the CloudKit switch: it decides from when today can be reviewed, so devices must agree; the reminder toggle stays per device (`docs/plans/evening-reminder.md` D8)
 - [ ] Switch to CloudKit (`.automatic`) and add iCloud/CloudKit entitlements once the Apple Developer account exists

@@ -73,9 +73,10 @@ plan today, before going to Today.
   - a running 14-day average of that accuracy figure
 
 **Step 2: Plan tomorrow (or today).**
-- A Today · Tomorrow switch picks the day: Today before 18:00, Tomorrow from
-  18:00, or either by hand. Review covers the unreviewed past days, plus today
-  when Tomorrow is chosen from 18:00 (a day still under way isn't reviewed).
+- A Today · Tomorrow switch picks the day: Today before the evening start
+  (Settings, default 18:00), Tomorrow from it, or either by hand. Review covers
+  the unreviewed past days, plus today when Tomorrow is chosen from the evening
+  start (a day still under way isn't reviewed).
 - Two panes. The backlog sits on the left on Mac and iPad; on iPhone it's a
   pull-up drawer. The chosen day's timeline fills the rest.
 - On today, new blocks start no earlier than now, the timeline shows today's
@@ -88,10 +89,10 @@ plan today, before going to Today.
 ### Settings
 On the Mac in the Settings window (⌘,); on iPhone and iPad from a button on Today.
 
+- **Evening session** (default 18:00): when your evening starts. From then,
+  Plan opens on Tomorrow and reviews today.
 - Timeline hour range.
 - Calendar events: access, and which calendars show.
-- **Evening reminder** (off by default): a daily notification at a time you
-  choose. It opens the evening session.
 
 ## Device layout
 
