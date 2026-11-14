@@ -96,7 +96,8 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 
 - [x] Timeline hour range: a Settings window on the Mac (⌘,), a gear on Today on iPhone and iPad; the pickers offer only valid pairs (`docs/plans/settings-hour-range.md`)
 - [x] Open Settings from the Plan tab on iPhone and iPad (the capacity bar's free time comes from the range)
-- [ ] Evening reminder (off by default): daily notification at a chosen time that opens the evening session. Its hour can replace `PlanDay.eveningHour` (18:00)
+- [x] Evening start: a Settings time (default 18:00, any minute 12:00–23:59) replaces `PlanDay.eveningHour`; Plan turns to Tomorrow and reviews today from it, and a new time applies when Settings closes (`docs/plans/evening-reminder.md`, PR 1; `docs/adr/0001-evening-start.md`)
+- [ ] Evening reminder (off by default): daily notification at the evening start that opens the evening session (`docs/plans/evening-reminder.md`, PR 2)
 - [ ] Offer the evening reminder from the Plan tab, for example once after the first finished evening session: off by default and only in Settings, it's easy to miss (`docs/plans/evening-reminder.md`)
 - [ ] A Snooze action on the evening reminder: a second, one-off request after a snooze length to choose (`docs/plans/evening-reminder.md`)
 - [ ] Choose the evening reminder's weekdays: up to seven repeating requests, one per weekday, so it stays quiet on days it doesn't apply (`docs/plans/evening-reminder.md`)

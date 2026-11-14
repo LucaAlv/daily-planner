@@ -5,8 +5,16 @@
 Branch: `claude/evening-reminder-804e0b` · Base: `main` @ 9d97e15 (calendar settings, #38)
 
 **Status (2026-11-14): reviewed by /autoplan; questions answered as
-recommended, two PRs (see "Open questions" and Steps).** No code has
-changed.
+recommended, two PRs (see "Open questions" and Steps).** PR 1, the evening
+start, is implemented on this branch; PR 2, the reminder, is not started.
+Differences from the plan as written: `RootView` keeps one `plan:
+PlanActivation` state (P, the applied standard day and `appliedEvening`)
+instead of separate `@State`s, and `EveningSessionHandling` takes it as a
+binding. PR 1's checks ran on the iPhone 18 Pro simulator (the plan names an
+iPhone 17 Pro, which isn't installed here) and, for the Mac Settings window
+closing, on a scratch-bundle build driven through accessibility (the red
+button and File ▸ Close, which ⌘W runs, both apply the start). Not checked by
+hand: typing into the Mac Starts field (D2's clamping), iPad, iPhone SE width.
 
 ## Goal
 
