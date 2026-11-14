@@ -60,7 +60,8 @@ One flow, two steps.
 **Step 1: Review.** Covers *every unreviewed past day plus today*, so skipped
 evenings don't get lost. If the evening session was skipped, the first time the
 app opens on a new day it shows the Plan tab: review the unreviewed days, then
-plan today, before going to Today.
+plan today, before going to Today. The evening reminder opens review again,
+even after **Skip to Plan**.
 - **Done blocks:** confirm the actual time with one tap. Buttons default to the
   planned duration, with −/+ adjustments (15m · 30m · 1h · 2h · custom).
 - **Not-done blocks:** pick an outcome for each: **Tomorrow** (goes onto the
@@ -90,7 +91,8 @@ plan today, before going to Today.
 On the Mac in the Settings window (⌘,); on iPhone and iPad from a button on Today.
 
 - **Evening session** (default 18:00): when your evening starts. From then,
-  Plan opens on Tomorrow and reviews today.
+  Plan opens on Tomorrow and reviews today. An optional daily reminder at that
+  time (off by default) opens the evening session.
 - Timeline hour range.
 - Calendar events: access, and which calendars show.
 
