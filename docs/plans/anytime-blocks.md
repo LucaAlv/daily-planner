@@ -11,7 +11,20 @@ first rule, anytime → timed refused when it would start before now, R10
 accepted) and one user challenge (gating PR 2's drags on use) wait for the
 final approval gate. The plan ends with the
 review's accepted requirements, after Docs: they're part of the plan, not
-TODO lines.
+TODO lines. They come in phase blocks (CEO, then design, then DX, then eng). Where a
+later block's entry says it replaces an earlier one, the later one wins; the
+earlier blocks are kept as they were reviewed. The DX review's taste decision
+(a DEBUG time-of-day launch argument, E19) also waits for the gate, and so
+do the eng review's: PR 1 keeps the drag vocabulary (`PlanDragKind`,
+`Ghost.kind`), and anytime → timed keeps the first line at or after now.
+
+**Start here (PR 1):** read D1–D5, D12–D14, E2, E3, E6–E8, E12, E13, E15–E17,
+E19 and E21, then Steps 1–5. Step 1's focused test run is the first green.
+
+**Spike results (PR 2):** to fill in before PR 2's code, one row per S-item:
+S-id, platform, pass or fail, and evidence (for S2, the logged order of the
+Mac's release events). A failed S-item names the fallback taken and the user's
+answer.
 
 ## Goal
 
@@ -175,7 +188,8 @@ What exists now:
 - **D10: The strip keeps backlog order** (`Block.anytime(on:from:)`). A block
   dropped on the strip takes its place in that order, not the drop point. On
   Plan, open rows come first and done rows after them, each group in backlog
-  order. Plan can't act on done rows, and since Plan never ticks, nothing jumps.
+  order, from `Block.anytime(on:from:openFirst: true)` in Models, so a hostless
+  test pins it. Plan can't act on done rows, and since Plan never ticks, nothing jumps.
   The Today tab keeps pure backlog order, so a tick doesn't move a row. *(The
   open-first order is from the design review; taste decision, at the final
   gate.)*
@@ -207,7 +221,8 @@ What exists now:
   the outline rules.)*
 - **D13: A block that lands on the strip is shown landing.** After a saved
   strip drop, an "Add to … (Anytime)" or a "Move to Anytime", the strip
-  scrolls to the new row (a `ScrollViewReader` keyed by the block id). The row
+  scrolls to the new row (`.scrollPosition(id:)` on the strip's one
+  `ScrollView`, E8). The row
   then tints with `PlanStyle.ghostFill` for about a second and fades out. With
   Reduce Motion the scroll jumps, and the tint appears and disappears without
   a fade. Without this, a block that lands in backlog order out of view, or in
@@ -247,49 +262,69 @@ What exists now:
   name the old rule change with it: `isRemovableFromPlan`'s, `removeFromPlan`'s
   ("on today and anytime", `Plan.swift:78-86`), and `BlockRemoval`'s own
   ("Only tomorrow's timeline passes one", `BlockView.swift:73-74`) and its
-  `allows`'s (`:77-79`), since the strip passes one too. (PR 1)
-- **E4: `Block.makeAnytime() -> Bool` and `Block.schedule(atStartMinute:) -> Bool`**
-  go in `Models/Block.swift`, next to `move` and `resize`.
+  `allows`'s (`:77-79`), since the strip passes one too. The anytime branch
+  comes after the check that now is on today (`TimelineGeometry.minuteIfToday`
+  isn't nil): with `clock.today` stale after midnight, yesterday's anytime
+  block stays unremovable, so it still reaches review. (PR 1)
+- **E4: `Block.makeAnytime() -> Bool` and `Block.makeTimed(atStartMinute:) -> Bool`**
+  go in `Models/Block.swift`, next to `move` and `resize`. The pair is named
+  for what it does to the block; "schedule" already names `PlanDayView`'s
+  private plan-or-prompt function.
   - `makeAnytime` requires `isReschedulable` (open and timed; D8) and clears
     `startMinute`.
-  - `schedule` requires an open anytime block and a start that fits
+  - `makeTimed` requires an open anytime block and a start that fits
     `0...1440` with its length (`BlockLength.end`). It doesn't check now: the
     caller places the block (D4, E11), as with `Todo.plan`.
   - Both return false and change nothing otherwise.
 
   No schema change. (PR 2)
-- **E5: `PlanDragItem` carries a todo or a block.** It stores
-  `source: Source`, with `enum Source { case todo(UUID), block(UUID) }`, under
+- **E5: `PlanDragItem` carries a task or an anytime block.** It stores
+  `source: Source`, with `enum Source { case task(UUID), anytimeBlock(UUID) }`
+  and `var kind: PlanDragKind`, under
   the same private type, so `project.yml` doesn't change. The bytes are the bare
-  UUID for a todo (as now) and `block:<UUID>` for a block. `init(todoID:)` stays
-  and builds `.todo`. `PlanDragItemTests` changes in two places, which compare
+  UUID for a task (as now) and `block:<UUID>` for an anytime block.
+  `init(todoID:)` stays and builds `.task`. `PlanDragItemTests` changes in two places, which compare
   `item.todoID` (`PlanDragItemTests.swift:9`, `:22`): they compare `source`
   instead. The doc comments on `UTType.planDragItem` and `PlanDragItem`
   (`PlanDragItem.swift:6`, `:12`), which describe a backlog row's todo id,
   name both sources. (PR 2)
 - **E6: The drag state knows its source.** `TimelineDrop.Ghost` gains
   `kind: PlanDragKind` (`.task` for a backlog row, `.anytimeBlock` for a strip
-  row), which the drag start sets. `PlanDragKind` lives in `Support/PlanDrop.swift`
+  row), which the drag start sets, the same case names as `PlanDragItem.Source`
+  (E5). `PlanDragKind` lives in `Support/PlanDrop.swift`
   (E17). Each target declares what it takes: `TimelineDrop.accepts:
   Set<PlanDragKind>` and `AnytimeDrop.accepts`, and its delegate proposes
   `.forbidden` for any other kind. The strip takes only `.task`, so a strip row
   dropped back on its own strip is refused. Plan's timeline takes both. Today's
   timeline takes only `.anytimeBlock`, since the Today tab has no backlog.
-  `Ghost` also gains `isEstimated: Bool`, false for an unestimated backlog task
-  (its `minutes` stays the 30-minute drawing length), so the strip shows no
-  length for it (D12). (PR 1 adds `kind` with `.task` only and `isEstimated`,
-  PR 2 adds `.anytimeBlock`)
-- **E7: `TimelineDrop.perform` takes the decoded `PlanDragItem`,** not a todo
-  UUID: `(PlanDragItem, Double, Date)`. `PlanDayView` dispatches a todo to
-  `Todo.plan`, as now, and a block to `Block.schedule`. The block is resolved by
+  `Ghost.minutes` becomes `Int?`, nil for an unestimated backlog task, with a
+  computed `drawingMinutes` that falls back to
+  `PlanStyle.unknownEstimateGhostMinutes` for the timeline. The strip shows no
+  length while it's nil (D12), and nothing has to tell a guessed 30 from a real
+  one. (PR 1 adds `kind` with `.task` only and the optional `minutes`, PR 2
+  adds `.anytimeBlock`)
+- **E7: `TimelineDrop.perform` takes a `Landing`,** not a todo UUID:
+  `struct Landing { item: PlanDragItem?; minute: Double; day: Date }`, with the
+  minute and the day captured in `performDrop`. `Landing` lives in
+  `Support/PlanDrop.swift` (E17), `nonisolated` and `Sendable` like
+  `PlanDragItem`: it's built in `loadTransferable`'s completion, and the
+  project defaults to MainActor isolation. A nil `item` means the payload
+  didn't decode: the delegate logs that at `.fault` (the error's domain and
+  code, public, and whether the bytes were bare or `block:`), and the handler
+  runs the same clean-up as an ignored drop (clear `dragged`, restore the
+  drawer). `performDrop` has already returned by then, so without this the
+  drawer would stay down. `PlanDayView` dispatches a todo to
+  `Todo.plan`, as now, and a block to `Block.makeTimed`. The block is resolved by
   id among the day's open anytime blocks, and a stale id is ignored. The Today
   tab passes a `TimelineDrop` with `earliestStart` at the first grid line at or
   after now (D4), and its `perform` ignores todos. On both tabs a drop whose
   captured day isn't the day shown (`clock.today` on the Today tab) is
   ignored, and the block id is resolved only among the shown day's open
   anytime blocks, so a decode after midnight can't move yesterday's block.
-  The routing itself is `PlanDrop.route` (E17). (PR 2)
-- **E8: `AnytimeStrip` takes `blocks`, `emptyHint: String?`, `isTargeted: TimelineDrop.Ghost?`
+  The routing itself is `PlanDrop.route` (E17). (PR 1 for `Landing`, the
+  timeline's `perform` and the decode-failure clean-up, which today leaves the
+  drawer down, `DayTimeline.swift:902`; PR 2 for blocks and the Today tab)
+- **E8: `AnytimeStrip` takes `blocks`, `emptyHint: String?`, `liftedGhost: TimelineDrop.Ghost?`
   and one `AnytimeStrip.Actions` value** of optional inputs (closures,
   `BlockRemoval` and `AnytimeDrop`), so call sites name only what they use:
   - `toggle` and `open`. Nil draws no checkbox and no tap (D11). Today passes
@@ -302,23 +337,27 @@ What exists now:
     only that), and S1 checks that it coexists with the rows' `.onDrag`: UIKit
     hands a long press that starts moving from the menu to the drag.
   - `drop: AnytimeDrop?` takes backlog drags. `AnytimeDrop` holds
-    `hover: TimelineDrop.Ghost?`, `pending: TimelineDrop.Ghost?` (D12, E12) and
-    `perform: @MainActor (PlanDragItem, Date) -> Void`. The date is the day
-    shown, captured in `performDrop` before the payload decodes, as
-    `TimelineDropDelegate` does (`DayTimeline.swift:894-905`). Its delegate,
+    `hover: TimelineDrop.Ghost?`, `pending: TimelineDrop.Ghost?` (D12, E12),
+    `accepts: Set<PlanDragKind>` (`[.task]`, E6), `day: Date` (the day shown)
+    and `perform: @MainActor (Landing) -> Void` (E7). The day is
+    captured in `performDrop` before the payload decodes, as
+    `TimelineDropDelegate.performDrop` does. Its delegate,
     `AnytimeDropDelegate`, lives in `AnytimeStrip.swift` and keeps its own
-    targeted state for the tint. `validateDrop` needs a `.task` hover and the
-    private type, and the proposal is `.copy`, never `.move` (plan-tomorrow
-    R13).
+    targeted state for the tint. `validateDrop` needs a hover whose kind is in
+    `accepts` and the private type, and the proposal is `.copy`, never `.move`
+    (plan-tomorrow R13). A decode failure logs and cleans up as E7 says.
   - `PlanDayView`'s handler mirrors `handleDrop` (`PlanDayView.swift:268-275`):
     it clears `dragged`, ignores a drop whose day is no longer the one shown (a
     decode after midnight, D9) or whose todo has left the backlog, restores the
     drawer, and otherwise schedules the todo with `.anytime` (E12). In PR 1,
     `PlanDragItem` is still a todo id. With E5's `source` in PR 2, the handler
-    ignores a `.block`, even under a stale `.task` hover.
+    ignores an `.anytimeBlock` payload, even under a stale `.task` hover.
   - In PR 2: `dragStart: ((Block) -> Void)?` makes open rows drag sources, and
-    `schedule: ((Block) -> Int?)?` adds "Move to Timeline" and returns the start
-    the block landed on (nil if refused), so the row can announce it (E15).
+    `moveToTimeline: ((Block) -> (start: Int, result: EditResult)?)?` adds
+    "Move to Timeline" and returns where the block landed and whether it
+    saved, so the row can announce it (E15). Nil means refused: whether it
+    fits is computed again when the action runs, not only when the menu was
+    drawn, and a refusal announces "Doesn't fit before midnight".
     The source row isn't dimmed during a drag: a cancelled system drag isn't
     reported, so a dim could stick. The drag preview is the `AnytimeRow`
     itself (its fill, no checkbox) at `PlanStyle.dragPreviewWidth`, like a
@@ -328,7 +367,7 @@ What exists now:
   with the hint "Use a backlog task's Add to Today (Anytime) action" (or
   Tomorrow), since VoiceOver users don't drag. With an empty backlog the row
   reads "None", and VoiceOver hears "Anytime, none" with no hint (D2).
-  `isTargeted: TimelineDrop.Ghost?` (PR 2) carries the lifted timeline
+  `liftedGhost: TimelineDrop.Ghost?` (PR 2) carries the lifted timeline
   block's title and length, for the tint and, on an empty strip, its ghost row
   (D12). `TodoGhost`, now `private` in
   `DayTimeline.swift:1041-1066`, becomes internal and gains `minutes: Int?`, a
@@ -336,62 +375,86 @@ What exists now:
   same ghost (PR 1). `TodoGhost` keeps its fixed `size`: the strip measures its
   row's width with `onGeometryChange` and passes that width with its row
   height.
+
+  The rows always sit in one `ScrollView` (`.scrollBounceBehavior(.basedOnSize)`,
+  its height capped by the row count), not a `VStack` that becomes a
+  `ScrollView` at the overflow threshold (`AnytimeStrip.swift:65-69`), so a
+  fourth row doesn't swap the container and reset row identity. The landing
+  (D13) uses `.scrollPosition(id:)`. `landingID` and its timer belong to the
+  parent (`PlanDayView`, and `TodayView` in PR 2), passed in as
+  `landing: UUID?`.
 - **E9: Timed → anytime extends the block's own lift.** It isn't a system drag,
   since a second long press on timeline blocks would fight the lift. A lifted
   block's gesture keeps reporting after the pointer leaves the timeline: UIKit
   recognizers track a touch outside their view, and so does the Mac's
   `DragGesture`. S2 checks both.
-  - Two `DayTimeline` inputs, following `BlockRemoval`'s pattern
-    (`BlockView.swift:75-85`), since the timeline has no `today` or `now` dates:
-    - `anytimeMove: AnytimeMove?`, `{ allows: (Block) -> Bool, perform: (Block) -> Bool }`.
-      The view passes `allows` as `isReschedulable` and `perform` as
-      `BlockEditing.makeAnytime`. Both tabs pass it (E14).
-    - `anytimeTarget: AnytimeTarget?`, `{ onHover: (TimelineDrop.Ghost?) -> Void }`,
-      which passes the hovering block's title and length, and nil when it
-      leaves. Nil means no strip sits above the timeline: the Today tab with an
-      empty strip.
-  - A lift **may go anytime** when both inputs are set, it's a **move** (not a
-    resize) and `anytimeMove.allows(block)` (D8). That's decided once, at
-    `.began` (`DayTimeline.swift:643-660`), and stored in `DragTracker`
-    (`DayTimeline.swift:296-298`), not in `BlockLift`: the tracker outlives the
+  - One `DayTimeline` input, following `BlockRemoval`'s pattern, since the
+    timeline has no `today` or `now` dates: `anytimeMove: AnytimeMove?`, with
+    `allows: (Block) -> Bool`, `perform: (Block) -> EditResult` and
+    `onStripHover: ((TimelineDrop.Ghost?) -> Void)?`. The view passes `allows` as
+    `isReschedulable` and `perform` as `BlockEditing.makeAnytime`; both tabs
+    pass it (E14). `onStripHover` passes the hovering block's title and length,
+    and nil when it leaves. A nil `onStripHover` means no strip sits above the
+    timeline (the Today tab with an empty strip), so only the action works.
+  - A lift **may go anytime** when `onStripHover` is set, it's a **move** (not
+    a resize) and `anytimeMove.allows(block)` (D8). That's decided once, in
+    `TimelineContent.handle(_:for:)`'s `.began` case, and stored in
+    `TimelineContent.DragTracker`, not in `BlockLift`: the tracker outlives the
     drag's end, which the Mac's rebuild branch needs, while the lift's
-    `cancel()` clears it.
+    `cancel()` clears it. The tracker also holds `overAnytime`, the hysteresis
+    state `isPastTop` takes as `wasOver` (E10). The Mac's `isMacDragging` reset
+    may call `onStripHover(nil)`, but it doesn't clear `overAnytime`, so
+    `onEnded` still reads what was drawn. The next `.began` clears it. The
+    eligibility and `overAnytime` are keyed to the lifted block's id, as
+    `tracker.start` is, so a rebuild for another block doesn't read them. The
+    tracker doesn't redraw the timeline, so the one function that sets
+    `overAnytime` also sets a `@State` copy, which fades the ghost and hides
+    the pill.
   - **Auto-scroll is per lift:** the `EdgeAutoScroll` built at `.began` gets
     `stopsPastTop` only for a lift that may go anytime. Every other lift (a
     resize, or any lift while no strip shows) keeps today's full-speed scroll
     past the top.
   - A lift that may go anytime is **over Anytime** while
     `EdgeAutoScroll.isPastTop(x:y:offset:width:margin:wasOver:)` holds (E10) and `allows`
-    still holds, checked again on entering that state. Every call site passes
-    the pointer in content coordinates, `contentY(location.y)`
-    (`DayTimeline.swift:697-699`), with `scrollOffset.y` and the timeline's
+    still holds, checked again on entering that state. `DragPhase.changed`
+    and `.ended` carry the pointer's `CGPoint`, not just its y (iOS's
+    `BlockHoldDrag` and the Mac's `macDrag` both have it), and
+    `TimelineContent` keeps its width in the tracker (`onGeometryChange`).
+    Every call site passes
+    the pointer in content coordinates, `TimelineContent.contentY(_:)`, with
+    `scrollOffset.y`, the timeline's
     width, so a pointer that leaves sideways (over the backlog pane on iPad or
-    the Mac) doesn't count. Then the held ghost fades out and the original
+    the Mac) doesn't count, and `tracker.overAnytime` as `wasOver`. Then the
+    held ghost fades out and the original
     stays at `TimelineStyle.originOpacity` (D12). The drag pill hides, and iOS
     gives a `.selection` tap on entering; the rigid tap stays for bounds.
     Entering takes the pointer past `-margin`, and leaving takes it 8 pt back
     inside the timeline (E10), so a finger resting at the edge doesn't flicker.
-    `onHover` fires only when that state changes, not on every sample.
+    `onStripHover` fires only when that state changes, not on every sample.
   - Releasing there ends the lift with no timeline drop and calls
-    `anytimeMove.perform`. A saved one bumps `drops`, so iOS gives the light
-    tap a saved move gives. If `perform` refuses (the block was ticked or
-    removed elsewhere meanwhile), the ghost fades back as on a cancel, nothing
-    is written and there's no tap. Moving back below the edge returns to a normal
+    `anytimeMove.perform`. Only `.saved` bumps `drops`, so iOS gives the light
+    tap a saved move gives (E13). If `perform` returns `.unchanged` (the block
+    was ticked or removed elsewhere meanwhile), the ghost fades back as on a
+    cancel, nothing is written and there's no tap. Moving back below the edge returns to a normal
     move.
   - **The Mac's release.** `isMacDragging`'s reset cancels the lift, and
     `onEnded` rebuilds the drop from the translation when it finds the lift
-    gone (`DayTimeline.swift:488-492`, `:783-799`). The two can run in either
-    order. So `onEnded` decides "past the top" itself, from the eligibility
-    stored in `DragTracker` and `isPastTop(x:y:offset:width:margin:wasOver:)` with
-    `contentY(value.location.y)`, `value.location.x` and the current scroll
+    gone (`TimelineContent`'s `isMacDragging` change handler and
+    `macDrag(for:)`'s `onEnded`). The two can run in either order. So `onEnded`
+    decides "past the top" itself, from the eligibility and `overAnytime`
+    stored in `DragTracker` and `isPastTop(x:y:offset:width:margin:wasOver:)`
+    with `contentY(value.location.y)`, `value.location.x` and the current scroll
     offset, and calls `perform` instead of `commit` in both of its branches.
     Otherwise a release over the strip would move the block to the top of the
     visible range. S2 logs the order.
-  - **Every way a lift ends calls `onHover(nil)`** if it was over Anytime: a
-    release (over Anytime or not), a cancel, `release(unlessAmong:)` when the
-    block leaves mid-drag (`DayTimeline.swift:484-486`), the Mac's
-    `isMacDragging` reset (`:490-492`) and the timeline disappearing
-    (`onDisappear`). Without that, the strip can stay lit.
+  - **Every way a lift ends calls `onStripHover(nil)`** if it was over
+    Anytime: a release (over Anytime or not), a cancel, `release(unlessAmong:)`
+    when the block leaves mid-drag (the `movableIDs` change handler), the Mac's
+    `isMacDragging` reset and the timeline disappearing (`onDisappear`).
+    Without that, the strip can stay lit. The call goes in two places: the
+    existing `onChange(of: preview != nil)` handler, which all of them but
+    `onDisappear` pass through, and `onDisappear`. The tracker's
+    `overAnytime` itself survives for `onEnded`.
   - "Above the top edge" is the whole rule, so the views share no coordinate
     space. On both tabs the strip sits right above the timeline, where the
     finger goes. Anything higher counts too: the capacity bar, the all-day row,
@@ -400,15 +463,21 @@ What exists now:
   - `stopsPastTop: Bool` is an init parameter. When set, a pointer above the
     top edge scrolls at speed 0 instead of full speed. The 44 pt zone inside the
     edge still scrolls, at full speed at the edge itself.
+  - `isPaused: Bool`, set while the lift is over Anytime, makes the velocity
+    0 everywhere. Without it, the 8 pt band where the strip stays lit scrolls
+    at about 500–600 pt/s [measured: `EdgeAutoScroll.swift:146`,
+    600 × ((44 − y) / 44)²], so the grid races under a lit strip.
   - `static func isPastTop(x:y:offset:width:margin:wasOver:) -> Bool` takes a
     content point and the scroll offset, as `travel(from:to:offset:visibleHeight:)`
     does (`EdgeAutoScroll.swift:102`).
     - **Entering:** `wasOver` is false, and it's true when `y - offset <
       -margin` and `0...width` contains `x`.
-    - **Staying:** `wasOver` is true, and it stays true until `y - offset > 8`
-      (8 pt inside the timeline) or x leaves `0...width`. That hysteresis keeps
-      a finger at the edge from flickering.
-    - `margin` defaults to 0. R2's fallback sets it to half a strip row, and
+    - **Staying:** `wasOver` is true, and it stays true until
+      `y - offset > EdgeAutoScroll.leaveInset` (8 pt inside the timeline) or x
+      leaves `0...width`. That hysteresis keeps a finger at the edge from
+      flickering.
+    - `margin` defaults to 0. R2's fallback sets it to
+      `EdgeAutoScroll.anytimeFallbackMargin` (half a strip row), and
       between the edge and the margin nothing scrolls (`stopsPastTop`) and
       nothing lights. iOS's `.changed` and `.ended` and the
     Mac's two `onEnded` branches all call it, so the conversion lives in one
@@ -417,19 +486,27 @@ What exists now:
   and `appendedStart(after:minutes:hours:earliest:)`, which wrap
   `placementBounds` and the existing functions. `earliest` is a grid line, as
   `placementBounds` takes it: callers pass `BlockDrag.firstLine(atOrAfter:)`
-  of now's minute on today, and nil on later days. That way `PlanDayView`,
+  of now's minute on today, read when the block is placed (after any
+  estimate prompt, as `PlanDayView.swift:303-307` does now), and nil on later
+  days. That way `PlanDayView`,
   `TodayView` and the drop delegate place a block the same way. Today
   `PlanDayView.startMinute` does this privately. For anytime → timed they're
   called through `placedStartIfFits` and `appendedStartIfFits`, which return
   nil when the placed start would fall before `earliest` (D4): the drop
-  delegate then proposes `.forbidden` with no ghost. VoiceOver omits the row's
+  delegate then proposes `.forbidden` with no ghost. `perform` computes it
+  again, and a drop that no longer fits (the minute rolled over between hover
+  and drop) is ignored with a debug log line saying so. VoiceOver omits the row's
   "Move to Timeline", as is its convention. The Mac's context menu shows it
   disabled rather than leaving it out, as macOS keeps unavailable commands
-  visible. (PR 2)
+  visible, with `.help("Doesn't fit before midnight")` saying why. If macOS
+  doesn't show help on a disabled menu item, the reason goes in the title.
+  (PR 2)
 - **E12: The pending drop knows its target and its origin.** `PlanDayView.PendingDrop.minute: Double?`
-  becomes `placement: .at(Double) | .append | .anytime`, and it gains
-  `origin: .drop | .action`, so a prompt opened by "Add to …" announces and one
-  opened by a drop doesn't (E15). Its `minutes` becomes `Int?`, nil until the
+  becomes `placement: .at(Double) | .append | .anytime(fromAction: Bool)`, so
+  only real combinations exist: a drop on the timeline (`.at`), "Add to …"
+  (`.append`), and a strip drop or "Add to … (Anytime)". A prompt opened by an
+  action announces and one opened by a drop doesn't (E15). Its `minutes`
+  becomes `Int?`, nil until the
   prompt's `onChange` reports one: the timeline's waiting ghost draws
   `minutes ?? PlanStyle.unknownEstimateGhostMinutes` as now, and the strip
   shows no length while it's nil (D12). For `.anytime` the timeline's
@@ -437,11 +514,25 @@ What exists now:
   estimate prompt path is otherwise unchanged, including the rule that discards
   a pending drop once its day is in the past. (PR 1)
 - **E13: `BlockEditing`** gains `makeAnytime(_:)` and
-  `schedule(_:at:)`, which are animated, saved and logged like `move`. Its
+  `makeTimed(_:at:)`, which are animated, saved and logged like `move`. Its
   `plan` takes `startMinute: Int?`.
+  - **Saved means saved.** `commit` and `remove` return
+    `enum EditResult { case unchanged, saved, unsaved }`, not a Bool that's true
+    even when the save failed. `move`, `resize` and `toggle` map it back to their
+    Bool (`!= .unchanged`), so the timeline's existing behaviour doesn't change.
+    The new edits and `plan` hand the result to their callers. Haptics and the
+    plain announcements fire only on `.saved` (E15, E16). On `.unsaved` the
+    change stays in memory, as now, for the next save to retry.
+  - `plan` returns the created block's id with its result, for the landing
+    (D13). `BlockRemoval.perform` returns `EditResult` too, on the strip and
+    the timeline, and `BlockContent`'s remove maps it, so Remove can say
+    ", not saved yet" (E15).
+  - **Log lines that diagnose.** A failed save logs the operation, the block's
+    UUID, its day and the start or length, and `(error as NSError).domain` and
+    `.code`, all `privacy: .public`. It logs no titles.
 - **E14: "Move to Anytime" uses `DayTimeline.anytimeMove`** (E9), passed on
-  both tabs whether or not `anytimeTarget` is set, so the action stays on the
-  Today tab when its strip is hidden (D3). `BlockContent` offers it where
+  both tabs, with `onStripHover` nil while the Today tab's strip is hidden, so
+  the action stays there too (D3). `BlockContent` offers it where
   `allows` is true, as a VoiceOver action and a Mac context menu item. That
   gives the Today tab's Mac blocks a context menu for the first time, holding
   only this item. (PR 2)
@@ -453,15 +544,20 @@ What exists now:
     "<title> added to Today" or "<title> added to Today, anytime". With an
     estimate, it fires from `PlanDayView.add` once the block exists. Through
     the prompt, `place` sets `@State pendingAnnouncement: String?` when a plan
-    from an `.action` drop succeeds, and the sheet's `onDismiss`
+    from an action succeeds, and the sheet's `onDismiss`
     (`PlanDayView.swift:85`) posts and clears it. `onConfirm` and `onCancel`
     have already cleared `pendingDrop` by then, so `onDismiss` can't read it.
     Cancel and the midnight discard leave `pendingAnnouncement` nil, so they
     announce nothing.
   - Remove on a strip row: "<title> removed", as on the timeline.
   - "Move to Anytime": "<title> moved to anytime". "Move to Timeline": "Moved
-    to <start> to <end>", from the start `schedule` returns.
-  - Nothing is announced when the edit returns false.
+    to <start> to <end>", from the start `moveToTimeline` returns.
+  - The plain announcement needs `.saved` (E13). On `.unsaved` it adds ", not
+    saved yet" ("<title> moved to anytime, not saved yet"); on `.unchanged`
+    nothing is announced.
+  - A failed "Add to …" or "Add to … (Anytime)" (a save that rolled back, or a
+    task planned meanwhile) announces "Couldn't add <title>". The task stays in
+    the backlog, so the same action is the retry.
   - Every one of these posts at high announcement priority: each removes or
     moves the element that has VoiceOver focus, and the focus move would cut a
     default-priority announcement off.
@@ -469,26 +565,53 @@ What exists now:
   PR 1 for both Adds and the strip's Remove, PR 2 for the Moves.
 - **E16: Saved drops give the iOS light tap they give now; the Mac gives
   none.** A strip drop on Plan goes through `place`, which bumps `planned`. A
-  release over Anytime bumps `drops` (E9). An anytime → timed drop on the
-  Today tab gets the same `.sensoryFeedback(.impact(weight: .light))` on a
-  saved `schedule`, from a counter in `TodayView`. (PR 1 for the strip drop,
+  release over Anytime bumps `drops` on `.saved` only (E9, E13). An
+  anytime → timed drop on the Today tab gets the same
+  `.sensoryFeedback(.impact(weight: .light))` on a `.saved` `makeTimed`, from a
+  counter in `TodayView`. (PR 1 for the strip drop,
   PR 2 for the rest)
 - **E17: The drop rules live in `Support/PlanDrop.swift`,** so hostless tests
   reach them:
-  - `enum PlanDragKind { case task, anytimeBlock }`, the `Ghost.kind` of E6.
-  - `PlanDrop.route(_ item: PlanDragItem, droppedOn day: Date, shown: Date,
-    backlogIDs: Set<UUID>, anytimeBlockIDs: Set<UUID>, accepts: Set<PlanDragKind>)
-    -> Route`, where `Route` is `.plan(todoID)`, `.schedule(blockID)` or
-    `.ignore`. It ignores a drop for a day that isn't the one shown, a kind the
-    target doesn't take, and an id that names no backlog todo or open anytime
-    block of the shown day.
+  - `enum PlanDragKind { case task, anytimeBlock }`, the `Ghost.kind` of E6
+    and `PlanDragItem.Source.kind` of E5.
+  - `Landing` (E7). `PlanDragKind`, `Landing`, `PlanDrop`, `Route` and
+    `Reason` are `nonisolated` and `Sendable`.
+  - `PlanDrop.route(_ landing: Landing, shown: Date, backlogIDs: Set<UUID>,
+    anytimeBlockIDs: Set<UUID>, accepts: Set<PlanDragKind>) -> Route`, where
+    `Route` is `.plan(todoID)`, `.placeBlock(blockID)` or `.ignore(Reason)`, and
+    `Reason` is `.undecodable`, `.otherDay`, `.notAccepted` or `.staleID`. It
+    compares days by their start of day. It checks the payload's own kind (`item.source.kind`) against `accepts`; the
+    hover only decides which target proposes `.copy`. The handlers log the
+    reason at `.debug`, so a drop that did nothing says why.
   - `PlanDayView` and `TodayView` call it from their drop handlers. In PR 1 it
     has the `.task` path only, and PR 2 adds `.anytimeBlock`. (PR 1, PR 2)
+- **E19: A DEBUG time-of-day launch argument, `-clockTime HH:mm`,** next to
+  `-clockOffsetDays` in `DailyPlannerApp.swift`'s `DayClock(now:)` closure. It
+  sets today's wall-clock time and lets the clock run on from there, and it
+  combines with `-clockOffsetDays`. The time-of-day manual checks name it
+  (18:05 for the evening review, 23:30 and 23:50 for late placement, 08:00 for
+  Remove), so they can be reproduced on demand. It's not for midnight
+  checks: the shifted midnight posts no `NSCalendarDayChanged`, so those use
+  `-clockOffsetDays` and a relaunch. *(DX review; taste decision,
+  at the final gate: one file outside the plan's list.)* (PR 1)
+- **E20: The values the device checks may tune have one home each:**
+  `EdgeAutoScroll.leaveInset` (8 pt), `EdgeAutoScroll.anytimeFallbackMargin`
+  (half a strip row), `PlanStyle.landingTintDuration` (about 1 s),
+  `PlanStyle.hintMinimumScale` (0.85) and `PlanStyle.compactStripMaxRows`
+  (2.5, R4's fallback). Call sites read the constant. (PR 1 for the style
+  values, PR 2 for the scroll values)
 - **E18: VoiceOver reads Plan top to bottom.** The order is the all-day row
   (sort priority 24×60+3), then the capacity bar, then the Anytime strip
   (+2), then the grid summary (+1), then the blocks. The capacity bar has no
   priority today. `PlanDayView` gives it `24×60+2.5` at its call site, so the
   calendar session's `CapacityBar` file stays untouched. (PR 1)
+- **E21: The review session lets go of removed blocks.** `ReviewSession`
+  keeps strong `Block` references for rows marked done (`watches`,
+  `Review.swift:206`) and reads `outcomeRaw` again after a failed finish.
+  With D5, an anytime block marked done in the evening review can be removed
+  on Plan Today while `PlanView` keeps the session. The session drops
+  `markedDone`, `watches` and draft entries whose ids are no longer among
+  the day's review blocks before it reads them. *(Eng review.)* (PR 1)
 
 ## Design
 
@@ -499,10 +622,10 @@ Backlog row (Plan) ── system drag, kind .task ──┬─► Plan's strip �
                                                 └─► timeline ─────► Todo.plan(startMinute: s)          as now
 "Add to … (Anytime)" ──────────────────────────────────────────────► Todo.plan(startMinute: nil)        PR 1
 
-Strip row (Plan, Today) ── system drag, kind .anytimeBlock ─┬─► timeline ─► Block.schedule(atStartMinute: s)   PR 2
+Strip row (Plan, Today) ── system drag, kind .anytimeBlock ─┬─► timeline ─► Block.makeTimed(atStartMinute: s)   PR 2
                                                             ├─► before now ─► refused, stays anytime (D4)   PR 2
                                                             └─► strip ────► refused (.forbidden)           PR 2
-"Move to Timeline" ────────────────────────────────────────────────────────► Block.schedule(atStartMinute: a)  PR 2
+"Move to Timeline" ────────────────────────────────────────────────────────► Block.makeTimed(atStartMinute: a)  PR 2
 
 Timeline block ── own lift past the top edge (a move) ─► strip ───────────► Block.makeAnytime()              PR 2
 "Move to Anytime" (open timed blocks) ─────────────────────────────────────► Block.makeAnytime()              PR 2
@@ -515,13 +638,14 @@ with `earliest` set to the first grid line at or after now on today (D4) and
 nil on tomorrow (E11).
 
 Shadow paths, each of which ends with nothing written:
-- **Nil:** the payload doesn't decode (foreign bytes) → `loadTransferable`
-  fails and `perform` never runs. A stale id (planned or removed meanwhile) →
+- **Nil:** the payload doesn't decode (foreign bytes) → `perform` gets a
+  `Landing` with a nil item; the delegate logs at `.fault` and the handler
+  cleans up (E7). A stale id (planned or removed meanwhile) →
   the dispatch finds no backlog todo or open anytime block and ignores it.
 - **Empty:** a drop with no `hover` (a drag this view didn't start) → refused
   by `validateDrop`.
 - **Error:** the save fails → `Todo.plan` removes the block and restores the
-  estimate and rethrows; `BlockEditing` logs it. `makeAnytime` and `schedule`
+  estimate and rethrows; `BlockEditing` logs it. `makeAnytime` and `makeTimed`
   follow `move`: the change stays in memory, the failure is logged, and the next
   save retries it.
 
@@ -546,7 +670,7 @@ there to drop on.
 - The strip's rows get `dragStart` (sets `dragged`, kind `.anytimeBlock`) and
   "Move to Timeline". The strip still hides when empty.
 - `DayTimeline` gets a `drop` (strip rows only, E6 and E7), an `anytimeMove`
-  (E9, E14) and, while the strip shows, an `anytimeTarget` (E9). A saved drop
+  (E9, E14), whose `onStripHover` is set while the strip shows (E9). A saved drop
   gives the light tap (E16).
 - Today's timeline now fills at least the visible height, as Plan's does
   (`TimelineContent`'s `minHeight` when `drop` is set), so a short range takes
@@ -557,19 +681,21 @@ there to drop on.
 | File | PR | Change |
 | --- | --- | --- |
 | `Models/Plan.swift` | 1 | `plan` takes `startMinute: Int?` (E2); `isRemovableFromPlan` allows today's anytime, and its and `removeFromPlan`'s doc comments (E3) |
-| `Models/Block.swift` | 2 | `makeAnytime()`, `schedule(atStartMinute:)` (E4) |
-| `Support/PlanDragItem.swift` | 2 | Todo or block source and its doc comments (E5) |
-| `Support/EdgeAutoScroll.swift` | 2 | `stopsPastTop`, `isPastTop(x:y:offset:width:margin:wasOver:)` (E10) |
+| `Models/Review.swift` | 1 | The review session drops state for removed blocks (E21) |
+| `Models/Block.swift` | 1, 2 | PR 1: `anytime(on:from:openFirst:)` (D10). PR 2: `makeAnytime()`, `makeTimed(atStartMinute:)` (E4) |
+| `Support/PlanDragItem.swift` | 2 | Task or anytime-block source and its doc comments (E5) |
+| `Support/EdgeAutoScroll.swift` | 2 | `stopsPastTop`, `isPaused`, `isPastTop(x:y:offset:width:margin:wasOver:)` (E10) |
 | `Support/BlockDrag.swift` | 2 | Placement with `hours` and `earliest`, and the fits check (E11) |
-| `Support/PlanDrop.swift` (new) | 1, 2 | `PlanDragKind`, `PlanDrop.route` (E6, E17) |
-| `Views/AnytimeStrip.swift` | 1, 2 | `Actions`, `emptyHint`, removal, the drop target and `AnytimeDropDelegate`, hover and pending states, Plan's open-first order, the landing scroll and tint (E8, D10–D13); drag source, Move to Timeline, `isTargeted` |
-| `Views/PlanDayView.swift` | 1, 2 | The strip in both layouts, the strip's drop handler (E8), pending drop's placement and origin (E12), Add to … (Anytime), announcements (E15), `EmptyPlanMessage`'s hint (D14), the capacity bar's VoiceOver order (E18), the landing scroll and tint (D13); strip-row drags, block drops (E7), `anytimeMove` and `anytimeTarget` (E9, E14) |
+| `Support/PlanDrop.swift` (new) | 1, 2 | `PlanDragKind`, `Landing`, `PlanDrop.route` (E6, E7, E17) |
+| `Views/AnytimeStrip.swift` | 1, 2 | `Actions`, `emptyHint`, removal, the drop target and `AnytimeDropDelegate`, hover and pending states, one `ScrollView` for the rows, the landing scroll and tint (E8, D10–D13); drag source, Move to Timeline, `liftedGhost` |
+| `Views/PlanDayView.swift` | 1, 2 | The strip in both layouts, the strip's drop handler (E8), pending drop's placement (E12), Add to … (Anytime), announcements (E15), `EmptyPlanMessage`'s hint (D14), the capacity bar's VoiceOver order (E18), the landing scroll and tint (D13); strip-row drags, block drops (E7), `anytimeMove` with `onStripHover` (E9, E14) |
 | `Views/PlanBacklogList.swift` | 1 | Second action: "Add to … (Anytime)" (D1) |
-| `Views/BlockEditing.swift` | 1, 2 | `plan` with an optional start; `makeAnytime`, `schedule` (E13) |
-| `Views/DayTimeline.swift` | 1, 2 | PR 1: `TodoGhost` internal with an optional length (E8), `Ghost.kind` (E6). PR 2: `perform` takes `PlanDragItem` (E7), `anytimeMove`, `anytimeTarget`, per-lift auto-scroll, the lift past the top edge and the Mac release (E9, E14) |
-| `Views/BlockView.swift` | 1, 2 | PR 1: `BlockRemoval`'s and its `allows`'s doc comments (E3). PR 2: "Move to Anytime" action and Mac menu item (E14) |
-| `Views/TodayView.swift` | 2 | Strip-row drags, timeline drop, `anytimeMove` and `anytimeTarget`, drop haptic (E16) |
-| `Views/PlanStyle.swift`, `Views/TimelineStyle.swift` | 1 | Empty-hint font, strip tint and outline |
+| `Views/BlockEditing.swift` | 1, 2 | `plan` with an optional start, returning the new block's id, `EditResult` and the log lines; `makeAnytime`, `makeTimed` (E13) |
+| `Views/DayTimeline.swift` | 1, 2 | PR 1: `TodoGhost` internal with an optional length (E8), `Ghost.kind` (E6), `perform` takes a `Landing` (E7). PR 2: `DragPhase` with a point and the timeline's width, `anytimeMove` with `onStripHover`, per-lift auto-scroll paused over Anytime, the lift past the top edge and the Mac release (E9, E10, E14) |
+| `Views/BlockView.swift` | 1, 2 | PR 1: `BlockRemoval`'s and its `allows`'s doc comments (E3), `perform` returning `EditResult` (E13). PR 2: "Move to Anytime" action and Mac menu item (E14) |
+| `Views/TodayView.swift` | 2 | Strip-row drags, timeline drop, `anytimeMove` with `onStripHover`, the strip's landing (D13), drop haptic (E16) |
+| `Views/PlanStyle.swift`, `Views/TimelineStyle.swift` | 1 | Empty-hint font, strip tint and outline, the tunable values (E20) |
+| `DailyPlannerApp.swift` | 1 | DEBUG `-clockTime HH:mm` (E19) |
 | `DailyPlannerTests/…` | 1, 2 | See Tests |
 | `docs/SPEC.md`, `docs/TODOS.md` | 1, 2 | See Docs |
 
@@ -582,18 +708,27 @@ Batch the view edits: `.gstack/pregate.json` runs the macOS test build on any
 
 1. **Model, tests first:** `Todo.plan` with `startMinute: nil` (E2),
    `isRemovableFromPlan` for today's anytime blocks with the doc comments
-   (E3), and `Support/PlanDrop.swift` with the `.task` route (E17). Update the
-   existing test that expects today's anytime blocks to be refused.
+   (E3), `Block.anytime(on:from:openFirst:)` (D10), the review session's
+   clean-up (E21), and `Support/PlanDrop.swift` with `Landing` and the `.task`
+   route (E7, E17). Update the
+   existing test that expects today's anytime blocks to be refused. Run
+   `xcodegen generate` right after adding the new files (the project is
+   generated and git-ignored), then the focused run:
+   `xcodebuild test -scheme DailyPlanner -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO -only-testing:DailyPlannerTests/PlanTests -only-testing:DailyPlannerTests/PlanDropTests -only-testing:DailyPlannerTests/ReviewTests -only-testing:DailyPlannerTests/TodayBlocksTests`.
+   Swift Testing filters by suite here; a single test needs its full
+   identifier.
 2. **`AnytimeStrip`:** `Actions`, the empty row, removal, the drop target and
    its delegate, and the hover and pending states (E8, D11, D12). `TodoGhost`
    becomes internal with an optional length, and `Ghost` gains `kind` (E6). Today's call site passes
-   `Actions(toggle:open:)` and otherwise doesn't change. Previews: Plan's strip
+   `Actions(toggle:open:)` and otherwise doesn't change; its rows now sit in
+   the strip's one `ScrollView` (E8), which looks the same. D10's open-first
+   order is provisional until the gate. Previews: Plan's strip
    empty, with rows, with a done row, hovered (empty and with rows), pending,
    with an empty backlog ("None"), and overflowing with a new row landing below
    the fold (D13); Today's previews unchanged.
 3. **`PlanDayView` and `PlanBacklogList`:** the strip in both layouts, the
-   strip's drop handler (E8), the pending drop's `placement` and `origin`
-   (E12), "Add to … (Anytime)" with the estimate prompt (D6), the Add
+   strip's drop handler (E8), the timeline's `perform` with a `Landing` (E7),
+   the pending drop's `placement` (E12), "Add to … (Anytime)" with the estimate prompt (D6), the Add
    announcements (E15), the strip drop's haptic (E16), Remove on the strip,
    `EmptyPlanMessage`'s new hint (D14) and the capacity bar's VoiceOver order
    (E18).
@@ -603,13 +738,17 @@ Batch the view edits: `.gstack/pregate.json` runs the macOS test build on any
 4. **Docs:** SPEC, TODOS (tick items 1 and 2, add the follow-ups), and a status
    note at the top of this plan.
 5. **Verify:** `xcodegen generate && xcodebuild test -scheme DailyPlanner -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO`,
-   the macOS and iOS simulator builds (hostless tests don't compile views),
-   then the PR 1 manual checks.
+   then the builds, since hostless tests don't compile views:
+   `xcodebuild build -scheme DailyPlanner -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO`
+   and
+   `xcodebuild build -scheme DailyPlanner -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO`
+   (generic, so it doesn't depend on which simulators are installed).
+   Then the PR 1 manual checks.
 
 **PR 2: Strip ↔ timeline**
 
-6. **Spike (throwaway, not merged)** on the iPhone 17 Pro simulator and the
-   Mac:
+6. **Spike (throwaway, not merged)** on an iPhone simulator (iPhone 18 Pro
+   or iPhone 17, iOS 27.2) and the Mac:
    - **S1:** an `.onDrag` on an `AnytimeRow`. On iOS, a tap still opens, a tap
      on the checkbox still ticks, and a long press starts a system drag; in an
      overflowing strip, a swipe still scrolls; a long press that doesn't move
@@ -629,18 +768,20 @@ Batch the view edits: `.gstack/pregate.json` runs the macOS test build on any
    both tabs, so the strip behaves the same everywhere; it's put to the user
    before it's built. If S2 fails, timed → anytime falls back to "Move to
    Anytime" only, which is also put to the user.
-7. **Model, tests first:** `makeAnytime`, `schedule` (E4), the fits check (E11),
+7. **Model, tests first** (D4 and D8 are provisional until the gate):
+   `makeAnytime`, `makeTimed` (E4), the fits check (E11),
    `PlanDragItem`'s block source and the two test edits (E5),
-   `EdgeAutoScroll.stopsPastTop` and `isPastTop(x:y:offset:width:margin:wasOver:)`
-   (E10), placement in `BlockDrag` (E11), and `PlanDrop.route`'s
+   `EdgeAutoScroll.stopsPastTop`, `isPaused` and
+   `isPastTop(x:y:offset:width:margin:wasOver:)` (E10), placement in `BlockDrag` (E11), and `PlanDrop.route`'s
    `.anytimeBlock` path (E17).
 8. **Anytime → timed:** strip rows as drag sources, "Move to Timeline",
-   `.anytimeBlock` in `Ghost.kind` (E6), `TimelineDrop.perform` with
-   `PlanDragItem`, `PlanDayView`'s dispatch, the strip handler ignoring
-   `.block` (E8), Today's timeline drop (E7) and its haptic (E16).
-9. **Timed → anytime:** `anytimeMove` and `anytimeTarget`, eligibility and
-   auto-scroll decided at `.began`, the lift past the top edge, every
-   `onHover(nil)` exit and the Mac release (E9), the strip's targeted state,
+   `.anytimeBlock` in `Ghost.kind` (E6), `PlanDayView`'s block dispatch from
+   the `Landing` (E7), the strip handler ignoring
+   `.anytimeBlock` payloads (E8), Today's timeline drop (E7) and its haptic (E16).
+9. **Timed → anytime:** `anytimeMove` with `onStripHover`, eligibility and
+   auto-scroll decided at `.began`, `DragPhase` with a point and the
+   timeline's width, the lift past the top edge, auto-scroll paused over
+   Anytime (E10), the `onStripHover(nil)` exits and the Mac release (E9), the strip's `liftedGhost` state,
    and "Move to Anytime" (E14), on both tabs.
 10. **Docs:** SPEC, TODOS (tick item 3), status note.
 11. **Verify:** as step 5, plus the PR 2 manual checks.
@@ -665,17 +806,29 @@ Support. Fixtures follow `PlanTests` and `TodayBlocksTests`.
   - `isRemovableFromPlan` on today: an open anytime block is removable at
     08:00 and at 23:59. A done anytime block isn't. Yesterday's isn't.
     Tomorrow's is, as now.
+  - With `now` on the next day and `today` still the old day (a stale clock),
+    today's open anytime block isn't removable (E3).
+  - `plan(startMinute: nil)` for a day before today returns nil.
   - `removeFromPlan` of today's anytime block deletes it, and the todo is back
     in the backlog.
-  - Update `removeOnTodayTakesOnlyABlockThatHasntStarted`: its anytime case
-    flips to removable.
+  - Update `removeOnTodayTakesOnlyABlockThatHasntStarted`: `anytime` moves
+    from the refused loop to the removable assertions, a done anytime block
+    on today joins the refused loop, and the final count drops by one.
 - **`TodayBlocksTests`:** an anytime block planned by `plan` shows in
   `anytime(on:)` and not in `timeline(on:)` (a round trip through the real
-  creation path).
+  creation path). `anytime(on:from:openFirst: true)` lists open rows before
+  done ones, each group in backlog order; without it the order is pure
+  backlog order (D10).
+- **`ReviewTests`:** after a block marked done leaves the review's blocks
+  (removed on Plan), the session's `markedDone` and draft no longer hold its
+  id, and a failed finish watches only blocks still there (E21).
 - **`PlanDropTests`** (new): `route` of a `.task` item for a backlog todo on the
-  shown day gives `.plan`; it gives `.ignore` for a day that isn't the one
-  shown (a decode after midnight), a todo no longer in the backlog, and a
-  target whose `accepts` lacks `.task`.
+  shown day gives `.plan`. Each refusal asserts its exact reason, with every
+  other input valid: `.ignore(.otherDay)` for a day that isn't the one shown (a
+  decode after midnight), `.ignore(.staleID)` for a todo no longer in the
+  backlog, `.ignore(.notAccepted)` for a target whose `accepts` lacks `.task`,
+  and `.ignore(.undecodable)` for a nil item. A `shown` day and a
+  `landing.day` that aren't at midnight still match (E17).
 
 **PR 2**
 
@@ -684,20 +837,26 @@ Support. Fixtures follow `PlanTests` and `TodayBlocksTests`.
     clears the start, keeps the length, and moves the block from
     `timeline(on:)` to `anytime(on:)`. It returns false and changes nothing on
     a done block, an anytime block, and a moved, backlog or dropped block.
-  - `schedule(atStartMinute:)` on an open anytime block sets the start and
+  - `makeTimed(atStartMinute:)` on an open anytime block sets the start and
     keeps the length. It returns false on a timed block, a done anytime block,
     a start below 0, and a block that would end past midnight (23:30 with
-    60 min). 1380 with 60 min is fine.
-- **`PlanDropTests`:** `route` of a `.block` item for an open anytime block
-  of the shown day gives `.schedule`; it gives `.ignore` for a block of another
-  day, a block that's no longer anytime or open, a strip target (`accepts` is
-  `.task` only), and a `.todo` item on the Today tab (`accepts` is
-  `.anytimeBlock` only).
+    60 min). 1380 with 60 min is fine. A corrupt `plannedMinutes` (0, or
+    huge) follows `BlockLength`'s rule.
+  - `remaining` counts an under-way block made anytime in full (R8).
+- **`PlanDropTests`:** `route` of an `.anytimeBlock` item for an open
+  anytime block of the shown day gives `.placeBlock`. It gives
+  `.ignore(.staleID)` for a block of another day or one that's no longer
+  anytime or open, and `.ignore(.notAccepted)` for a strip target (`accepts` is
+  `.task` only) and for a `.task` item on the Today tab (`accepts` is
+  `.anytimeBlock` only), each with its exact reason. An `.anytimeBlock` id
+  that names only a backlog todo, and a `.task` id that names only an anytime
+  block, each give `.ignore(.staleID)`.
 - **`PlanDragItemTests`:**
-  - `.block` round-trips through the transfer representation, and so does
-    `.todo`.
-  - A bare UUID decodes as `.todo`, as before.
+  - `.anytimeBlock` round-trips through the transfer representation, and so
+    does `.task`; each `source.kind` matches.
+  - A bare UUID decodes as `.task`, as before.
   - `block:` followed by junk throws, and so does `block:` with nothing after.
+    So do `BLOCK:<uuid>`, `block: <uuid>` and `block:block:<uuid>`.
   - The type and visibility tests stay; the two that read `todoID` compare
     `source` instead (E5).
 - **`EdgeAutoScrollTests`:**
@@ -712,6 +871,9 @@ Support. Fixtures follow `PlanTests` and `TodayBlocksTests`.
     right at the edge. The bottom edge is unchanged.
   - Without it, a pointer past the top scrolls at full speed (the existing
     `fullSpeedAtTheEdgeAndPastIt` still passes).
+  - With `isPaused`, the velocity is 0 everywhere, including y 0…8 inside the
+    top edge. With `stopsPastTop` and a margin of 22, nothing scrolls between
+    the edge and −22.
 - **`BlockDragTests`:** the new `placedStart(…hours:earliest:)` and
   `appendedStart(…hours:earliest:)` pass `hours` and `earliest` through to
   `placementBounds` (one case each, with a non-nil `earliest`). D4's placement
@@ -720,14 +882,17 @@ Support. Fixtures follow `PlanTests` and `TodayBlocksTests`.
   (`BlockDragTests.swift:249`, `:283`). `placedStartIfFits` and
   `appendedStartIfFits` return nil at 23:30 for a 2 h block and at 23:50 for a
   15-minute one (`earliest` past what fits before midnight), and the start for
-  a block that fits.
+  a block that fits, including one that fits exactly
+  (`earliest == 1440 − minutes`).
 
 ## Manual verification
 
-On the iPhone 17 Pro and iPad Pro 13" simulators (iOS 26) and the Mac
-(macOS 15.7). To get an anytime block onto tomorrow from a fresh store: drop a
-task on Plan Today's strip, then from 18:00 run the evening review and choose
-Tomorrow for it. `-clockOffsetDays` then makes that tomorrow today.
+On the iPhone 18 Pro (or iPhone 17) and iPad Pro 13-inch (M5) simulators
+(iOS 27.2) and the Mac (macOS 26.6; the app targets macOS 15). Time-of-day checks use E19's `-clockTime` (with
+`-clockOffsetDays` where a day must pass). To get an anytime block onto
+tomorrow from a fresh store: drop a task on Plan Today's strip, relaunch with
+`-clockTime 18:05`, run the evening review and choose Tomorrow for it.
+Relaunching with `-clockOffsetDays 1` then makes that tomorrow today.
 
 **PR 1**
 
@@ -772,9 +937,14 @@ Tomorrow for it. `-clockOffsetDays` then makes that tomorrow today.
   - Plan's strip lists open rows before done ones (D10).
   - On iPhone, the drawer lowers for the drag and comes back after it.
 - **Remove from Today on today's strip:** offered on an open row at any time of
-  day, never on a done row.
+  day (try `-clockTime 08:00` and `-clockTime 23:55`), never on a done row.
+- **Failure paths, with the Mac's Console filtered to the app's subsystem:** a
+  drop that does nothing logs its reason at debug level (E17).
 - **iPhone and iPad:** a long press on an open strip row on Plan opens a menu
   with Remove from Today (or Tomorrow), with no VoiceOver needed.
+- **Review, then Remove (E21):** in the evening review, Mark as Done an
+  anytime row, Skip to Plan, Remove that row on Plan Today, go back to Review
+  and Finish. No crash, and the row is gone from the review.
 - **Today tab:** unchanged. It hides an empty strip, and its rows tick and open.
 
 **PR 2**
@@ -784,12 +954,16 @@ Tomorrow for it. `-clockOffsetDays` then makes that tomorrow today.
     dropped, and the strip loses the row.
   - On Plan Today and the Today tab: a drop above the now-line shows the ghost
     and pill at the first line at or after now and lands there. A drop below lands
-    where dropped. At 23:30 a 2 h strip row is refused (no ghost) and stays
-    anytime, and "Move to Timeline" isn't offered for it (D4).
+    where dropped. With `-clockTime 23:30` a 2 h strip row is refused (no
+    ghost) and stays anytime, and "Move to Timeline" isn't offered for it (D4).
   - Dropping a strip row back on its own strip is refused.
   - A dragged strip row isn't dimmed, and its preview is the row itself.
-  - Late in the day, the Mac menu shows "Move to Timeline" disabled for a
-    block that can't fit (E11).
+  - With `-clockTime 23:50`, the Mac menu shows "Move to Timeline" disabled
+    for a block that can't fit, with the "Doesn't fit before midnight" help
+    text (E11), or the reason in the title if the help doesn't show.
+  - Open a row's Mac menu just before the block stops fitting and choose
+    "Move to Timeline" just after: it's refused, and "Doesn't fit before
+    midnight" is announced (E8).
   - "Move to Timeline" appends after the last block, or after now on today,
     and announces where the block went.
 - **Timed → anytime:**
@@ -800,8 +974,11 @@ Tomorrow for it. `-clockOffsetDays` then makes that tomorrow today.
     the strip with its length, scrolled into view (D13).
   - Rest a finger right at the top edge: the strip doesn't flicker on and off
     (E10's hysteresis).
+  - Scrolled to mid-day, light the strip, then rest the lift 4 pt inside the
+    edge: the grid doesn't scroll while the strip is lit (E10's pause).
   - On the Mac, the same release goes anytime, not to the top of the visible
-    range (E9).
+    range (E9). So does a release 4 pt inside the edge after hovering above it
+    (`overAnytime` survives the reset).
   - Drag back below the edge before releasing: a normal move. Cancel the lift
     (iPhone: switch apps mid-hold): the strip unlights.
   - Hold inside the top zone: the timeline still auto-scrolls up.
@@ -824,7 +1001,8 @@ Tomorrow for it. `-clockOffsetDays` then makes that tomorrow today.
   - On iPhone, a release over Anytime and an anytime → timed drop on the Today
     tab each give the light tap (E16).
 - **No regressions:**
-  - Backlog → timeline drops.
+  - Backlog → timeline drops, and an unestimated task's timeline ghost keeps
+    its current height (`drawingMinutes`, E6).
   - Block move and resize, and edge auto-scroll at both edges.
   - The checkbox and tap on Today's strip rows.
   - Tapping a calendar event on the Today tab still opens it, now that the
@@ -841,14 +1019,17 @@ Tomorrow for it. `-clockOffsetDays` then makes that tomorrow today.
     `capacity(nowMinute:)`.
   - The review session may edit the remove functions in `Models/Plan.swift`.
     This batch changes one guard in `isRemovableFromPlan`, two doc comments,
-    and widens `plan`'s signature.
-  - `DayTimeline` in PR 1 changes in two small places: `TodoGhost` becomes
-    internal with an optional length label, and `Ghost` gains `kind`. `TodayView` and `DayTimeline` in PR 2 may also be touched by
+    and widens `plan`'s signature. E21 adds a clean-up to `ReviewSession`
+    in `Models/Review.swift`, the review session's file.
+  - `DayTimeline` in PR 1 changes in three small places: `TodoGhost` becomes
+    internal with an optional length label, `Ghost` gains `kind`, and
+    `perform` takes a `Landing`. `TodayView` and `DayTimeline` in PR 2 may also be touched by
     the calendar session for event taps. This batch stays out of the events
     lane.
 
   Whoever merges second rebases. The note in the shared session notes folder
-  lists these hunks.
+  lists these hunks. After a rebase, check that `CapacityBar` still sets no
+  VoiceOver sort priority of its own (E18).
 - **R2: The top edge changes meaning where a strip shows.** Today, dragging a
   block past the top edge scrolls at full speed. With a strip above (E9, E10),
   that's Anytime instead for a move, and fast
@@ -865,7 +1046,7 @@ Tomorrow for it. `-clockOffsetDays` then makes that tomorrow today.
   more with rows: up to 3.5 rows, below a capacity bar and up to 2.5 all-day
   rows, above the peeking drawer. At accessibility sizes the caps drop to 2.5
   and 1.5. Accepted with D2. Target: at least 3 hours of grid visible on the
-  iPhone 17 Pro at default text size in that worst case. The design review's
+  iPhone 18 Pro (or iPhone 17) at default text size in that worst case. The design review's
   rough count leaves about 325 pt, about 5 hours [estimated; measure in the
   preview]. If it shows less, Plan's strip caps at 2.5 rows on compact width.
 - **R5: The Today tab's timeline takes drops** (E7). It now fills the visible
@@ -881,7 +1062,7 @@ Tomorrow for it. `-clockOffsetDays` then makes that tomorrow today.
   break the drag.
 - **R7: Stale payloads.** A strip row's block can be gone by the time the drop
   decodes: midnight, sync, removed in another window. `perform` resolves the
-  block by id among the day's open anytime blocks, and `schedule` re-checks.
+  block by id among the day's open anytime blocks, and `makeTimed` re-checks.
   The pending-drop midnight rule (plan-tomorrow R12) covers anytime drops
   waiting on the prompt. `hover` outliving a cancelled drag is the existing
   behaviour (plan-tomorrow R13 note); its `kind` outlives it the same way, and
@@ -932,8 +1113,10 @@ Tomorrow for it. `-clockOffsetDays` then makes that tomorrow today.
   because a long press lifts the block. Plan's strip rows have a long-press
   menu since the anytime PR."
 - Add: "Misses can leave Review: a missed block can be moved to a later time
-  (or sent to anytime) and then removed. If review history matters, record the
-  miss on the block independently of where it sits now (plan-today D9)."
+  (or sent to anytime) and then removed. Move to Anytime then Remove works
+  at any hour, even at 23:59 when no later time is left. If review history
+  matters, record the miss on the block independently of where it sits now
+  (plan-today D9)."
 - Add: "Anytime blocks as the day's list: change an anytime block's length
   without giving it a time, and reorder the strip apart from the backlog, if
   daily use leans on the strip."
@@ -972,6 +1155,57 @@ Tomorrow for it. `-clockOffsetDays` then makes that tomorrow today.
 - (Taste, provisional until the final gate) Anytime → timed on today never lands before now (D4, E11): `placedStartIfFits` and `appendedStartIfFits` return nil when the placed start would fall before `earliest`, the drop is refused with no ghost and "Move to Timeline" isn't offered; backlog tasks keep plan-today D7's midnight exception. Verify: the `BlockDragTests` fits cases and the PR 2 23:30 check.
 - Three TODOs are added with PR 1 beyond those listed before: the review-history hole (misses leave Review through move or anytime and then Remove), anytime length editing and strip reordering, and a quick-entry "Today" toggle. Verify: the TODOS diff.
 <!-- /autoplan-accepted:ceo -->
+
+<!-- autoplan-accepted:design -->
+- D14 (resolves R11): on an empty Plan day the strip's hint stays "Drag a task here to do it anytime" and `EmptyPlanMessage`'s hint becomes "Drag a backlog task here to give it a time."; the centred title stays the strongest text. Replaces the CEO block's R11 line ("PR 1 leaves both until it decides"). Verify: the "Empty" and "Today, empty" previews.
+- D12 (replaces the CEO block's "a lifted timeline block only tints and outlines"): a lifted block over Anytime fades its held ghost and keeps the original at `TimelineStyle.originOpacity`; the strip's block column tints and outlines; on an empty strip a `TodoGhost` row shows the block's title and length and is the outline itself (no nested dashed box). `AnytimeTarget.onHover` carries a `TimelineDrop.Ghost?` (nil on leaving) and `AnytimeStrip.isTargeted` is a `TimelineDrop.Ghost?`; every lift exit calls `onHover(nil)`, replacing the CEO block's `onHover(false)`. Verify: the PR 2 lift checks.
+- D13: after a saved strip drop, "Add to … (Anytime)" or "Move to Anytime", the strip scrolls to the new row and tints it with `PlanStyle.ghostFill` for about a second, fading out; with Reduce Motion the scroll jumps and the tint appears and disappears without a fade. Verify: the overflow preview and the PR 1/PR 2 landing checks.
+- E10 hysteresis (replaces the CEO block's `isPastTop(x:y:offset:width:margin:)` signature): `isPastTop(x:y:offset:width:margin:wasOver:)` enters past `-margin` and, once over, stays over until the pointer is 8 pt inside the timeline or leaves the width; entering gives iOS a `.selection` tap, not the bound's rigid tap. Verify: `EdgeAutoScrollTests` hysteresis cases and the edge-resting check.
+- E18: VoiceOver reads Plan as all-day row, capacity bar, Anytime strip, grid; `PlanDayView` gives the capacity bar sort priority 24×60+2.5 at its call site. Verify: the PR 1 VoiceOver order check.
+- D2 and E8 empty-row details: one line in `PlanStyle.emptyHintFont`, `.tertiary`, at a row title's inset; scales to 85% before truncating; "None" (and no VoiceOver hint) when the backlog is empty. Verify: the previews.
+- E11: when an anytime block can't fit, the Mac context menu shows "Move to Timeline" disabled; VoiceOver omits it. Verify: the PR 2 late-day check.
+- E8 (PR 2): a dragged strip row isn't dimmed, and its preview is the `AnytimeRow` itself at `PlanStyle.dragPreviewWidth`. Verify: the PR 2 drag check.
+- D3: on iPhone and iPad, a sighted user reaches anytime from the Today tab through Plan Today while the Today strip is hidden; documented, no new UI. Verify: the D3 text and SPEC.
+- (Taste, provisional until the final gate) D10 on Plan: open rows before done rows, each group in backlog order; the Today tab keeps pure backlog order. Verify: the PR 1 order check.
+- A TODO is added with PR 1: reveal a block placed by a menu action when it lands outside the visible timeline (Mac). Verify: the TODOS diff.
+<!-- /autoplan-accepted:design -->
+
+<!-- autoplan-accepted:dx -->
+- E13 `EditResult` (replaces the CEO and design blocks' "Nothing is announced when the edit returns false" and "a saved release bumps `drops`"): `BlockEditing.commit` and `remove` return `.unchanged`, `.saved` or `.unsaved`; `move`, `resize` and `toggle` keep their Bool (`!= .unchanged`); haptics and plain announcements fire only on `.saved`; `.unsaved` keeps the change in memory and announces "…, not saved yet". Verify: the build and a code-review check of each success cue.
+- E13 log lines: a failed save logs the operation, block UUID, day, start or length, and the NSError domain and code, all `privacy: .public`, no titles. Verify: code review.
+- E7/E8 `Landing { item: PlanDragItem?, minute, day }` (replaces the CEO block's `perform(PlanDragItem, Date)` and `(PlanDragItem, Double, Date)`): a nil item means the payload didn't decode; the delegate logs at `.fault` and the handler clears `dragged` and restores the drawer. `AnytimeDrop` carries `accepts`. Verify: code review and the PR 1 drawer check.
+- E17 `Route` is `.plan`, `.placeBlock` or `.ignore(Reason)` with `.undecodable`, `.otherDay`, `.notAccepted`, `.staleID`; it checks `item.source.kind` against `accepts`; handlers debug-log the reason; `PlanDropTests` asserts each exact reason with every other input valid (replaces the CEO block's `.schedule` and bare `.ignore`). Verify: `PlanDropTests`.
+- E9 one input (replaces the design block's `AnytimeTarget.onHover` and `onHover(nil)`): `DayTimeline.anytimeMove: AnytimeMove?` with `allows`, `perform -> EditResult` and `onStripHover: ((TimelineDrop.Ghost?) -> Void)?`; nil `onStripHover` means action only. `TimelineContent.DragTracker` holds `overAnytime`, which the Mac's reset doesn't clear before `onEnded` reads it; the next `.began` clears it. Verify: the PR 2 Mac 4-pt check.
+- Naming (replaces the CEO block's `schedule`, `Source { todo, block }`, `Ghost.isEstimated` and `PendingDrop.origin`, and the design block's `isTargeted`): `Block.makeTimed(atStartMinute:)`, `BlockEditing.makeTimed(_:at:)`, `Actions.moveToTimeline`, `Source { task, anytimeBlock }` with `kind`, `Ghost.minutes: Int?` with `drawingMinutes`, `AnytimeStrip.liftedGhost`, `PendingDrop.placement` `.at | .append | .anytime(fromAction:)`. Verify: the build.
+- E15: a failed "Add to …" or "Add to … (Anytime)" announces "Couldn't add <title>" at high priority. Verify: the PR 1 VoiceOver checks.
+- E11: the disabled Mac "Move to Timeline" carries `.help("Doesn't fit before midnight")`. Verify: the PR 2 late-day check.
+- E20: `EdgeAutoScroll.leaveInset`, `EdgeAutoScroll.anytimeFallbackMargin`, `PlanStyle.landingTintDuration`, `PlanStyle.hintMinimumScale`, `PlanStyle.compactStripMaxRows`; call sites read them. Verify: code review.
+- Steps: step 1 runs `xcodegen generate` after adding files and the focused `-only-testing:DailyPlannerTests/PlanTests -only-testing:DailyPlannerTests/PlanDropTests` run; step 5 names the macOS and iOS simulator build commands; steps 2 and 7 are tagged provisional (D10; D4 and D8); the status note gains Start here, a precedence rule for the accepted blocks, and a spike-results table for PR 2. Verify: the Steps and status text.
+- (Taste, provisional until the final gate) E19: DEBUG `-clockTime HH:mm` in `DailyPlannerApp.swift`, combining with `-clockOffsetDays`; the time-of-day manual checks name it. Verify: the R11 recipe and the late-day checks.
+<!-- /autoplan-accepted:dx -->
+
+<!-- autoplan-accepted:eng -->
+- E3 guard order: today's open anytime block is removable only while now is on today (`TimelineGeometry.minuteIfToday` isn't nil), checked before the anytime branch, so a stale `clock.today` after midnight never makes yesterday's anytime block removable. Verify: the PlanTests stale-clock case.
+- E7 and E17 placement (replaces the CEO and DX blocks' PR 2 timing for `perform` with a `Landing`): `Landing` lives in `Support/PlanDrop.swift`, with `PlanDragKind`, `PlanDrop`, `Route` and `Reason`, all `nonisolated` and `Sendable`, defined in PR 1; `TimelineDrop.perform` takes a `Landing` in PR 1, so a decode failure on the timeline logs at `.fault` and restores the drawer too. PR 2 adds the block dispatch and the Today tab. Verify: `PlanDropTests` build hostless; the PR 1 drawer check.
+- E17: `route` compares days by their start of day. Verify: the `PlanDropTests` case with non-midnight days.
+- D10 order source: `Block.anytime(on:from:openFirst:)` in Models gives Plan's open-first order; the Today tab calls it without `openFirst`. Verify: the `TodayBlocksTests` order case.
+- E8 `moveToTimeline` (replaces the CEO block's "from the start `schedule` returns" and the DX naming's `Int?` return): `((Block) -> (start: Int, result: EditResult)?)?`; nil means refused; whether the block fits is computed again when the action runs, and a refusal announces "Doesn't fit before midnight" at high priority. Verify: the PR 2 stale-fits manual check.
+- E8: `AnytimeDrop` carries `day: Date`, the day shown. Verify: the build.
+- E8 and D13 landing (replaces D13's `ScrollViewReader`): the strip's rows always sit in one `ScrollView` with `.scrollBounceBehavior(.basedOnSize)` and a height capped by the row count; the landing uses `.scrollPosition(id:)`; `landingID` and its timer belong to the parent and come in as `landing: UUID?`; `BlockEditing.plan` returns the created block's id with its result. Verify: the overflow preview and the PR 1 landing check; Today's strip previews look as before.
+- E9 lift state (adds to the DX block's E9 entry): `DragPhase.changed` and `.ended` carry a `CGPoint`; `TimelineContent` keeps its width in the tracker; eligibility and `overAnytime` are keyed to the lifted block's id; one function sets the tracker's `overAnytime` and a `@State` copy that draws the ghost fade and hides the pill; `onStripHover(nil)` is called from the `onChange(of: preview != nil)` handler and `onDisappear`. Verify: spike S2 and the PR 2 lift, cancel and Mac checks.
+- E10 `isPaused`: while a lift is over Anytime the auto-scroll velocity is 0 everywhere, the 0–8 pt band inside the edge included. Verify: the `EdgeAutoScrollTests` `isPaused` case and the PR 2 no-scroll-under-a-lit-strip check.
+- E11: a drop's `perform` checks the fit again, and a drop that no longer fits is ignored with a debug log line saying so; if macOS shows no help on a disabled menu item, the reason goes in the item's title. Verify: the PR 2 late-day checks.
+- E13: `BlockRemoval.perform` returns `EditResult` on the strip and the timeline, and `BlockContent`'s remove maps it, so Remove says ", not saved yet" on `.unsaved`. Verify: the build and a code-review check.
+- E19 note: `-clockTime` isn't for midnight checks (no `NSCalendarDayChanged` at the shifted midnight); those use `-clockOffsetDays` and a relaunch. Verify: the E19 text.
+- E21: `ReviewSession` drops `markedDone`, `watches` and draft entries whose ids are no longer among the day's review blocks before it reads them, so Remove on Plan Today can't leave it holding a deleted block. Verify: the `ReviewTests` case and the review-then-Remove manual check.
+- Tests added: PlanTests (stale clock, a day before today), TodayBlocksTests (open-first order, corrupt length, `remaining` after anytime), ReviewTests (prune), PlanDropTests (non-midnight days, kind and id cross-match), PlanDragItemTests (`BLOCK:`, `block: `, `block:block:`), EdgeAutoScrollTests (`isPaused`, the margin band), BlockDragTests (exact fit). Verify: the Tests list.
+- Steps and devices (replaces the DX block's two-suite focused run and its iOS simulator build command): step 1's focused run adds `ReviewTests` and `TodayBlocksTests`; step 5's iOS build uses `-destination 'generic/platform=iOS Simulator'`; manual checks run on the iPhone 18 Pro or iPhone 17 and iPad Pro 13-inch (M5) simulators on iOS 27.2 and on the Mac on macOS 26.6. Verify: the Steps and Manual verification text.
+- The review-history TODO says Move to Anytime then Remove works at any hour, even at 23:59. Verify: the TODOS diff with PR 1.
+- Tests (Sonnet 2): `removeOnTodayTakesOnlyABlockThatHasntStarted` moves `anytime` from the refused loop to the removable assertions, adds a done anytime block on today to the refused loop, and its final count drops by one. Verify: `PlanTests`.
+- E11 timing: `earliest` is read when the block is placed, after any estimate prompt, as `PlanDayView.startMinute` reads now today. Verify: code review.
+- R1: after a rebase, `CapacityBar` still sets no VoiceOver sort priority of its own (E18). Verify: the PR 1 VoiceOver order check.
+- No regressions: an unestimated backlog task's timeline ghost keeps its current height through `drawingMinutes` (E6). Verify: the PR 1 no-regression check.
+<!-- /autoplan-accepted:eng -->
 ## Review record
 
 /autoplan run `claude-anytime-blocks-999d3e-20261113-204925`, started
@@ -1967,6 +2201,820 @@ Resolved here: F1 (R11), F2, F3, F5, F7, F8, F10, F11, F12, F13, F14.
 - A TODO is added with PR 1: reveal a block placed by a menu action when it lands outside the visible timeline (Mac). Verify: the TODOS diff.
 <!-- /autoplan-accepted:design -->
 
+### Phase 2.5: DX review
+
+Baseline edits for the DX amendments (exact replacements against the DX checkpoint):
+
+<!-- autoplan-baseline-edits:dx {"sourceSha256":"131b48f975830c98fd916fa35ce88f7dd037d4d605a440194c7343a8d9a4cb5d","replacements":[{"oldText":"TODO lines.\n","newText":"TODO lines. They come in phase blocks (CEO, then design, then DX). Where a\nlater block's entry says it replaces an earlier one, the later one wins; the\nearlier blocks are kept as they were reviewed. The DX review's taste decision\n(a DEBUG time-of-day launch argument, E19) also waits for the gate.\n\n**Start here (PR 1):** read D1–D5, D12–D14, E2, E3, E6, E8, E12, E15–E17 and\nE19, then Steps 1–5. Step 1's focused test run is the first green.\n\n**Spike results (PR 2):** to fill in before PR 2's code, one row per S-item:\nS-id, platform, pass or fail, and evidence (for S2, the logged order of the\nMac's release events). A failed S-item names the fallback taken and the user's\nanswer.\n"},{"oldText":"- **E4: `Block.makeAnytime() -> Bool` and `Block.schedule(atStartMinute:) -> Bool`**\n  go in `Models/Block.swift`, next to `move` and `resize`.\n","newText":"- **E4: `Block.makeAnytime() -> Bool` and `Block.makeTimed(atStartMinute:) -> Bool`**\n  go in `Models/Block.swift`, next to `move` and `resize`. The pair is named\n  for what it does to the block; \"schedule\" already names `PlanDayView`'s\n  private plan-or-prompt function.\n"},{"oldText":"  - `schedule` requires an open anytime block and a start that fits\n","newText":"  - `makeTimed` requires an open anytime block and a start that fits\n"},{"oldText":"- **E5: `PlanDragItem` carries a todo or a block.** It stores\n  `source: Source`, with `enum Source { case todo(UUID), block(UUID) }`, under\n","newText":"- **E5: `PlanDragItem` carries a task or an anytime block.** It stores\n  `source: Source`, with `enum Source { case task(UUID), anytimeBlock(UUID) }`\n  and `var kind: PlanDragKind`, under\n"},{"oldText":"  UUID for a todo (as now) and `block:<UUID>` for a block. `init(todoID:)` stays\n  and builds `.todo`. `PlanDragItemTests` changes in two places, which compare\n","newText":"  UUID for a task (as now) and `block:<UUID>` for an anytime block.\n  `init(todoID:)` stays and builds `.task`. `PlanDragItemTests` changes in two places, which compare\n"},{"oldText":"  row), which the drag start sets. `PlanDragKind` lives in `Support/PlanDrop.swift`\n","newText":"  row), which the drag start sets, the same case names as `PlanDragItem.Source`\n  (E5). `PlanDragKind` lives in `Support/PlanDrop.swift`\n"},{"oldText":"  `Ghost` also gains `isEstimated: Bool`, false for an unestimated backlog task\n  (its `minutes` stays the 30-minute drawing length), so the strip shows no\n  length for it (D12). (PR 1 adds `kind` with `.task` only and `isEstimated`,\n  PR 2 adds `.anytimeBlock`)\n- **E7: `TimelineDrop.perform` takes the decoded `PlanDragItem`,** not a todo\n  UUID: `(PlanDragItem, Double, Date)`. `PlanDayView` dispatches a todo to\n  `Todo.plan`, as now, and a block to `Block.schedule`. The block is resolved by\n","newText":"  `Ghost.minutes` becomes `Int?`, nil for an unestimated backlog task, with a\n  computed `drawingMinutes` that falls back to\n  `PlanStyle.unknownEstimateGhostMinutes` for the timeline. The strip shows no\n  length while it's nil (D12), and nothing has to tell a guessed 30 from a real\n  one. (PR 1 adds `kind` with `.task` only and the optional `minutes`, PR 2\n  adds `.anytimeBlock`)\n- **E7: `TimelineDrop.perform` takes a `Landing`,** not a todo UUID:\n  `struct Landing { item: PlanDragItem?; minute: Double; day: Date }`, with the\n  minute and the day captured in `performDrop`. A nil `item` means the payload\n  didn't decode: the delegate logs that at `.fault` (the error's domain and\n  code, public, and whether the bytes were bare or `block:`), and the handler\n  runs the same clean-up as an ignored drop (clear `dragged`, restore the\n  drawer). `performDrop` has already returned by then, so without this the\n  drawer would stay down. `PlanDayView` dispatches a todo to\n  `Todo.plan`, as now, and a block to `Block.makeTimed`. The block is resolved by\n"},{"oldText":"- **E8: `AnytimeStrip` takes `blocks`, `emptyHint: String?`, `isTargeted: TimelineDrop.Ghost?`\n","newText":"- **E8: `AnytimeStrip` takes `blocks`, `emptyHint: String?`, `liftedGhost: TimelineDrop.Ghost?`\n"},{"oldText":"    `hover: TimelineDrop.Ghost?`, `pending: TimelineDrop.Ghost?` (D12, E12) and\n    `perform: @MainActor (PlanDragItem, Date) -> Void`. The date is the day\n    shown, captured in `performDrop` before the payload decodes, as\n    `TimelineDropDelegate` does (`DayTimeline.swift:894-905`). Its delegate,\n","newText":"    `hover: TimelineDrop.Ghost?`, `pending: TimelineDrop.Ghost?` (D12, E12),\n    `accepts: Set<PlanDragKind>` (`[.task]`, E6) and\n    `perform: @MainActor (Landing) -> Void` (E7). The day is the one shown,\n    captured in `performDrop` before the payload decodes, as\n    `TimelineDropDelegate.performDrop` does. Its delegate,\n"},{"oldText":"    targeted state for the tint. `validateDrop` needs a `.task` hover and the\n    private type, and the proposal is `.copy`, never `.move` (plan-tomorrow\n    R13).\n","newText":"    targeted state for the tint. `validateDrop` needs a hover whose kind is in\n    `accepts` and the private type, and the proposal is `.copy`, never `.move`\n    (plan-tomorrow R13). A decode failure logs and cleans up as E7 says.\n"},{"oldText":"    ignores a `.block`, even under a stale `.task` hover.\n","newText":"    ignores an `.anytimeBlock` payload, even under a stale `.task` hover.\n"},{"oldText":"    `schedule: ((Block) -> Int?)?` adds \"Move to Timeline\" and returns the start\n    the block landed on (nil if refused), so the row can announce it (E15).\n","newText":"    `moveToTimeline: ((Block) -> Int?)?` adds \"Move to Timeline\" and returns the\n    start the block landed on (nil if refused or unsaved), so the row can\n    announce it (E15).\n"},{"oldText":"  `isTargeted: TimelineDrop.Ghost?` (PR 2) carries the lifted timeline\n","newText":"  `liftedGhost: TimelineDrop.Ghost?` (PR 2) carries the lifted timeline\n"},{"oldText":"  - Two `DayTimeline` inputs, following `BlockRemoval`'s pattern\n    (`BlockView.swift:75-85`), since the timeline has no `today` or `now` dates:\n    - `anytimeMove: AnytimeMove?`, `{ allows: (Block) -> Bool, perform: (Block) -> Bool }`.\n      The view passes `allows` as `isReschedulable` and `perform` as\n      `BlockEditing.makeAnytime`. Both tabs pass it (E14).\n    - `anytimeTarget: AnytimeTarget?`, `{ onHover: (TimelineDrop.Ghost?) -> Void }`,\n      which passes the hovering block's title and length, and nil when it\n      leaves. Nil means no strip sits above the timeline: the Today tab with an\n      empty strip.\n  - A lift **may go anytime** when both inputs are set, it's a **move** (not a\n    resize) and `anytimeMove.allows(block)` (D8). That's decided once, at\n    `.began` (`DayTimeline.swift:643-660`), and stored in `DragTracker`\n    (`DayTimeline.swift:296-298`), not in `BlockLift`: the tracker outlives the\n","newText":"  - One `DayTimeline` input, following `BlockRemoval`'s pattern, since the\n    timeline has no `today` or `now` dates: `anytimeMove: AnytimeMove?`, with\n    `allows: (Block) -> Bool`, `perform: (Block) -> EditResult` and\n    `onStripHover: ((TimelineDrop.Ghost?) -> Void)?`. The view passes `allows` as\n    `isReschedulable` and `perform` as `BlockEditing.makeAnytime`; both tabs\n    pass it (E14). `onStripHover` passes the hovering block's title and length,\n    and nil when it leaves. A nil `onStripHover` means no strip sits above the\n    timeline (the Today tab with an empty strip), so only the action works.\n  - A lift **may go anytime** when `onStripHover` is set, it's a **move** (not\n    a resize) and `anytimeMove.allows(block)` (D8). That's decided once, in\n    `TimelineContent.handle(_:for:)`'s `.began` case, and stored in\n    `TimelineContent.DragTracker`, not in `BlockLift`: the tracker outlives the\n"},{"oldText":"    `cancel()` clears it.\n","newText":"    `cancel()` clears it. The tracker also holds `overAnytime`, the hysteresis\n    state `isPastTop` takes as `wasOver` (E10). The Mac's `isMacDragging` reset\n    may call `onStripHover(nil)`, but it doesn't clear `overAnytime`, so\n    `onEnded` still reads what was drawn. The next `.began` clears it.\n"},{"oldText":"    the pointer in content coordinates, `contentY(location.y)`\n    (`DayTimeline.swift:697-699`), with `scrollOffset.y` and the timeline's\n","newText":"    the pointer in content coordinates, `TimelineContent.contentY(_:)`, with\n    `scrollOffset.y`, the timeline's\n"},{"oldText":"    the Mac) doesn't count. Then the held ghost fades out and the original\n","newText":"    the Mac) doesn't count, and `tracker.overAnytime` as `wasOver`. Then the\n    held ghost fades out and the original\n"},{"oldText":"    `onHover` fires only when that state changes, not on every sample.\n","newText":"    `onStripHover` fires only when that state changes, not on every sample.\n"},{"oldText":"    `anytimeMove.perform`. A saved one bumps `drops`, so iOS gives the light\n    tap a saved move gives. If `perform` refuses (the block was ticked or\n    removed elsewhere meanwhile), the ghost fades back as on a cancel, nothing\n    is written and there's no tap. Moving back below the edge returns to a normal\n","newText":"    `anytimeMove.perform`. Only `.saved` bumps `drops`, so iOS gives the light\n    tap a saved move gives (E13). If `perform` returns `.unchanged` (the block\n    was ticked or removed elsewhere meanwhile), the ghost fades back as on a\n    cancel, nothing is written and there's no tap. Moving back below the edge returns to a normal\n"},{"oldText":"    gone (`DayTimeline.swift:488-492`, `:783-799`). The two can run in either\n    order. So `onEnded` decides \"past the top\" itself, from the eligibility\n    stored in `DragTracker` and `isPastTop(x:y:offset:width:margin:wasOver:)` with\n    `contentY(value.location.y)`, `value.location.x` and the current scroll\n","newText":"    gone (`TimelineContent`'s `isMacDragging` change handler and\n    `macDrag(for:)`'s `onEnded`). The two can run in either order. So `onEnded`\n    decides \"past the top\" itself, from the eligibility and `overAnytime`\n    stored in `DragTracker` and `isPastTop(x:y:offset:width:margin:wasOver:)`\n    with `contentY(value.location.y)`, `value.location.x` and the current scroll\n"},{"oldText":"  - **Every way a lift ends calls `onHover(nil)`** if it was over Anytime: a\n    release (over Anytime or not), a cancel, `release(unlessAmong:)` when the\n    block leaves mid-drag (`DayTimeline.swift:484-486`), the Mac's\n    `isMacDragging` reset (`:490-492`) and the timeline disappearing\n    (`onDisappear`). Without that, the strip can stay lit.\n","newText":"  - **Every way a lift ends calls `onStripHover(nil)`** if it was over\n    Anytime: a release (over Anytime or not), a cancel, `release(unlessAmong:)`\n    when the block leaves mid-drag (the `movableIDs` change handler), the Mac's\n    `isMacDragging` reset and the timeline disappearing (`onDisappear`).\n    Without that, the strip can stay lit.\n"},{"oldText":"    - **Staying:** `wasOver` is true, and it stays true until `y - offset > 8`\n      (8 pt inside the timeline) or x leaves `0...width`. That hysteresis keeps\n      a finger at the edge from flickering.\n    - `margin` defaults to 0. R2's fallback sets it to half a strip row, and\n","newText":"    - **Staying:** `wasOver` is true, and it stays true until\n      `y - offset > EdgeAutoScroll.leaveInset` (8 pt inside the timeline) or x\n      leaves `0...width`. That hysteresis keeps a finger at the edge from\n      flickering.\n    - `margin` defaults to 0. R2's fallback sets it to\n      `EdgeAutoScroll.anytimeFallbackMargin` (half a strip row), and\n"},{"oldText":"  visible. (PR 2)\n","newText":"  visible, with `.help(\"Doesn't fit before midnight\")` saying why. (PR 2)\n"},{"oldText":"  becomes `placement: .at(Double) | .append | .anytime`, and it gains\n  `origin: .drop | .action`, so a prompt opened by \"Add to …\" announces and one\n  opened by a drop doesn't (E15). Its `minutes` becomes `Int?`, nil until the\n","newText":"  becomes `placement: .at(Double) | .append | .anytime(fromAction: Bool)`, so\n  only real combinations exist: a drop on the timeline (`.at`), \"Add to …\"\n  (`.append`), and a strip drop or \"Add to … (Anytime)\". A prompt opened by an\n  action announces and one opened by a drop doesn't (E15). Its `minutes`\n  becomes `Int?`, nil until the\n"},{"oldText":"  `schedule(_:at:)`, which are animated, saved and logged like `move`. Its\n  `plan` takes `startMinute: Int?`.\n","newText":"  `makeTimed(_:at:)`, which are animated, saved and logged like `move`. Its\n  `plan` takes `startMinute: Int?`.\n  - **Saved means saved.** `commit` and `remove` return\n    `enum EditResult { case unchanged, saved, unsaved }`, not a Bool that's true\n    even when the save failed. `move`, `resize` and `toggle` map it back to their\n    Bool (`!= .unchanged`), so the timeline's existing behaviour doesn't change.\n    The new edits and `plan` hand the result to their callers. Haptics and the\n    plain announcements fire only on `.saved` (E15, E16). On `.unsaved` the\n    change stays in memory, as now, for the next save to retry.\n  - **Log lines that diagnose.** A failed save logs the operation, the block's\n    UUID, its day and the start or length, and `(error as NSError).domain` and\n    `.code`, all `privacy: .public`. It logs no titles.\n"},{"oldText":"  both tabs whether or not `anytimeTarget` is set, so the action stays on the\n  Today tab when its strip is hidden (D3). `BlockContent` offers it where\n","newText":"  both tabs, with `onStripHover` nil while the Today tab's strip is hidden, so\n  the action stays there too (D3). `BlockContent` offers it where\n"},{"oldText":"    from an `.action` drop succeeds, and the sheet's `onDismiss`\n","newText":"    from an action succeeds, and the sheet's `onDismiss`\n"},{"oldText":"    to <start> to <end>\", from the start `schedule` returns.\n  - Nothing is announced when the edit returns false.\n","newText":"    to <start> to <end>\", from the start `moveToTimeline` returns.\n  - The plain announcement needs `.saved` (E13). On `.unsaved` it adds \", not\n    saved yet\" (\"<title> moved to anytime, not saved yet\"); on `.unchanged`\n    nothing is announced.\n  - A failed \"Add to …\" or \"Add to … (Anytime)\" (a save that rolled back, or a\n    task planned meanwhile) announces \"Couldn't add <title>\". The task stays in\n    the backlog, so the same action is the retry.\n"},{"oldText":"  release over Anytime bumps `drops` (E9). An anytime → timed drop on the\n  Today tab gets the same `.sensoryFeedback(.impact(weight: .light))` on a\n  saved `schedule`, from a counter in `TodayView`. (PR 1 for the strip drop,\n","newText":"  release over Anytime bumps `drops` on `.saved` only (E9, E13). An\n  anytime → timed drop on the Today tab gets the same\n  `.sensoryFeedback(.impact(weight: .light))` on a `.saved` `makeTimed`, from a\n  counter in `TodayView`. (PR 1 for the strip drop,\n"},{"oldText":"  - `enum PlanDragKind { case task, anytimeBlock }`, the `Ghost.kind` of E6.\n  - `PlanDrop.route(_ item: PlanDragItem, droppedOn day: Date, shown: Date,\n    backlogIDs: Set<UUID>, anytimeBlockIDs: Set<UUID>, accepts: Set<PlanDragKind>)\n    -> Route`, where `Route` is `.plan(todoID)`, `.schedule(blockID)` or\n    `.ignore`. It ignores a drop for a day that isn't the one shown, a kind the\n    target doesn't take, and an id that names no backlog todo or open anytime\n    block of the shown day.\n","newText":"  - `enum PlanDragKind { case task, anytimeBlock }`, the `Ghost.kind` of E6\n    and `PlanDragItem.Source.kind` of E5.\n  - `PlanDrop.route(_ landing: Landing, shown: Date, backlogIDs: Set<UUID>,\n    anytimeBlockIDs: Set<UUID>, accepts: Set<PlanDragKind>) -> Route`, where\n    `Route` is `.plan(todoID)`, `.placeBlock(blockID)` or `.ignore(Reason)`, and\n    `Reason` is `.undecodable`, `.otherDay`, `.notAccepted` or `.staleID`. It\n    checks the payload's own kind (`item.source.kind`) against `accepts`; the\n    hover only decides which target proposes `.copy`. The handlers log the\n    reason at `.debug`, so a drop that did nothing says why.\n"},{"oldText":"    has the `.task` path only, and PR 2 adds `.anytimeBlock`. (PR 1, PR 2)\n","newText":"    has the `.task` path only, and PR 2 adds `.anytimeBlock`. (PR 1, PR 2)\n- **E19: A DEBUG time-of-day launch argument, `-clockTime HH:mm`,** next to\n  `-clockOffsetDays` in `DailyPlannerApp.swift`'s `DayClock(now:)` closure. It\n  sets today's wall-clock time and lets the clock run on from there, and it\n  combines with `-clockOffsetDays`. The time-of-day manual checks name it\n  (18:05 for the evening review, 23:30 and 23:50 for late placement, 08:00 for\n  Remove), so they can be reproduced on demand. *(DX review; taste decision,\n  at the final gate: one file outside the plan's list.)* (PR 1)\n- **E20: The values the device checks may tune have one home each:**\n  `EdgeAutoScroll.leaveInset` (8 pt), `EdgeAutoScroll.anytimeFallbackMargin`\n  (half a strip row), `PlanStyle.landingTintDuration` (about 1 s),\n  `PlanStyle.hintMinimumScale` (0.85) and `PlanStyle.compactStripMaxRows`\n  (2.5, R4's fallback). Call sites read the constant. (PR 1 for the style\n  values, PR 2 for the scroll values)\n"},{"oldText":"Strip row (Plan, Today) ── system drag, kind .anytimeBlock ─┬─► timeline ─► Block.schedule(atStartMinute: s)   PR 2\n","newText":"Strip row (Plan, Today) ── system drag, kind .anytimeBlock ─┬─► timeline ─► Block.makeTimed(atStartMinute: s)   PR 2\n"},{"oldText":"\"Move to Timeline\" ────────────────────────────────────────────────────────► Block.schedule(atStartMinute: a)  PR 2\n","newText":"\"Move to Timeline\" ────────────────────────────────────────────────────────► Block.makeTimed(atStartMinute: a)  PR 2\n"},{"oldText":"- **Nil:** the payload doesn't decode (foreign bytes) → `loadTransferable`\n  fails and `perform` never runs. A stale id (planned or removed meanwhile) →\n","newText":"- **Nil:** the payload doesn't decode (foreign bytes) → `perform` gets a\n  `Landing` with a nil item; the delegate logs at `.fault` and the handler\n  cleans up (E7). A stale id (planned or removed meanwhile) →\n"},{"oldText":"  estimate and rethrows; `BlockEditing` logs it. `makeAnytime` and `schedule`\n","newText":"  estimate and rethrows; `BlockEditing` logs it. `makeAnytime` and `makeTimed`\n"},{"oldText":"  (E9, E14) and, while the strip shows, an `anytimeTarget` (E9). A saved drop\n","newText":"  (E9, E14), whose `onStripHover` is set while the strip shows (E9). A saved drop\n"},{"oldText":"| `Models/Block.swift` | 2 | `makeAnytime()`, `schedule(atStartMinute:)` (E4) |\n| `Support/PlanDragItem.swift` | 2 | Todo or block source and its doc comments (E5) |\n","newText":"| `Models/Block.swift` | 2 | `makeAnytime()`, `makeTimed(atStartMinute:)` (E4) |\n| `Support/PlanDragItem.swift` | 2 | Task or anytime-block source and its doc comments (E5) |\n"},{"oldText":"| `Views/AnytimeStrip.swift` | 1, 2 | `Actions`, `emptyHint`, removal, the drop target and `AnytimeDropDelegate`, hover and pending states, Plan's open-first order, the landing scroll and tint (E8, D10–D13); drag source, Move to Timeline, `isTargeted` |\n| `Views/PlanDayView.swift` | 1, 2 | The strip in both layouts, the strip's drop handler (E8), pending drop's placement and origin (E12), Add to … (Anytime), announcements (E15), `EmptyPlanMessage`'s hint (D14), the capacity bar's VoiceOver order (E18), the landing scroll and tint (D13); strip-row drags, block drops (E7), `anytimeMove` and `anytimeTarget` (E9, E14) |\n","newText":"| `Views/AnytimeStrip.swift` | 1, 2 | `Actions`, `emptyHint`, removal, the drop target and `AnytimeDropDelegate`, hover and pending states, Plan's open-first order, the landing scroll and tint (E8, D10–D13); drag source, Move to Timeline, `liftedGhost` |\n| `Views/PlanDayView.swift` | 1, 2 | The strip in both layouts, the strip's drop handler (E8), pending drop's placement (E12), Add to … (Anytime), announcements (E15), `EmptyPlanMessage`'s hint (D14), the capacity bar's VoiceOver order (E18), the landing scroll and tint (D13); strip-row drags, block drops (E7), `anytimeMove` with `onStripHover` (E9, E14) |\n"},{"oldText":"| `Views/BlockEditing.swift` | 1, 2 | `plan` with an optional start; `makeAnytime`, `schedule` (E13) |\n| `Views/DayTimeline.swift` | 1, 2 | PR 1: `TodoGhost` internal with an optional length (E8), `Ghost.kind` (E6). PR 2: `perform` takes `PlanDragItem` (E7), `anytimeMove`, `anytimeTarget`, per-lift auto-scroll, the lift past the top edge and the Mac release (E9, E14) |\n","newText":"| `Views/BlockEditing.swift` | 1, 2 | `plan` with an optional start, `EditResult` and the log lines; `makeAnytime`, `makeTimed` (E13) |\n| `Views/DayTimeline.swift` | 1, 2 | PR 1: `TodoGhost` internal with an optional length (E8), `Ghost.kind` (E6). PR 2: `perform` takes a `Landing` (E7), `anytimeMove` with `onStripHover`, per-lift auto-scroll, the lift past the top edge and the Mac release (E9, E14) |\n"},{"oldText":"| `Views/TodayView.swift` | 2 | Strip-row drags, timeline drop, `anytimeMove` and `anytimeTarget`, drop haptic (E16) |\n| `Views/PlanStyle.swift`, `Views/TimelineStyle.swift` | 1 | Empty-hint font, strip tint and outline |\n","newText":"| `Views/TodayView.swift` | 2 | Strip-row drags, timeline drop, `anytimeMove` with `onStripHover`, drop haptic (E16) |\n| `Views/PlanStyle.swift`, `Views/TimelineStyle.swift` | 1 | Empty-hint font, strip tint and outline, the tunable values (E20) |\n| `DailyPlannerApp.swift` | 1 | DEBUG `-clockTime HH:mm` (E19) |\n"},{"oldText":"   existing test that expects today's anytime blocks to be refused.\n","newText":"   existing test that expects today's anytime blocks to be refused. Run\n   `xcodegen generate` right after adding the new files (the project is\n   generated and git-ignored), then the focused run:\n   `xcodebuild test -scheme DailyPlanner -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO -only-testing:DailyPlannerTests/PlanTests -only-testing:DailyPlannerTests/PlanDropTests`.\n   Swift Testing filters by suite here; a single test needs its full\n   identifier.\n"},{"oldText":"   `Actions(toggle:open:)` and otherwise doesn't change. Previews: Plan's strip\n","newText":"   `Actions(toggle:open:)` and otherwise doesn't change. D10's open-first\n   order is provisional until the gate. Previews: Plan's strip\n"},{"oldText":"   strip's drop handler (E8), the pending drop's `placement` and `origin`\n","newText":"   strip's drop handler (E8), the pending drop's `placement`\n"},{"oldText":"   the macOS and iOS simulator builds (hostless tests don't compile views),\n   then the PR 1 manual checks.\n","newText":"   then the builds, since hostless tests don't compile views:\n   `xcodebuild build -scheme DailyPlanner -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO`\n   and\n   `xcodebuild build -scheme DailyPlanner -destination 'platform=iOS Simulator,name=iPhone 17 Pro' CODE_SIGNING_ALLOWED=NO`.\n   Then the PR 1 manual checks.\n"},{"oldText":"7. **Model, tests first:** `makeAnytime`, `schedule` (E4), the fits check (E11),\n","newText":"7. **Model, tests first** (D4 and D8 are provisional until the gate):\n   `makeAnytime`, `makeTimed` (E4), the fits check (E11),\n"},{"oldText":"   `.anytimeBlock` in `Ghost.kind` (E6), `TimelineDrop.perform` with\n   `PlanDragItem`, `PlanDayView`'s dispatch, the strip handler ignoring\n   `.block` (E8), Today's timeline drop (E7) and its haptic (E16).\n9. **Timed → anytime:** `anytimeMove` and `anytimeTarget`, eligibility and\n","newText":"   `.anytimeBlock` in `Ghost.kind` (E6), `TimelineDrop.perform` with a\n   `Landing`, `PlanDayView`'s dispatch, the strip handler ignoring\n   `.anytimeBlock` payloads (E8), Today's timeline drop (E7) and its haptic (E16).\n9. **Timed → anytime:** `anytimeMove` with `onStripHover`, eligibility and\n"},{"oldText":"   `onHover(nil)` exit and the Mac release (E9), the strip's targeted state,\n","newText":"   `onStripHover(nil)` exit and the Mac release (E9), the strip's `liftedGhost` state,\n"},{"oldText":"  shown day gives `.plan`; it gives `.ignore` for a day that isn't the one\n  shown (a decode after midnight), a todo no longer in the backlog, and a\n  target whose `accepts` lacks `.task`.\n","newText":"  shown day gives `.plan`. Each refusal asserts its exact reason, with every\n  other input valid: `.ignore(.otherDay)` for a day that isn't the one shown (a\n  decode after midnight), `.ignore(.staleID)` for a todo no longer in the\n  backlog, `.ignore(.notAccepted)` for a target whose `accepts` lacks `.task`,\n  and `.ignore(.undecodable)` for a nil item.\n"},{"oldText":"  - `schedule(atStartMinute:)` on an open anytime block sets the start and\n","newText":"  - `makeTimed(atStartMinute:)` on an open anytime block sets the start and\n"},{"oldText":"- **`PlanDropTests`:** `route` of a `.block` item for an open anytime block\n  of the shown day gives `.schedule`; it gives `.ignore` for a block of another\n  day, a block that's no longer anytime or open, a strip target (`accepts` is\n  `.task` only), and a `.todo` item on the Today tab (`accepts` is\n  `.anytimeBlock` only).\n","newText":"- **`PlanDropTests`:** `route` of an `.anytimeBlock` item for an open\n  anytime block of the shown day gives `.placeBlock`. It gives\n  `.ignore(.staleID)` for a block of another day or one that's no longer\n  anytime or open, and `.ignore(.notAccepted)` for a strip target (`accepts` is\n  `.task` only) and for a `.task` item on the Today tab (`accepts` is\n  `.anytimeBlock` only), each with its exact reason.\n"},{"oldText":"  - `.block` round-trips through the transfer representation, and so does\n    `.todo`.\n  - A bare UUID decodes as `.todo`, as before.\n","newText":"  - `.anytimeBlock` round-trips through the transfer representation, and so\n    does `.task`; each `source.kind` matches.\n  - A bare UUID decodes as `.task`, as before.\n"},{"oldText":"(macOS 15.7). To get an anytime block onto tomorrow from a fresh store: drop a\ntask on Plan Today's strip, then from 18:00 run the evening review and choose\nTomorrow for it. `-clockOffsetDays` then makes that tomorrow today.\n","newText":"(macOS 15.7). Time-of-day checks use E19's `-clockTime` (with\n`-clockOffsetDays` where a day must pass). To get an anytime block onto\ntomorrow from a fresh store: drop a task on Plan Today's strip, relaunch with\n`-clockTime 18:05`, run the evening review and choose Tomorrow for it.\nRelaunching with `-clockOffsetDays 1` then makes that tomorrow today.\n"},{"oldText":"  day, never on a done row.\n","newText":"  day (try `-clockTime 08:00` and `-clockTime 23:55`), never on a done row.\n- **Failure paths, with the Mac's Console filtered to the app's subsystem:** a\n  drop that does nothing logs its reason at debug level (E17).\n"},{"oldText":"    where dropped. At 23:30 a 2 h strip row is refused (no ghost) and stays\n    anytime, and \"Move to Timeline\" isn't offered for it (D4).\n","newText":"    where dropped. With `-clockTime 23:30` a 2 h strip row is refused (no\n    ghost) and stays anytime, and \"Move to Timeline\" isn't offered for it (D4).\n"},{"oldText":"  - Late in the day, the Mac menu shows \"Move to Timeline\" disabled for a\n    block that can't fit (E11).\n","newText":"  - With `-clockTime 23:50`, the Mac menu shows \"Move to Timeline\" disabled\n    for a block that can't fit, with the \"Doesn't fit before midnight\" help\n    text (E11).\n"},{"oldText":"    range (E9).\n","newText":"    range (E9). So does a release 4 pt inside the edge after hovering above it\n    (`overAnytime` survives the reset).\n"},{"oldText":"  block by id among the day's open anytime blocks, and `schedule` re-checks.\n","newText":"  block by id among the day's open anytime blocks, and `makeTimed` re-checks.\n"}]} -->
+
+
+**Applicability.** The skill's product-type gate finds no API, CLI, SDK,
+platform or docs product here; the phase runs because the scope tool counted
+"action" 13 times. The honest reading: the developer is whoever implements
+this plan (a coding agent in a worktree, or the owner) and whoever later
+maintains the internal Swift APIs it adds. Mode: DX POLISH (override). Product
+type: internal library APIs in an app.
+
+**Step 0.**
+- **0A: Persona** (from CLAUDE.md, the plan docs and the session setup; P6):
+
+  ```
+  TARGET DEVELOPER PERSONA
+  ========================
+  Who:       a coding agent (or the owner) implementing PR 1 or PR 2 in a fresh worktree
+  Context:   starts from this plan doc and the repo; tests are hostless; XcodeGen project
+  Tolerance: a long read is fine, but every ambiguity costs a wrong guess or a question
+  Expects:   exact commands, named APIs, a checklist that isn't self-contradictory,
+             failures that say what went wrong
+  ```
+- **0B: Empathy narrative.** "I open a 1,000-line plan. The Steps are clear, but
+  I have to piece together which decisions matter for PR 1. I add
+  `PlanDrop.swift` and the build can't find it, because XcodeGen has to run
+  first and step 1 doesn't say so. The test run is the full pregate suite, up
+  to 15 minutes, because no focused command is given. The manual checks ask
+  for 18:00 and 23:30, and my simulator shows the morning. The accepted list at
+  the end tells me 'a lifted block only tints' and, ten lines later, that it
+  shows a ghost row. I build the wrong one first."
+- **0C: Benchmark** (one WebSearch; no Aside):
+
+  | Tool | Start → result | Time + evidence type | DX choice | Source |
+  |------|----------------|----------------------|-----------|--------|
+  | SwiftPM `swift test` | edit → green test | ~0.4 s, reported anecdote | hostless package tests | [I made Xcode's tests 60 times faster](https://hn.jakechampion.name/reader/https://justin.searls.co/posts/i-made-xcodes-tests-60-times-faster) |
+  | `xcodebuild test` (hosted) | edit → green test | ~25 s, reported anecdote | app-hosted tests | [Tuist on tests](https://tuist.dev/blog/2025/03/25/tests) |
+  | `-only-testing` filters | narrow the run | n/a | Swift Testing filters by suite; per-function needs the full id | [Tuist community](https://community.tuist.dev/t/tuist-test-runs-host-less-module-unit-tests-in-the-app-launch-context-xctest-crashes-at-bootstrap/993) |
+  | This plan | fresh worktree → first green focused test | ~45–60 min before, ~20 min after [estimated] | hostless tests, a full pregate run | plan Steps, `.gstack/pregate.json` |
+
+  The target is auto-decided as **the current trajectory improved**: about
+  20 minutes to the first green focused test [estimated]. The build time
+  isn't the plan's to change.
+- **0D: Magical moment:** step 1's focused run turns green, then the "Today,
+  empty" preview shows the strip and its hint without launching the app.
+  Vehicle: the existing previews plus the focused test command (P5).
+- **0E: Mode:** DX POLISH.
+- **0F: Journey map:**
+
+  ```
+  STAGE           | DEVELOPER DOES                         | FRICTION POINTS                        | STATUS
+  ----------------|----------------------------------------|----------------------------------------|--------
+  1. Discover     | reads the plan's status and Steps      | 1,000 lines; superseded entries        | fixed (Start here, precedence note)
+  2. Install      | adds PlanDrop.swift and its tests      | xcodegen needed before the build       | fixed (step 1)
+  3. Hello World  | first green test                       | only the full 15-min suite named       | fixed (focused command)
+  4. Real Usage   | builds views, previews                 | iOS and macOS build commands unnamed   | fixed (step 5)
+  5. Debug        | a drop does nothing, a save fails      | no reason, `<private>` logs, success cues on failure | fixed (E13, E17)
+  6. Upgrade      | none (no schema; in-process payload)   | none                                   | ok
+  ```
+- **0G: Confusion report:**
+
+  ```
+  FIRST-TIME DEVELOPER REPORT
+  ============================
+  Persona: coding agent, PR 1
+  CONFUSION LOG:
+  T+0:00  Reads Status, jumps to Steps. Which D/E items matter for PR 1? (fixed: Start here)
+  T+0:20  Adds Support/PlanDrop.swift; build: "cannot find type" (fixed: xcodegen in step 1)
+  T+0:30  Runs the pregate command; waits ~15 min (fixed: focused run)
+  T+1:00  Wires "Move to Timeline" to PlanDayView's private schedule() (fixed: makeTimed / moveToTimeline)
+  T+1:30  Manual R11 recipe needs 18:00; simulator says 09:12 (fixed: -clockTime)
+  T+2:00  Builds "lifted block only tints" from the CEO block (fixed: precedence note)
+  ```
+
+**Dual voices.**
+- **Claude subagent (DX, independent review):** completed on input
+  `5a02c4ff…f8f9`. Overall about 5.5/10. One CAP4 (critical) and four CAP6s
+  (high), plus API, docs and escape-hatch findings.
+- **Codex says (DX, developer experience challenge):** unavailable. Its usage
+  limit hadn't reset yet ("try again at 1:57 AM"), so no Codex call was made.
+  This is missing coverage. `[single-model]`
+
+```
+DX DUAL VOICES — CONSENSUS TABLE:
+  Dimension                           Claude  Codex  Consensus
+  1. Getting started < 5 min?          No (45–60 min)  N/A  N/A
+  2. API/CLI naming guessable?         Partly (schedule ×4)  N/A  N/A
+  3. Error messages actionable?        No (CAP4)       N/A  N/A
+  4. Docs findable & complete?         Partly (self-contradiction)  N/A  N/A
+  5. Upgrade path safe?                Yes             N/A  N/A
+  6. Dev environment friction-free?    Partly (clock)  N/A  N/A
+Single-voice critical: CAP4 (success cues on a failed save), resolved below.
+```
+
+**Pass 1: Getting started, 6 → 8.**
+- Added the Start here pointer.
+- Step 1 now runs `xcodegen generate` and the focused
+  `-only-testing:DailyPlannerTests/PlanTests -only-testing:DailyPlannerTests/PlanDropTests`
+  run.
+- Both build commands are spelled out.
+- Added a spike-results table for PR 2.
+
+Not 10 because the plan is still long and the first build still costs minutes.
+
+**Pass 2: API design, 6 → 8.**
+- One vocabulary: `PlanDragItem.Source` and `PlanDragKind` share `task` and
+  `anytimeBlock`, with `Source.kind`.
+- `makeTimed` replaces the overloaded `schedule`, with `moveToTimeline` and
+  `Route.placeBlock` to match.
+- One `AnytimeMove` input with an optional `onStripHover` (no meaningless
+  combination).
+- `Ghost.minutes: Int?` with `drawingMinutes`, replacing `isEstimated`.
+- `liftedGhost` replaces `isTargeted`.
+- `Landing` replaces positional arguments.
+- `.anytime(fromAction:)` replaces `placement` × `origin`.
+- `AnytimeDrop.accepts` is now in E8.
+- Not 10: the Bool returns of `makeAnytime` and `makeTimed` still pool reasons,
+  following `move`.
+
+**Pass 3: Errors (agent-ready-v1), 4 → 8.**
+
+```
+ERROR PATH MATRIX (agent-ready-v1), after the fixes
+Path                               | Class      | what | fix  | recovery | code | context | trace | redaction | channel | Cap
+-----------------------------------|------------|------|------|----------|------|---------|-------|-----------|---------|-----
+Todo.plan(nil) save failure        | unexpected | pass | N/A* | pass     | N/A* | pass    | pass  | pass      | pass    | —
+makeAnytime/makeTimed/remove save  | unexpected | pass | N/A* | pass (.unsaved, retried) | N/A* | pass (log) | pass | pass | pass (.unsaved, no success cue) | —
+Drop payload decode failure        | unexpected | pass | N/A* | pass (clean-up) | pass (.undecodable) | pass | pass (.fault) | pass | N/A (async after return) | —
+PlanDrop.route ignore              | validation | pass | N/A* | pass     | pass (Reason) | pass | N/A | pass | pass (silent, logged) | —
+D4 refusal                         | validation | pass | pass (help text) | N/A | N/A | N/A | N/A | pass | pass | —
+* internal Swift API inside an app: no caller-facing fix line; the user-facing
+  surface is the announcement ("Couldn't add …", "…, not saved yet").
+```
+
+- CAP4 (resolved): a failed save no longer gives the "saved" haptic or a plain
+  success announcement (E13 `EditResult`).
+- CAP6 (resolved):
+  - The log line carries the operation, the block id, the day, the minute and
+    the error's domain and code, public.
+  - A decode failure logs at `.fault` and cleans up (E7).
+  - A failed Add announces "Couldn't add <title>" (E15).
+- Not 10: there's no in-app error UI for a failed block save, by design
+  (capture-save-error.md keeps block edits log-only).
+
+**Pass 4: Documentation, 5 → 7.**
+- **The accepted lists:** a precedence note: a later phase's entry that
+  replaces an earlier one wins. Earlier blocks are immutable under /autoplan,
+  so they can't be rewritten.
+- **Line references:** the stale ones in E9 now name symbols.
+- **Provisional decisions:** tagged in the Steps (D10 in step 2; D4 and D8 in
+  step 7).
+- **Why not higher:** the plan's length and remaining line references (F7 of
+  the CEO voice).
+
+**Pass 5: Upgrade path, 8 → 8.** There's no schema change, and the payload
+format is visible to this process only, so no build ever reads another's bytes.
+Nothing needs a migration or deprecation. No issues found.
+
+**Pass 6: Developer environment, 6 → 8.**
+- Focused test runs, named build commands, and `-clockTime` (E19) for
+  reproducible time-of-day checks.
+- The Console filter for the app's subsystem is in the manual checks.
+- Not 10: a full hostless run still goes through `xcodebuild`, not
+  `swift test`, which is a project-structure question outside this plan.
+
+**Pass 7: Community, 5 → 5.** This is a personal project. The shared surfaces
+are `docs/plans`, `docs/TODOS.md` and GitHub issues, and this plan feeds all
+three. No change is warranted.
+
+**Pass 8: DX measurement, 3 → 6.**
+- The spike-results table and reproducible manual checks give PR 2's reviewer
+  evidence.
+- Recording the first-green and build times in the status note measures 0C's
+  clock.
+- Not higher: nothing is instrumented, which is fine for a personal app.
+
+```
++====================================================================+
+|              DX PLAN REVIEW — SCORECARD                             |
++====================================================================+
+| Dimension            | Score  | Prior  | Trend  |
+|----------------------|--------|--------|--------|
+| Getting Started      |  8/10  |  6/10  |  +2 ↑  |
+| API/CLI/SDK          |  8/10  |  6/10  |  +2 ↑  |
+| Error Messages       |  8/10  |  4/10  |  +4 ↑  |
+| Documentation        |  7/10  |  5/10  |  +2 ↑  |
+| Upgrade Path         |  8/10  |  8/10  |   =    |
+| Dev Environment      |  8/10  |  6/10  |  +2 ↑  |
+| Community            |  5/10  |  5/10  |   =    |
+| DX Measurement       |  6/10  |  3/10  |  +3 ↑  |
++--------------------------------------------------------------------+
+| TTHW                 | ~20 min [est] | ~45–60 min [est] | ↑ |
+| Competitive Rank     | Needs Work (bounded by the build, not the plan) |
+| Magical Moment       | designed via the focused test run + previews |
+| Product Type         | internal library APIs in an app             |
+| Mode                 | POLISH                                      |
+| Overall DX           |  7/10  |  5/10  |  +2 ↑  |
++====================================================================+
+| DX PRINCIPLE COVERAGE                                               |
+| Zero Friction      | covered (Start here, xcodegen, focused run)    |
+| Learn by Doing     | covered (previews)                             |
+| Fight Uncertainty  | covered (EditResult, Route reasons, logs)      |
+| Opinionated + Escape Hatches | covered (named constants, margin)    |
+| Code in Context    | covered (exact commands)                       |
+| Magical Moments    | covered                                        |
+| Agents Are Users   | covered (precedence note, symbol references)   |
++====================================================================+
+```
+
+```
+DX IMPLEMENTATION CHECKLIST
+============================
+[x] Time to first green < ~20 min (Start here + focused run)
+[x] Setup is one command (xcodegen generate) after adding files
+[x] First run produces meaningful output (focused PlanTests/PlanDropTests)
+[x] Magical moment via the focused run and the "Today, empty" preview
+[x] Every new failure path meets the agent-ready contract as it applies (Pass 3)
+[x] Internal API naming guessable (makeAnytime/makeTimed, task/anytimeBlock)
+[x] Every parameter has a sensible default (margin 0, optional Actions)
+[x] Commands are copy-paste complete (step 1, step 5)
+[n/a] Upgrade guide (no schema or format migration)
+[n/a] TypeScript types, free tier, community channel (personal SwiftUI app)
+```
+
+**NOT in scope (DX):**
+- Moving the hostless tests to a Swift package for `swift test` speed (a
+  project-structure change).
+- In-app error UI for failed block saves (capture-save-error.md's decision).
+- Purging every line reference (the CEO voice's F7, kept as taste).
+
+**What already exists:**
+- `-clockOffsetDays` (the pattern E19 extends).
+- `BlockEditing.commit` and its logger.
+- `TimelineDropDelegate` (the pattern for the strip's delegate).
+- The existing previews.
+- `.gstack/pregate.json` (the full verification command).
+
+### Implementation tasks (DX)
+
+- [ ] **T1 (P1, human: ~1h / CC: ~10min)**: BlockEditing: `EditResult`;
+  success cues only on `.saved`; diagnostic log lines.
+  - Surfaced by: Pass 3 CAP4 and CAP6 context.
+  - Files: `Views/BlockEditing.swift`, `Views/PlanDayView.swift`,
+    `Views/DayTimeline.swift`, `Views/TodayView.swift`.
+  - Verify: the build, plus a failed-save check with a read-only store (code
+    review if it can't be simulated).
+- [ ] **T2 (P1, human: ~1h / CC: ~10min)**: DayTimeline: `overAnytime` in
+  `DragTracker`, surviving the Mac reset.
+  - Surfaced by: the native DX voice's API finding (the Mac's `wasOver`).
+  - Files: `Views/DayTimeline.swift`.
+  - Verify: the PR 2 Mac check, a release 4 pt inside the edge.
+- [ ] **T3 (P1, human: ~1h / CC: ~10min)**: PlanDrop: `Route.ignore(Reason)`
+  with exact-reason tests; debug-log the reason.
+  - Surfaced by: Pass 2 and Pass 3.
+  - Files: `Support/PlanDrop.swift`, `DailyPlannerTests/PlanDropTests.swift`.
+  - Verify: `PlanDropTests`.
+- [ ] **T4 (P1, human: ~30min / CC: ~5min)**: Drop delegates: log decode
+  failures at `.fault` and run the clean-up (`Landing.item` nil).
+  - Surfaced by: Pass 3 CAP6 trace.
+  - Files: `Views/AnytimeStrip.swift`, `Views/DayTimeline.swift`.
+  - Verify: code review; PR 1 drawer check.
+- [ ] **T5 (P2, human: ~30min / CC: ~5min)**: DailyPlannerApp: DEBUG
+  `-clockTime HH:mm` (taste, at the gate).
+  - Surfaced by: Pass 1 TTHW.
+  - Files: `DailyPlannerApp.swift`.
+  - Verify: the R11 recipe with `-clockTime 18:05`.
+- [ ] **T6 (P2, human: ~30min / CC: ~5min)**: Naming and the named
+  constants: `makeTimed`, `moveToTimeline`, `placeBlock`, `Source` cases,
+  `Ghost.minutes: Int?`, `liftedGhost`, `Landing`, the E20 constants.
+  - Surfaced by: Pass 2, Pass 6.
+  - Files: those in Files.
+  - Verify: the build.
+
+<!-- autoplan-accepted:dx -->
+- E13 `EditResult` (replaces the CEO and design blocks' "Nothing is announced when the edit returns false" and "a saved release bumps `drops`"): `BlockEditing.commit` and `remove` return `.unchanged`, `.saved` or `.unsaved`; `move`, `resize` and `toggle` keep their Bool (`!= .unchanged`); haptics and plain announcements fire only on `.saved`; `.unsaved` keeps the change in memory and announces "…, not saved yet". Verify: the build and a code-review check of each success cue.
+- E13 log lines: a failed save logs the operation, block UUID, day, start or length, and the NSError domain and code, all `privacy: .public`, no titles. Verify: code review.
+- E7/E8 `Landing { item: PlanDragItem?, minute, day }` (replaces the CEO block's `perform(PlanDragItem, Date)` and `(PlanDragItem, Double, Date)`): a nil item means the payload didn't decode; the delegate logs at `.fault` and the handler clears `dragged` and restores the drawer. `AnytimeDrop` carries `accepts`. Verify: code review and the PR 1 drawer check.
+- E17 `Route` is `.plan`, `.placeBlock` or `.ignore(Reason)` with `.undecodable`, `.otherDay`, `.notAccepted`, `.staleID`; it checks `item.source.kind` against `accepts`; handlers debug-log the reason; `PlanDropTests` asserts each exact reason with every other input valid (replaces the CEO block's `.schedule` and bare `.ignore`). Verify: `PlanDropTests`.
+- E9 one input (replaces the design block's `AnytimeTarget.onHover` and `onHover(nil)`): `DayTimeline.anytimeMove: AnytimeMove?` with `allows`, `perform -> EditResult` and `onStripHover: ((TimelineDrop.Ghost?) -> Void)?`; nil `onStripHover` means action only. `TimelineContent.DragTracker` holds `overAnytime`, which the Mac's reset doesn't clear before `onEnded` reads it; the next `.began` clears it. Verify: the PR 2 Mac 4-pt check.
+- Naming (replaces the CEO block's `schedule`, `Source { todo, block }`, `Ghost.isEstimated` and `PendingDrop.origin`, and the design block's `isTargeted`): `Block.makeTimed(atStartMinute:)`, `BlockEditing.makeTimed(_:at:)`, `Actions.moveToTimeline`, `Source { task, anytimeBlock }` with `kind`, `Ghost.minutes: Int?` with `drawingMinutes`, `AnytimeStrip.liftedGhost`, `PendingDrop.placement` `.at | .append | .anytime(fromAction:)`. Verify: the build.
+- E15: a failed "Add to …" or "Add to … (Anytime)" announces "Couldn't add <title>" at high priority. Verify: the PR 1 VoiceOver checks.
+- E11: the disabled Mac "Move to Timeline" carries `.help("Doesn't fit before midnight")`. Verify: the PR 2 late-day check.
+- E20: `EdgeAutoScroll.leaveInset`, `EdgeAutoScroll.anytimeFallbackMargin`, `PlanStyle.landingTintDuration`, `PlanStyle.hintMinimumScale`, `PlanStyle.compactStripMaxRows`; call sites read them. Verify: code review.
+- Steps: step 1 runs `xcodegen generate` after adding files and the focused `-only-testing:DailyPlannerTests/PlanTests -only-testing:DailyPlannerTests/PlanDropTests` run; step 5 names the macOS and iOS simulator build commands; steps 2 and 7 are tagged provisional (D10; D4 and D8); the status note gains Start here, a precedence rule for the accepted blocks, and a spike-results table for PR 2. Verify: the Steps and status text.
+- (Taste, provisional until the final gate) E19: DEBUG `-clockTime HH:mm` in `DailyPlannerApp.swift`, combining with `-clockOffsetDays`; the time-of-day manual checks name it. Verify: the R11 recipe and the late-day checks.
+<!-- /autoplan-accepted:dx -->
+
+### Phase 3: Eng review
+
+Reviewed input: the eng snapshot of the Implementation section (sha256
+`9570aa89…`, 79,343 bytes). Methodology: `plan-eng-review` SKILL.md plus
+`sections/review-sections.md`, read through EOF in four ranges (1–600,
+601–1200, 1201–1800, 1801–2109 of 2109 lines). Scope gate: the plan target
+(/autoplan). Mode: FULL_REVIEW (scope accepted as-is). Prior learning applied:
+hostless-tests-skip-views (confidence 9/10, from 2026-11-11): step 5 already
+builds both platforms, since hostless tests don't compile views.
+
+Baseline edits for the eng amendments (exact replacements against the eng checkpoint):
+
+<!-- autoplan-baseline-edits:eng {"sourceSha256":"deb80ebebc8aa4001dba04a7a1d3df58190ed37685936241c86fbcea702874a8","replacements":[{"oldText":"TODO lines. They come in phase blocks (CEO, then design, then DX). Where a\n","newText":"TODO lines. They come in phase blocks (CEO, then design, then DX, then eng). Where a\n"},{"oldText":"(a DEBUG time-of-day launch argument, E19) also waits for the gate.\n","newText":"(a DEBUG time-of-day launch argument, E19) also waits for the gate, and so\ndo the eng review's: PR 1 keeps the drag vocabulary (`PlanDragKind`,\n`Ghost.kind`), and anytime → timed keeps the first line at or after now.\n"},{"oldText":"**Start here (PR 1):** read D1–D5, D12–D14, E2, E3, E6, E8, E12, E15–E17 and\nE19, then Steps 1–5. Step 1's focused test run is the first green.\n","newText":"**Start here (PR 1):** read D1–D5, D12–D14, E2, E3, E6–E8, E12, E13, E15–E17,\nE19 and E21, then Steps 1–5. Step 1's focused test run is the first green.\n"},{"oldText":"  order. Plan can't act on done rows, and since Plan never ticks, nothing jumps.\n","newText":"  order, from `Block.anytime(on:from:openFirst: true)` in Models, so a hostless\n  test pins it. Plan can't act on done rows, and since Plan never ticks, nothing jumps.\n"},{"oldText":"  scrolls to the new row (a `ScrollViewReader` keyed by the block id). The row\n","newText":"  scrolls to the new row (`.scrollPosition(id:)` on the strip's one\n  `ScrollView`, E8). The row\n"},{"oldText":"  `allows`'s (`:77-79`), since the strip passes one too. (PR 1)\n","newText":"  `allows`'s (`:77-79`), since the strip passes one too. The anytime branch\n  comes after the check that now is on today (`TimelineGeometry.minuteIfToday`\n  isn't nil): with `clock.today` stale after midnight, yesterday's anytime\n  block stays unremovable, so it still reaches review. (PR 1)\n"},{"oldText":"  minute and the day captured in `performDrop`. A nil `item` means the payload\n","newText":"  minute and the day captured in `performDrop`. `Landing` lives in\n  `Support/PlanDrop.swift` (E17), `nonisolated` and `Sendable` like\n  `PlanDragItem`: it's built in `loadTransferable`'s completion, and the\n  project defaults to MainActor isolation. A nil `item` means the payload\n"},{"oldText":"  The routing itself is `PlanDrop.route` (E17). (PR 2)\n","newText":"  The routing itself is `PlanDrop.route` (E17). (PR 1 for `Landing`, the\n  timeline's `perform` and the decode-failure clean-up, which today leaves the\n  drawer down, `DayTimeline.swift:902`; PR 2 for blocks and the Today tab)\n"},{"oldText":"    `accepts: Set<PlanDragKind>` (`[.task]`, E6) and\n    `perform: @MainActor (Landing) -> Void` (E7). The day is the one shown,\n","newText":"    `accepts: Set<PlanDragKind>` (`[.task]`, E6), `day: Date` (the day shown)\n    and `perform: @MainActor (Landing) -> Void` (E7). The day is\n"},{"oldText":"    `moveToTimeline: ((Block) -> Int?)?` adds \"Move to Timeline\" and returns the\n    start the block landed on (nil if refused or unsaved), so the row can\n    announce it (E15).\n","newText":"    `moveToTimeline: ((Block) -> (start: Int, result: EditResult)?)?` adds\n    \"Move to Timeline\" and returns where the block landed and whether it\n    saved, so the row can announce it (E15). Nil means refused: whether it\n    fits is computed again when the action runs, not only when the menu was\n    drawn, and a refusal announces \"Doesn't fit before midnight\".\n"},{"oldText":"  height.\n","newText":"  height.\n\n  The rows always sit in one `ScrollView` (`.scrollBounceBehavior(.basedOnSize)`,\n  its height capped by the row count), not a `VStack` that becomes a\n  `ScrollView` at the overflow threshold (`AnytimeStrip.swift:65-69`), so a\n  fourth row doesn't swap the container and reset row identity. The landing\n  (D13) uses `.scrollPosition(id:)`. `landingID` and its timer belong to the\n  parent (`PlanDayView`, and `TodayView` in PR 2), passed in as\n  `landing: UUID?`.\n"},{"oldText":"    `onEnded` still reads what was drawn. The next `.began` clears it.\n","newText":"    `onEnded` still reads what was drawn. The next `.began` clears it. The\n    eligibility and `overAnytime` are keyed to the lifted block's id, as\n    `tracker.start` is, so a rebuild for another block doesn't read them. The\n    tracker doesn't redraw the timeline, so the one function that sets\n    `overAnytime` also sets a `@State` copy, which fades the ghost and hides\n    the pill.\n"},{"oldText":"    still holds, checked again on entering that state. Every call site passes\n","newText":"    still holds, checked again on entering that state. `DragPhase.changed`\n    and `.ended` carry the pointer's `CGPoint`, not just its y (iOS's\n    `BlockHoldDrag` and the Mac's `macDrag` both have it), and\n    `TimelineContent` keeps its width in the tracker (`onGeometryChange`).\n    Every call site passes\n"},{"oldText":"    Without that, the strip can stay lit.\n","newText":"    Without that, the strip can stay lit. The call goes in two places: the\n    existing `onChange(of: preview != nil)` handler, which all of them but\n    `onDisappear` pass through, and `onDisappear`. The tracker's\n    `overAnytime` itself survives for `onEnded`.\n"},{"oldText":"    edge still scrolls, at full speed at the edge itself.\n","newText":"    edge still scrolls, at full speed at the edge itself.\n  - `isPaused: Bool`, set while the lift is over Anytime, makes the velocity\n    0 everywhere. Without it, the 8 pt band where the strip stays lit scrolls\n    at about 500–600 pt/s [measured: `EdgeAutoScroll.swift:146`,\n    600 × ((44 − y) / 44)²], so the grid races under a lit strip.\n"},{"oldText":"  of now's minute on today, and nil on later days. That way `PlanDayView`,\n","newText":"  of now's minute on today, read when the block is placed (after any\n  estimate prompt, as `PlanDayView.swift:303-307` does now), and nil on later\n  days. That way `PlanDayView`,\n"},{"oldText":"  delegate then proposes `.forbidden` with no ghost. VoiceOver omits the row's\n","newText":"  delegate then proposes `.forbidden` with no ghost. `perform` computes it\n  again, and a drop that no longer fits (the minute rolled over between hover\n  and drop) is ignored with a debug log line saying so. VoiceOver omits the row's\n"},{"oldText":"  visible, with `.help(\"Doesn't fit before midnight\")` saying why. (PR 2)\n","newText":"  visible, with `.help(\"Doesn't fit before midnight\")` saying why. If macOS\n  doesn't show help on a disabled menu item, the reason goes in the title.\n  (PR 2)\n"},{"oldText":"    change stays in memory, as now, for the next save to retry.\n","newText":"    change stays in memory, as now, for the next save to retry.\n  - `plan` returns the created block's id with its result, for the landing\n    (D13). `BlockRemoval.perform` returns `EditResult` too, on the strip and\n    the timeline, and `BlockContent`'s remove maps it, so Remove can say\n    \", not saved yet\" (E15).\n"},{"oldText":"    and `PlanDragItem.Source.kind` of E5.\n","newText":"    and `PlanDragItem.Source.kind` of E5.\n  - `Landing` (E7). `PlanDragKind`, `Landing`, `PlanDrop`, `Route` and\n    `Reason` are `nonisolated` and `Sendable`.\n"},{"oldText":"    checks the payload's own kind (`item.source.kind`) against `accepts`; the\n","newText":"    compares days by their start of day. It checks the payload's own kind (`item.source.kind`) against `accepts`; the\n"},{"oldText":"  Remove), so they can be reproduced on demand. *(DX review; taste decision,\n","newText":"  Remove), so they can be reproduced on demand. It's not for midnight\n  checks: the shifted midnight posts no `NSCalendarDayChanged`, so those use\n  `-clockOffsetDays` and a relaunch. *(DX review; taste decision,\n"},{"oldText":"  calendar session's `CapacityBar` file stays untouched. (PR 1)\n","newText":"  calendar session's `CapacityBar` file stays untouched. (PR 1)\n- **E21: The review session lets go of removed blocks.** `ReviewSession`\n  keeps strong `Block` references for rows marked done (`watches`,\n  `Review.swift:206`) and reads `outcomeRaw` again after a failed finish.\n  With D5, an anytime block marked done in the evening review can be removed\n  on Plan Today while `PlanView` keeps the session. The session drops\n  `markedDone`, `watches` and draft entries whose ids are no longer among\n  the day's review blocks before it reads them. *(Eng review.)* (PR 1)\n"},{"oldText":"| `Models/Block.swift` | 2 | `makeAnytime()`, `makeTimed(atStartMinute:)` (E4) |\n","newText":"| `Models/Review.swift` | 1 | The review session drops state for removed blocks (E21) |\n| `Models/Block.swift` | 1, 2 | PR 1: `anytime(on:from:openFirst:)` (D10). PR 2: `makeAnytime()`, `makeTimed(atStartMinute:)` (E4) |\n"},{"oldText":"| `Support/EdgeAutoScroll.swift` | 2 | `stopsPastTop`, `isPastTop(x:y:offset:width:margin:wasOver:)` (E10) |\n","newText":"| `Support/EdgeAutoScroll.swift` | 2 | `stopsPastTop`, `isPaused`, `isPastTop(x:y:offset:width:margin:wasOver:)` (E10) |\n"},{"oldText":"| `Support/PlanDrop.swift` (new) | 1, 2 | `PlanDragKind`, `PlanDrop.route` (E6, E17) |\n| `Views/AnytimeStrip.swift` | 1, 2 | `Actions`, `emptyHint`, removal, the drop target and `AnytimeDropDelegate`, hover and pending states, Plan's open-first order, the landing scroll and tint (E8, D10–D13); drag source, Move to Timeline, `liftedGhost` |\n","newText":"| `Support/PlanDrop.swift` (new) | 1, 2 | `PlanDragKind`, `Landing`, `PlanDrop.route` (E6, E7, E17) |\n| `Views/AnytimeStrip.swift` | 1, 2 | `Actions`, `emptyHint`, removal, the drop target and `AnytimeDropDelegate`, hover and pending states, one `ScrollView` for the rows, the landing scroll and tint (E8, D10–D13); drag source, Move to Timeline, `liftedGhost` |\n"},{"oldText":"| `Views/BlockEditing.swift` | 1, 2 | `plan` with an optional start, `EditResult` and the log lines; `makeAnytime`, `makeTimed` (E13) |\n| `Views/DayTimeline.swift` | 1, 2 | PR 1: `TodoGhost` internal with an optional length (E8), `Ghost.kind` (E6). PR 2: `perform` takes a `Landing` (E7), `anytimeMove` with `onStripHover`, per-lift auto-scroll, the lift past the top edge and the Mac release (E9, E14) |\n| `Views/BlockView.swift` | 1, 2 | PR 1: `BlockRemoval`'s and its `allows`'s doc comments (E3). PR 2: \"Move to Anytime\" action and Mac menu item (E14) |\n| `Views/TodayView.swift` | 2 | Strip-row drags, timeline drop, `anytimeMove` with `onStripHover`, drop haptic (E16) |\n","newText":"| `Views/BlockEditing.swift` | 1, 2 | `plan` with an optional start, returning the new block's id, `EditResult` and the log lines; `makeAnytime`, `makeTimed` (E13) |\n| `Views/DayTimeline.swift` | 1, 2 | PR 1: `TodoGhost` internal with an optional length (E8), `Ghost.kind` (E6), `perform` takes a `Landing` (E7). PR 2: `DragPhase` with a point and the timeline's width, `anytimeMove` with `onStripHover`, per-lift auto-scroll paused over Anytime, the lift past the top edge and the Mac release (E9, E10, E14) |\n| `Views/BlockView.swift` | 1, 2 | PR 1: `BlockRemoval`'s and its `allows`'s doc comments (E3), `perform` returning `EditResult` (E13). PR 2: \"Move to Anytime\" action and Mac menu item (E14) |\n| `Views/TodayView.swift` | 2 | Strip-row drags, timeline drop, `anytimeMove` with `onStripHover`, the strip's landing (D13), drop haptic (E16) |\n"},{"oldText":"   (E3), and `Support/PlanDrop.swift` with the `.task` route (E17). Update the\n","newText":"   (E3), `Block.anytime(on:from:openFirst:)` (D10), the review session's\n   clean-up (E21), and `Support/PlanDrop.swift` with `Landing` and the `.task`\n   route (E7, E17). Update the\n"},{"oldText":"   `xcodebuild test -scheme DailyPlanner -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO -only-testing:DailyPlannerTests/PlanTests -only-testing:DailyPlannerTests/PlanDropTests`.\n","newText":"   `xcodebuild test -scheme DailyPlanner -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO -only-testing:DailyPlannerTests/PlanTests -only-testing:DailyPlannerTests/PlanDropTests -only-testing:DailyPlannerTests/ReviewTests -only-testing:DailyPlannerTests/TodayBlocksTests`.\n"},{"oldText":"   `Actions(toggle:open:)` and otherwise doesn't change. D10's open-first\n","newText":"   `Actions(toggle:open:)` and otherwise doesn't change; its rows now sit in\n   the strip's one `ScrollView` (E8), which looks the same. D10's open-first\n"},{"oldText":"   strip's drop handler (E8), the pending drop's `placement`\n   (E12), \"Add to … (Anytime)\" with the estimate prompt (D6), the Add\n","newText":"   strip's drop handler (E8), the timeline's `perform` with a `Landing` (E7),\n   the pending drop's `placement` (E12), \"Add to … (Anytime)\" with the estimate prompt (D6), the Add\n"},{"oldText":"   `xcodebuild build -scheme DailyPlanner -destination 'platform=iOS Simulator,name=iPhone 17 Pro' CODE_SIGNING_ALLOWED=NO`.\n","newText":"   `xcodebuild build -scheme DailyPlanner -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO`\n   (generic, so it doesn't depend on which simulators are installed).\n"},{"oldText":"6. **Spike (throwaway, not merged)** on the iPhone 17 Pro simulator and the\n   Mac:\n","newText":"6. **Spike (throwaway, not merged)** on an iPhone simulator (iPhone 18 Pro\n   or iPhone 17, iOS 27.2) and the Mac:\n"},{"oldText":"   `EdgeAutoScroll.stopsPastTop` and `isPastTop(x:y:offset:width:margin:wasOver:)`\n   (E10), placement in `BlockDrag` (E11), and `PlanDrop.route`'s\n","newText":"   `EdgeAutoScroll.stopsPastTop`, `isPaused` and\n   `isPastTop(x:y:offset:width:margin:wasOver:)` (E10), placement in `BlockDrag` (E11), and `PlanDrop.route`'s\n"},{"oldText":"   `.anytimeBlock` in `Ghost.kind` (E6), `TimelineDrop.perform` with a\n   `Landing`, `PlanDayView`'s dispatch, the strip handler ignoring\n","newText":"   `.anytimeBlock` in `Ghost.kind` (E6), `PlanDayView`'s block dispatch from\n   the `Landing` (E7), the strip handler ignoring\n"},{"oldText":"   auto-scroll decided at `.began`, the lift past the top edge, every\n   `onStripHover(nil)` exit and the Mac release (E9), the strip's `liftedGhost` state,\n","newText":"   auto-scroll decided at `.began`, `DragPhase` with a point and the\n   timeline's width, the lift past the top edge, auto-scroll paused over\n   Anytime (E10), the `onStripHover(nil)` exits and the Mac release (E9), the strip's `liftedGhost` state,\n"},{"oldText":"    Tomorrow's is, as now.\n","newText":"    Tomorrow's is, as now.\n  - With `now` on the next day and `today` still the old day (a stale clock),\n    today's open anytime block isn't removable (E3).\n  - `plan(startMinute: nil)` for a day before today returns nil.\n"},{"oldText":"  - Update `removeOnTodayTakesOnlyABlockThatHasntStarted`: its anytime case\n    flips to removable.\n","newText":"  - Update `removeOnTodayTakesOnlyABlockThatHasntStarted`: `anytime` moves\n    from the refused loop to the removable assertions, a done anytime block\n    on today joins the refused loop, and the final count drops by one.\n"},{"oldText":"  creation path).\n","newText":"  creation path). `anytime(on:from:openFirst: true)` lists open rows before\n  done ones, each group in backlog order; without it the order is pure\n  backlog order (D10).\n- **`ReviewTests`:** after a block marked done leaves the review's blocks\n  (removed on Plan), the session's `markedDone` and draft no longer hold its\n  id, and a failed finish watches only blocks still there (E21).\n"},{"oldText":"  and `.ignore(.undecodable)` for a nil item.\n","newText":"  and `.ignore(.undecodable)` for a nil item. A `shown` day and a\n  `landing.day` that aren't at midnight still match (E17).\n"},{"oldText":"    60 min). 1380 with 60 min is fine.\n","newText":"    60 min). 1380 with 60 min is fine. A corrupt `plannedMinutes` (0, or\n    huge) follows `BlockLength`'s rule.\n  - `remaining` counts an under-way block made anytime in full (R8).\n"},{"oldText":"  `.anytimeBlock` only), each with its exact reason.\n","newText":"  `.anytimeBlock` only), each with its exact reason. An `.anytimeBlock` id\n  that names only a backlog todo, and a `.task` id that names only an anytime\n  block, each give `.ignore(.staleID)`.\n"},{"oldText":"  - `block:` followed by junk throws, and so does `block:` with nothing after.\n","newText":"  - `block:` followed by junk throws, and so does `block:` with nothing after.\n    So do `BLOCK:<uuid>`, `block: <uuid>` and `block:block:<uuid>`.\n"},{"oldText":"    `fullSpeedAtTheEdgeAndPastIt` still passes).\n","newText":"    `fullSpeedAtTheEdgeAndPastIt` still passes).\n  - With `isPaused`, the velocity is 0 everywhere, including y 0…8 inside the\n    top edge. With `stopsPastTop` and a margin of 22, nothing scrolls between\n    the edge and −22.\n"},{"oldText":"  a block that fits.\n","newText":"  a block that fits, including one that fits exactly\n  (`earliest == 1440 − minutes`).\n"},{"oldText":"On the iPhone 17 Pro and iPad Pro 13\" simulators (iOS 26) and the Mac\n(macOS 15.7). Time-of-day checks use E19's `-clockTime` (with\n","newText":"On the iPhone 18 Pro (or iPhone 17) and iPad Pro 13-inch (M5) simulators\n(iOS 27.2) and the Mac (macOS 26.6; the app targets macOS 15). Time-of-day checks use E19's `-clockTime` (with\n"},{"oldText":"  with Remove from Today (or Tomorrow), with no VoiceOver needed.\n","newText":"  with Remove from Today (or Tomorrow), with no VoiceOver needed.\n- **Review, then Remove (E21):** in the evening review, Mark as Done an\n  anytime row, Skip to Plan, Remove that row on Plan Today, go back to Review\n  and Finish. No crash, and the row is gone from the review.\n"},{"oldText":"    text (E11).\n","newText":"    text (E11), or the reason in the title if the help doesn't show.\n  - Open a row's Mac menu just before the block stops fitting and choose\n    \"Move to Timeline\" just after: it's refused, and \"Doesn't fit before\n    midnight\" is announced (E8).\n"},{"oldText":"    (E10's hysteresis).\n","newText":"    (E10's hysteresis).\n  - Scrolled to mid-day, light the strip, then rest the lift 4 pt inside the\n    edge: the grid doesn't scroll while the strip is lit (E10's pause).\n"},{"oldText":"  - Backlog → timeline drops.\n","newText":"  - Backlog → timeline drops, and an unestimated task's timeline ghost keeps\n    its current height (`drawingMinutes`, E6).\n"},{"oldText":"    and widens `plan`'s signature.\n  - `DayTimeline` in PR 1 changes in two small places: `TodoGhost` becomes\n    internal with an optional length label, and `Ghost` gains `kind`. `TodayView` and `DayTimeline` in PR 2 may also be touched by\n","newText":"    and widens `plan`'s signature. E21 adds a clean-up to `ReviewSession`\n    in `Models/Review.swift`, the review session's file.\n  - `DayTimeline` in PR 1 changes in three small places: `TodoGhost` becomes\n    internal with an optional length label, `Ghost` gains `kind`, and\n    `perform` takes a `Landing`. `TodayView` and `DayTimeline` in PR 2 may also be touched by\n"},{"oldText":"  lists these hunks.\n","newText":"  lists these hunks. After a rebase, check that `CapacityBar` still sets no\n  VoiceOver sort priority of its own (E18).\n"},{"oldText":"  iPhone 17 Pro at default text size in that worst case. The design review's\n","newText":"  iPhone 18 Pro (or iPhone 17) at default text size in that worst case. The design review's\n"},{"oldText":"  (or sent to anytime) and then removed. If review history matters, record the\n  miss on the block independently of where it sits now (plan-today D9).\"\n","newText":"  (or sent to anytime) and then removed. Move to Anytime then Remove works\n  at any hour, even at 23:59 when no later time is left. If review history\n  matters, record the miss on the block independently of where it sits now\n  (plan-today D9).\"\n"}]} -->
+
+#### Step 0: Scope Challenge
+
+**What already exists, per sub-problem:**
+
+| Sub-problem | Existing code | Reuse |
+| --- | --- | --- |
+| Create an anytime block | `Todo.plan` (`DailyPlanner/Models/Plan.swift:31`), takes `startMinute: Int` | Widen to `Int?` (E2) |
+| Remove from Plan | `Block.isRemovableFromPlan` / `removeFromPlan` (`Plan.swift:88-113`) | One guard (E3) |
+| Strip view | `AnytimeStrip` (`Views/AnytimeStrip.swift`), Today only | Extend with `Actions` (E8) |
+| Drop payload | `PlanDragItem` (`Support/PlanDragItem.swift:19`), private UTType | Add a block source (E5) |
+| Drop target | `TimelineDrop` + `TimelineDropDelegate` (`Views/DayTimeline.swift:61`, `:863`) | Same pattern for the strip |
+| Placement | `BlockDrag.placementBounds` and `PlanDayView.startMinute` | Move into `BlockDrag` (E11) |
+| Edge scroll | `EdgeAutoScroll` (`Support/EdgeAutoScroll.swift`) | Add `stopsPastTop`, `isPaused`, `isPastTop` (E10) |
+| Lift | `BlockLift`, `TimelineContent.DragTracker`, `macDrag` | Extend (E9) |
+| Edits and saves | `BlockEditing` (`Views/BlockEditing.swift`) | `EditResult` (E13) |
+
+**Minimum change:** PR 1 alone closes the stuck block (plan-tomorrow R11) and
+TODOS items 1 and 2; PR 2 is item 3. The CEO phase's user challenge (gate PR
+2's drags on use) is the only cut on the table, and it waits for the gate.
+
+**Complexity check:** 17 source files [counted from Files], 7 test files
+(`PlanDropTests` new), 2 docs; new types: `PlanDragKind`, `Landing`,
+`PlanDrop`/`Route`/`Reason`, `AnytimeDrop`, `AnytimeDropDelegate`,
+`AnytimeStrip.Actions`, `AnytimeMove`, `EditResult`. That trips the gate (8+
+files, 2+ new types).
+
+- Feature cuts: none. /autoplan never reduces scope (P2); the drag cut stays
+  the CEO user challenge.
+- Structure (`plan-eng-review-structure`, auto-decided → Original
+  arrangement). The smaller arrangement folds `AnytimeDrop` into
+  `TimelineDrop` (one target type with two delegates). It saves a type but
+  mixes the timeline's minute, ghost and placement with a target that has
+  none, so a strip change would read timeline fields. The original keeps one
+  owner per target.
+- Scope record: feature answers: none (P2); structure: A Original arrangement
+  (auto-decided); accepted scope: the plan as amended below; pending
+  remedies: none.
+
+**Search check:** no new infrastructure or concurrency pattern. The drop and
+lift patterns exist in the repo (#36, today-block-drag). The one new
+built-in, `.scrollPosition(id:)`, is [Layer 1] (iOS 17, macOS 14; the targets
+are iOS 26 and macOS 15, `project.yml:10-11`). No web search was needed.
+
+**TODOS cross-reference:** `docs/TODOS.md:33`, `:34` and `:82` are this
+plan's three items. Nothing there blocks it. The Mac's top-edge auto-scroll
+during a system drag and Undo stay open, as Not in this slice says.
+
+**Distribution:** no new artifact; the app ships as before.
+
+**Premise table:**
+
+| # | Premise | Receipt | Verdict |
+| --- | --- | --- | --- |
+| 1 | Today's anytime blocks are refused by Remove | `DailyPlanner/Models/Plan.swift:109` | true |
+| 2 | `Todo.plan` can't create an anytime block | `DailyPlanner/Models/Plan.swift:31` | true |
+| 3 | `Block.move` doesn't check now | `DailyPlanner/Models/Block.swift:122` | true |
+| 4 | A decode failure on the timeline leaves the drawer down | `DailyPlanner/Views/DayTimeline.swift:902` | true |
+| 5 | `DragTracker` changes don't redraw the timeline | `DailyPlanner/Views/DayTimeline.swift:324` | true |
+| 6 | iOS drag phases carry only y | `DailyPlanner/Views/DayTimeline.swift:915` | true |
+| 7 | The strip swaps `VStack` for `ScrollView` at overflow | `DailyPlanner/Views/AnytimeStrip.swift:65` | true |
+| 8 | `ReviewSession` holds strong `Block` references | `DailyPlanner/Models/Review.swift:206` | true |
+| 9 | Auto-scroll is about 500 pt/s at 4 pt inside the edge | `DailyPlanner/Support/EdgeAutoScroll.swift:146` | true |
+| 10 | The project defaults to MainActor isolation | `project.yml:12` | true |
+| 11 | `BlockRemoval.perform` returns a Bool | `DailyPlanner/Views/BlockView.swift:84` | true |
+| 12 | An "iPhone 17 Pro" simulator is installed | `docs/plans/anytime-blocks.md:739` | false, corrected |
+| 13 | The test Mac runs macOS 15.7 | `docs/plans/anytime-blocks.md:884` | false, corrected |
+| 14 | `DayClock` refreshes on `NSCalendarDayChanged` | `DailyPlanner/Support/DayClock.swift:46` | true |
+
+- REALITY: premise-table pass 14 premises, 12 true and 2 false and corrected (12, 13), unverified=0 `DailyPlanner/Models/Plan.swift:109`
+- REALITY: already-done pass origin/main @ 9d97e15 equals the base; no commit since 2026-11-13 adds anytime work, and Remove still refuses today's anytime blocks `DailyPlanner/Models/Plan.swift:109`
+- REALITY: surface-check finding `-destination 'platform=iOS Simulator,name=iPhone 17 Pro'` matches no installed simulator (iOS 27.2 has iPhone 18 Pro and iPhone 17); step 5 now uses `generic/platform=iOS Simulator`; `-only-testing` checked against `xcodebuild -help`, `-clockOffsetDays` exists `docs/plans/anytime-blocks.md:739`
+- REALITY: binding-decisions pass no logged branch decisions; D1–D5 are the user's answers and no eng change reverses one `docs/plans/anytime-blocks.md:94`
+- REALITY: numbers finding 500–600 pt/s [measured: `DailyPlanner/Support/EdgeAutoScroll.swift:146`], 44 pt zone [measured: `DailyPlanner/Support/EdgeAutoScroll.swift:30`], 900 s pregate timeout [measured: `.gstack/pregate.json:16`], 15 min build [re-measure before gate], ~325 pt of grid [estimated], device and OS versions corrected to iOS 27.2 and macOS 26.6 [measured: simctl, sw_vers] `docs/plans/anytime-blocks.md:884`
+- REALITY: deferred-asks pass no linked issue (`gh issue list --search anytime` is empty); all three TODOS items are planned `docs/TODOS.md:33`
+- REALITY: pr-count pass no ship-policy, so one PR per wave is the default; E1's two PRs state their queue cost `docs/plans/anytime-blocks.md:238`
+
+`PLAN_REALITY: phase=eng rows=7/7 missing=none unverified=0 verdict=complete`
+
+**Scope Challenge findings:** the surface-check and numbers rows (device names
+and versions), fixed mechanically. Result: scope accepted as-is.
+
+#### Step 0.5: Dual voices
+
+**Claude SUBAGENT (eng, independent review):** completed; INPUT `eng
+9570aa89…` matches the snapshot. 17 findings, none blocking. Medium-High: #1
+auto-scroll keeps running under a lit strip. Medium: #2 `overAnytime` never
+redraws, #3 `moveToTimeline` hides the unsaved case, #4 the removal guard
+needs now-is-today first, #5 the fits state goes stale, #6 `Landing` belongs
+in Support (PR 1) and must be `nonisolated`, #7 iOS has no x for `isPastTop`,
+#8 open-first order is untested view code, #9 the landing scroll is fragile,
+#10 removal can delete blocks the review session holds. Low-Medium: #11 Mac
+state not keyed to the block, scattered unlight exits. Low: #12 unlisted
+changes (`BlockRemoval.perform`, `AnytimeDrop.day`), #13 day comparison,
+#14 `-clockTime` and midnight, #15 `.help` on a disabled item, #16 stale
+signatures in the accepted blocks, #17 the D8 × D5 path in the TODO. Plus
+missing tests and a performance note.
+
+**Codex (eng, architecture challenge):** unavailable. The CLI refused for the
+account's usage limit ("try again at 1:57 AM"; `MODEL_QUOTA_EXHAUSTED`), and no
+Codex call ran. Missing Codex coverage.
+
+**Outside voice, user-directed substitute:** at the user's instruction ("run
+the review through a sonnet subagent, if codex is not available", relayed by
+the starting session), the same prompt Codex would have received went to a
+Claude Sonnet subagent (Plan type, read-only). It is a second in-host model,
+not an external provider, so it doesn't count as Codex coverage. It reviewed
+the eng snapshot, before this phase's amendments.
+
+```
+OUTSIDE VOICE (Claude subagent, Sonnet):
+════════════════════════════════════════════════════════════
+1. High: PlanDrop.route (Support, hostless-tested) takes a Landing that the plan
+   defines in the Views layer (E7, E17, Files). project.yml compiles only Models
+   and Support into the hostless test target, so PlanDropTests won't compile.
+   Recommendation: move Landing (and the route's input vocabulary) into
+   Support/PlanDrop.swift and list it in Files.
+2. Medium: Step 1's "update the existing test" is under-specified;
+   removeOnTodayTakesOnlyABlockThatHasntStarted mixes cases. Recommendation:
+   list the exact assertions to change, and test that a done anytime block on
+   today stays unremovable.
+3. Medium: D5 + D8 make "Move to Anytime, then Remove" a two-tap way for a miss
+   to vanish before review; R8 inflates today's planned total. Recommendation:
+   keep the gate's taste call but show this cost; if D8 stays, record the miss
+   before makeAnytime or removeFromPlan runs on a missed block.
+4. Medium: R10 accepted without closing it; anytime → timed can land exactly on
+   now, neither removable nor missed. Recommendation: make earliest strictly
+   after now's minute for anytime → timed.
+5. Medium: earliest is captured at drop time, so a block can land before now
+   after a long estimate prompt. Recommendation: recompute earliest from
+   clock.currentDate in the prompt's confirm path.
+6. Medium: five separately maintained onStripHover(nil) exits will drift.
+   Recommendation: one endLift helper; keep S2 as a hard gate with the Move to
+   Anytime fallback.
+7. Low: Ghost.minutes: Int? and drawingMinutes change timeline code in PR 1.
+   Recommendation: check the timeline ghost height doesn't regress; add a
+   preview.
+8. Low: E18's 24×60+2.5 priority; nothing checks CapacityBar has no priority of
+   its own after the calendar merge. Recommendation: add it to R1's rebase notes.
+9. Low: PR 1 ships the whole drag vocabulary (Ghost.kind, PlanDragKind,
+   Landing) ahead of any user. Recommendation: only the .task plumbing in PR 1;
+   Ghost.kind and PlanDragKind in PR 2.
+VERDICT: FINDINGS
+════════════════════════════════════════════════════════════
+```
+(The subagent's report, condensed to its findings and recommendations; every
+finding and recommendation is kept.)
+
+```
+ENG DUAL VOICES — CONSENSUS TABLE:
+  Dimension                           Claude (native)              Sonnet (outside sub)        Consensus
+  1. Architecture sound?               Yes, gaps #2 #6 #7           Mostly; Landing layer (1)   CONFIRMED: Landing belongs in Support
+  2. Test coverage sufficient?         No (test list)               No (2, 7)                   CONFIRMED: gaps, added
+  3. Perf risks + budget/bench named?  Low; scroll band (#1)        not raised                  N/A (single voice)
+  4. Security threats covered?         Yes, none new                not raised                  N/A (single voice)
+  5. Error paths handled?              No (#3 #4 #10)               Partly (4, 5)               CONFIRMED: gaps; specifics differ
+  6. Deployment risk manageable?       Yes (spikes first)           Yes; PR 1 too wide (9)      DISAGREE on PR 1's contents → taste
+CONFIRMED = native + outside agree. Codex coverage: N/A (unavailable). The outside column is a Claude Sonnet substitute.
+Single-voice critical findings: none (no Critical severity from either voice).
+```
+
+**Cross-model dispositions:**
+- Both voices, applied: `Landing` in `Support/PlanDrop.swift` (native #6,
+  Sonnet 1); one unlight funnel, `onChange(of: preview != nil)` plus
+  `onDisappear` (native #11, Sonnet 6).
+- Both voices, to the gate: the D8 × D5 cost (native #17, Sonnet 3). The TODO
+  now says Move to Anytime then Remove works at any hour. Recording the miss
+  on the block (Sonnet) needs a stored field and touches plan-today D9, which
+  is the user's rule, so it isn't applied: it's shown with D8's taste item.
+- Sonnet only, applied: the exact test flip and a done anytime case (2); a
+  timeline ghost-height check under No regressions (7); the `CapacityBar`
+  sort-priority check in R1 (8; verified: no priority today, `Views/` sets
+  one only in `EventView`, `AnytimeStrip`, `BlockView` and `DayTimeline`).
+- Sonnet only, rejected on evidence (5): placement already reads now when the
+  block is placed, after the prompt (`PlanDayView.swift:303-307`). E11 now
+  says so, so the wrappers keep that.
+- Sonnet only, taste at the gate (4): "strictly after now" for anytime →
+  timed. Kept as planned (P3): it makes anytime placement differ from backlog
+  placement (plan-today D7) for one minute in fifteen, and R10's todo covers
+  the family. Shown with R10.
+- Disagreement, taste at the gate (9 vs native #6): what PR 1 carries. Kept
+  as planned: `Landing` in PR 1 fixes today's stranded drawer at the root, and
+  `PlanDragKind` with `Ghost.kind` is a few lines that `route`'s tests pin. If
+  the user accepts UC1 (drags gated on use), `Ghost.kind`, `accepts` and
+  `.notAccepted` move to PR 2.
+
+#### Section 1: Architecture
+
+```
+                       Models (hostless tests)                      Support (hostless tests)
+  ┌───────────────────────────────────────────┐   ┌──────────────────────────────────────────────┐
+  │ Todo.plan(startMinute: Int?)        E2    │   │ PlanDrop.swift (new)                  E17    │
+  │ Block.isRemovableFromPlan           E3    │   │   PlanDragKind · Landing · route → Route     │
+  │ Block.anytime(on:from:openFirst:)   D10   │   │ PlanDragItem.Source {task, anytimeBlock} E5  │
+  │ Block.makeAnytime / makeTimed       E4    │   │ BlockDrag.placedStart(IfFits)/appended… E11  │
+  │ ReviewSession prune                 E21   │   │ EdgeAutoScroll stopsPastTop/isPaused/    E10 │
+  └───────────────▲───────────────────────────┘   │   isPastTop(…wasOver:)                       │
+                  │                               └───────────────▲──────────────────────────────┘
+                  │ BlockEditing (EditResult, logs, E13)          │
+  ┌───────────────┴───────────────────────────────────────────────┴──────────────────────────┐
+  │ Views                                                                                     │
+  │  PlanDayView ──owns── landingID, pendingDrop(.placement), pendingAnnouncement             │
+  │     │  ├─► AnytimeStrip(blocks, emptyHint, liftedGhost, landing, Actions)                 │
+  │     │  │      └─ AnytimeDropDelegate ──Landing──► PlanDrop.route ──► Todo.plan(nil)        │
+  │     │  └─► DayTimeline(drop: TimelineDrop, anytimeMove: AnytimeMove)                      │
+  │     │         ├─ TimelineDropDelegate ──Landing──► PlanDrop.route ──► plan / makeTimed     │
+  │     │         └─ TimelineContent: DragTracker(overAnytime keyed by id) + @State mirror     │
+  │     │              lift past top ─► EdgeAutoScroll.isPastTop ─► onStripHover(ghost?)       │
+  │  TodayView (PR 2) ── same strip and timeline, accepts [.anytimeBlock] only                │
+  │  ReviewView/PlanView ── ReviewSession (E21) survives a Remove on Plan Today               │
+  └───────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Coupling:** `DayTimeline` learns nothing about the strip's geometry: "past
+  the top edge" plus one callback. The strip learns nothing about the
+  timeline. Routing, placement and the scroll rule live in Support, where
+  hostless tests reach them. Good.
+- **Data flow and failure:** every drop decodes asynchronously, so the day and
+  minute are captured first (E7) and the id is resolved again on the main
+  actor (`route`). The one realistic production failure per new path is in
+  the failure modes table below.
+- **Security:** no network, auth or storage boundary changes. The payload
+  stays a private type with `.visibility(.ownProcess)`, and `block:` parsing
+  is strict.
+- **Distribution:** none.
+
+**Design twice (new module: `Support/PlanDrop.swift`).** Shape A (the plan):
+`route(landing, shown, backlogIDs, anytimeBlockIDs, accepts) -> Route`, one
+pure function that owns the policy (kind accepted, day shown, id still
+valid). Shape B: each handler checks inline (as `handleDrop` does today,
+`PlanDayView.swift:268-275`), with a shared `isShownDay` helper. A hides the
+three rules and their order behind one call that tests reach; B scatters
+them over `PlanDayView`, `TodayView` and the strip's handler, where the next
+contributor copies the nearest one. Pick A.
+
+**Red flags on the chosen shape:**
+- Split ownership (5): `overAnytime` now has a tracker copy (for the Mac's
+  `onEnded`) and a `@State` copy (for drawing). Fix in E9: one function sets
+  both.
+- Two ways to do one task (6): `Ghost.kind` and `PlanDragItem.Source.kind`
+  both carry a kind. The hover's decides which target proposes `.copy`; the
+  payload's decides the route (E17). Documented, kept.
+- Hand-synced list (8): `accepts` sets per target. Each is one literal at its
+  call site, and `route` checks the payload against it, so a mismatch
+  refuses rather than misroutes. Kept.
+- No shallow module, leakage, temporal split, pass-through or importable
+  internals found: the placement wrappers (E11) take `hours` and `earliest`
+  and replace `PlanDayView`'s private copy, so they aren't pass-throughs.
+
+Findings, most severe first:
+- [INFORMATIONAL] (confidence: 9/10) `DailyPlanner/Views/DayTimeline.swift:324` — native #2: `DragTracker` doesn't redraw, so `overAnytime` stored only there can't fade the ghost. Dispositions: accepted, mechanical (E9: `@State` mirror set by the same function).
+- [INFORMATIONAL] (confidence: 9/10) `DailyPlanner/Views/DayTimeline.swift:902` — native #6: `Landing` must live in Support, `nonisolated` and `Sendable` (`project.yml:12`), and the timeline's decode failure already strands the drawer. Dispositions: accepted, mechanical (E7, E17: `Landing` and the timeline's `perform` move to PR 1).
+- [INFORMATIONAL] (confidence: 9/10) `DailyPlanner/Views/DayTimeline.swift:915` — native #7: `DragPhase.changed`/`.ended` carry only y, and the timeline's width isn't stored. Dispositions: accepted, mechanical (E9).
+- [INFORMATIONAL] (confidence: 7/10) `DailyPlanner/Models/Review.swift:206` — native #10: Remove can delete a block `ReviewSession` still watches. Dispositions: accepted, mechanical (E21, a ReviewTests case and a manual check).
+- [INFORMATIONAL] (confidence: 7/10) `DailyPlanner/Views/DayTimeline.swift:783-797` — native #11: the Mac rebuild branch must key the anytime state to the block, and the unlight belongs in `onChange(of: preview != nil)` plus `onDisappear`. Dispositions: accepted, mechanical (E9).
+
+#### Section 2: Code quality
+
+- [INFORMATIONAL] (confidence: 9/10) `docs/plans/anytime-blocks.md` E8 — native #3: `moveToTimeline` returned nil for both refused and unsaved, contradicting E15's ", not saved yet". Dispositions: accepted (E8 returns `(start, result)?`; a refusal announces "Doesn't fit before midnight").
+- [INFORMATIONAL] (confidence: 9/10) `DailyPlanner/Views/BlockView.swift:84` — native #12: `BlockRemoval.perform` returns a Bool, so strip Remove can't say ", not saved yet"; `AnytimeDrop` had no `day`. Dispositions: accepted (E13, E8, Files).
+- [INFORMATIONAL] (confidence: 8/10) `DailyPlanner/Views/AnytimeStrip.swift:65` — native #9: the `VStack`/`ScrollView` swap breaks the landing scroll and row identity, and the landing needs the new block's id. Dispositions: accepted (E8: one `ScrollView`, `.scrollPosition(id:)`, `landingID` in the parent; E13: `plan` returns the id).
+- [INFORMATIONAL] (confidence: 6/10) Medium confidence, verify this is actually an issue: native #16, the earlier accepted blocks name replaced signatures. Dispositions: rejected: prior blocks are immutable, the status note's precedence rule and the DX block's Naming entry cover it, and the E-sections carry the current names.
+- DRY: the placement wrappers replace `PlanDayView.startMinute`'s private copy (E11). No other duplicate found.
+- Diagrams: the plan's Data flow diagram still holds; `TimelineDrop.perform with a Landing` moves to PR 1, which the Files table and R1 now say.
+
+#### Section 3: Test review
+
+Framework: Swift Testing through `xcodebuild test` (hostless `DailyPlannerTests`,
+Models and Support only; `CLAUDE.md` has no Testing section, `project.yml`
+names the target). No LLM or prompt change, so no evals.
+
+```
+CODE PATHS                                                   USER FLOWS
+[+] Models/Plan.swift                                        [+] Create anytime (PR 1)
+  ├── Todo.plan(startMinute: nil)                              ├── [★★★ PLANNED] strip drop → block — PlanTests
+  │   ├── [★★★ PLANNED] today, tomorrow, estimate kept/set     ├── [GAP→manual] [→E2E] drag gesture, tint, ghost row
+  │   ├── [★★★ PLANNED] lengths 0, −15, 1440, 1441, huge       ├── [GAP→manual] Add … (Anytime) + prompt + announcement
+  │   ├── [★★★ PLANNED] duplicate guard, failed save           └── [GAP→manual] unestimated → pending → Cancel
+  │   └── [★★ ADDED]    a day before today → nil
+  └── isRemovableFromPlan                                    [+] Remove (PR 1)
+      ├── [★★★ PLANNED] 08:00, 23:59, done, yesterday          ├── [★★★ PLANNED] removeFromPlan → backlog — PlanTests
+      └── [★★★ ADDED]   now on next day, stale today → false   ├── [GAP→manual] iOS long-press menu, Mac menu, VO
+[+] Models/Block.swift                                         └── [GAP→manual] [→E2E] review then Remove (E21)
+  ├── anytime(on:from:openFirst:)  [★★ ADDED] TodayBlocks    [+] Anytime ↔ timed (PR 2)
+  ├── makeAnytime  [★★★ PLANNED] open/done/anytime/moved       ├── [GAP→spike+manual] row drag → timeline (S1, S3)
+  └── makeTimed    [★★★ PLANNED] bounds + [★★ ADDED] corrupt   ├── [GAP→spike+manual] lift past top (S2), hysteresis
+[+] Models/Review.swift ReviewSession prune [★★ ADDED]         ├── [GAP→manual] Mac release 4 pt inside the edge
+[+] Support/PlanDrop.swift route                               ├── [GAP→manual] no scroll under a lit strip
+  ├── [★★★ PLANNED] .plan, .placeBlock                         └── [GAP→manual] Move to … actions + announcements
+  ├── [★★★ PLANNED] each .ignore reason, exact               [+] Error states
+  └── [★★ ADDED]   non-midnight days; kind/id cross-match      ├── [GAP→code review] decode failure → .fault + drawer
+[+] Support/PlanDragItem.swift  [★★★ PLANNED] round trips      ├── [GAP→code review] failed save → ", not saved yet"
+  └── [★★ ADDED] BLOCK:, "block: ", block:block: throw         └── [GAP→manual] fits went stale → refusal announced
+[+] Support/EdgeAutoScroll.swift
+  ├── [★★★ PLANNED] isPastTop offsets, margin, hysteresis
+  ├── [★★★ PLANNED] stopsPastTop top/bottom
+  └── [★★ ADDED]   isPaused → 0; margin band → 0
+[+] Support/BlockDrag.swift
+  ├── [★★ PLANNED] wrappers pass hours/earliest
+  └── [★★★ PLANNED] IfFits nil cases + [★★ ADDED] exact fit
+[+] Views (no hostless reach): strip, delegates, lift, announcements, haptics → manual list + previews
+
+COVERAGE (hostless-reachable paths): 22/22 planned or added  |  View paths: manual + previews (hostless can't compile views)
+QUALITY: ★★★:14 ★★:8  |  GAPS: view and gesture flows → manual checks and spikes; 2 [→E2E] flows with no UI test target
+```
+
+Legend: ★★★ behavior + edge + error | ★★ happy path | [GAP→manual] covered by the manual list, not an automated test | [→E2E] would need a UI test target, which the project doesn't have.
+
+Tests added to the plan (each passes the value bar; cards in the test plan
+artifact): PlanTests stale-today and past-day cases; TodayBlocksTests
+open-first order, corrupt length, `remaining` after anytime (R8); ReviewTests
+prune; PlanDropTests non-midnight days and kind/id cross-match;
+PlanDragItemTests strict prefixes; EdgeAutoScrollTests `isPaused` and the
+margin band; BlockDragTests exact fit. Manual: review then Remove; no scroll
+under a lit strip; stale fits; help on a disabled item.
+
+Regression rule: existing behaviour at risk is the timeline's drop path (PR 1
+now changes `perform`), Remove on timed blocks (E3 reorders the guard) and
+Today's strip container (one `ScrollView`). Covered by: the existing PlanTests
+timed cases (the guard order keeps them), the No regressions manual list
+(backlog → timeline drops, foreign text refused) and Today's previews. No
+regression without coverage remains.
+
+Tests made obsolete: none (`removeOnTodayTakesOnlyABlockThatHasntStarted` is
+updated, not retired).
+
+Test plan artifact:
+`~/.gstack/projects/LucaAlv-daily-planner/luca-claude-anytime-blocks-999d3e-eng-review-test-plan-20261114-013044.md`.
+
+Findings:
+- [INFORMATIONAL] (confidence: 9/10) `DailyPlanner/Models/Plan.swift:109` — native #4: today's anytime branch must come after the now-is-today check, with a test. Dispositions: accepted (E3, PlanTests).
+- [INFORMATIONAL] (confidence: 8/10) `docs/plans/anytime-blocks.md` D10 — native #8: open-first order lived in a view with no test. Dispositions: accepted (`Block.anytime(on:from:openFirst:)`, TodayBlocksTests).
+- [INFORMATIONAL] (confidence: 8/10) native test list: the cases above. Dispositions: accepted.
+
+#### Section 4: Performance
+
+- [INFORMATIONAL] (confidence: 9/10) `DailyPlanner/Support/EdgeAutoScroll.swift:146` — native #1: in the 0–8 pt band where the strip stays lit, auto-scroll runs at about 500–600 pt/s, moving the grid under a hidden ghost. Dispositions: accepted (E10 `isPaused`, a test and a manual check).
+- [INFORMATIONAL] (confidence: 7/10) `DailyPlanner/Views/PlanDayView.swift` — each body scans `allBlocks` several times (timeline, committed twice, backlog), and hover changes now re-render it during a drag. Scale: personal, hundreds to a few thousand blocks [estimated]; linear. Budget: a hover change re-renders within one 16 ms frame on the iPhone simulator. Dispositions: no plan change; if a drag over the strip stutters, compute the day's lists once per body.
+- [INFORMATIONAL] (confidence: 6/10) Medium confidence, verify this is actually an issue: native #5: the strip isn't in `ticking {}`, so a menu's fits state can go stale. Dispositions: accepted as E8/E11 (recompute when the action runs or the drop performs).
+
+#### Failure modes
+
+| New path | Realistic failure | Test | Handling | User sees | Critical gap |
+| --- | --- | --- | --- | --- | --- |
+| Strip drop | decode fails (foreign bytes) | code review | `.fault` log, clean-up (E7) | drawer back, nothing planned | no |
+| Strip drop | decode after midnight | PlanDropTests `.otherDay` | ignored, debug log | nothing planned | no |
+| Add … (Anytime) | save fails | PlanTests failed save | restore and announce "Couldn't add" | announcement | no |
+| Remove on strip | save fails | build + code review | in memory, ", not saved yet" | announcement | no |
+| Remove on strip | block held by the review session | ReviewTests + manual | E21 prune | nothing | no (was a crash risk) |
+| Remove, stale clock | yesterday's anytime block | PlanTests (added) | guard order (E3) | Remove not offered | no |
+| Row → timeline | fits went stale between hover and drop | manual | re-check in `perform`, debug log | refused | no |
+| Move to Timeline | fits went stale since the menu drew | manual | re-check, announce | "Doesn't fit before midnight" | no |
+| Lift past top | auto-scroll under a lit strip | EdgeAutoScrollTests (added) | `isPaused` | grid holds still | no |
+| Lift past top | Mac reset before `onEnded` | S2 + manual | `overAnytime` in the tracker, keyed by id | block goes anytime | no |
+| Lift past top | strip stays lit after a cancel | manual | unlight in `onChange(of: preview != nil)` + `onDisappear` | strip unlights | no |
+| Landing | fourth row swaps the container | previews | one `ScrollView` | row scrolled into view | no |
+
+No failure mode is untested, unhandled and silent at once: 0 critical gaps.
+
+#### NOT in scope
+
+- A UI test target for drag flows: the project has none, and the spikes plus
+  the manual list cover the gestures.
+- Computing the day's block lists once per body: no measured need yet.
+- Folding the earlier phases' replaced signatures into their accepted blocks:
+  those blocks are immutable; the precedence rule covers them.
+- Everything already under the plan's "Not in this slice".
+
+#### What already exists
+
+The table in Step 0. Reused, not rebuilt: the private drag type and its
+delegate pattern, `BlockDrag.placementBounds`, `EdgeAutoScroll`,
+`BlockLift`/`DragTracker`, `BlockEditing`, `BlockRemoval`, `TodoGhost`,
+`DayClock`'s launch arguments. New: `Support/PlanDrop.swift` (routing, with
+no existing equivalent), `AnytimeDrop` and its delegate, `AnytimeMove`.
+
+#### TODOS.md updates
+
+Collected from every phase (eng runs last): the review-history hole (now
+saying Move to Anytime then Remove works at any hour, native #17), anytime
+length editing and strip reordering, a quick-entry Today toggle, R10's
+placement edge, revealing menu-placed blocks, Remove for sighted touch users
+on timeline blocks, and R2's threshold note if its fallback ships. Seven
+items, all in the plan's Docs list for PR 1. They aren't written to
+`docs/TODOS.md` now: the plan isn't approved, and parallel sessions edit
+that file; PR 1 writes them.
+
+#### Worktree parallelization
+
+| Step | Modules touched | Depends on |
+| --- | --- | --- |
+| PR 1 model (step 1) | Models/, Support/, DailyPlannerTests/ | — |
+| PR 1 views (steps 2–3) | Views/ | step 1's signatures |
+| PR 2 spike (step 6) | Views/ (throwaway) | PR 1 merged |
+| PR 2 model (step 7) | Models/, Support/, DailyPlannerTests/ | PR 1 merged |
+| PR 2 views (steps 8–9) | Views/ | steps 6 and 7 |
+
+Lane A: step 6 (throwaway spike). Lane B: step 7 (model and tests). Launch A
+and B together after PR 1 merges; then steps 8–9. PR 1 is sequential.
+Conflict flags: none between A and B (the spike isn't merged).
+
+#### Completion summary
+
+- Step 0: Scope Challenge — scope accepted as-is
+- Reality rows: 7/7 applicable rows emitted (`PLAN_REALITY: phase=eng rows=7/7 verdict=complete`), 0 unverified premises
+- Architecture Review: 5 issues found
+- Code Quality Review: 4 issues found (3 accepted, 1 rejected)
+- Test Review: diagram produced, 10 gaps identified (all added as tests or manual checks)
+- Performance Review: 3 issues found
+- NOT in scope: written
+- What already exists: written
+- TODOS.md updates: 7 items, in the plan's Docs list for PR 1
+- Failure modes: 0 critical gaps flagged
+- Unresolved decisions: 0 in this review (taste and the user challenge wait for the final gate)
+- Outside voice: Codex unavailable (usage limit); a user-directed Claude Sonnet subagent completed with 9 findings (5 applied, 1 rejected on evidence, 3 to the gate)
+- Parallelization: 2 lanes, 2 parallel (PR 2 steps 6 and 7) / 3 sequential
+- Lake Score: N/A (no completeness-scored answers; /autoplan auto-decided)
+
+### Implementation tasks (eng)
+
+- [ ] **T1 (P1, human: ~30min / CC: ~5min)**: Plan: today's anytime branch
+  after the now-is-today check, with the stale-clock test.
+  - Surfaced by: Section 3, native #4 (`Plan.swift:109`).
+  - Files: `Models/Plan.swift`, `DailyPlannerTests/PlanTests.swift`.
+  - Verify: `PlanTests`.
+- [ ] **T2 (P1, human: ~1h / CC: ~10min)**: ReviewSession drops state for
+  removed blocks (E21).
+  - Surfaced by: Section 1, native #10 (`Review.swift:206`).
+  - Files: `Models/Review.swift`, `DailyPlannerTests/ReviewTests.swift`.
+  - Verify: `ReviewTests`; the review-then-Remove manual check.
+- [ ] **T3 (P1, human: ~1h / CC: ~10min)**: `Landing` in
+  `Support/PlanDrop.swift`, `nonisolated` and `Sendable`; the timeline's
+  `perform` takes it in PR 1 and cleans up on a decode failure.
+  - Surfaced by: Section 1, native #6 (`DayTimeline.swift:902`).
+  - Files: `Support/PlanDrop.swift`, `Views/DayTimeline.swift`,
+    `Views/PlanDayView.swift`.
+  - Verify: `PlanDropTests`; the PR 1 drawer check.
+- [ ] **T4 (P2, human: ~30min / CC: ~5min)**: Open-first order in Models.
+  - Surfaced by: Section 3, native #8.
+  - Files: `Models/Block.swift`, `DailyPlannerTests/TodayBlocksTests.swift`.
+  - Verify: `TodayBlocksTests`.
+- [ ] **T5 (P2, human: ~1h / CC: ~15min)**: One `ScrollView` for the strip,
+  `.scrollPosition(id:)`, `landingID` in the parent; `plan` returns the new
+  block's id.
+  - Surfaced by: Section 2, native #9 (`AnytimeStrip.swift:65`).
+  - Files: `Views/AnytimeStrip.swift`, `Views/PlanDayView.swift`,
+    `Views/BlockEditing.swift`.
+  - Verify: the overflow preview; the PR 1 landing check.
+- [ ] **T6 (P2, human: ~30min / CC: ~5min)**: `BlockRemoval.perform` returns
+  `EditResult`; `AnytimeDrop.day`.
+  - Surfaced by: Section 2, native #12 (`BlockView.swift:84`).
+  - Files: `Views/BlockView.swift`, `Views/PlanDayView.swift`,
+    `Views/AnytimeStrip.swift`.
+  - Verify: the build; Remove's announcement.
+- [ ] **T7 (P1, PR 2, human: ~1h / CC: ~10min)**: `EdgeAutoScroll.isPaused`
+  while over Anytime.
+  - Surfaced by: Section 4, native #1 (`EdgeAutoScroll.swift:146`).
+  - Files: `Support/EdgeAutoScroll.swift`, `Views/DayTimeline.swift`,
+    `DailyPlannerTests/EdgeAutoScrollTests.swift`.
+  - Verify: `EdgeAutoScrollTests`; the no-scroll-under-a-lit-strip check.
+- [ ] **T8 (P1, PR 2, human: ~2h / CC: ~20min)**: Lift state: `DragPhase`
+  with a point, the timeline's width, `overAnytime` keyed by block id with a
+  `@State` mirror, the unlight in `onChange(of: preview != nil)` and
+  `onDisappear`.
+  - Surfaced by: Section 1, native #2, #7, #11.
+  - Files: `Views/DayTimeline.swift`.
+  - Verify: S2; the PR 2 lift, cancel and Mac checks.
+- [ ] **T9 (P2, PR 2, human: ~1h / CC: ~10min)**: `moveToTimeline` returns
+  `(start, result)?`; fits computed again when the action runs and when a
+  drop performs; refusal announced or logged.
+  - Surfaced by: Section 2 and 4, native #3, #5.
+  - Files: `Views/AnytimeStrip.swift`, `Views/PlanDayView.swift`,
+    `Views/TodayView.swift`.
+  - Verify: the stale-fits manual check.
+- [ ] **T10 (P2, human: ~30min / CC: ~5min)**: The added hostless tests:
+  route days and cross-matches, strict `block:` prefixes, exact fit, corrupt
+  length, `remaining` after anytime.
+  - Surfaced by: Section 3, native test list.
+  - Files: the test files named in Tests.
+  - Verify: `xcodebuild test`.
+- [ ] **T11 (P3, human: ~15min / CC: ~2min)**: Plan text: generic iOS build
+  destination, installed devices, `-clockTime` not for midnight, the TODO
+  wording.
+  - Surfaced by: Step 0 surface-check and numbers rows; native #14, #17.
+  - Files: `docs/plans/anytime-blocks.md` (done in this review),
+    `docs/TODOS.md` (PR 1).
+  - Verify: the Steps and Docs text.
+
+<!-- autoplan-accepted:eng -->
+- E3 guard order: today's open anytime block is removable only while now is on today (`TimelineGeometry.minuteIfToday` isn't nil), checked before the anytime branch, so a stale `clock.today` after midnight never makes yesterday's anytime block removable. Verify: the PlanTests stale-clock case.
+- E7 and E17 placement (replaces the CEO and DX blocks' PR 2 timing for `perform` with a `Landing`): `Landing` lives in `Support/PlanDrop.swift`, with `PlanDragKind`, `PlanDrop`, `Route` and `Reason`, all `nonisolated` and `Sendable`, defined in PR 1; `TimelineDrop.perform` takes a `Landing` in PR 1, so a decode failure on the timeline logs at `.fault` and restores the drawer too. PR 2 adds the block dispatch and the Today tab. Verify: `PlanDropTests` build hostless; the PR 1 drawer check.
+- E17: `route` compares days by their start of day. Verify: the `PlanDropTests` case with non-midnight days.
+- D10 order source: `Block.anytime(on:from:openFirst:)` in Models gives Plan's open-first order; the Today tab calls it without `openFirst`. Verify: the `TodayBlocksTests` order case.
+- E8 `moveToTimeline` (replaces the CEO block's "from the start `schedule` returns" and the DX naming's `Int?` return): `((Block) -> (start: Int, result: EditResult)?)?`; nil means refused; whether the block fits is computed again when the action runs, and a refusal announces "Doesn't fit before midnight" at high priority. Verify: the PR 2 stale-fits manual check.
+- E8: `AnytimeDrop` carries `day: Date`, the day shown. Verify: the build.
+- E8 and D13 landing (replaces D13's `ScrollViewReader`): the strip's rows always sit in one `ScrollView` with `.scrollBounceBehavior(.basedOnSize)` and a height capped by the row count; the landing uses `.scrollPosition(id:)`; `landingID` and its timer belong to the parent and come in as `landing: UUID?`; `BlockEditing.plan` returns the created block's id with its result. Verify: the overflow preview and the PR 1 landing check; Today's strip previews look as before.
+- E9 lift state (adds to the DX block's E9 entry): `DragPhase.changed` and `.ended` carry a `CGPoint`; `TimelineContent` keeps its width in the tracker; eligibility and `overAnytime` are keyed to the lifted block's id; one function sets the tracker's `overAnytime` and a `@State` copy that draws the ghost fade and hides the pill; `onStripHover(nil)` is called from the `onChange(of: preview != nil)` handler and `onDisappear`. Verify: spike S2 and the PR 2 lift, cancel and Mac checks.
+- E10 `isPaused`: while a lift is over Anytime the auto-scroll velocity is 0 everywhere, the 0–8 pt band inside the edge included. Verify: the `EdgeAutoScrollTests` `isPaused` case and the PR 2 no-scroll-under-a-lit-strip check.
+- E11: a drop's `perform` checks the fit again, and a drop that no longer fits is ignored with a debug log line saying so; if macOS shows no help on a disabled menu item, the reason goes in the item's title. Verify: the PR 2 late-day checks.
+- E13: `BlockRemoval.perform` returns `EditResult` on the strip and the timeline, and `BlockContent`'s remove maps it, so Remove says ", not saved yet" on `.unsaved`. Verify: the build and a code-review check.
+- E19 note: `-clockTime` isn't for midnight checks (no `NSCalendarDayChanged` at the shifted midnight); those use `-clockOffsetDays` and a relaunch. Verify: the E19 text.
+- E21: `ReviewSession` drops `markedDone`, `watches` and draft entries whose ids are no longer among the day's review blocks before it reads them, so Remove on Plan Today can't leave it holding a deleted block. Verify: the `ReviewTests` case and the review-then-Remove manual check.
+- Tests added: PlanTests (stale clock, a day before today), TodayBlocksTests (open-first order, corrupt length, `remaining` after anytime), ReviewTests (prune), PlanDropTests (non-midnight days, kind and id cross-match), PlanDragItemTests (`BLOCK:`, `block: `, `block:block:`), EdgeAutoScrollTests (`isPaused`, the margin band), BlockDragTests (exact fit). Verify: the Tests list.
+- Steps and devices (replaces the DX block's two-suite focused run and its iOS simulator build command): step 1's focused run adds `ReviewTests` and `TodayBlocksTests`; step 5's iOS build uses `-destination 'generic/platform=iOS Simulator'`; manual checks run on the iPhone 18 Pro or iPhone 17 and iPad Pro 13-inch (M5) simulators on iOS 27.2 and on the Mac on macOS 26.6. Verify: the Steps and Manual verification text.
+- The review-history TODO says Move to Anytime then Remove works at any hour, even at 23:59. Verify: the TODOS diff with PR 1.
+- Tests (Sonnet 2): `removeOnTodayTakesOnlyABlockThatHasntStarted` moves `anytime` from the refused loop to the removable assertions, adds a done anytime block on today to the refused loop, and its final count drops by one. Verify: `PlanTests`.
+- E11 timing: `earliest` is read when the block is placed, after any estimate prompt, as `PlanDayView.startMinute` reads now today. Verify: code review.
+- R1: after a rebase, `CapacityBar` still sets no VoiceOver sort priority of its own (E18). Verify: the PR 1 VoiceOver order check.
+- No regressions: an unestimated backlog task's timeline ghost keeps its current height through `drawingMinutes` (E6). Verify: the PR 1 no-regression check.
+<!-- /autoplan-accepted:eng -->
+
 <!-- AUTONOMOUS DECISION LOG -->
 ## Decision Audit Trail
 
@@ -2011,6 +3059,37 @@ Resolved here: F1 (R11), F2, F3, F5, F7, F8, F10, F11, F12, F13, F14.
 | 37 | Design | F13: name the hint font, inset, outline extent; scale before truncating | Mechanical | P5 | Specificity | Leave vague |
 | 38 | Design | F14: resolve D2 vs E8 on VoiceOver | Mechanical | P5 | Contradiction | Leave both |
 | 39 | Design | F4: defer revealing menu-placed blocks to a TODO | Mechanical | P3 | Pre-existing gap in the timed Add too | Build it now |
+| 40 | DX | Run the phase on the implementer's journey (internal APIs) | Mechanical | P6 | The scope tool enabled DX; no public developer surface exists | Exit as not applicable |
+| 41 | DX | TTHW target: the current trajectory improved (~20 min) | Mechanical | P5 | Build time isn't the plan's to change | Champion tier |
+| 42 | DX | CAP4: `EditResult`; success cues only on `.saved` | Mechanical | P1 | A failure signalled as success | Keep the Bool |
+| 43 | DX | CAP6: diagnostic save logs; decode-failure log and clean-up; "Couldn't add" | Mechanical | P1 | Missing context, trace and recovery | Log-only as now |
+| 44 | DX | `overAnytime` in `DragTracker` | Mechanical | P5 | Correctness on the Mac's release order | Leave unspecified |
+| 45 | DX | `Route.ignore(Reason)` and exact-reason tests | Mechanical | P1 | Tests could pass for the wrong reason | Bare `.ignore` |
+| 46 | DX | Naming: makeTimed, moveToTimeline, placeBlock, task/anytimeBlock, liftedGhost, Landing, optional Ghost.minutes, `.anytime(fromAction:)`, one AnytimeMove | Mechanical | P5 | Consistency over cleverness | Keep the overloaded names |
+| 47 | DX | E19 DEBUG `-clockTime` | Taste | P1 | Manual checks become reproducible; one file outside the list | Wall-clock-only checks |
+| 48 | DX | E20 named tunables; help text on the disabled item; exact commands; Start here; precedence note; provisional tags; symbol references | Mechanical | P5 | Findability and copy-paste completeness | Leave as is |
+| 49 | Eng | Complexity gate: keep the original arrangement (no feature cut) | Mechanical | P2, P5 | /autoplan never reduces scope; folding `AnytimeDrop` into `TimelineDrop` mixes two targets' state | Smaller arrangement |
+| 50 | Eng | Generic iOS build destination; name installed simulators and real OS versions | Mechanical | P5 | Step 5's "iPhone 17 Pro" matches no installed simulator; macOS 15.7 / iOS 26 were wrong | Keep the names |
+| 51 | Eng | Today's anytime Remove only while now is on today (E3), with a test | Mechanical | P1 | A stale clock after midnight would let yesterday's block skip review | Branch before the check |
+| 52 | Eng | Review session drops removed blocks (E21) | Mechanical | P1, P2 | D5 widens a crash risk on a deleted SwiftData model; in blast radius | Leave as pre-existing |
+| 53 | Eng | `Landing` in Support, `nonisolated`; timeline's `perform` in PR 1 | Mechanical | P2, P5 | Hostless tests need it; fixes today's stranded drawer at the root | Keep it in PR 2's view code |
+| 54 | Eng | Open-first order in Models | Mechanical | P1 | Makes D10 testable | View-only sort |
+| 55 | Eng | One `ScrollView`, `.scrollPosition(id:)`, `landingID` in the parent, `plan` returns the id | Mechanical | P5 | The container swap breaks the landing and row identity | `ScrollViewReader` over a swapped container |
+| 56 | Eng | `BlockRemoval.perform` returns `EditResult`; `AnytimeDrop.day` | Mechanical | P1 | E15's ", not saved yet" needs it | Bool |
+| 57 | Eng | Auto-scroll paused over Anytime (`isPaused`) | Mechanical | P1 | ~500–600 pt/s under a lit strip in the hysteresis band | Leave the band scrolling |
+| 58 | Eng | Lift state: point phases, width, id-keyed tracker, `@State` mirror, two unlight sites | Mechanical | P5 | The tracker doesn't redraw; iOS has no x; scattered exits | Tracker only |
+| 59 | Eng | `moveToTimeline` returns `(start, result)?`; fits computed again at action and drop | Mechanical | P1 | Unsaved vs refused; stale menu state | `Int?` |
+| 60 | Eng | Route compares start of day; strict payload tests; exact-fit test | Mechanical | P1 | Tests a regression would break | Leave untested |
+| 61 | Eng | `-clockTime` documented as not for midnight checks | Mechanical | P5 | No day-change notification at the shifted midnight | Add a fake midnight |
+| 62 | Eng | Leave earlier accepted blocks' replaced names | Mechanical | P5 | Prior blocks are immutable; precedence and Naming cover it | Rewrite them |
+| 63 | Eng | Performance: no change, budget stated | Mechanical | P3 | Personal scale; measure if a drag stutters | Compute lists once per body now |
+| 64 | Eng | Prior phases' TODOs stay in the plan's Docs list for PR 1 | Mechanical | P6 | Plan not approved; parallel sessions edit `docs/TODOS.md` | Write `docs/TODOS.md` now |
+| 65 | Eng | Outside voice through a Claude Sonnet subagent | Mechanical | — | The user's instruction; Codex at its usage limit | Wait for Codex |
+| 66 | Eng | Exact test flip with a done anytime case; ghost-height check; `CapacityBar` priority check | Mechanical | P1 | Sonnet 2, 7, 8 | Leave them implicit |
+| 67 | Eng | Reject "`earliest` captured at drop" (Sonnet 5); say so in E11 | Mechanical | P5 | The code reads now at placement (`PlanDayView.swift:303-307`) | Recompute in the confirm path |
+| 68 | Eng | Keep "first line at or after now" for anytime → timed (Sonnet 4) | Taste | P3 | Same rule as backlog placement; R10's todo covers the family | Strictly after now |
+| 69 | Eng | Keep PR 1's drag vocabulary (Sonnet 9 vs native #6) | Taste | P2, P3 | `Landing` fixes the stranded drawer; `PlanDragKind` is small and tested | Move `Ghost.kind` and `PlanDragKind` to PR 2 |
+| 70 | Eng | Show D8 × D5's cost at the gate; don't record the miss now | Taste | P3 | Recording needs a stored field and touches plan-today D9 | Record the miss on the block |
 
 <!-- autoplan-accepted:ceo -->
 - PR 1 ships creating anytime blocks and removing them together, never one without the other. E1 states the split's queue cost (one extra pregate build and review) and which TODOS and SPEC lines each PR changes. Verify: PR 1's diff contains both the strip drop / Add to … (Anytime) path and Remove on the strip.
