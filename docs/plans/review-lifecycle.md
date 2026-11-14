@@ -8,11 +8,18 @@ None.
 
 Branch: `claude/review-lifecycle-680036` · Base: `main` @ 9d97e15
 
-**Status (2026-11-14): approved, not yet implemented.** At the /autoplan gate
+**Status (2026-11-14): implemented on this branch.** At the /autoplan gate
 the user took every recommendation: Q1–Q4 as recommended below, and both User
 Challenges (session versus task; Backlog on a done block) stay as written. D4
 and D6–D8 are engineering and design decisions that follow from rules already
-decided. No code has changed.
+decided. Steps 1–6 are done; the tests pass on macOS and on the iPad Pro 13"
+simulator (iOS 27.2), which covers R9, and the iOS simulator build succeeds.
+Not checked by hand: the manual verification list below, on any device.
+Small departures: `shownMinutes` puts a confirmed time first, since the round
+trip after an adjust needs it; a task already planned on the target day is
+`carry(to:)` with nothing added, as before, so `stays(on:)` covers only days
+before the target; the `carry` helper takes no `today:`, because the category
+already holds it; and only the new hints say "today" or "tomorrow".
 
 ## Goal
 

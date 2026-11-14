@@ -63,9 +63,15 @@ app opens on a new day it shows the Plan tab: review the unreviewed days, then
 plan today, before going to Today.
 - **Done blocks:** confirm the actual time with one tap. Buttons default to the
   planned duration, with −/+ adjustments (15m · 30m · 1h · 2h · custom).
+  A block ticked by mistake can be marked not done; it then gets an outcome
+  like the others. Done in review on the block that finishes a task removes
+  its blocks planned after today; a block already on today stays.
 - **Not-done blocks:** pick an outcome for each: **Tomorrow** (goes onto the
   plan of the day being planned; it reads **Today** when that's today),
   **Backlog** (back to the brain dump) or **Drop** (the task is cancelled).
+  Tomorrow on a block whose task is already planned on a later day keeps that
+  plan instead of adding a second block; when the carry targets today and the
+  task is planned tomorrow, tomorrow's block moves to today.
 - **Day summary:**
   - planned time versus actual time
   - blocks done versus planned
