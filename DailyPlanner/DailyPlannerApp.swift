@@ -76,6 +76,9 @@ struct DailyPlannerApp: App {
             SettingsView()
                 .frame(width: 460)
                 .environment(calendarEvents)
+                // Tells the main windows when it closes, so a new evening
+                // start applies.
+                .background(SettingsCloseReader())
         }
         #endif
     }
