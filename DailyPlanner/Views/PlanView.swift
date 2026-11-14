@@ -36,8 +36,13 @@ struct PlanView: View {
     /// The evening start `RootView` has applied (Settings), which decides
     /// whether today can be reviewed.
     let evening: EveningTime
+    /// When the evening reminder was last tapped, if it was: a skip before it
+    /// doesn't hide review.
+    let sessionOpenedAt: Date?
 
     @Environment(DayClock.self) private var clock
+    /// Nil in previews without one. Only `arrivals` is read.
+    @Environment(EveningReminder.self) private var reminder: EveningReminder?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // All blocks, filtered in Swift: a dated predicate would freeze at init
     // and miss midnight.
@@ -59,16 +64,22 @@ struct PlanView: View {
     @State private var showsSettings = false
     #endif
 
-    init(planDay: Binding<Date>, evening: EveningTime, skippedAt: Date? = nil) {
+    init(planDay: Binding<Date>, evening: EveningTime, sessionOpenedAt: Date? = nil, skippedAt: Date? = nil) {
         _planDay = planDay
         self.evening = evening
+        self.sessionOpenedAt = sessionOpenedAt
         _skippedAt = State(initialValue: skippedAt)
     }
 
     var body: some View {
+        // A reminder that arrives while Plan is up is suppressed, but it marks
+        // the evening start: reading `arrivals` redraws Plan, which recomputes
+        // its step at once (`DayClock.currentDate` isn't observed). P doesn't
+        // change, so a side picked by hand stays.
+        let _ = reminder?.arrivals
         let step = PlanStep(
             planDay: planDay, now: clock.currentDate, today: clock.today, blocks: allBlocks, reviews: reviews,
-            evening: evening, skippedAt: skippedAt
+            evening: evening, skippedAt: skippedAt, sessionOpenedAt: sessionOpenedAt
         )
         let plannedDay = step.plannedDay
         let unreviewed = step.unreviewed

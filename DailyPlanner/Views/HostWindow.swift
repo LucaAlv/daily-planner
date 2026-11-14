@@ -13,6 +13,14 @@ typealias PlatformWindow = UIWindow
 private typealias PlatformView = UIView
 #endif
 
+extension Notification.Name {
+    /// Posted with a `HostWindow` as its object when its reader's view has
+    /// moved into a window. A window can take a pending evening reminder tap
+    /// only once it exists, and on the Mac a tap that launched the app can
+    /// land before any window does.
+    static let hostWindowAttached = Notification.Name("de.lucaveh.DailyPlanner.hostWindowAttached")
+}
+
 /// The window a view sits in. SwiftUI doesn't say which window is which, so
 /// File > New Task uses this to find the main windows and post to one of
 /// them. Read on demand, so a view holding one doesn't redraw whenever its
@@ -23,11 +31,21 @@ final class HostWindow {
     /// Every reader's view, to list the windows they're in.
     fileprivate static let views = NSHashTable<PlatformView>.weakObjects()
 
+    /// Whether any main window has attached since launch: explicit window
+    /// readiness, rather than the order of the activation and the tap's
+    /// delivery, which doesn't say whether a notification launched the process.
+    private(set) static var hasAttachedSinceLaunch = false
+
     var window: PlatformWindow? { view?.window }
 
     /// The windows holding a `HostWindowReader`: the main windows.
     static var windows: [PlatformWindow] {
         views.allObjects.compactMap(\.window)
+    }
+
+    fileprivate func didAttach() {
+        Self.hasAttachedSinceLaunch = true
+        NotificationCenter.default.post(name: .hostWindowAttached, object: self)
     }
 }
 
@@ -35,35 +53,53 @@ final class HostWindow {
 struct HostWindowReader {
     let host: HostWindow
 
-    @MainActor fileprivate func attach(_ view: PlatformView) {
+    @MainActor fileprivate func attach(_ view: ReaderView) {
+        view.host = host
         host.view = view
         HostWindow.views.add(view)
     }
 }
 
+/// The reader's view, which reports moving into a window to its host.
+private final class ReaderView: PlatformView {
+    weak var host: HostWindow?
+
+    #if os(macOS)
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { host?.didAttach() }
+    }
+    #else
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { host?.didAttach() }
+    }
+    #endif
+}
+
 #if os(macOS)
 extension HostWindowReader: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
-        let view = NSView()
+        let view = ReaderView()
         attach(view)
         return view
     }
 
     func updateNSView(_ view: NSView, context: Context) {
-        attach(view)
+        if let view = view as? ReaderView { attach(view) }
     }
 }
 #else
 extension HostWindowReader: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView {
-        let view = UIView()
+        let view = ReaderView()
         view.isUserInteractionEnabled = false
         attach(view)
         return view
     }
 
     func updateUIView(_ view: UIView, context: Context) {
-        attach(view)
+        if let view = view as? ReaderView { attach(view) }
     }
 }
 #endif

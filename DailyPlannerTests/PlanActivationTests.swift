@@ -124,6 +124,72 @@ struct PlanActivationTests {
         #expect(apply(.settingsClosed, to: first, stored: twentyOne, now: date(19)) == first)
     }
 
+    // MARK: tap
+
+    @Test func aTapPutsPOnTheStandardDayAndStampsTheSession() {
+        // Today picked by hand at 21:15 (standard: today under a 21:30 start);
+        // the reminder tapped at 21:30.
+        let twentyOneThirty = EveningTime(minuteOfDay: 21 * 60 + 30)
+        let state = applied(day(0), standard: day(0), evening: twentyOneThirty)
+        let result = apply(.tap, to: state, stored: twentyOneThirty, now: date(21, 30))
+        #expect(result.planDay == day(1))
+        #expect(result.appliedStandard == day(1))
+        #expect(result.appliedEvening == twentyOneThirty)
+        #expect(result.sessionOpenedAt == date(21, 30))
+    }
+
+    /// D3: a tap moves P off a side picked by hand.
+    @Test func aTapMovesPOffAHandPickedToday() {
+        // Tomorrow applied at 19:00, today picked by hand, tapped at 21:30.
+        let state = applied(day(0), standard: day(1))
+        let result = apply(.tap, to: state, now: date(21, 30))
+        #expect(result.planDay == day(1))
+    }
+
+    /// A reminder left in Notification Center and tapped the next morning
+    /// gets that morning's standard day.
+    @Test func aStaleTapTheNextMorningGetsTodayNotTheDayAfter() {
+        let state = applied(day(1), standard: day(1))
+        let result = apply(.tap, to: state, now: date(days: 1, 8))
+        #expect(result.planDay == day(1))
+        #expect(result.appliedStandard == day(1))
+    }
+
+    @Test func activationAndSettingsClosingNeverTouchTheSession() {
+        let tapped = PlanActivation(
+            planDay: day(1), appliedStandard: day(1), appliedEvening: .default, sessionOpenedAt: date(21, 30)
+        )
+        #expect(apply(.activate, to: tapped, now: date(21, 31)).sessionOpenedAt == date(21, 30))
+        #expect(apply(.settingsClosed, to: tapped, stored: twentyOne, now: date(21, 31)).sessionOpenedAt == date(21, 30))
+    }
+
+    /// R3: a tap and an activation (or Settings closing) in every order give
+    /// the same P, applied standard day and applied evening start.
+    @Test func tapActivationAndSettingsClosingCommute() {
+        let state = applied(day(0), standard: day(1))
+        let tapNow = date(21, 30)
+        let laterNow = date(21, 31)
+
+        func settled(_ events: [PlanActivation.Event]) -> PlanActivation {
+            var current = state
+            for event in events {
+                current = apply(event, to: current, stored: twentyOne, now: event == .tap ? tapNow : laterNow)
+            }
+            return current
+        }
+        let tapFirst = settled([.tap, .activate, .settingsClosed])
+        for order: [PlanActivation.Event] in [
+            [.activate, .tap, .settingsClosed], [.settingsClosed, .tap, .activate], [.activate, .settingsClosed, .tap],
+            [.settingsClosed, .activate, .tap], [.tap, .settingsClosed, .activate],
+        ] {
+            let result = settled(order)
+            #expect(result.planDay == tapFirst.planDay)
+            #expect(result.appliedStandard == tapFirst.appliedStandard)
+            #expect(result.appliedEvening == tapFirst.appliedEvening)
+        }
+        #expect(tapFirst.planDay == day(1))
+    }
+
     // MARK: Order
 
     /// Activation and Settings closing, in either order and alone, leave the

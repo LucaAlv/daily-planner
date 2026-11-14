@@ -6,6 +6,9 @@ struct DailyPlannerApp: App {
     let container: ModelContainer
     @State private var clock = DayClock()
     @State private var calendarEvents = CalendarEventStore()
+    /// No default value: a default would build a second instance whose `init`
+    /// task and Mac observer would run too. `init` makes it from a local.
+    @State private var reminder: EveningReminder
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -31,7 +34,28 @@ struct DailyPlannerApp: App {
         } catch {
             fatalError("Could not create ModelContainer: \(error)")
         }
+        // The notification center's delegate is set here, before launch
+        // finishes, so a tap that launches the app is delivered.
+        let service = EveningReminder()
+        service.installAsDelegate()
+        #if os(macOS)
+        service.openMainWindowIfNone = { NewTaskCommands.openMainWindowIfNone() }
+        #endif
+        _reminder = State(initialValue: service)
         #if DEBUG
+        // `-eveningReminderTest N` schedules one extra, one-off reminder N
+        // seconds after launch (it needs notifications allowed, so turn
+        // Daily reminder on first), with the daily one's category and text,
+        // so delivery and taps can be checked without moving the evening
+        // start. `-eveningReminderReset` removes pending and delivered
+        // requests at launch: reinstalling doesn't reset a Mac.
+        if ProcessInfo.processInfo.arguments.contains("-eveningReminderReset") {
+            service.removeAllRequests()
+        }
+        let reminderTestSeconds = UserDefaults.standard.integer(forKey: "eveningReminderTest")
+        if ProcessInfo.processInfo.arguments.contains("-eveningReminderTest") {
+            service.scheduleTestReminder(inSeconds: reminderTestSeconds)
+        }
         // `-clockOffsetDays N` shifts the app's clock by N days, so a planned
         // day can become yesterday for testing the morning gate;
         // `-clockOffsetMinutes M` shifts it by minutes too, so the evening
@@ -56,6 +80,7 @@ struct DailyPlannerApp: App {
             RootView()
                 .environment(clock)
                 .environment(calendarEvents)
+                .environment(reminder)
         }
         .modelContainer(container)
         .commands { NewTaskCommands() }
@@ -65,8 +90,9 @@ struct DailyPlannerApp: App {
             if phase == .active {
                 clock.refresh()
                 #if !os(macOS)
-                // The Mac's store refreshes itself on activation.
+                // The Mac's store and reminder refresh themselves on activation.
                 calendarEvents.refresh()
+                reminder.refresh()
                 #endif
             }
         }
@@ -76,6 +102,7 @@ struct DailyPlannerApp: App {
             SettingsView()
                 .frame(width: 460)
                 .environment(calendarEvents)
+                .environment(reminder)
                 // Tells the main windows when it closes, so a new evening
                 // start applies.
                 .background(SettingsCloseReader())

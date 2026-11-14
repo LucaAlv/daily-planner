@@ -8,7 +8,8 @@ import SwiftUI
 /// re-reads the clock and the evening start from Settings, lets the planned
 /// day follow the standard day if that changed (`PlanActivation`), and, the
 /// first time on a calendar day with a past day unreviewed, opens the Plan tab
-/// (`DayReview.gateIsDue`).
+/// (`DayReview.gateIsDue`). `EveningSessionHandling` adds what the evening
+/// reminder's tap and Settings closing do to the same state.
 struct RootView: View {
     enum Section: Hashable {
         case backlog, today, plan
@@ -45,7 +46,12 @@ struct RootView: View {
             }
             Tab("Plan", systemImage: "moon.stars", value: .plan) {
                 // Before the first activation nothing is applied, so the stored start reads.
-                NavigationStack { PlanView(planDay: $plan.planDay, evening: plan.appliedEvening ?? .stored()) }
+                NavigationStack {
+                    PlanView(
+                        planDay: $plan.planDay, evening: plan.appliedEvening ?? .stored(),
+                        sessionOpenedAt: plan.sessionOpenedAt
+                    )
+                }
             }
         }
         .tabViewStyle(.sidebarAdaptable)
@@ -60,7 +66,7 @@ struct RootView: View {
             activate()
         }
         #endif
-        .eveningSessionHandling(plan: $plan)
+        .eveningSessionHandling(selection: $selection, plan: $plan, host: host)
         .background(HostWindowReader(host: host))
         // Every window hears the post; it names the one to act in.
         .onReceive(NotificationCenter.default.publisher(for: .newTask)) { note in

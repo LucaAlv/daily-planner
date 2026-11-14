@@ -6,11 +6,14 @@ Branch: `claude/evening-reminder-804e0b` · Base: `main` @ 9d97e15 (calendar set
 
 **Status (2026-11-14): reviewed by /autoplan; questions answered as
 recommended, two PRs (see "Open questions" and Steps).** PR 1, the evening
-start, is implemented on this branch; PR 2, the reminder, is not started.
-Differences from the plan as written: `RootView` keeps one `plan:
-PlanActivation` state (P, the applied standard day and `appliedEvening`)
-instead of separate `@State`s, and `EveningSessionHandling` takes it as a
-binding. PR 1's checks ran on the iPhone 18 Pro simulator (the plan names an
+start, and PR 2, the reminder, are implemented (PR 2 stacked on PR 1; see
+"Spike results" for what the Mac showed). Differences from the plan as
+written: `RootView` keeps one `plan: PlanActivation` state (P, the applied
+standard day, `appliedEvening` and `sessionOpenedAt`) instead of separate
+`@State`s, and `EveningSessionHandling` takes it as a binding; the injected
+Mac safety net returns a `MainWindowOutcome` (`present`, `notYet`, `opened`,
+`failed`) rather than a Bool, so "no window attached yet" and "a window
+exists" aren't mistaken for a failed open. PR 1's checks ran on the iPhone 18 Pro simulator (the plan names an
 iPhone 17 Pro, which isn't installed here) and, for the Mac Settings window
 closing, on a scratch-bundle build driven through accessibility (the red
 button and File ▸ Close, which ⌘W runs, both apply the start). Not checked by
@@ -1206,6 +1209,68 @@ back it up first or run that check last):
 - Turning notifications off in System Settings and coming back: the toggle
   stays On with the Blocked line, and Open System Settings lands on
   Notifications (at the app if `id=` works).
+
+## Spike results
+
+Step 4, run 2026-11-14 on macOS 26 (Darwin 25.6) and the iPhone 18 Pro
+simulator, from a scratch copy of the project (nothing committed).
+
+**Mac: `requestAuthorization` throws for a scratch bundle id, and not for the
+real one.** Each build asked at launch and logged the outcome:
+
+| Build | Bundle id | Signing | Result |
+| --- | --- | --- | --- |
+| `xcodebuild … CODE_SIGNING_ALLOWED=NO` | `de.lucaveh.DailyPlanner.spike` | ad hoc, linker-signed | Throws at once, no prompt: `UNError` code 1 (`notificationsNotAllowed`; the log redacts the domain), `add(_:)` throws the same, status stays not determined |
+| Manual signing with the Apple Development identity (team `ML653KKUT4`, hardened runtime, no provisioning profile: the same as the Xcode build in DerivedData) | `….spike` | team | Throws the same |
+| Same signing | `de.lucaveh.DailyPlanner` | team | Doesn't throw: the call stays pending, which is the prompt waiting for an answer |
+
+What follows:
+
+- **R1 doesn't block the Mac for builds signed the way the author's Xcode
+  signs them**, since the real bundle id gets as far as the prompt. D6's "not
+  allowed for this build" row is the real outcome for unsigned command-line
+  builds (`CODE_SIGNING_ALLOWED=NO`) and for any scratch bundle id.
+- **The Mac checks in "Manual verification" can't use a scratch bundle id**:
+  it throws before any prompt, so the permission, the pending request and the
+  delivery can only be checked with the real id and Xcode's signing. That
+  uses up the one-time prompt for the real app; `-eveningReminderReset`
+  doesn't reset it. (The scratch id still works for the Settings and window
+  checks that don't need notifications.)
+- **Not run:** the Allow click on the Mac prompt, so "granted but nothing
+  delivered", what closing the prompt banner does to the pending call, the
+  order of `didFinishLaunching`, `didBecomeActive` and `didReceive` on a cold
+  launch from a click, and the delegate thread on the Mac are still open. The
+  scratch app launched from the terminal wasn't activated (no
+  `didBecomeActive`, no key window), so that order isn't recorded either.
+
+**iOS simulator:**
+
+- With notifications allowed, `requestAuthorization` returns `true` and the
+  status reads authorized; `add(_:)` succeeds and the request is pending.
+- **The alert's dismissal reactivates the app about 0.4 s after the request
+  returns** (`didBecomeActive` logged after the completion), so the status
+  read that activation starts lands after it here; the reducer handles either
+  order.
+- The reminder is delivered with the app in the background, and shows on the
+  lock screen.
+- **E6:** `Task { @MainActor in completionHandler(…) }` is a Swift 6 sending
+  error even with `@preconcurrency import UserNotifications`: the completion
+  handlers aren't imported as `@Sendable`. A `nonisolated(unsafe)` local copy
+  of the handler compiles and is what `EveningReminderDelegate` uses.
+- **Not run in the spike:** the delegate's calling thread and the cold-launch
+  tap (the simulator tool couldn't tap a banner in time). The shipped service
+  logs `main=` with `reminder.tap received`; it reads `main=true` there,
+  because the forwarder hops to the main actor first, so the thread the
+  system calls on is still unrecorded.
+
+**With the shipped code on the simulator** (E8's `-eveningReminderTest`
+and `simctl push`): Settings shows the toggle and "Scheduled daily." after
+Allow, with the toggle On and disabled behind the prompt; a reminder tapped in
+the foreground opens Plan on Tomorrow (clock moved to 18:30 with
+`-clockOffsetMinutes`) and logs `reminder.tap taken by window scene`; the same
+tap with the Settings sheet open closes the sheet; a reminder arriving with
+Plan in front is suppressed (`reminder.suppressed plan up`). A cold-launch tap
+was not got through.
 
 ## Risks
 

@@ -63,15 +63,24 @@ struct SettingsView: View {
     }
 }
 
-/// When the evening starts. From then, not before, Plan switches to Tomorrow
-/// and reviews today. A new time applies when Settings closes
-/// (`EveningSessionHandling`), so nothing here touches Plan.
+/// When the evening starts, and the optional daily reminder at that time. From
+/// the start, not before, Plan switches to Tomorrow and reviews today. A new
+/// time applies to Plan when Settings closes (`EveningSessionHandling`), so
+/// nothing here touches Plan; the reminder moves at once.
 ///
 /// First, because it shapes the app's core habit and the iOS sheet opens at
 /// the medium detent, where a section below Timeline's long footer would
 /// start below the fold.
 private struct EveningSettingsSection: View {
     @AppStorage(EveningTime.key) private var startMinute = EveningTime.defaultMinute
+    /// The stored choice, for display. Its one writer is the service
+    /// (`setOn(_:)`), which keeps the turn-on, abandon and store rules in one
+    /// place.
+    @AppStorage(EveningReminderRequest.isOnKey) private var reminderIsOn = false
+
+    /// Nil in previews without one: the toggle then shows off and disabled.
+    @Environment(EveningReminder.self) private var reminder: EveningReminder?
+    @Environment(\.openURL) private var openURL
 
     /// The start in force: a corrupt stored value reads as the default, so
     /// the picker never shows a time Plan isn't using.
@@ -92,7 +101,20 @@ private struct EveningSettingsSection: View {
         return earliest.date(on: Self.pickerDay)...latest.date(on: Self.pickerDay)
     }
 
+    private var status: EveningReminderStatus {
+        guard let reminder else {
+            return EveningReminderStatus(
+                access: .checking, isOn: false, request: .idle, schedule: .ok, platform: .current
+            )
+        }
+        return EveningReminderStatus(
+            access: reminder.access, isOn: reminderIsOn, request: reminder.request, schedule: reminder.schedule,
+            platform: .current
+        )
+    }
+
     var body: some View {
+        let status = status
         Section {
             // The setter clamps into the range, so a half-typed Mac segment
             // never stores a time outside it (D2).
@@ -100,18 +122,69 @@ private struct EveningSettingsSection: View {
                 "Starts",
                 selection: Binding(
                     get: { evening.date(on: Self.pickerDay) },
-                    set: { startMinute = EveningTime(date: $0).minuteOfDay }
+                    set: {
+                        startMinute = EveningTime(date: $0).minuteOfDay
+                        reminder?.reconcile()
+                    }
                 ),
                 in: bounds,
                 displayedComponents: .hourAndMinute
             )
             // Timeline has a "Starts" row too.
             .accessibilityLabel("Evening session starts")
+
+            Toggle(isOn: Binding(get: { status.toggleIsOn }, set: { reminder?.setOn($0) })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Daily reminder")
+                    if let line = status.line {
+                        // Static text, so nothing is announced as time passes.
+                        Text(line)
+                            .font(.footnote)
+                            .foregroundStyle(status.lineIsError ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                    }
+                }
+            }
+            .disabled(reminder == nil || !status.toggleIsEnabled)
+            .accessibilityLabel("Evening reminder")
+            .accessibilityHint(status.hint ?? status.line ?? "")
+
+            if status.showsSettingsButton {
+                Button("Open System Settings", action: openNotificationSettings)
+            }
         } header: {
             Text("Evening Session")
         } footer: {
-            Text("From this time, not before, Plan switches to Tomorrow and reviews today. Any time from \(TimelineHours.label(forMinute: EveningTime.range.lowerBound)) to \(TimelineHours.label(forMinute: EveningTime.range.upperBound)); a new time applies when you close Settings.")
+            Text("From this time, not before, Plan switches to Tomorrow and reviews today. Any time from \(TimelineHours.label(forMinute: EveningTime.range.lowerBound)) to \(TimelineHours.label(forMinute: EveningTime.range.upperBound)); a new time applies when you close Settings. Focus and notification settings can delay or hide the reminder.")
         }
+    }
+
+    /// The app's notification page, falling back to the general one when the
+    /// system doesn't take the specific link.
+    private func openNotificationSettings() {
+        #if os(iOS)
+        let url = URL(string: UIApplication.openNotificationSettingsURLString)
+        let fallback = URL(string: UIApplication.openSettingsURLString)
+        #else
+        // `id=` isn't documented: if it's ignored the pane's root opens. The
+        // bundle id comes from the bundle, so a scratch build lands on its own page.
+        let pane = "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
+        let url = URL(string: Bundle.main.bundleIdentifier.map { "\(pane)?id=\($0)" } ?? pane)
+        let fallback = URL(string: pane)
+        #endif
+        guard let url else { return }
+        openURL(url) { accepted in
+            if !accepted, let fallback { openURL(fallback) }
+        }
+    }
+}
+
+extension EveningReminderStatus.Platform {
+    static var current: Self {
+        #if os(macOS)
+        .macOS
+        #else
+        .iOS
+        #endif
     }
 }
 
@@ -248,6 +321,7 @@ private struct CalendarToggleSections: View {
 /// `SettingsView` in a sheet with a title and a close button.
 struct SettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(EveningReminder.self) private var reminder: EveningReminder?
 
     var body: some View {
         NavigationStack {
@@ -264,6 +338,10 @@ struct SettingsSheet: View {
         // On the outer stack, so it fires when the sheet goes, not when a
         // pushed page does (the Calendars list).
         .onDisappear { NotificationCenter.default.post(name: .settingsClosed, object: nil) }
+        // A reminder tap: the sheet holds no unsaved input, so it closes and
+        // the Plan tab is visible at once. On iPad every window's sheet
+        // closes, also in a window that didn't take the tap.
+        .onChange(of: reminder?.tapCount) { dismiss() }
     }
 }
 #else
@@ -309,18 +387,26 @@ struct SettingsCloseReader: NSViewRepresentable {
 // MARK: - Previews
 
 #if DEBUG
-/// Settings over its own defaults, so a preview never edits the real range.
+/// Settings over its own defaults, so a preview never edits the real range,
+/// with the daily reminder in a fixed state (`reminder` and `reminderOn`).
 private struct SettingsPreview: View {
     let defaults: UserDefaults
     let calendarEvents = CalendarEventStore(fixedEvents: SampleEvents.events(now: .now))
+    let reminder: EveningReminder
 
-    init(hours: TimelineHours = .default, evening: EveningTime = .default) {
+    init(
+        hours: TimelineHours = .default, evening: EveningTime = .default,
+        access: NotificationAccess = .notDetermined, request: EveningReminderMachine.RequestState = .idle,
+        schedule: EveningReminderMachine.ScheduleState = .ok, reminderOn: Bool = false
+    ) {
         defaults = UserDefaults(
-            suiteName: "SettingsPreview.\(hours.start)-\(hours.end).\(evening.minuteOfDay)"
+            suiteName: "SettingsPreview.\(hours.start)-\(hours.end).\(evening.minuteOfDay).\(access).\(request).\(schedule).\(reminderOn)"
         )!
         defaults.set(hours.start, forKey: TimelineHours.startKey)
         defaults.set(hours.end, forKey: TimelineHours.endKey)
         defaults.set(evening.minuteOfDay, forKey: EveningTime.key)
+        defaults.set(reminderOn, forKey: EveningReminderRequest.isOnKey)
+        reminder = EveningReminder(fixedAccess: access, request: request, schedule: schedule)
     }
 
     var body: some View {
@@ -328,11 +414,13 @@ private struct SettingsPreview: View {
         Color.clear.sheet(isPresented: .constant(true)) { SettingsSheet() }
             .defaultAppStorage(defaults)
             .environment(calendarEvents)
+            .environment(reminder)
         #else
         SettingsView()
             .frame(width: 460)
             .defaultAppStorage(defaults)
             .environment(calendarEvents)
+            .environment(reminder)
         #endif
     }
 }
@@ -345,11 +433,67 @@ private struct SettingsPreview: View {
     SettingsPreview(hours: TimelineHours(start: 9, end: 17))
 }
 
-/// A 21:30 evening start at the largest text size: nothing truncates, and
-/// the footer wraps. (iPhone SE width: pick that device for the canvas; the
-/// sheet takes the device's width.)
+// The daily reminder, one preview per row of the status table. "Asking" reads
+// as the platform it runs on: no line on iOS, the banner hint on the Mac.
+
+/// The first moment after launch: the stored choice, disabled.
+#Preview("Reminder, checking") {
+    SettingsPreview(access: .checking, reminderOn: true)
+}
+
+#Preview("Reminder, not asked") {
+    SettingsPreview(access: .notDetermined)
+}
+
+#Preview("Reminder, asking") {
+    SettingsPreview(access: .notDetermined, request: .requesting)
+}
+
+#Preview("Reminder, allowed, on") {
+    SettingsPreview(access: .granted, reminderOn: true)
+}
+
+#Preview("Reminder, allowed, off") {
+    SettingsPreview(access: .granted)
+}
+
+#Preview("Reminder, denied, on") {
+    SettingsPreview(access: .denied, reminderOn: true)
+}
+
+#Preview("Reminder, denied, off") {
+    SettingsPreview(access: .denied)
+}
+
+/// The unsigned Mac build: no button, since System Settings wouldn't help.
+#Preview("Reminder, not allowed for this build") {
+    SettingsPreview(access: .denied, request: .turnOnFailed(.notAllowedForBuild))
+}
+
+#Preview("Reminder, turning on failed") {
+    SettingsPreview(access: .notDetermined, request: .turnOnFailed(.other(domain: "UNErrorDomain", code: 3)))
+}
+
+#Preview("Reminder, scheduling failed") {
+    SettingsPreview(
+        access: .granted, schedule: .scheduleFailed(domain: "UNErrorDomain", code: 1), reminderOn: true
+    )
+}
+
+/// A 21:30 evening start at the largest text size, with the longest status
+/// line: nothing truncates, the footer wraps, and the button stays reachable.
+/// (iPhone SE width: pick that device for the canvas; the sheet takes the
+/// device's width.)
 #Preview("Evening 21:30, accessibility5") {
-    SettingsPreview(evening: EveningTime(minuteOfDay: 21 * 60 + 30))
+    SettingsPreview(
+        evening: EveningTime(minuteOfDay: 21 * 60 + 30), access: .granted,
+        schedule: .scheduleFailed(domain: "UNErrorDomain", code: 1), reminderOn: true
+    )
+    .dynamicTypeSize(.accessibility5)
+}
+
+#Preview("Evening 21:30, denied, accessibility5") {
+    SettingsPreview(evening: EveningTime(minuteOfDay: 21 * 60 + 30), access: .denied, reminderOn: true)
         .dynamicTypeSize(.accessibility5)
 }
 #endif

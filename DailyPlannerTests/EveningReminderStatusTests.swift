@@ -1,0 +1,157 @@
+import Testing
+
+/// D6's table, row by row, for both stored values.
+@Suite("Evening reminder status")
+struct EveningReminderStatusTests {
+    typealias Machine = EveningReminderMachine
+
+    func status(
+        _ access: NotificationAccess, isOn: Bool, request: Machine.RequestState = .idle,
+        schedule: Machine.ScheduleState = .ok, platform: EveningReminderStatus.Platform = .iOS
+    ) -> EveningReminderStatus {
+        EveningReminderStatus(access: access, isOn: isOn, request: request, schedule: schedule, platform: platform)
+    }
+
+    // MARK: Checking
+
+    @Test(arguments: [true, false])
+    func checkingShowsTheStoredChoiceDisabled(isOn: Bool) {
+        let status = status(.checking, isOn: isOn)
+        #expect(status.toggleIsOn == isOn)
+        #expect(!status.toggleIsEnabled)
+        #expect(status.hint == "Checking notification settings")
+        #expect(status.line == nil)
+        #expect(!status.showsSettingsButton)
+    }
+
+    // MARK: Not asked
+
+    @Test(arguments: [true, false])
+    func notAskedIsOffAndEnabled(isOn: Bool) {
+        let status = status(.notDetermined, isOn: isOn)
+        #expect(!status.toggleIsOn)
+        #expect(status.toggleIsEnabled)
+        #expect(status.line == nil)
+        #expect(!status.showsSettingsButton)
+    }
+
+    // MARK: Asking
+
+    @Test func askingOniOSIsOnAndDisabledWithNoLine() {
+        let status = status(.notDetermined, isOn: false, request: .requesting, platform: .iOS)
+        #expect(status.toggleIsOn)
+        #expect(!status.toggleIsEnabled)
+        #expect(status.hint == "Waiting for your answer to the notification prompt")
+        #expect(status.line == nil)
+    }
+
+    @Test func askingOnTheMacIsOnAndEnabledWithTheBannerLine() {
+        let status = status(.notDetermined, isOn: false, request: .requesting, platform: .macOS)
+        #expect(status.toggleIsOn)
+        #expect(status.toggleIsEnabled)
+        #expect(status.line == "Allow notifications in the alert at the top right of the screen. Don't see it? Look in Notification Center.")
+        #expect(!status.lineIsError)
+        #expect(!status.showsSettingsButton)
+    }
+
+    // MARK: Allowed
+
+    @Test func allowedAndOnIsScheduledDaily() {
+        let status = status(.granted, isOn: true)
+        #expect(status.toggleIsOn)
+        #expect(status.toggleIsEnabled)
+        #expect(status.line == "Scheduled daily.")
+        #expect(!status.lineIsError)
+        #expect(!status.showsSettingsButton)
+    }
+
+    @Test func allowedAndOffShowsNoLine() {
+        let status = status(.granted, isOn: false)
+        #expect(!status.toggleIsOn)
+        #expect(status.toggleIsEnabled)
+        #expect(status.line == nil)
+    }
+
+    // MARK: Denied
+
+    @Test func deniedAndOnKeepsTheChoiceWithTheBlockedLineAndButton() {
+        let status = status(.denied, isOn: true)
+        #expect(status.toggleIsOn)
+        #expect(status.toggleIsEnabled)
+        #expect(status.line == "Blocked by notification settings. Turn them on to get the reminder.")
+        #expect(status.showsSettingsButton)
+    }
+
+    @Test func deniedAndOffSaysNotificationsAreOff() {
+        let status = status(.denied, isOn: false)
+        #expect(!status.toggleIsOn)
+        #expect(status.toggleIsEnabled)
+        #expect(status.line == "Notifications are off for Daily Planner.")
+        #expect(status.showsSettingsButton)
+    }
+
+    // MARK: Turning on failed
+
+    @Test func notAllowedForThisBuildIsOffWithItsLineAndNoButton() {
+        let status = status(.denied, isOn: true, request: .turnOnFailed(.notAllowedForBuild), platform: .macOS)
+        #expect(!status.toggleIsOn)
+        #expect(status.line == "Couldn't turn on the reminder: macOS doesn't allow notifications for this build.")
+        #expect(status.lineIsError)
+        #expect(!status.showsSettingsButton)
+    }
+
+    @Test func anotherTurnOnErrorIsOffWithItsLineAndTheButton() {
+        let status = status(.notDetermined, isOn: false, request: .turnOnFailed(.other(domain: "UNErrorDomain", code: 3)))
+        #expect(!status.toggleIsOn)
+        #expect(status.toggleIsEnabled)
+        #expect(status.line == "Couldn't turn on the reminder (error UNErrorDomain 3). Try again, or check notification settings.")
+        #expect(status.lineIsError)
+        #expect(status.showsSettingsButton)
+    }
+
+    // MARK: Scheduling failed
+
+    @Test func schedulingFailedIsOnWithItsLine() {
+        let status = status(.granted, isOn: true, schedule: .scheduleFailed(domain: "UNErrorDomain", code: 1))
+        #expect(status.toggleIsOn)
+        #expect(status.toggleIsEnabled)
+        #expect(status.line == "Couldn't set the reminder, so none is scheduled. Turn it off and on to try again; Daily Planner also tries next time it opens.")
+        #expect(status.lineIsError)
+        #expect(!status.showsSettingsButton)
+    }
+
+    // MARK: Precedence
+
+    @Test func checkingBeatsEverything() {
+        let status = status(
+            .checking, isOn: true, request: .turnOnFailed(.notAllowedForBuild),
+            schedule: .scheduleFailed(domain: "d", code: 1)
+        )
+        #expect(!status.toggleIsEnabled)
+        #expect(status.line == nil)
+    }
+
+    @Test func askingBeatsAFailedScheduleAndDenied() {
+        let status = status(
+            .denied, isOn: true, request: .requesting, schedule: .scheduleFailed(domain: "d", code: 1),
+            platform: .macOS
+        )
+        #expect(status.line?.hasPrefix("Allow notifications") == true)
+    }
+
+    @Test func aFailedTurnOnBeatsDenied() {
+        let status = status(.denied, isOn: true, request: .turnOnFailed(.other(domain: "d", code: 1)))
+        #expect(status.line?.hasPrefix("Couldn't turn on") == true)
+    }
+
+    @Test func deniedBeatsAFailedSchedule() {
+        let status = status(.denied, isOn: true, schedule: .scheduleFailed(domain: "d", code: 1))
+        #expect(status.line?.hasPrefix("Blocked") == true)
+    }
+
+    @Test func aFailedScheduleBeatsScheduledDaily() {
+        let status = status(.granted, isOn: true, schedule: .scheduleFailed(domain: "d", code: 1))
+        #expect(status.line != "Scheduled daily.")
+        #expect(status.lineIsError)
+    }
+}

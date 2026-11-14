@@ -73,8 +73,9 @@ struct NewTaskCommands: Commands {
 
     #if os(macOS)
     /// Visible or minimized main windows, front to back. A closed window can
-    /// linger in `orderedWindows`, so it's skipped.
-    private static var mainWindows: [NSWindow] {
+    /// linger in `orderedWindows`, so it's skipped. Shared with the evening
+    /// reminder's tap, which picks its window from them.
+    static var mainWindows: [NSWindow] {
         NSApp.orderedWindows.filter { ($0.isVisible || $0.isMiniaturized) && HostWindow.windows.contains($0) }
     }
 
@@ -88,6 +89,17 @@ struct NewTaskCommands: Commands {
             return NSApp.sendAction(#selector(NSResponder.newWindowForTab(_:)), to: nil, from: nil)
         }
         return NSApp.delegate?.applicationOpenUntitledFile?(NSApp) ?? false
+    }
+
+    /// The evening reminder's safety net: opens a main window only when none
+    /// is open and one has attached since launch. Before that, a tap that
+    /// launched the app lets SwiftUI open or restore the launch window, which
+    /// takes the tap when it attaches; counting windows then could open a
+    /// second.
+    static func openMainWindowIfNone() -> MainWindowOutcome {
+        guard HostWindow.hasAttachedSinceLaunch else { return .notYet }
+        guard mainWindows.isEmpty else { return .present }
+        return openMainWindow() ? .opened : .failed
     }
     #endif
 }
