@@ -994,4 +994,122 @@ struct ReviewTests {
         #expect(byDay[startOfDay(-2)]?.map(\.reviewedAt) == [old])
         #expect(byDay[startOfDay(-1)]?.map(\.reviewedAt) == [store.now, store.now])
     }
+
+    // MARK: Carry outcome (D8)
+
+    /// `carryOutcome` for a Tomorrow row on `block`'s day, carrying to
+    /// `target` with today at `store.now`. `dayOnly` passes the reviewed day's
+    /// blocks, as the app does, else every block.
+    func carryOutcome(
+        _ block: Block, _ draft: ReviewDraft, markedDone: Set<UUID> = [], target: Int = 1, dayOnly: Bool = true
+    ) throws -> CarryOutcome {
+        let all: [Block] = try store.fetch()
+        return draft.carryOutcome(
+            for: block, from: dayOnly ? Block.review(on: block.day, from: all) : all, markedDone: markedDone,
+            target: store.day(target), today: store.now
+        )
+    }
+
+    @Test func carryOutcomeCarriesWhenNothingIsPlanned() throws {
+        let block = store.block(store.todo(), day: -1)
+        let draft = try draft([(block, .tomorrow)], day: -1)
+        #expect(try carryOutcome(block, draft) == .carry(to: startOfDay(1)))
+    }
+
+    /// An open block already on the target day is a carry that adds nothing.
+    @Test func carryOutcomeCarriesOntoABlockAlreadyOnTheTarget() throws {
+        let todo = store.todo()
+        let block = store.block(todo, day: -1)
+        store.block(todo, day: 1)
+        #expect(try carryOutcome(block, try draft([(block, .tomorrow)], day: -1)) == .carry(to: startOfDay(1)))
+    }
+
+    /// The morning gate carries to today; tomorrow's block comes forward.
+    @Test func carryOutcomeMovesABlockPlannedAfterTheTarget() throws {
+        let todo = store.todo()
+        let block = store.block(todo, day: -1)
+        store.block(todo, day: 1)
+        let draft = try draft([(block, .tomorrow)], day: -1)
+        #expect(try carryOutcome(block, draft, target: 0) == .moves(from: startOfDay(1)))
+    }
+
+    /// The evening carries to tomorrow; the task is already on today.
+    @Test func carryOutcomeStaysOnADayBeforeTheTarget() throws {
+        let todo = store.todo()
+        let block = store.block(todo, day: -1)
+        store.block(todo, day: 0, startMinute: 15 * 60)
+        #expect(try carryOutcome(block, try draft([(block, .tomorrow)], day: -1)) == .stays(on: startOfDay(0)))
+    }
+
+    /// A Done on another open block of the task finishes it in this review,
+    /// which wins over a block already planned on today.
+    @Test func carryOutcomeWontCarryATaskThisReviewFinishes() throws {
+        let todo = store.todo()
+        let block = store.block(todo, day: -1, startMinute: 9 * 60)
+        let other = store.block(todo, day: -1, startMinute: 15 * 60)
+        store.block(todo, day: 0, startMinute: 15 * 60)
+        let draft = try draft([(block, .tomorrow), (other, .done(actualMinutes: 30))], day: -1)
+        #expect(try carryOutcome(block, draft) == .wontCarry)
+    }
+
+    /// Another day's tick still finishes the task after Finish, so a Done
+    /// here finishes nothing and the block carries.
+    @Test func carryOutcomeCarriesWhenAnotherDaysTickStaysDone() throws {
+        let todo = store.todo()
+        doneBlock(todo, day: -3)
+        let block = store.block(todo, day: -1, startMinute: 9 * 60)
+        let other = store.block(todo, day: -1, startMinute: 15 * 60)
+        let draft = try draft([(block, .tomorrow), (other, .done(actualMinutes: 30))], day: -1)
+        #expect(try carryOutcome(block, draft) == .carry(to: startOfDay(1)))
+    }
+
+    /// A multi-day catch-up: the task's other open block is on an earlier,
+    /// still unreviewed day, which isn't planned any more.
+    @Test func carryOutcomeIgnoresAnOpenBlockOnAPastDay() throws {
+        let todo = store.todo()
+        let block = store.block(todo, day: -3)
+        store.block(todo, day: -2)
+        #expect(try carryOutcome(block, try draft([(block, .tomorrow)], day: -3)) == .carry(to: startOfDay(1)))
+    }
+
+    /// Mark as Done counts before the row's time is confirmed.
+    @Test func carryOutcomeCountsASiblingMarkedDoneButNotConfirmed() throws {
+        let todo = store.todo()
+        let block = store.block(todo, day: -1, startMinute: 9 * 60)
+        let other = store.block(todo, day: -1, startMinute: 15 * 60)
+        let session = ReviewSession(blocks: try blocks(on: -1))
+        session.draft.setChoice(.tomorrow, for: block)
+        session.toggleMark(other)
+        #expect(try carryOutcome(block, session.draft, markedDone: session.markedDone) == .wontCarry)
+        #expect(try carryOutcome(block, session.draft) == .carry(to: startOfDay(1)))
+    }
+
+    @Test func stillDoneDayCountsADoneSiblingUnlessItsMarkedNotDone() throws {
+        let todo = store.todo()
+        let block = doneBlock(todo, day: -1, startMinute: 9 * 60)
+        let sibling = doneBlock(todo, day: -1, startMinute: 15 * 60)
+        var draft = ReviewDraft(blocks: try blocks(on: -1))
+        draft.toggleNotDoneMark(for: block, minutes: 30)
+        #expect(draft.stillDoneDay(for: block, from: try blocks(on: -1), markedDone: []) == startOfDay(-1))
+        draft.toggleNotDoneMark(for: sibling, minutes: 30)
+        #expect(draft.stillDoneDay(for: block, from: try blocks(on: -1), markedDone: []) == nil)
+    }
+
+    @Test func stillDoneDayCountsADoneBlockOnAnotherDay() throws {
+        let todo = store.todo()
+        doneBlock(todo, day: -3)
+        let block = doneBlock(todo, day: -1)
+        store.block(todo, day: 0)
+        var draft = ReviewDraft(blocks: try blocks(on: -1))
+        draft.toggleNotDoneMark(for: block, minutes: 30)
+        #expect(draft.stillDoneDay(for: block, from: try blocks(on: -1), markedDone: []) == startOfDay(-3))
+    }
+
+    @Test func stillDoneDayIsNilWithNoOtherDoneBlock() throws {
+        let todo = store.todo()
+        let block = doneBlock(todo, day: -1)
+        store.block(todo, day: -1, startMinute: 15 * 60)
+        let draft = ReviewDraft(blocks: try blocks(on: -1))
+        #expect(draft.stillDoneDay(for: block, from: try blocks(on: -1), markedDone: []) == nil)
+    }
 }

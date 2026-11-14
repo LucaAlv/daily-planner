@@ -58,6 +58,23 @@ extension Block {
 
 // MARK: - Choices
 
+/// What Tomorrow does with a block at Finish (`ReviewDraft.carryOutcome`).
+/// `nonisolated` because the target's default isolation is the main actor
+/// and `ReviewDraft` isn't.
+nonisolated enum CarryOutcome: Equatable, Sendable {
+    /// Planned on the target day: a block with the reviewed one's start and
+    /// length, unless the task already has an open block there.
+    case carry(to: Date)
+    /// The task's open block on this later day moves to the target, keeping
+    /// its own start and length (the morning gate).
+    case moves(from: Date)
+    /// The task is already planned on this day, before the target, so it
+    /// stays there and nothing is added.
+    case stays(on: Date)
+    /// This review finishes the task, so nothing is carried.
+    case wontCarry
+}
+
 nonisolated enum ReviewChoice: Equatable, Sendable {
     case done(actualMinutes: Int)
     case tomorrow
@@ -222,6 +239,51 @@ nonisolated struct ReviewDraft: Sendable {
                 && $0.isOpen && countsAsDone($0, markedDone: markedDone)
         }
         return ticksOne && stillDoneDay(of: todo, excluding: nil, on: start, from: blocks, markedDone: markedDone) == nil
+    }
+
+    /// The day of another block of `block`'s task that will still be done
+    /// after Finish, for "Still done <day>" on a row marked not done: on the
+    /// reviewed day by `countsAsDone` (so a second marked block doesn't
+    /// count), on other days by the stored outcome. The earliest such day, or
+    /// nil. `blocks` are the reviewed day's; any superset gives the same
+    /// answer, and other days come from `todo.blocks`.
+    func stillDoneDay(for block: Block, from blocks: [Block], markedDone: Set<UUID>) -> Date? {
+        guard let todo = block.todo else { return nil }
+        return stillDoneDay(of: todo, excluding: block, on: block.day, from: blocks, markedDone: markedDone)
+    }
+
+    /// What Tomorrow on `block` does at Finish (D7, D8), for the row's hint
+    /// and for `DayReview.finish`, which decides each Tomorrow row's category
+    /// here before changing anything. In order of precedence:
+    /// - `wontCarry`: this review finishes the task (`finishes`).
+    /// - `stays(on:)`: the task has an open block on a later day than the
+    ///   reviewed one, from `today` on, and before `target`.
+    /// - `moves(from:)`: such a block after `target` (the morning gate), and
+    ///   none on it.
+    /// - `carry(to:)` otherwise; Finish adds nothing when the task already
+    ///   has an open block on `target`.
+    ///
+    /// Blocks on the reviewed day never count as planned: Finish closes or
+    /// ticks each of them. `blocks` are the reviewed day's; any superset gives
+    /// the same answer, and other days come from `todo.blocks`. The row passes
+    /// the session's `markedDone`; `finish` passes none, which is safe because
+    /// `isComplete` has given every block a choice by then.
+    func carryOutcome(
+        for block: Block, from blocks: [Block], markedDone: Set<UUID>, target: Date, today: Date
+    ) -> CarryOutcome {
+        let calendar = Calendar.current
+        let target = calendar.startOfDay(for: target)
+        guard let todo = block.todo else { return .carry(to: target) }
+        let reviewed = calendar.startOfDay(for: block.day)
+        if finishes(todo, on: reviewed, from: blocks, markedDone: markedDone) { return .wontCarry }
+        let today = calendar.startOfDay(for: today)
+        let planned = (todo.blocks ?? [])
+            .filter { $0 !== block && $0.isOpen }
+            .map { calendar.startOfDay(for: $0.day) }
+            .filter { $0 > reviewed && $0 >= today }
+        if let day = planned.filter({ $0 < target }).min() { return .stays(on: day) }
+        if !planned.contains(target), let day = planned.filter({ $0 > target }).min() { return .moves(from: day) }
+        return .carry(to: target)
     }
 
     /// The earliest day of a block of `todo`, other than `excluded`, that is
