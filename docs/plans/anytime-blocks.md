@@ -4,7 +4,7 @@
 
 Branch: `claude/anytime-blocks-999d3e` · Base: `main` @ 9d97e15
 
-**Status (2026-11-14): planned, not built.** The user answered D1–D5 on
+**Status (2026-11-14): approved, not built.** The user answered D1–D5 on
 2026-11-13 and accepted every recommendation. D6–D12 follow from earlier plans
 and weren't asked. At the /autoplan final gate on 2026-11-14 the user took every
 recommendation. The user challenge is accepted: PR 2 ships the Move actions,
@@ -13,8 +13,9 @@ wanted. The taste decisions stay as planned: D8 back to its first rule,
 anytime → timed refused when it would start before now, R10 accepted, E19 (a
 DEBUG time-of-day launch argument), PR 1 keeping the drag vocabulary
 (`PlanDragKind`, `Ghost.kind`) and anytime → timed keeping the first line at
-or after now. The eng review then ran again on this version, and its new
-touch path for Move to Anytime (E23) goes back to the gate.
+or after now. The eng review then ran again on this version, and the gate's
+second revision (2026-11-14, `rec`) kept its touch path for Move to Anytime
+(E23) and approved the plan as written.
 
 The plan ends with the review's accepted requirements, after Docs: they're
 part of the plan, not TODO lines. They come in phase blocks (CEO, then
@@ -3488,6 +3489,14 @@ the one before, and PR 3 isn't scheduled.
 - TODOS: the review-history TODO says Move to Anytime then Remove works at any hour, even at 23:59; PR 2 notes the Move actions under item 3 and leaves it open for PR 3. Verify: the TODOS diffs with PR 1 and PR 2.
 <!-- /autoplan-accepted:eng -->
 
+### Final gate, revision 2 (2026-11-14)
+
+The user replied `rec`: d8a (keep E23's touch path) and p1a (approve as-is).
+`gstack-gate parse`: valid, nothing pending or unparsed; rows in
+`decisions.jsonl`. `gstack-owner-brief close`: no rewrites, 0 unresolved. The
+status note above was updated to "approved" after the eng close; no other
+Implementation text changed. Implementation starts with PR 1's prep commits.
+
 <!-- AUTONOMOUS DECISION LOG -->
 ## Decision Audit Trail
 
@@ -3576,6 +3585,8 @@ the one before, and PR 3 isn't scheduled.
 | 81 | Eng rerun | Prep commits for `EditResult`, E21 and E19 inside PR 1 | Mechanical | P3 | Claude M5; a prep PR costs another review | A separate prep PR |
 | 82 | Eng rerun | Lows: test count, `.error` with a typed decode error, optional `Landing.minute`, `PlanDrop.load`, `plan` returns `UUID?`, `EditResult` in Support, E19 details, R4 at medium | Mechanical | P5 | Claude Lows 1–5, 8, 9, 11 | Leave them |
 | 83 | Eng rerun | Keep d7a; drop only `.placeBlock` and `anytimeBlockIDs` from PR 1 | Mechanical | — | The user's d7a stands; those two weren't part of it | Reopen d7 |
+| 84 | Gate | d8a: keep the touch Move to Anytime in the task detail (`rec`) | Taste (approved by the user) | — | The user's reply on 2026-11-14 | No touch path until PR 3 |
+| 85 | Gate | p1a: plan approved as-is (`rec`) | Approval | — | The user's reply on 2026-11-14 | Revise or reject |
 
 <!-- autoplan-accepted:ceo -->
 - PR 1 ships creating anytime blocks and removing them together, never one without the other. E1 states the split's queue cost (one extra pregate build and review) and which TODOS and SPEC lines each PR changes. Verify: PR 1's diff contains both the strip drop / Add to … (Anytime) path and Remove on the strip.
