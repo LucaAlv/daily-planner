@@ -76,10 +76,12 @@ extension Block {
     }
 
     /// Takes an open block off the plan by deleting it: it never happened, so
-    /// there's no outcome to record, and its todo returns to the backlog by
-    /// derivation. For a block on a later day, or a timed block on today that
-    /// starts after `now`'s minute. One that has started, or was missed, goes
-    /// through the review instead, so the miss counts.
+    /// there's no outcome to record, and an open todo returns to the backlog
+    /// by derivation. A completed todo stays completed and so in no list: the
+    /// block was a leftover session of a finished task (review-lifecycle D2).
+    /// For a block on a later day, or a timed block on today that starts after
+    /// `now`'s minute. One that has started, or was missed, goes through the
+    /// review instead, so the miss counts.
     ///
     /// Returns false and changes nothing for a block that is closed, on an
     /// earlier day, or on today and anytime or started by `now`. Saves. On

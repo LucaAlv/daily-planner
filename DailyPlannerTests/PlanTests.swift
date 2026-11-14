@@ -357,6 +357,18 @@ struct PlanTests {
         #expect(try store.fetch(FetchDescriptor<Block>()).count == 4)
     }
 
+    /// Review-lifecycle D2: a completed task's leftover block goes, and the task
+    /// stays completed, so it's in no list rather than back in the backlog.
+    @Test func removeLeavesACompletedTaskCompletedAndOutOfTheBacklog() throws {
+        let todo = store.todo()
+        store.block(todo, day: -1).markDone(at: store.day(-1))
+        let leftover = store.block(todo, day: 1)
+        #expect(try leftover.removeFromPlan(today: today, now: store.now, in: store.context))
+        #expect(try store.fetch(FetchDescriptor<Block>()).count == 1)
+        #expect(todo.completedAt == store.day(-1))
+        #expect(Todo.backlog(from: try store.fetch(), today: today).isEmpty)
+    }
+
     // MARK: Plan today
 
     /// `store.now` is noon on today.

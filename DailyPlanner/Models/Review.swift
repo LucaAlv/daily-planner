@@ -166,6 +166,41 @@ nonisolated struct ReviewDraft: Sendable {
         blocks.allSatisfy { $0.isReviewLocked || choice(for: $0) != nil }
     }
 
+    /// Whether this review is what finishes `todo` (D4): one of its open
+    /// blocks on `day` counts as done in this draft, and none of its blocks
+    /// will still be done once the not-done choices are applied. Judged on
+    /// the review's end state, so not on the order of the rows. D16's cleanup
+    /// in `DayReview.finish` and the carry's `wontCarry` both read it, so the
+    /// row's hint and Finish can't disagree, even on odd data (a cancelled
+    /// task with open blocks, or `completedAt` set with no done block).
+    /// `blocks` are `day`'s blocks; any superset gives the same answer.
+    func finishes(_ todo: Todo, on day: Date, from blocks: [Block], markedDone: Set<UUID>) -> Bool {
+        let start = Calendar.current.startOfDay(for: day)
+        let ticksOne = blocks.contains {
+            $0.todo === todo && Calendar.current.startOfDay(for: $0.day) == start
+                && $0.isOpen && countsAsDone($0, markedDone: markedDone)
+        }
+        return ticksOne && stillDoneDay(of: todo, excluding: nil, on: start, from: blocks, markedDone: markedDone) == nil
+    }
+
+    /// The earliest day of a block of `todo`, other than `excluded`, that is
+    /// done and stays done after Finish: on `day`, a done block that still
+    /// counts as done in this draft; on any other day, a done block.
+    private func stillDoneDay(
+        of todo: Todo, excluding excluded: Block?, on day: Date, from blocks: [Block], markedDone: Set<UUID>
+    ) -> Date? {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: day)
+        let onDay = blocks.filter {
+            $0.todo === todo && $0 !== excluded && calendar.startOfDay(for: $0.day) == start
+                && $0.outcome == .done && countsAsDone($0, markedDone: markedDone)
+        }
+        let elsewhere = (todo.blocks ?? []).filter {
+            $0 !== excluded && calendar.startOfDay(for: $0.day) != start && $0.outcome == .done
+        }
+        return (onDay + elsewhere).map { calendar.startOfDay(for: $0.day) }.min()
+    }
+
     /// Whether `block` counts as done in this review: the one rule behind the
     /// Done section and the summary's Done count. A done choice counts, a
     /// not-done choice doesn't; without one that applies, a done block
@@ -223,9 +258,9 @@ final class ReviewSession {
     }
 
     /// Runs Finish with the marks unwatched: it ticks marked blocks itself,
-    /// and after a failed save they're open again with the marks the retry
-    /// needs. A rolled-back block can still read done until it's fetched
-    /// again, so the marks are watched afresh rather than checked.
+    /// and after a failed save they're open again (`DayReview.finish`
+    /// refreshes the rolled-back models) with the marks the retry needs, so
+    /// they're watched afresh.
     func finishing(_ apply: () throws -> Void) rethrows {
         let paused = watches.values.map(\.block)
         watches = [:]
@@ -285,20 +320,25 @@ extension DayReview {
     /// save. On failure the context is rolled back and the error rethrown, so
     /// the caller can keep the draft and retry.
     ///
+    /// Every choice is read first, then applied in two passes: the not-done
+    /// choices (Tomorrow, Backlog; Drops are collected), then the Done
+    /// choices. So a ticked block sent elsewhere is unticked before any Done
+    /// row runs, and nothing depends on the order of the rows.
+    ///
     /// Drops run last and close every open block of their todo, including one
     /// this call just created for Tomorrow, so a dropped task never keeps an
-    /// open block whatever order the rows are in. A Done that ticks an open
-    /// block of an open todo likewise deletes its open blocks after today
-    /// (D16), so a
-    /// task planned for tomorrow and then finished in review isn't drawn or
-    /// counted there. Blocks given Tomorrow,
+    /// open block. A Done that finishes its task (`ReviewDraft.finishes`,
+    /// decided once before anything changes) likewise deletes the task's open
+    /// blocks after today (D16), so a task planned for tomorrow and then
+    /// finished in review isn't drawn or counted there. Blocks given Tomorrow,
     /// Backlog or Drop lose their actual time, so only done blocks carry one.
     /// `targetDay` is where Tomorrow puts blocks: the session's planned day,
     /// today (the morning gate) or tomorrow (the evening session). The moved
     /// block records it in `movedTo`.
     ///
     /// Call it when `draft.isComplete(for:)`; a block left undecided keeps the
-    /// day in `unreviewedDays` anyway.
+    /// day in `unreviewedDays` anyway. On failure the models are fetched again
+    /// after the rollback, so they read their stored values at once.
     static func finish(
         day: Date, blocks: [Block], draft: ReviewDraft, targetDay: Date, now: Date, in context: ModelContext
     ) throws {
@@ -311,21 +351,26 @@ extension DayReview {
             FetchDescriptor<DayReview>(predicate: #Predicate { $0.day >= start && $0.day < end })
         )
 
-        var drops: [Block] = []
+        // Read before any change: a close in the first pass changes the
+        // state a later row's choice was made against.
+        let reviewed = Block.review(on: start, from: blocks)
+        let decided = reviewed.compactMap { block -> (block: Block, todo: Todo, choice: ReviewChoice)? in
+            guard let choice = draft.choice(for: block), let todo = block.todo else { return nil }
+            return (block, todo, choice)
+        }
         var finished: [Todo] = []
+        for row in decided where !finished.contains(where: { $0 === row.todo })
+            && draft.finishes(row.todo, on: start, from: reviewed, markedDone: []) {
+            finished.append(row.todo)
+        }
+
+        var drops: [Block] = []
         // Blocks this call creates for the carry-over outcome.
         var carried: [Block] = []
-        for block in Block.review(on: start, from: blocks) {
-            guard let choice = draft.choice(for: block), let todo = block.todo else { continue }
+        for (block, todo, choice) in decided {
             switch choice {
-            case .done(let actualMinutes):
-                if block.isOpen {
-                    // Only when this tick is what finishes the task.
-                    if todo.isOpen { finished.append(todo) }
-                    block.markDone(at: now)
-                }
-                // Already clamped by every path that makes a choice; a guard.
-                block.actualMinutes = ReviewChoice.clamped(actualMinutes)
+            case .done:
+                continue
             case .tomorrow:
                 close(block, as: .moved)
                 block.movedTo = target
@@ -345,6 +390,12 @@ extension DayReview {
                 drops.append(block)
             }
         }
+        for (block, _, choice) in decided {
+            guard case .done(let actualMinutes) = choice else { continue }
+            if block.isOpen { block.markDone(at: now) }
+            // Already clamped by every path that makes a choice; a guard.
+            block.actualMinutes = ReviewChoice.clamped(actualMinutes)
+        }
         for block in drops {
             close(block, as: .dropped)
             guard let todo = block.todo else { continue }
@@ -354,11 +405,11 @@ extension DayReview {
                 other.actualMinutes = nil
             }
         }
-        // A task this review just finished leaves nothing planned after today,
-        // nor the block a carry-over row above created, which can be on today
+        // A task this review finished leaves nothing planned after today, nor
+        // the block a carry-over row above created, which can be on today
         // itself (the morning gate). Done on a block that was already done, or
-        // on a task another block had already finished, finishes nothing: a
-        // later block is then deliberate replanning, as it is after Backlog.
+        // on a task another block still finishes, finishes nothing: a later
+        // block is then deliberate replanning, as it is after Backlog.
         let today = calendar.startOfDay(for: now)
         for todo in finished {
             let later = (todo.blocks ?? []).filter { block in
@@ -384,8 +435,22 @@ extension DayReview {
             try context.save()
         } catch {
             context.rollback()
+            refresh(context)
             throw error
         }
+    }
+
+    /// After a rollback, makes blocks and tasks read their stored values at
+    /// once (outcome, `completedAt`, `cancelledAt`, a moved block's day)
+    /// rather than once the app's `@Query` refetches. Otherwise Try Again
+    /// could see a reopened done block as closed, skip it as locked, and save
+    /// the day as reviewed while the store still has it done. Each fetch is
+    /// `try?`, so a failing one can't replace the save error.
+    private static func refresh(_ context: ModelContext) {
+        _ = try? context.fetch(FetchDescriptor<Block>())
+        context.processPendingChanges()
+        _ = try? context.fetch(FetchDescriptor<Block>())
+        _ = try? context.fetch(FetchDescriptor<Todo>())
     }
 
     /// Gives a block a not-done outcome, undoing a done tick first.

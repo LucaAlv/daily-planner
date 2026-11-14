@@ -665,6 +665,49 @@ struct ReviewTests {
         #expect(todo.completedAt == store.now)
     }
 
+    /// D4: a ticked block sent to Tomorrow is unticked before any Done row
+    /// runs, so a Done on an open block of the same task finishes it in either
+    /// row order: nothing is left after today, and the task's completion is
+    /// this tick's, not the one the review undid.
+    @Test(arguments: [true, false])
+    func doneFinishesATaskWhoseOnlyTickGoesToTomorrow(doneFirst: Bool) throws {
+        let todo = store.todo()
+        let ticked = doneBlock(todo, day: -1, startMinute: doneFirst ? 15 * 60 : 9 * 60)
+        let open = store.block(todo, day: -1, startMinute: doneFirst ? 9 * 60 : 15 * 60)
+        try finish(day: -1, try draft([(ticked, .tomorrow), (open, .done(actualMinutes: 20))], day: -1))
+        #expect(!todo.hasOpenBlock(onOrAfter: startOfDay(1)))
+        #expect(ticked.outcome == .moved)
+        #expect(open.outcome == .done)
+        #expect(todo.completedAt == store.now)
+    }
+
+    /// D4: a block ticked on another day still finishes the task after the
+    /// review, so the Done finishes nothing and the carried block stays. It's
+    /// ticked first, so `completedAt` is its day (`reopen` doesn't recompute).
+    @Test(arguments: [true, false])
+    func doneKeepsTheCarryWhileAnotherDaysTickFinishesTheTask(doneFirst: Bool) throws {
+        let todo = store.todo()
+        doneBlock(todo, day: -3, actual: 30)
+        let ticked = doneBlock(todo, day: -1, startMinute: doneFirst ? 15 * 60 : 9 * 60)
+        let open = store.block(todo, day: -1, startMinute: doneFirst ? 9 * 60 : 15 * 60)
+        try finish(day: -1, try draft([(ticked, .tomorrow), (open, .done(actualMinutes: 20))], day: -1))
+        #expect(blocks(of: todo, on: 1).filter(\.isOpen).count == 1)
+        #expect(todo.completedAt == store.day(-3))
+    }
+
+    /// D4: a confirmed done row finished the task before the review and stays
+    /// done, so a Done on another of its blocks keeps tomorrow's block.
+    @Test(arguments: [true, false])
+    func doneKeepsALaterBlockWhileAConfirmedRowStaysDone(doneFirst: Bool) throws {
+        let todo = store.todo()
+        doneBlock(todo, day: -1, startMinute: doneFirst ? 15 * 60 : 9 * 60, actual: 30)
+        let open = store.block(todo, day: -1, startMinute: doneFirst ? 9 * 60 : 15 * 60)
+        let later = store.block(todo, day: 1)
+        try finish(day: -1, try draft([(open, .done(actualMinutes: 20))], day: -1))
+        #expect(later.isOpen)
+        #expect(blocks(of: todo, on: 1).count == 1)
+    }
+
     // Value: protects=a failed save in finish undoes D16's deletion: the later block comes back on the todo and nothing is half-finished; fails_when=the later-block removal or rollback leaves the todo without its planned block or leaves the day reviewed; why_new=no test fails a finish save, and D16 added deletes and a relationship edit before it; seam=none; no_claim=in-memory state before the refetch the app's @Query does
     @Test func failedFinishRestoresLaterBlocksDeletedByDone() throws {
         let today = Calendar.current.startOfDay(for: .now)
@@ -699,6 +742,38 @@ struct ReviewTests {
         #expect((todo.blocks ?? []).count == 2)
         #expect(todo.hasOpenBlock(onOrAfter: tomorrow))
         #expect(try store.fetch(FetchDescriptor<DayReview>()).isEmpty)
+    }
+
+    // Value: protects=after a failed Finish a done block reopened by a not-done choice reads done again at once, so Try Again still applies the correction instead of seeing it closed, skipping it as locked and saving the day reviewed; fails_when=finish rethrows without refetching the rolled-back models; why_new=D4 refreshes them in finish, and the test does no fetch of its own; seam=none; no_claim=what the app's @Query shows
+    @Test func failedFinishReadsARolledBackDoneBlockAsDone() throws {
+        let today = Calendar.current.startOfDay(for: .now)
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today)!
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
+        let ticked = yesterday.addingTimeInterval(9 * 3600)
+        let store = try ReadOnlyStore {
+            let todo = Todo(title: "Seed", backlogSortIndex: 0)
+            $0.insert(todo)
+            let block = Block(todo: todo, day: yesterday, startMinute: 600, plannedMinutes: 30)
+            $0.insert(block)
+            block.markDone(at: ticked)
+        }
+        defer { store.remove() }
+        let all = try store.fetch(FetchDescriptor<Block>())
+        let block = try #require(all.first)
+        let todo = try #require(block.todo)
+        var draft = ReviewDraft(blocks: all)
+        draft.setChoice(.backlog, for: block)
+
+        #expect(throws: (any Error).self) {
+            try DayReview.finish(
+                day: yesterday, blocks: all, draft: draft, targetDay: tomorrow, now: .now, in: store.context
+            )
+        }
+        #expect(block.outcome == .done)
+        #expect(block.completedAt == ticked)
+        #expect(todo.completedAt == ticked)
+        #expect(draft.choice(for: block) == .backlog)
+        #expect(draft.isComplete(for: all))
     }
 
     /// A task done once can still need more work.
