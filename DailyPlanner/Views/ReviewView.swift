@@ -36,6 +36,9 @@ struct ReviewView: View {
     /// Kept while the alert dismisses, so its text doesn't change.
     @State private var finishProblem = FinishProblem.saveFailed
     @State private var showsFinishProblem = false
+    /// The row VoiceOver is on after Mark as Done or Mark as Not Done moves
+    /// it to the other section.
+    @AccessibilityFocusState private var focusedRow: UUID?
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Review")
 
@@ -132,33 +135,29 @@ struct ReviewView: View {
             Section(title) {
                 ForEach(rows, id: \.block.id) { model in
                     ReviewRow(model: model) { perform($0, on: model.block) }
+                        .accessibilityFocused($focusedRow, equals: model.block.id)
                 }
             }
         }
     }
 
     private func row(for block: Block, nowMinute: Int?) -> ReviewRow.Model {
-        var isLaterToday = false
-        if let nowMinute, let startMinute = block.startMinute {
-            isLaterToday = block.isOpen && startMinute > nowMinute
-        }
         let kind: ReviewRow.Kind
         if block.isReviewLocked {
             kind = .decided(outcome: block.outcome, movedTo: block.outcome == .moved ? movedDay(of: block) : nil)
         } else if isShownDone(block) {
-            if case .done(let minutes) = session.draft.choice(for: block) {
-                kind = .done(minutes: minutes, isConfirmed: true)
-            } else {
-                let minutes = session.unconfirmedMinutes[block.id] ?? block.actualMinutes ?? block.plannedMinutes
-                kind = .done(minutes: ReviewChoice.clamped(minutes), isConfirmed: false)
-            }
+            let isConfirmed = if case .done = session.draft.choice(for: block) { true } else { false }
+            kind = .done(minutes: session.shownMinutes(for: block), isConfirmed: isConfirmed)
         } else {
+            // From the start time alone, so a block ticked early but planned
+            // later today and then marked not done isn't drawn as missed.
+            var isLaterToday = false
+            if let nowMinute, let startMinute = block.startMinute { isLaterToday = startMinute > nowMinute }
             kind = .notDone(ReviewRow.Outcome(session.draft.choice(for: block)), isLaterToday: isLaterToday)
         }
         return ReviewRow.Model(
-            block: block, day: day, kind: kind,
-            hint: block.isReviewLocked ? nil : hint(for: block), carryTitle: carryTitle,
-            isMarkedDone: block.isOpen && isShownDone(block)
+            block: block, day: day, today: clock.today, kind: kind,
+            hint: block.isReviewLocked ? nil : hint(for: block), carryTitle: carryTitle
         )
     }
 
@@ -167,9 +166,28 @@ struct ReviewView: View {
         session.draft.countsAsDone(block, markedDone: session.markedDone)
     }
 
-    /// "Also planned Thu" when the task has an open block after this day, else
-    /// "Done Mon" when another of its blocks completed it.
+    /// With the carry outcome selected, what it will do when that isn't
+    /// simply carrying (`ReviewDraft.carryOutcome`, as Finish decides it).
+    /// Else, on a row marked not done, "Still done Mon" when another block
+    /// keeps the task completed. Else "Also planned Thu" when the task has an
+    /// open block after this day, or "Done Mon" when another of its blocks
+    /// completed it.
     private func hint(for block: Block) -> ReviewRow.Hint? {
+        let draft = session.draft
+        if draft.choice(for: block) == .tomorrow {
+            switch draft.carryOutcome(
+                for: block, from: blocks, markedDone: session.markedDone, target: targetDay, today: clock.today
+            ) {
+            case .stays(let day): return .staysPlanned(day)
+            case .moves(let day): return .movesFrom(day)
+            case .wontCarry: return .wontCarry
+            case .carry: break
+            }
+        }
+        if draft.isMarkedNotDone(block),
+           let day = draft.stillDoneDay(for: block, from: blocks, markedDone: session.markedDone) {
+            return .stillDone(day)
+        }
         let calendar = Calendar.current
         let others = (block.todo?.blocks ?? []).filter { $0 !== block }
         if let later = others.filter({ $0.isOpen && calendar.startOfDay(for: $0.day) > day }).map(\.day).min() {
@@ -195,8 +213,8 @@ struct ReviewView: View {
             switch action {
             case .outcome(let outcome):
                 session.draft.setChoice(outcome?.choice, for: block)
-            case .toggleDone:
-                // Back to Not done if marked, else into Done.
+            case .toggleMark:
+                // Into the other section: Mark as Done or Mark as Not Done.
                 session.toggleMark(block)
             case .confirm(let minutes):
                 session.draft.setChoice(.done(actualMinutes: minutes), for: block)
@@ -205,6 +223,17 @@ struct ReviewView: View {
                 session.unconfirmedMinutes[block.id] = minutes
             }
         }
+        if case .toggleMark = action { announceMove(of: block) }
+    }
+
+    /// The row has changed section, which would lose VoiceOver's focus: say
+    /// where it went, and put focus back on it once it has moved, on the next
+    /// run loop.
+    private func announceMove(of block: Block) {
+        var message = AttributedString(isShownDone(block) ? "Moved to Done" : "Moved to Not done")
+        message.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(message).post()
+        DispatchQueue.main.async { focusedRow = block.id }
     }
 
     private func finish() {
@@ -328,12 +357,20 @@ private struct ReviewRow: View {
     enum Hint: Equatable {
         case alsoPlanned(Date)
         case done(Date)
+        /// Marked not done while another block keeps the task completed.
+        case stillDone(Date)
+        /// Tomorrow keeps the task on the day it's already planned.
+        case staysPlanned(Date)
+        /// Tomorrow brings the task's block from this later day.
+        case movesFrom(Date)
+        /// Tomorrow carries nothing: this review finishes the task.
+        case wontCarry
     }
 
     enum Action {
         case outcome(Outcome?)
-        /// Mark as Done / Mark as Not Done.
-        case toggleDone
+        /// Mark as Done / Mark as Not Done: to the other section.
+        case toggleMark
         case confirm(Int)
         case unconfirm(Int)
     }
@@ -342,17 +379,18 @@ private struct ReviewRow: View {
         let block: Block
         /// The day under review, for the hint's wording.
         let day: Date
+        /// The clock's today, for "today" and "tomorrow" in the hint.
+        let today: Date
         let kind: Kind
         let hint: Hint?
         /// What `.tomorrow` reads: "Tomorrow", or "Today" for the morning gate.
         let carryTitle: String
-        /// In Done through Mark as Done, so its ⋯ menu offers Mark as Not Done.
-        let isMarkedDone: Bool
     }
 
     let model: Model
     let onAction: (Action) -> Void
 
+    @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric private var glyphWidth = ReviewStyle.glyphWidth
@@ -462,9 +500,6 @@ private struct ReviewRow: View {
         case .done(let minutes, let isConfirmed):
             confirmButton(minutes: minutes, isConfirmed: isConfirmed)
             adjustMenu(minutes: minutes)
-            if model.isMarkedDone {
-                moreMenu("Mark as Not Done", systemImage: ReviewStyle.notDoneGlyph)
-            }
         case .notDone:
             moreMenu("Mark as Done", systemImage: ReviewStyle.doneGlyph)
         case .decided(let outcome, let movedTo):
@@ -490,13 +525,17 @@ private struct ReviewRow: View {
         .fixedSize()
     }
 
-    /// −15m … +2h and Custom…, each confirming.
+    /// −15m … +2h and Custom…, each confirming, then Mark as Not Done for a
+    /// block ticked by mistake. In this menu rather than a ⋯ of its own, so a
+    /// done row keeps two controls and its title some room.
     private func adjustMenu(minutes: Int) -> some View {
         Menu {
             ForEach(ReviewStyle.adjustments, id: \.self) { delta in
                 Button(deltaTitle(delta)) { onAction(.confirm(ReviewChoice.adjusted(minutes, by: delta))) }
             }
             Button("Custom…") { editsCustomTime = true }
+            Divider()
+            Button("Mark as Not Done", systemImage: ReviewStyle.notDoneGlyph) { onAction(.toggleMark) }
         } label: {
             menuLabel("plusminus.circle", accessibilityLabel: "Adjust")
         }
@@ -506,11 +545,11 @@ private struct ReviewRow: View {
         .fixedSize()
     }
 
-    /// ⋯ with Mark as Done on not-done rows, and Mark as Not Done on rows it
-    /// moved into Done.
+    /// ⋯ with Mark as Done on not-done rows, a done block marked not done
+    /// included.
     private func moreMenu(_ title: String, systemImage: String) -> some View {
         Menu {
-            Button(title, systemImage: systemImage) { onAction(.toggleDone) }
+            Button(title, systemImage: systemImage) { onAction(.toggleMark) }
         } label: {
             menuLabel("ellipsis.circle", accessibilityLabel: "More")
         }
@@ -559,8 +598,8 @@ private struct ReviewRow: View {
         if case .decided = model.kind { true } else { false }
     }
 
-    private var startLabel: String { TimelineHours.label(forMinute: block.startMinute ?? 0) }
-    private var endLabel: String { TimelineHours.label(forMinute: block.endMinute ?? 0) }
+    private var startLabel: String { TimelineHours.label(forMinute: block.startMinute ?? 0, locale: locale) }
+    private var endLabel: String { TimelineHours.label(forMinute: block.endMinute ?? 0, locale: locale) }
 
     private var time: String {
         if case .notDone(_, true) = model.kind { return "Later today" }
@@ -594,23 +633,42 @@ private struct ReviewRow: View {
         switch outcome {
         case .moved: movedTo.map { "Moved to \($0.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))" }
             ?? "Moved"
-        case .backlog: "In Backlog"
+        // Another block keeps the task completed, so it's in no list.
+        case .backlog: block.todo?.completedAt == nil ? "In Backlog" : "Not done"
         case .dropped: "Dropped"
         case .done, nil: "Decided"
         }
     }
 
+    private func hintText(_ hint: Hint, spoken: Bool) -> String {
+        switch hint {
+        case .alsoPlanned(let date): "Also planned \(dayText(date, spoken: spoken))"
+        case .done(let date): "Done \(dayText(date, spoken: spoken))"
+        case .stillDone(let date): "Still done \(relativeDayText(date, spoken: spoken))"
+        case .staysPlanned(let date): "Stays planned \(relativeDayText(date, spoken: spoken))"
+        case .movesFrom(let date): "Moves from \(relativeDayText(date, spoken: spoken))"
+        case .wontCarry: "Won't carry: done in this review"
+        }
+    }
+
     /// The weekday when the date is within a week of the reviewed day, else
     /// the weekday and date.
-    private func hintText(_ hint: Hint, spoken: Bool) -> String {
-        let (prefix, date) = switch hint {
-        case .alsoPlanned(let date): ("Also planned", date)
-        case .done(let date): ("Done", date)
-        }
+    private func dayText(_ date: Date, spoken: Bool) -> String {
         let weekday = Date.FormatStyle.dateTime.weekday(spoken ? .wide : .abbreviated)
         let days = Calendar.current.dateComponents([.day], from: model.day, to: date).day ?? 0
         let format = abs(days) < 7 ? weekday : weekday.day().month(spoken ? .wide : .abbreviated)
-        return "\(prefix) \(date.formatted(format))"
+        return date.formatted(format)
+    }
+
+    /// "today" or "tomorrow" by the clock, else as `dayText`.
+    private func relativeDayText(_ date: Date, spoken: Bool) -> String {
+        let calendar = Calendar.current
+        if calendar.isDate(date, inSameDayAs: model.today) { return "today" }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: model.today),
+           calendar.isDate(date, inSameDayAs: tomorrow) {
+            return "tomorrow"
+        }
+        return dayText(date, spoken: spoken)
     }
 
     // MARK: VoiceOver
@@ -642,14 +700,12 @@ private struct ReviewRow: View {
                 Button(spokenDelta(delta)) { onAction(.confirm(ReviewChoice.adjusted(minutes, by: delta))) }
             }
             Button("Custom time") { editsCustomTime = true }
-            if model.isMarkedDone {
-                Button("Mark as Not Done") { onAction(.toggleDone) }
-            }
+            Button("Mark as Not Done") { onAction(.toggleMark) }
         case .notDone:
             ForEach(Outcome.allCases, id: \.self) { outcome in
                 Button(outcomeTitle(outcome)) { onAction(.outcome(outcome)) }
             }
-            Button("Mark as Done") { onAction(.toggleDone) }
+            Button("Mark as Done") { onAction(.toggleMark) }
         case .decided:
             EmptyView()
         }
@@ -690,3 +746,142 @@ private struct CustomTimeEditor: View {
         .frame(minWidth: ReviewStyle.customMinWidth)
     }
 }
+
+// MARK: - Previews
+
+#if DEBUG
+/// One day's review over an in-memory store on Friday 30 October 2026 at
+/// 20:00, carrying to tomorrow, with Mark as Not Done applied to the session
+/// as a tap on the row would.
+private struct ReviewPreview: View {
+    struct Sample {
+        var title: String
+        var start: Int?
+        var minutes = 30
+        var isDone = false
+        var actualMinutes: Int?
+        /// Ticked by mistake: marked not done in the session.
+        var isMarkedNotDone = false
+        var choice: ReviewChoice?
+        /// Another block of the task, done this many days before the
+        /// reviewed day, so the task stays completed ("Still done").
+        var alsoDoneDaysEarlier: Int?
+    }
+
+    let container: ModelContainer
+    let clock: DayClock
+    let day: Date
+    let target: Date
+    let session: ReviewSession
+
+    init(daysAgo: Int, _ samples: [Sample]) {
+        let calendar = Calendar.current
+        let now = calendar.date(from: DateComponents(year: 2026, month: 10, day: 30, hour: 20))!
+        container = try! ModelContainer(
+            for: Todo.self, ChecklistItem.self, Block.self, DayReview.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        let context = container.mainContext
+        day = calendar.startOfDay(for: calendar.date(byAdding: .day, value: -daysAgo, to: now)!)
+        target = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!
+        var made: [(Block, Sample)] = []
+        for sample in samples {
+            let todo = Todo(title: sample.title, estimateMinutes: sample.minutes)
+            context.insert(todo)
+            if let earlier = sample.alsoDoneDaysEarlier {
+                let other = Block(
+                    todo: todo, day: calendar.date(byAdding: .day, value: -earlier, to: day)!,
+                    startMinute: sample.start, plannedMinutes: sample.minutes
+                )
+                context.insert(other)
+                other.markDone(at: other.day)
+            }
+            let block = Block(todo: todo, day: day, startMinute: sample.start, plannedMinutes: sample.minutes)
+            context.insert(block)
+            if sample.isDone { block.markDone(at: day) }
+            block.actualMinutes = sample.actualMinutes
+            made.append((block, sample))
+        }
+        let blocks = Block.review(on: day, from: made.map(\.0))
+        session = ReviewSession(blocks: blocks)
+        for (block, sample) in made {
+            if sample.isMarkedNotDone { session.toggleMark(block) }
+            if let choice = sample.choice { session.draft.setChoice(choice, for: block) }
+        }
+        clock = DayClock(now: { now })
+    }
+
+    var body: some View {
+        NavigationStack {
+            Host(day: day, target: target, session: session)
+                .navigationTitle(day.formatted(.dateTime.weekday(.wide)))
+        }
+        .environment(clock)
+        .modelContainer(container)
+    }
+
+    /// Reads the day's blocks live, as `PlanView` passes them.
+    private struct Host: View {
+        let day: Date
+        let target: Date
+        let session: ReviewSession
+        @Query private var all: [Block]
+
+        var body: some View {
+            ReviewView(
+                day: day, blocks: Block.review(on: day, from: all), targetDay: target,
+                priorAccuracy: EstimateAccuracy.Sample(), session: session, onFinished: {}
+            )
+        }
+    }
+
+    /// Yesterday: a block ticked by mistake, marked not done with Backlog
+    /// chosen; one marked with its task still done on an earlier day; a
+    /// confirmed and an unconfirmed done row; a missed block.
+    static let tickedByMistake: [Sample] = [
+        Sample(title: "Morning run", start: 7 * 60, minutes: 45, isDone: true, actualMinutes: 50),
+        Sample(title: "Call the bank", start: 11 * 60, isDone: true, isMarkedNotDone: true, choice: .backlog),
+        Sample(title: "Write weekly review", start: 14 * 60, minutes: 60, isDone: true),
+        Sample(title: "Fix the bike light", start: 16 * 60, isDone: true, isMarkedNotDone: true, alsoDoneDaysEarlier: 2),
+        Sample(title: "Renew passport", start: 18 * 60),
+    ]
+
+    /// A long title next to a done row's controls and a marked row's picker.
+    static let longTitles: [Sample] = [
+        Sample(
+            title: "Sort out the insurance paperwork for the flat before the deadline", start: 13 * 60 + 30,
+            minutes: 90, isDone: true
+        ),
+        Sample(
+            title: "Reply to the landlord about the heating and the broken window latch", start: 15 * 60,
+            isDone: true, isMarkedNotDone: true, choice: .tomorrow
+        ),
+    ]
+
+    /// Every done row marked: the Done section is gone.
+    static let allMarked: [Sample] = [
+        Sample(title: "Morning run", start: 7 * 60, minutes: 45, isDone: true, isMarkedNotDone: true),
+        Sample(title: "Call the bank", start: 11 * 60, isDone: true, isMarkedNotDone: true),
+        Sample(title: "Water the plants", isDone: true, isMarkedNotDone: true),
+    ]
+}
+
+#Preview("Yesterday, ticked by mistake") {
+    ReviewPreview(daysAgo: 1, ReviewPreview.tickedByMistake)
+}
+
+#Preview("Yesterday, ticked by mistake, accessibility3") {
+    ReviewPreview(daysAgo: 1, ReviewPreview.tickedByMistake)
+        .dynamicTypeSize(.accessibility3)
+}
+
+/// 12-hour times are the widest time range.
+#Preview("Long titles, 12-hour times") {
+    ReviewPreview(daysAgo: 1, ReviewPreview.longTitles)
+        .environment(\.locale, Locale(identifier: "en_US"))
+}
+
+#Preview("Every done row marked") {
+    ReviewPreview(daysAgo: 1, ReviewPreview.allMarked)
+}
+#endif
