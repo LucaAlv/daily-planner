@@ -24,6 +24,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Subtle marker on tasks without an estimate
 - [x] Show an inline message when saving a captured task fails (currently silent, logged only)
 - [ ] Tab from the quick-entry field to the estimate chips, and each further Tab steps through 15m · 30m · 1h · 2h · Custom (⇧Tab back); return still saves the task with the chosen estimate. Decide whether Tab selects the chip it lands on or only focuses it (space to pick), and what Tab does on Custom's Stepper. Hardware keyboard only (Mac, iPad, iPhone with a keyboard)
+- [ ] Complete and delete a task from the backlog and the task detail: today only Review's Drop removes a task, so a typo or a duplicate has to be planned, missed and dropped (review-lifecycle review)
 
 ## 2. Today (timeline)
 
@@ -68,6 +69,9 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] Catch-up shortcut: send a day's remaining not-done blocks to Backlog in one tap, if long catch-up reviews prove tedious. The morning gate makes catch-up reviews more frequent, and a block carried to today keeps its start, so it can come back missed in tonight's review (plan-today R5)
 - [ ] Mac: check the Finish bar in a very narrow window. The label may truncate ("Finish Wednesday"), since a macOS button doesn't wrap the way iOS's does at large text sizes; a minimum width for the review's column would fix it
 - [ ] After Finish, decided Not done rows move to "Already decided" while the finished day slides out (the summary stays right). Freeze the rows too, if it shows
+- [ ] Correct a block ticked by mistake on a day whose review is finished: the day no longer shows in Review (review-lifecycle review)
+- [ ] Decide whether ticking a block finishes the task or only the session. Lunatask and Akiflow separate the two; review-lifecycle's item 2, R6 and R7's silent Backlog come from joining them
+- [ ] Record effort on blocks that weren't finished: a block carried to Tomorrow loses its actual time, so a task worked in several sessions leaves most of its effort out of the accuracy figures (review-lifecycle review)
 
 ### Step 2: Plan tomorrow
 
@@ -88,6 +92,8 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] Decide what "Remove from Today" / "Remove from Tomorrow" does to a completed task's replanned block (the task stays completed and leaves every list)
 - [ ] Ticking a task done on Today keeps its open block on tomorrow (D16 runs only in review): clean it up on Today, or rely on Remove from Tomorrow
 - [ ] D16: make the later-block cleanup independent of review row order (a done block sent to Tomorrow plus an open block of the same task marked Done)
+- [ ] Remove from Today/Tomorrow by touch on iPhone and iPad: today it's only in the Mac context menu and VoiceOver, because a long press lifts the block (review-lifecycle R5)
+- [ ] Show an open block of a completed task differently on Plan, so a leftover reads as one (from Review's Tomorrow on a done task, or a review Done that keeps today's block); its Remove item could then read "Remove (task stays done)" (review-lifecycle review)
 - [ ] Tomorrow's title goes blank once the timeline scrolls, and the large title draws under the capacity bar on overscroll: Plan now uses the inline title on iPhone with the Today · Tomorrow switch in the bar (plan-today D13). Check on a device while scrolling and overscrolling, then tick
 - [x] Narrow blocks on tomorrow (no checkbox) show a clipped title instead of drawing blank
 - [x] Show the "Review (n)" count on iOS (the toolbar showed only the icon)
