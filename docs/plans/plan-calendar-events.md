@@ -9,11 +9,13 @@ None.
 Branch: `claude/plan-calendar-events-ecf9c7` · Base: `main` @ 9d97e15 (calendar
 settings and opening a calendar event, #38)
 
-**Status (2026-11-13): planned, waiting for approval.** D3 is answered: all-day
-events never count. Taste calls from /autoplan wait for your confirmation
-(D2, D7, D8, D9 and D3's whole-day rule), plus two User Challenges (R8, the
-capacity hours; R4, a free-event style); see "Open questions". Nothing is
-built yet.
+**Status (2026-11-14): gate answered, waiting for final approval.** D3 is
+answered: all-day events never count. At /autoplan's gate you took every
+recommendation (`rec`): the taste calls stand (D2, D7, D8, D9 and D3's
+whole-day rule), capacity hours become a TODO for a later slice (R8, uc1b),
+and free events get their own look in this slice (D10, uc2b). The eng review
+runs again on these changes, then the gate asks for approval once more. See
+"Answered questions". Nothing is built yet.
 
 ## Goal
 
@@ -39,13 +41,14 @@ So the bar has promised to subtract events since Plan Tomorrow shipped, and
 it never has: `DayCapacity` takes `busy:` (plan-tomorrow T4), and every
 caller still passes `[]`.
 
-This slice does three things:
+This slice does four things:
 
 1. Plan shows tomorrow's events, as it already shows today's (D1), and
    events on Plan open on tap (D2).
 2. Both days' capacity bars subtract busy time (D3, D4), and Add to … steps
    over busy events (D7).
 3. The store caches two days instead of one (E1, E2).
+4. Free timed events look different from busy ones, on Today and Plan (D10).
 
 Planned in parallel with three other batches, each in its own worktree:
 anytime blocks (also edits `Views/PlanDayView.swift`, for a strip with
@@ -60,8 +63,8 @@ string (R5).
   waiting; see "The accuracy factor" below.
 - **A per-calendar "counts as busy" option.** Only if R2 turns out to need
   one.
-- **A different look for free events,** unless you approve it at the final
-  gate (R4, a User Challenge).
+- **Capacity hours apart from the timeline's visible hours.** A TODO for a
+  later slice (R8; you chose it at the gate, uc1b).
 - **Anytime blocks on Plan.** The anytime batch owns them.
 
 ## Constraints from the repo
@@ -97,7 +100,8 @@ string (R5).
 
 ## Decisions
 
-D2, D7, D8, D9 and D3's whole-day rule are taste calls for you to confirm.
+D2, D7, D8, D9 and D3's whole-day rule were taste calls; you confirmed them
+at the gate on 2026-11-14. D10 is the User Challenge you accepted there.
 D3's all-day half was answered on 2026-11-13 (A). The rest follow from the
 todo, the SPEC or earlier plans.
 
@@ -116,16 +120,31 @@ todo, the SPEC or earlier plans.
   `EventLane.areas(width:gap:)` applied to the same content width. That width
   comes from one new function, `TimelineStyle.contentWidth(_:gutterWidth:)`,
   which `DayTimeline.areas(of:width:)` then calls in place of its own formula
-  (a one-line code hunk). The hint follows the timeline's Dynamic Type cap,
+  (a one-line code hunk). Its input is the width inside the timeline's
+  leading inset, which is what `DayTimeline` measures (its `GeometryReader`
+  sits inside `.padding(.leading, TimelineStyle.leadingInset)`). The overlay
+  sees the whole timeline, so it passes its width minus `leadingInset` and
+  places the hint at `leadingInset + gutterWidth + gutterSpacing`, as
+  `frame(span:slot:in:)` places blocks. On a Mac set to always show scroll
+  bars the overlay is also about 15pt wider than the scroll content; the
+  hint's own padding (16pt) absorbs that, so it still clears the lane.
+  *(Corrected by the eng review's second pass.)* The hint follows the timeline's Dynamic Type cap,
   as `AnytimeStrip` and `AllDayEventsRow` do: a wrapper applies
   `.dynamicTypeSize(...DynamicTypeSize.accessibility1)` and the content reads
   the gutter as `@ScaledMetric(relativeTo: .caption)`. This slice owns when
   and where the hint shows; its text belongs to the anytime batch (its D14),
   so the copy stays as it is here. The Today tab keeps its current overlay.
+  While a placement waits for its estimate (`pendingDrop != nil`), the hint
+  hides, since the waiting ghost sits in that column; Cancel brings it back.
+  A live drag's hover ghost can still pass under the hint, as it already
+  does on a day without events: `PlanDayView` can't see the timeline's
+  hover (the `dragged` ghost survives a cancelled drag), and a hover
+  callback from `DayTimeline` belongs after the anytime batch's PR 2 drop
+  rework (a TODO). *(Codex, eng review's second pass; a taste call at the
+  gate.)*
 
-- **D2: Events on Plan open on tap, on both days.** *(Open question 1;
-  auto-decided yes by /autoplan as a taste call, for you to confirm at its
-  final gate.)*
+- **D2: Events on Plan open on tap, on both days.** *(Auto-decided yes by
+  /autoplan as a taste call; confirmed at the gate, d1 a.)*
   Pass `opensEvents: true` to `DayTimeline` and `AllDayEventsRow`, as Today
   does: the same read-only popover on the Mac and iPad, a sheet on iPhone.
   calendar-settings D5 left Plan untappable "until that todo decides", and
@@ -237,8 +256,27 @@ todo, the SPEC or earlier plans.
   calendar event, Home". Busy events get no extra word. All-day events don't
   get it: under D3 they never count and never push a task, whatever their
   Show As, so "free" would tell nothing. *(Scope narrowed by the /autoplan
-  design review.)* A visual style for free events is a User Challenge at the
-  final gate (R4).
+  design review.)* Sighted users get the same cue from D10.
+
+- **D10: Free timed events look different.** *(A User Challenge from the
+  /autoplan design review, accepted at the gate as uc2b.)* On Today and
+  Plan, a timed event shown as Free (`availability == .free`, the same test
+  as D9's word) is drawn with half the busy fill and a dashed 1pt outline in
+  place of the hairline; the calendar's colour bar and the title stay as
+  they are. So a sighted user sees why Add to … lands on the free Gym but
+  steps over the Standup. Busy, tentative, unavailable and `.unknown` events
+  keep today's look. All-day events don't change: under D3 they never count,
+  whatever their Show As.
+  - `EventFill` gains `isFree: Bool = false`. The all-day row keeps the
+    default; `DayTimeline`'s one `EventFill(color:)` call passes
+    `isFree: placement.event.event.availability == .free` (one code line).
+  - Tokens in `TimelineStyle`, next to `eventFill`:
+    `eventFreeFill(in:)` (`.secondary` at 0.05 light, 0.1 dark, half of
+    `eventFill`), `eventFreeStrokeWidth = 1` and `eventFreeDash: [CGFloat] =
+    [4, 3]`. The dashed outline is drawn in `.secondary`, a hierarchical
+    style, so it gets darker under Increased Contrast with no extra code.
+  - No hostless test: it's a view branch on one enum case, which D9's
+    label shares; the previews and the contrast check below cover it.
 
 - **D6: Settings says events count.** The Calendars footer ends "Calendars
   turned off here don't show on Today." It becomes "Calendars turned off here
@@ -247,7 +285,7 @@ todo, the SPEC or earlier plans.
   capacity bar counts as free") stays.
 
 - **D7: "Add to …" steps over busy events.** *(Added by the /autoplan CEO
-  review as a taste call, for you to confirm at its final gate.)* Add to Today
+  review as a taste call; confirmed at the gate, d2 a and d3 a.)* Add to Today
   and Add to Tomorrow, the path without a drag and the one VoiceOver uses,
   still start after the day's last block (or at the range start, or now's line
   on today). If that slot overlaps a busy event, the task moves past it, until
@@ -297,30 +335,49 @@ todo, the SPEC or earlier plans.
   - The announcement is posted only when `editing.plan(…)` returns `true`
     (the branch that already does `planned += 1`). When it returns `false`
     (`Todo.plan` refused, or the save threw and was rolled back), VoiceOver
-    hears "Couldn't add <title>. It's still in the backlog." Nothing changed,
-    so retrying is safe; the cause is already logged. *(Added by the /autoplan
-    DX review.)*
+    hears "Couldn't add <title>. It's still in the backlog." when the task is
+    still in `backlog` right after (a rolled-back save: retrying is safe, and
+    the cause is already logged), and just "Couldn't add <title>." when it
+    isn't: `Todo.plan` also refuses a task planned or closed meanwhile, say
+    in another window while the estimate prompt was open, and then it's no
+    longer in the backlog. *(Added by the /autoplan DX review; the second
+    variant from Codex in the eng review's second pass.)* If the anytime
+    batch's `EditResult` (its E13) lands first,
+    `.saved` is success, `.unchanged` is the failure, and `.unsaved` adds its
+    ", not saved yet"; `PlanAnnouncement` builds all three (R5). *(Eng
+    review, second pass.)*
   - Both are posted at high priority, as `BacklogView.announceSaveFailure`
     does: the added task's backlog row disappears and takes VoiceOver focus
     with it, which cuts a default-priority announcement off. `place` builds
     the text only for an add (`minute == nil`; drops stay silent). With an
     estimate, it posts right after `editing.plan` returns. Through the
-    estimate prompt, it stores the text in `@State pendingAnnouncement:
-    String?` and the sheet's `onDismiss` posts and clears it, because a
-    dismissing sheet also cuts announcements off; the anytime batch's E15
-    plans the same mechanism. Cancel and the midnight discard leave it nil.
-    *(Eng review.)*
+    estimate prompt, it stores the text, success or failure alike, in
+    `@State pendingAnnouncement: String?` and the sheet's `onDismiss` posts
+    and clears it, because a dismissing sheet also cuts announcements off;
+    the anytime batch's E15 plans the same mechanism. `place` gets an
+    explicit `viaPrompt: Bool` from its two callers (`schedule` passes
+    `false`, the prompt's `onConfirm` `true`) rather than inferring it from
+    `pendingDrop`, which `onConfirm` clears right after. Cancel and the
+    midnight discard leave it nil. *(Eng review; failures and `viaPrompt`
+    from its second pass.)*
   - The text is built by a pure helper in its own Support file,
-    `PlanAnnouncement.added(title:dayName:start:minutes:busy:locale:)` and
-    `PlanAnnouncement.couldntAdd(title:)`, not in `BlockDrag`: it's strings,
+    `PlanAnnouncement.added(title:dayName:start:minutes:busy:locale:)`,
+    `PlanAnnouncement.overlap(start:minutes:busy:)` (the ", overlapping …"
+    clause `added` ends with, empty when nothing overlaps) and
+    `PlanAnnouncement.couldntAdd(title:stillInBacklog:)`, not in `BlockDrag`: it's strings,
     not placement, and `BlockDrag.swift` is a file the anytime batch also
     rewrites. `busy` is the day's busy timed events (`DayEvents.busyTimed`);
     the event named is the first overlapping one in that order (start, then
     longer first, then id, as `DayEvents.timed` sorts). `locale` defaults to
     `.current` and the tests pass `de_DE`, as `TimelineTests` does, so they
     don't depend on the machine. Hostless tests cover it (Tests). The anytime
-    batch's other announcement strings can join this enum when the branches
-    meet. *(Eng review; replaces `BlockDrag.addedAnnouncement(start:minutes:busy:)`.)*
+    batch's other announcement strings (", anytime", ", not saved yet") join
+    this enum when the branches meet, so one type owns every Add string and
+    the failure texts. Its "Move to Timeline" announcement ("Moved to <start>
+    to <end>") appends `overlap(…)` too, on Today and Plan, since D7's
+    fallback can land that move on a meeting as well. *(Codex, eng review's
+    second pass.)* *(Eng review; replaces
+    `BlockDrag.addedAnnouncement(start:minutes:busy:)`.)*
   - Build the `startMinute` hunk as its own small commit, so it rebases onto
     the anytime batch's `.append` case if that lands first (R5).
   - After the anytime batch merges, its "Move to Timeline" (anytime to
@@ -373,6 +430,15 @@ todo, the SPEC or earlier plans.
   `events(on:)` returning nil, so there's no `days` property that only tests
   would read. *(`replaceIfCached` and `refetchAll` from the /autoplan DX
   review; `replaceIfCached` private and `days` dropped by the eng review.)*
+  An empty day is a hit: `events(on:)` returns `[]`, not nil, for a cached
+  day with no events, so a weekend doesn't fetch on every minute's redraw.
+  - The DEBUG stub (`-seedEvents`, previews) goes through the same cache:
+    the store's `events(on:)` checks the cache first, and only its fetch
+    differs (EventKit, or the stub's fixed events filtered by the calendar
+    selection). So the simulator checks under `-seedEvents` see the cache's
+    fetches in the log too, and the `store == nil` branch moves from
+    `events(on:)` into that one fetch function. *(Eng review, second
+    pass.)*
   - Why two: the app only ever shows today and P (see Constraints). With one
     day, the Today tab and Plan Tomorrow would evict each other on every
     redraw and refetch each time, and two Mac windows would make it worse.
@@ -390,7 +456,7 @@ todo, the SPEC or earlier plans.
   | --- | --- |
   | A view asks for a cached day | Returns it, no fetch |
   | A view asks for another day (launch, Plan's switch to Tomorrow, the first redraw after midnight, the 18:00 flip on activation) | Fetches that day synchronously, caches it, drops the least recently used day past two |
-  | `EKEventStoreChanged`, foreground (`refresh()`) | Refetches each cached day (at most two). Bumps `revision` once if any changed |
+  | `EKEventStoreChanged`, foreground (`refresh()`) | Refetches each cached day (at most two). Bumps `revision` once if any changed. Notifications already queued on main collapse into one refetch (below) |
   | Time zone change | Clears the cache and bumps `revision`; views ask again with their new day starts. (Now it refetches the old day's start, which is wrong for a moment.) |
   | Calendar shown or hidden in Settings, access changes | Clears the cache, as now |
   | Midnight | Nothing: `DayClock` moves `today`, views ask for the new days, and a miss fetches. P keeps its date, so Plan on Tomorrow at 23:50 asks for the same day at 00:10 (now labelled Today), which is already cached |
@@ -407,17 +473,31 @@ todo, the SPEC or earlier plans.
     refetch. Dropping days that weren't read since the last refetch was
     rejected: a day still on screen that didn't redraw would then miss its
     next change.
+  - **One refetch per burst.** One edit in Calendar.app can post
+    `EKEventStoreChanged` more than once (reports describe one for the event
+    and one for its calendar), and an iCloud sync posts many. The handler
+    sets `refetchScheduled` and, if it wasn't set, refetches on the next
+    main-queue turn (`DispatchQueue.main.async`), clearing the flag; the
+    calendar list reload goes with it. Notifications already queued
+    collapse into that one round, with no delay anyone sees. A trailing
+    debounce (a second or two) would also merge notifications spread over
+    time, at the cost of delaying every update: a TODO, only if the check
+    below still logs more than one round per edit. *(Eng review, second
+    pass.)*
   - **Budget for the refetch.** A store change or an activation now refetches
-    two days, so up to twice today's work, on the main thread. Budget: both
-    refetches together within one frame at 60 Hz (16.7 ms), read from the
-    DEBUG fetch log on the Intel Mac's debug build (the Mac checks). One
-    edit in Calendar.app can post `EKEventStoreChanged` more than once
-    (reports describe one for the event and one for its calendar), so the
-    check also counts refetch rounds per edit. If the refetches are over
-    budget, an edit logs more than one round, or sync bursts show as
-    hitches, coalesce the notifications with a short trailing debounce, the
-    usual remedy (a TODO, not built now: it delays every update and has no
-    host to test it).
+    two days on the main thread. PR #22 measured one fetch at 3.8–16.5 ms
+    (Intel Mac, debug build), so one round is up to about 33 ms. Budget: a
+    round of two refetches within two frames at 60 Hz (33 ms) in the DEBUG
+    fetch log on that Mac, and one round per Calendar.app edit. After 18:00
+    an activation can also flip P to tomorrow and miss the cache: that
+    fetch is R1's first-fetch case, logged with the day it names, and
+    counted apart. Two remedies, by failure: more than one round per edit
+    means the trailing debounce above; one round over 33 ms means running
+    the EventKit query off the main actor and publishing on main (compare,
+    then bump `revision` only on a change). Both are TODOs, built only if
+    the check fails. *(Budget and remedies corrected by the eng review's
+    second pass: the first one-frame budget could fail on one round, and a
+    debounce doesn't make a round cheaper.)*
 - **E3: The fetch stays synchronous.** The first switch to Tomorrow fetches in
   `PlanDayView`'s body, like Today's first fetch, so the all-day row is there
   at the first layout. Later switches hit the cache. The DEBUG fetch log
@@ -483,8 +563,8 @@ todo, the SPEC or earlier plans.
   `DayTimeline.opensEvents` ("Plan's events stay untappable for now"),
   `EventContent.opens` ("Plan leaves it off") and `EventContent.isNarrow`
   ("not every timeline opens events"). `DayTimeline.swift` is shared with
-  other batches, so its hunks are this one comment line and C7's one code
-  line (R5). The store and
+  other batches, so its hunks are this one comment line, C7's one code line
+  and D10's one code line (R5). The store and
   `CalendarEvent` comments go in Step 2; the view comments in Step 3.
 
 ## Design
@@ -531,9 +611,10 @@ startMinute(atMinute: nil, on: day, minutes)          Add to … (no drag)
             candidate = firstLine(atOrAfter: that span's end)      strictly later each time, so it ends
         candidate + length <= upper ? candidate : the current result (clampedStart, endingByMidnight)
 
-place(todo, start) ── editing.plan ──┬─ true  ─► PlanAnnouncement.added(…) ─┬─ estimate known: post now, high priority
-                                     │                                     └─ via the prompt: pendingAnnouncement → sheet onDismiss posts
-                                     └─ false ─► PlanAnnouncement.couldntAdd(title), high priority
+place(todo, start, viaPrompt) ── editing.plan ──┬─ true  ─► PlanAnnouncement.added(…)  (ends with overlap(…))
+                                                └─ false ─► PlanAnnouncement.couldntAdd(title, stillInBacklog: backlog contains it)
+   either text, high priority ──┬─ viaPrompt false: post now
+                                └─ viaPrompt true: pendingAnnouncement → the sheet's onDismiss posts and clears it
 ```
 
 ### Interaction states on Plan (design review)
@@ -605,14 +686,15 @@ Journey (evening, planning tomorrow):
 | `Services/CalendarEventStore.swift` | The cache, refetch of each cached day, time zone clears (E2); facts log removed (E6); the DEBUG `init(fixedEvents:)` gains `access: CalendarAccess = .granted`, for the "Tomorrow, no access" preview |
 | `Support/SampleEvents.swift` | Tomorrow's samples; `allDayEvent(availability:)` (E5) |
 | `Support/BlockDrag.swift` | `appendedStart(after:avoiding:minutes:bounds:)` with no default for `avoiding`, so a missed call site (say, after the anytime merge) fails to compile instead of silently skipping D7 |
-| `Support/PlanAnnouncement.swift` | New: `added(title:dayName:start:minutes:busy:locale:)` and `couldntAdd(title:)` (D7, eng review) |
+| `Support/PlanAnnouncement.swift` | New: `added(title:dayName:start:minutes:busy:locale:)`, `overlap(start:minutes:busy:)` and `couldntAdd(title:stillInBacklog:)` (D7, eng review) |
 | `DailyPlannerTests/BlockDragTests.swift` | Append-over-busy cases (D7); the existing `appendedStart` calls pass `avoiding: []` |
 | `DailyPlannerTests/PlanAnnouncementTests.swift` | New: the announcement cases, in `de_DE` (D7) |
 | `Views/PlanDayView.swift` | The hunks above |
 | `Views/SettingsView.swift` | The Calendars footer (D6) |
-| `Views/TimelineStyle.swift` | `contentWidth(_:gutterWidth:)`, the width right of the gutter that blocks and the lane share (C7, eng review) |
-| `Views/DayTimeline.swift`, `Views/EventView.swift` | Stale comments (E6, with D2): one in `DayTimeline`, two in `EventView`; "free" in `EventContent`'s label for timed events (D9); `DayTimeline.areas(of:width:)` calls `TimelineStyle.contentWidth` instead of its own formula, one line, same result (C7) |
+| `Views/TimelineStyle.swift` | `contentWidth(_:gutterWidth:)`, the width right of the gutter that blocks and the lane share (C7, eng review); `eventFreeFill(in:)`, `eventFreeStrokeWidth`, `eventFreeDash` (D10) |
+| `Views/DayTimeline.swift`, `Views/EventView.swift` | Stale comments (E6, with D2): one in `DayTimeline`, two in `EventView`; "free" in `EventContent`'s label for timed events (D9); `DayTimeline.areas(of:width:)` calls `TimelineStyle.contentWidth` instead of its own formula, one line, same result (C7); `EventFill(isFree:)` and `DayTimeline`'s one call passing it (D10) |
 | `Views/CapacityBar.swift` | An optional note for "calendar events not counted" (D8) |
+| `Views/PlanStyle.swift` | The note's font and colour (D8) |
 | `Support/CalendarAccess.swift` | `explanation`: "Today and Plan show your events once you allow access." and "Today and Plan show no calendar events. Turn on Full Access in System Settings." (design review); `capacityNote` (D8) |
 | `DailyPlannerTests/CalendarSelectionTests.swift` | `capacityNote` for each access state (D8) |
 | `DailyPlannerTests/CalendarEventCacheTests.swift` | New (see Tests) |
@@ -622,8 +704,8 @@ Journey (evening, planning tomorrow):
 
 The new files need `xcodegen generate`. Not touched: `DayCapacity`,
 `TodayView`, `PlanView`, `DailyPlannerApp`. `DayTimeline` gets one comment
-line and one code line (`areas(of:width:)`), neither near the drop input the
-anytime batch's PR 2 reworks.
+line and two code lines (`areas(of:width:)` for C7, the `EventFill` call for
+D10), none near the drop input the anytime batch's PR 2 reworks.
 
 ## Steps
 
@@ -643,13 +725,17 @@ commit inside Step 3 (R5), and Step 2b's two commits.
      the Mac, runs it with real calendars, reads the log and records the
      result in D3. A second commit deletes the facts log and its helpers.
      Both are DEBUG-only, so the widened log never reaches a release build,
-     and nothing ships before the second commit.
+     and nothing ships before the second commit. The Mac's hitch, R1 and
+     refetch-budget checks run on a build after that second commit: the
+     facts log reruns a 60-day query on every fetch until it finds a match,
+     which the logged fetch time leaves out but a hitch includes. *(Eng
+     review, second pass.)*
 3. **Plan, samples and views.** The `PlanDayView` hunks (D7's `startMinute`
    hunk as its own commit), E5's samples and their tests, previews, the
    Settings footer (D6), the bar's note (D8), the "free" labels (D9),
    `CalendarAccess.explanation`'s two strings, `TimelineStyle.contentWidth`
-   and `DayTimeline`'s one-line use of it (C7), and E6's view comments,
-   batched for the pregate.
+   and `DayTimeline`'s one-line use of it (C7), the free-event look (D10),
+   and E6's view comments, batched for the pregate.
 4. **Docs.** SPEC, TODOS, and a status line at the top of this plan.
 5. **Verify.** `xcodegen generate && xcodebuild test -scheme DailyPlanner
    -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO`, the iOS simulator
@@ -695,6 +781,8 @@ Europe/Berlin calendar `CalendarEventTests` already builds.
     it). *(Eng review.)*
   - `store` on a cached day replaces it and marks it used.
   - `removeAll` empties it: every day's `events(on:)` is nil.
+  - An empty day is a hit: store `[]` for A, and `events(on: A)` is `[]`,
+    not nil. *(Eng review, second pass.)*
 - **Append over busy events** (`BlockDragTests`, D7):
   - With no busy spans, every existing `appendedStart` case is unchanged.
   - After a block ending at 09:30, with a 09:30–10:00 busy event, a 30m task
@@ -703,6 +791,10 @@ Europe/Berlin calendar `CalendarEventTests` already builds.
     overlapping and unsorted spans give the same result.
   - A task that ends exactly when the next event starts stays put; a gap too
     short for it is skipped.
+  - An exact fit at the end after stepping over: bounds 360..<1440, a block
+    ending at 1320, a busy span 1320..<1380, a 60m task starts at 1380
+    (`candidate + length == upper` returns the candidate, not the fallback).
+    *(Eng review, second pass.)*
   - Busy spans before the start don't move it.
   - When nothing fits before the range end, it starts after the last block,
     as before. With no blocks and a busy span covering the bounds
@@ -723,7 +815,9 @@ Europe/Berlin calendar `CalendarEventTests` already builds.
   events with the same start name the longer one, and with the same start and
   length the lower id (`busyTimed` order); free events are never named;
   `couldntAdd` gives "Couldn't add Read chapter 4. It's still in the
-  backlog." *(Moved out of `BlockDragTests` by the eng review.)*
+  backlog." when still in the backlog and "Couldn't add Read chapter 4."
+  when not; `overlap` is empty with no overlap. *(Moved out of
+  `BlockDragTests` by the eng review.)*
 - **`CalendarAccess.capacityNote`** (`CalendarSelectionTests`, D8): nil when
   granted; the "Allow access in Settings." text for not asked, denied and
   add-only; the restricted text for restricted.
@@ -786,7 +880,10 @@ touched: `open -n -a <built app> --env CFFIXED_USER_HOME=<scratch dir>`
 - Add to Tomorrow on a task with no estimate: the waiting ghost sits where D7
   places it, moves when the prompt's length changes, and the block lands where
   the ghost was.
-- Switching to Today and back shows each day's events.
+- Switching to Today and back shows each day's events. With the
+  `xcrun simctl spawn … log stream` command open, the first switch to
+  Tomorrow logs one fetch naming tomorrow and later switches log none: the
+  stub goes through the cache (E1). *(Eng review, second pass.)*
 - Plan Today's bar drops by the busy minutes still ahead of now.
 - Turning Home off in Settings removes the Dentist from the lane and adds 1h
   to tomorrow's free time.
@@ -795,15 +892,23 @@ touched: `open -n -a <built app> --env CFFIXED_USER_HOME=<scratch dir>`
   doesn't start a drag. A block drag across the lane still works.
 - The Calendars footer reads the new text.
 - Plan on Tomorrow with no blocks shows the drag hint left of the lane, in at
-  most three lines (C7).
+  most three lines (C7). With the estimate prompt open for a task without
+  an estimate (iPad, where the ghost stays visible), the hint is hidden;
+  Cancel brings it back.
 - With blocks planned beside the lane, their titles stay readable at the
   default size and at accessibility3, on the iPhone 17e simulator (the
   smallest installed), including overlapping short events.
+- Free events look different (D10): on Plan Tomorrow the free Gym is
+  lighter with a dashed outline, the Standup and the meetings aren't; on the
+  Today tab the free "Lunch with Sam" looks the same way. The all-day row
+  doesn't change.
 - With Increased Contrast and in dark mode, free and busy events stay
-  distinguishable by VoiceOver and, if the free style is approved, by shape.
+  distinguishable by VoiceOver and by the dashed outline (D10).
 - With VoiceOver, every Add to Tomorrow announces where the task went (D7);
   an add that can't happen announces "Couldn't add …" and the task stays in
-  the backlog. Each is heard in full: once for a task with an estimate (the
+  the backlog. Planning the same task in a second window (Mac) while the
+  first window's estimate prompt is open, then confirming, announces just
+  "Couldn't add <title>." Each is heard in full: once for a task with an estimate (the
   row disappears under focus), and once after the estimate prompt closes for
   one without. After the anytime batch has merged, an add is announced
   once, not twice. *(Eng review.)*
@@ -825,8 +930,9 @@ read the log with the `xcrun simctl spawn … log stream` command):
 - A backlog drag from the left pane dropped over an event lands on that slot,
   and a tap-and-hold on an event doesn't start a drag (R6).
 
-**Mac with real calendars** (the `-seedEvents` stub never fetches, so the
-cache and fetch checks belong here):
+**Mac with real calendars** (the cache's timings and EventKit's change
+notifications only show here; build after Step 2b's deletion commit, so the
+facts log's extra query doesn't skew the times):
 
 - Switching Plan to Tomorrow and back shows no visible hitch. The DEBUG log
   shows one fetch for the first switch and none on later switches or redraws;
@@ -839,16 +945,19 @@ cache and fetch checks belong here):
   cached days refetch).
 - Two windows, one on Today and one on Plan Tomorrow: no fetches in the log
   from redraws while both are open; only activation or a store change
-  refetches, once per cached day.
+  refetches, once per cached day. The same holds on a day with no events
+  (Plan Today on an empty day over a few minutes: no fetch per minute).
 - Clicking an event on Plan opens the popover beside it (D2), and a backlog
   drop over a now-clickable event still lands.
 - Optional, by setting the Mac's clock: leave Plan on Tomorrow at 23:58 and
   cross midnight. The switch reads Today with the same date and events; then
   switch to Tomorrow, which fetches the new day.
-- An activation (switch to another app and back) logs two refetches, one per
-  cached day, together within the 16.7 ms budget (E2). One edit in
-  Calendar.app logs one round of two refetches. If either fails, record the
-  times and counts and add the coalescing TODO. *(Eng review.)*
+- An activation (switch to another app and back) logs one round of two
+  refetches, one per cached day, within the 33 ms budget (E2). One edit in
+  Calendar.app logs one round. An activation after 18:00 that flips Plan to
+  tomorrow logs that day's first fetch separately (R1). If a check fails,
+  record the times and counts and add the matching TODO from E2. *(Eng
+  review.)*
 - Changing the Mac's time zone in System Settings (Date & Time, set the time
   zone manually) with Today and Plan Tomorrow open: the log shows each
   view's day fetched again, and events sit at their new wall-clock times on
@@ -864,17 +973,17 @@ cache and fetch checks belong here):
   real events (Manual verification).
 - **R2: Subscribed timed events count.** "Not supported" reads as busy for
   timed events, so a subscribed sports-fixtures or shared team calendar takes
-  free time. The remedy now is turning it off in Settings, which also hides
+  free time, and Add to … steps over its events too (D7). The remedy now is turning it off in Settings, which also hides
   it. If that's missed: the per-calendar "counts as busy" option
   (`CalendarEvent.calendarID` makes it possible).
 - **R3: Unanswered invitations count.** They show on the timeline and report
   busy or tentative. Declining one frees the time. Accepted.
 - **R4: Free events look like busy ones.** They now behave differently: they
-  don't count, and Add to … doesn't step over them, so a sighted user sees
-  Add land on one grey event and skip another. VoiceOver hears "free" (D9).
-  Both design voices want a visual style in this slice (a lighter fill and a
-  dashed 1pt outline on free timed events, Today and Plan): a User Challenge
-  at the final gate.
+  don't count, and Add to … doesn't step over them, so a sighted user would
+  see Add land on one grey event and skip another. VoiceOver hears "free"
+  (D9), and since the gate (uc2b) free timed events look different too
+  (D10). What's left: the dashed outline must stay visible in dark mode and
+  under Increased Contrast (Manual verification).
 - **R5: Merging with the parallel batches.** The anytime batch's shared note
   plans, in `PlanDayView`, a strip between `capacityBar` and `timeline` and
   `PendingDrop.minute: Double?` becoming `placement: .at | .append |
@@ -886,7 +995,8 @@ cache and fetch checks belong here):
   whoever merges second rebases.
 
   *(Rewritten by the /autoplan eng review, which read the anytime plan on
-  its branch, at 6b9ff6d.)* Four more places meet, each with one owner:
+  its branch at 6b9ff6d, and checked again at f2e433c in its second pass.)*
+  Four more places meet, each with one owner:
   - **Placement** (anytime E11, E12). Its `BlockDrag.appendedStart(after:
     minutes:hours:earliest:)` and `appendedStartIfFits` wrap this slice's
     `appendedStart`, so they take `avoiding:` with no default and pass it
@@ -900,9 +1010,17 @@ cache and fetch checks belong here):
     announcement per add, built by `PlanAnnouncement` (D7): anytime's
     "<title> added to Tomorrow" with this slice's time and overlap appended,
     posted at high priority, through `pendingAnnouncement` and the sheet's
-    `onDismiss` after the prompt. On a failed add, this slice says "Couldn't
-    add …" (DX review), where anytime's E15 says nothing; the failure line
-    stays.
+    `onDismiss` after the prompt, failures included. At f2e433c anytime's E15
+    also announces a failed add, as "Couldn't add <title>"; the merged
+    branches use `couldntAdd(title:stillInBacklog:)`, whose short form is
+    exactly that text and whose long form adds "It's still in the backlog."
+    when it is. The block id `plan` returns feeds anytime's landing (its
+    D13); D7's announcement doesn't touch it. Anytime's E13 changes
+    `BlockEditing.plan` to return `EditResult` (`.unchanged`, `.saved`,
+    `.unsaved`) with the new block's id: whoever merges second maps D7's
+    `true`/`false` onto it (`.saved` announces, `.unchanged` is the failure,
+    `.unsaved` appends anytime's ", not saved yet"), and `PlanAnnouncement`
+    owns all of those strings.
   - **`EmptyPlanMessage`** (anytime D14 changes its hint text). This slice
     owns when and where it shows (C7); anytime owns the words.
   - **`BlockDrag.swift`** both add to it; the announcement text no longer
@@ -926,8 +1044,8 @@ cache and fetch checks belong here):
   range is 18 hours, so 3h of meetings reads "15h free" and the bar rarely
   turns amber. Setting the Settings range to working hours already makes the
   number meaningful (a block outside the range still shows). Separating
-  capacity hours from visible hours is a decision for you at /autoplan's final
-  gate (a User Challenge), not part of this slice.
+  capacity hours from visible hours is a TODO for a later slice: you chose
+  it at the gate (uc1b), and nothing in this slice changes for it.
 
 ## Docs
 
@@ -942,21 +1060,33 @@ cache and fetch checks belong here):
   timed events in the timeline count unless shown as Free, events in the
   all-day row don't, and overlapping events count once. Without calendar
   access the bar says events aren't counted."
+- Timeline (Today and Plan): "Events shown as Free are drawn lighter, with a
+  dashed outline." (D10)
 
 **`docs/TODOS.md`:** tick "Calendar events on Plan Tomorrow". In the ticked
 "Capacity bar" line, drop "(… ships with no events subtracted … the calendar
 item below passes them)", which is no longer true. Add, under Step 2, the
-follow-ups this slice leaves, each only "if missed in daily use": R4's
-free-event style if not approved at the gate (and "Show As" in the event
-details), R2's per-calendar option, a marker on blocks that overlap a busy
-event (D4), event hit targets and keyboard focus (Today and Plan), and
-scrolling to a task after Add to … on iPhone. Also update
-`CalendarAccess.explanation`'s two strings (Files).
+follow-ups this slice leaves, each only "if missed in daily use": "Show
+As" in the event details, R2's per-calendar option, a marker on blocks that
+overlap a busy event (D4), event hit targets and keyboard focus (Today and
+Plan), and scrolling to a task after Add to … on iPhone. Also update
+`CalendarAccess.explanation`'s two strings (Files). The free-event style is
+built here (D10), so it's no longer a TODO.
 
-*(Added by the /autoplan eng review, written in Step 4 like the rest:)* two
-more TODOs, also "if seen". Coalesce `EKEventStoreChanged` bursts with a
+One more TODO, not "if missed" but chosen at the gate (uc1b): **capacity
+hours apart from the timeline's visible hours.** The capacity bar would
+count free time within working hours of their own (say 09:00–18:00) while
+the timeline keeps showing the wider Settings range, so the default 18h range
+stops reading "15h free" on a day with 3h of meetings (R8). A later slice:
+it changes Settings, `DayCapacity`'s range and SPEC's "visible hour range".
+
+*(Added by the /autoplan eng review, written in Step 4 like the rest:)*
+three more TODOs, also "if seen". Coalesce `EKEventStoreChanged` bursts with a
 short trailing debounce, if E2's refetch checks fail or sync bursts show as
 hitches.
+Hide the empty-plan hint while a drag hovers the timeline, once
+`DayTimeline` reports its hover (after the anytime batch's PR 2 drop
+rework).
 Limit the event details' link to http, https and mailto: `EventDetails`
 (from #38) opens any scheme an event's URL has through `Link`, though it
 shows the URL (shortened in the middle) and needs a tap, as Calendar.app
@@ -989,25 +1119,8 @@ already do.
 
 ## Open questions
 
-1. **Events on Plan open on tap (D2).** Yes, as on Today (recommended), or
-   leave Plan's events untappable. /autoplan auto-decided yes; confirm at its
-   final gate.
-2. **Add to … steps over busy events (D7).** Yes (recommended), or keep
-   appending right after the last block, meetings or not. Once the anytime
-   batch has merged, its "Move to Timeline" follows the same rule. /autoplan
-   auto-decided yes; confirm at its final gate.
-3. **The drag hint beside events, on either day (C7).** Decided in the
-   design review: it stays, in the blocks column.
-4. **Whole-day timed events follow the lane (D3), the overlap announcement
-   (D7), the "not counted" note (D8) and "free" for VoiceOver (D9).**
-   /autoplan auto-decided yes as taste calls; confirm at its final gate.
-5. **Capacity hours apart from visible hours (R8).** A User Challenge at
-   /autoplan's final gate; not in this slice either way.
-6. **A visual style for free events in this slice (R4).** A User Challenge at
-   /autoplan's final gate: both design voices want free timed events drawn
-   with a lighter fill and a dashed 1pt outline (new `TimelineStyle` tokens),
-   on Today and Plan, now that free events behave differently. Recommended:
-   yes.
+None. The gate answered them on 2026-11-14 (see below); only its final
+approval is left.
 
 ## Answered questions
 
@@ -1015,6 +1128,23 @@ already do.
    events never count, whatever their Show As. B (the todo's rule, under which
    iCloud all-day events would fill the bar) and C (only Out of Office) were
    rejected.
+2. **The /autoplan gate,** answered on 2026-11-14 with `rec` (every
+   recommendation):
+   - uc1 b: capacity hours apart from visible hours become a TODO for a
+     later slice (R8, Docs).
+   - uc2 b: free timed events get their own look in this slice (D10).
+   - d1 a: events on Plan open on tap (D2).
+   - d2 a: Add to … steps over busy events, and after the anytime merge so
+     does Move to Timeline (D7).
+   - d3 a: every add is announced, naming a busy event it overlaps (D7).
+   - d4 a: the bar's note says the cause and the fix (D8).
+   - d5 a: VoiceOver says "free" on free timed events (D9).
+   - d6 a: a multi-day timed event's middle days don't count (D3).
+   - d7 a: if R6 fails on iOS, stop and ask before the fallback.
+   - d8 a: the bar's wording stays (D5).
+   - d9 a: no extra Settings line about all-day events.
+   - p1 b: take the recommended changes; approval comes at the next gate,
+     after the eng review of these changes.
 
 ## Acceptance criteria
 
@@ -1102,6 +1232,15 @@ review record.
 - Manual verification: simulator commands name "iPhone 18 Pro" (with `simctl boot` first) instead of `booted`; the simulator log uses `xcrun simctl spawn "iPhone 18 Pro" log stream`; added checks: one announcement per add heard in full (and once after the anytime merge), Plan asks for access, the first switch on the iOS simulator with real events, the Mac refetch budget, and a Mac time zone change.
 - Docs: TODOS also gets coalescing store-change bursts (if E2's checks fail) and limiting the event link to http, https and mailto.
 - Superseded accepted bullets (build from the Decisions, Tests and Manual verification sections; these lines above are history): CEO "D3: … whole-day timed events count 0..<1440" → they don't count (D3, E4); CEO "Refines Tests: … `update` on an uncached day" → `replaceIfCached`, now private; CEO "Refines Tests (spec pass 3): … then whole-day spans" → `timed` order only; CEO "Docs: … VoiceOver 'free' follow-up" → "free" is in this slice (D9); CEO "Refines D2: … only `AllDayEventsRow` opens" → the iOS-only fallback needs the user's OK (R6); design "D8: … 'Calendar events not counted'" text → the DX text from `capacityNote`; design "smallest iOS 26 iPhone simulator" → iPhone 17e on iOS 27.2; DX "`BlockDrag.addedAnnouncement`" and "Added at 10:00" → `PlanAnnouncement` and "<title> added to Tomorrow at 10:00"; design "D7: … names the earliest-starting busy event" and DX "ties on start broken by id" → the first overlapping event in `busyTimed` order (start, longer first, id); design "C7: … (trailing inset of lane width plus gap via `EventLane.areas`)" → inset on both sides from `TimelineStyle.contentWidth` (C7 geometry above); DX "E6: … deleted in the same Step 2 commit" → Step 2b's second commit; DX "Steps and commands: one commit per step except D7's `startMinute` hunk" → also Step 2b's two commits; CEO "Refines Docs and R5 (spec pass 3): … `.anytime` never calls `appendedStart`" → "Add to … (Anytime)" doesn't, anytime's "Move to Timeline" does, with `avoiding:` (R5).
+- Gate (2026-11-14, `rec`): uc1 b adds the TODO "capacity hours apart from the timeline's visible hours" (R8, Docs, Not in this slice); uc2 b adds D10: free timed events (`availability == .free`) on Today and Plan get half the busy fill (`TimelineStyle.eventFreeFill(in:)`, 0.05 light, 0.1 dark) and a dashed 1pt `.secondary` outline (`eventFreeStrokeWidth = 1`, `eventFreeDash = [4, 3]`) through `EventFill(isFree:)` (default false), with `DayTimeline`'s one call passing it; the all-day row is unchanged; SPEC's timeline line; manual checks on Plan, Today, dark mode and Increased Contrast; no unit test (a view branch).
+- E2 (second pass): queued `EKEventStoreChanged` notifications collapse into one refetch round (`refetchScheduled` and one `DispatchQueue.main.async` hop, calendar list included); budget one round of two refetches within 33 ms on the Intel Mac debug build and one round per Calendar.app edit; an activation's P flip after 18:00 is counted apart (R1); remedies by failure, both TODOs: a trailing debounce for extra rounds, an off-main EventKit query for a slow round.
+- E1 (second pass): an empty cached day is a hit (`[]`, not nil), with a test; the DEBUG stub goes through the cache (the `store == nil` branch moves into the one fetch function), with a `-seedEvents` fetch-count check.
+- Steps (second pass): the Mac hitch, R1 and refetch-budget checks run on a build after Step 2b's deletion commit.
+- C7 (second pass): `TimelineStyle.contentWidth`'s input is the width inside the timeline's leading inset; the overlay subtracts `leadingInset` and places the hint at `leadingInset + gutterWidth + gutterSpacing`; legacy Mac scroll bars (about 15pt) are absorbed by the hint's padding; the hint hides while `pendingDrop != nil` and returns on Cancel (taste at the second gate); hiding it during a live hover is a TODO after the anytime batch's PR 2.
+- D7 (second pass): failures after the estimate prompt also go through `pendingAnnouncement`; `place` takes an explicit `viaPrompt`; `PlanAnnouncement.couldntAdd(title:stillInBacklog:)` says "Couldn't add <title>. It's still in the backlog." only when it is, else "Couldn't add <title>."; `PlanAnnouncement.overlap(start:minutes:busy:)` is its own function, which anytime's Move to Timeline appends after the merge (Today and Plan); with anytime's `EditResult`, `.saved` announces, `.unchanged` is the failure, `.unsaved` appends ", not saved yet", all built by `PlanAnnouncement`.
+- Tests (second pass): exact fit after a step-over (block ending 1320, busy 1320..<1380, 60m → 1380); an empty day is a hit; `couldntAdd`'s two forms; `overlap` empty without an overlap. Manual: two-window "Couldn't add <title>."; hint hidden while the prompt waits.
+- R2 says `.unknown` events also push Add to …; Files lists `Views/PlanStyle.swift`; the Goal lists four things.
+- Superseded by the second pass: the first eng bullet "E2: … within 16.7 ms … trailing-debounce TODO" → 33 ms per round, coalescing built, two TODOs by failure; the first eng "D7 announcement: … 'Couldn't add <title>. It's still in the backlog.' when `editing.plan` returns false" → only when still in the backlog; the first eng "C7 geometry … both from `TimelineStyle.contentWidth`" → its input is the width inside the leading inset; the first eng "R5 … anytime's E15 says nothing" (R5 text) → it says "Couldn't add <title>", the short form; CEO "Docs: … including the deferred free-event style" and design "Docs: … the free-event style if UC2 is declined" → UC2 accepted, built as D10.
 <!-- /autoplan-accepted:eng -->
 ## Review record
 
@@ -2241,7 +2380,13 @@ fetch log; `CalendarSelectionTests` for `CalendarAccess`; `BlockDragTests`.
 
 ### Eng phase (FULL_REVIEW)
 
+**History: the first eng invocation's applied baseline-edits record**, moved
+here verbatim when the gate's uc1b and uc2b reopened Eng (source SHA
+`d78d0753aeaeff8ec113acb8823a788105d71f143c0954feb901d11b3f249bd2`):
+
+~~~~~~text
 <!-- autoplan-baseline-edits:eng {"sourceSha256":"d78d0753aeaeff8ec113acb8823a788105d71f143c0954feb901d11b3f249bd2","replacements":[{"oldText":"  is reserved, it centres in the blocks column (a trailing inset of the lane's\n  width plus its gap, from `EventLane.areas(width:gap:)`), so it never runs into\n  events; that column is empty whenever the hint shows. The copy stays as it\n  is. The Today tab keeps its current overlay.\n","newText":"  is reserved, it centres in the blocks column, so it never runs into events;\n  that column is empty whenever the hint shows. *(Geometry from the /autoplan\n  eng review:)* the column is the one `DayTimeline` lays blocks out in: inset\n  on the leading side by the hour gutter, and split from the lane by\n  `EventLane.areas(width:gap:)` applied to the same content width. That width\n  comes from one new function, `TimelineStyle.contentWidth(_:gutterWidth:)`,\n  which `DayTimeline.areas(of:width:)` then calls in place of its own formula\n  (a one-line code hunk). The hint follows the timeline's Dynamic Type cap,\n  as `AnytimeStrip` and `AllDayEventsRow` do: a wrapper applies\n  `.dynamicTypeSize(...DynamicTypeSize.accessibility1)` and the content reads\n  the gutter as `@ScaledMetric(relativeTo: .caption)`. This slice owns when\n  and where the hint shows; its text belongs to the anytime batch (its D14),\n  so the copy stays as it is here. The Today tab keeps its current overlay.\n"},{"oldText":"    land a task well past the previous one: \"Added at 10:00\" (times formatted\n    with `TimelineHours.label`, as `BlockView`'s \"Moved to …\"). When step 4's\n    fallback places it over busy events, it names the earliest-starting one:\n    \"Added at 16:00, overlapping Design review\", or \"… overlapping Design\n    review and 1 more\". Only busy events are named. For a task without an\n    estimate, the announcement comes after the estimate prompt resolves; a\n    cancelled prompt announces nothing. *(Added by the /autoplan CEO review;\n    extended to every add by the design review.)*\n","newText":"    land a task well past the previous one: \"Read chapter 4 added to Tomorrow\n    at 10:00\" (\"Today\" on today; times formatted with `TimelineHours.label`,\n    as `BlockView`'s \"Moved to …\"). When step 4's fallback places it over\n    busy events, it names the first one it overlaps: \"… added to Tomorrow at\n    16:00, overlapping Design review\", or \"… overlapping Design review and 1\n    more\". Only busy events are named. For a task without an estimate, the\n    announcement comes after the estimate prompt resolves; a cancelled prompt\n    announces nothing. *(Added by the /autoplan CEO review; extended to every\n    add by the design review. The \"<title> added to Tomorrow\" prefix is the\n    anytime batch's E15 text for the same action, so the merged branches post\n    one announcement, not two (eng review, R5).)*\n"},{"oldText":"    hears, at high priority as `BacklogView.announceSaveFailure` does,\n    \"Couldn't add <title>. It's still in the backlog.\" Nothing changed, so\n    retrying is safe; the cause is already logged. *(Added by the /autoplan\n","newText":"    hears \"Couldn't add <title>. It's still in the backlog.\" Nothing changed,\n    so retrying is safe; the cause is already logged. *(Added by the /autoplan\n"},{"oldText":"  - The text is built by a pure helper in Support,\n    `BlockDrag.addedAnnouncement(start:minutes:busy:)`, taking the day's busy\n    timed events (`DayEvents.busyTimed`); ties on start break by event id.\n    Hostless tests cover it (Tests).\n","newText":"  - Both are posted at high priority, as `BacklogView.announceSaveFailure`\n    does: the added task's backlog row disappears and takes VoiceOver focus\n    with it, which cuts a default-priority announcement off. `place` builds\n    the text only for an add (`minute == nil`; drops stay silent). With an\n    estimate, it posts right after `editing.plan` returns. Through the\n    estimate prompt, it stores the text in `@State pendingAnnouncement:\n    String?` and the sheet's `onDismiss` posts and clears it, because a\n    dismissing sheet also cuts announcements off; the anytime batch's E15\n    plans the same mechanism. Cancel and the midnight discard leave it nil.\n    *(Eng review.)*\n  - The text is built by a pure helper in its own Support file,\n    `PlanAnnouncement.added(title:dayName:start:minutes:busy:locale:)` and\n    `PlanAnnouncement.couldntAdd(title:)`, not in `BlockDrag`: it's strings,\n    not placement, and `BlockDrag.swift` is a file the anytime batch also\n    rewrites. `busy` is the day's busy timed events (`DayEvents.busyTimed`);\n    the event named is the first overlapping one in that order (start, then\n    longer first, then id, as `DayEvents.timed` sorts). `locale` defaults to\n    `.current` and the tests pass `de_DE`, as `TimelineTests` does, so they\n    don't depend on the machine. Hostless tests cover it (Tests). The anytime\n    batch's other announcement strings can join this enum when the branches\n    meet. *(Eng review; replaces `BlockDrag.addedAnnouncement(start:minutes:busy:)`.)*\n"},{"oldText":"    the anytime batch's `.append` case if that lands first (R5).\n","newText":"    the anytime batch's `.append` case if that lands first (R5).\n  - After the anytime batch merges, its \"Move to Timeline\" (anytime to\n    timed, its PR 2) also places without a drag, through\n    `BlockDrag.appendedStartIfFits`, so it steps over busy events too: its\n    wrappers take `avoiding:` with no default and pass the day's busy spans.\n    One rule for every placement without a drag. *(Eng review; part of this\n    taste call.)*\n"},{"oldText":"    hunk, the overlap announcement, its Step 1 work and the Add to Tomorrow\n    manual checks.\n","newText":"    hunk, the overlap clause of the announcement and its tests (the \"added\n    to Tomorrow at 10:00\" announcement stays), the \"Move to Timeline\" rule,\n    its Step 1 work and the Add to Tomorrow manual checks.\n"},{"oldText":"  `store` on a cached day replaces its events and marks it used;\n  `replaceIfCached` on a day that isn't cached does nothing and returns false.\n","newText":"  `store` on a cached day replaces its events and marks it used.\n"},{"oldText":"  passes its EventKit fetch. `events(on:)` is a mutating read (it marks the\n  day used). The key is the exact `Date` the store passes, always\n  `Calendar.current.startOfDay(for:)`, as now; the cache knows no calendar,\n  and its doc comment says callers must pass start-of-day keys.\n  *(`replaceIfCached` and `refetchAll` from the /autoplan DX review.)*\n","newText":"  passes its EventKit fetch. It replaces each day through a private\n  `replaceIfCached`, which does nothing for a day that isn't cached.\n  `events(on:)` is a mutating read (it marks the day used). The key is the\n  exact `Date` the store passes, always `Calendar.current.startOfDay(for:)`,\n  as now; the cache knows no calendar, and its doc comment says callers must\n  pass start-of-day keys. The public surface is four members: `events(on:)`,\n  `store`, `refetchAll` and `removeAll`. Tests check eviction through\n  `events(on:)` returning nil, so there's no `days` property that only tests\n  would read. *(`replaceIfCached` and `refetchAll` from the /autoplan DX\n  review; `replaceIfCached` private and `days` dropped by the eng review.)*\n"},{"oldText":"  day revisions aren't worth it for two days.\n","newText":"  day revisions aren't worth it for two days.\n\n  *(Added by the /autoplan eng review:)*\n  - **Accepted cost: a day nothing shows any more stays cached.** If Plan\n    Tomorrow is never opened, the cache after midnight is yesterday and\n    today, and every activation and store change refetches yesterday too,\n    until a third day replaces it. That's at most one extra fetch per\n    refetch. Dropping days that weren't read since the last refetch was\n    rejected: a day still on screen that didn't redraw would then miss its\n    next change.\n  - **Budget for the refetch.** A store change or an activation now refetches\n    two days, so up to twice today's work, on the main thread. Budget: both\n    refetches together within one frame at 60 Hz (16.7 ms), read from the\n    DEBUG fetch log on the Intel Mac's debug build (the Mac checks). One\n    edit in Calendar.app can post `EKEventStoreChanged` more than once\n    (reports describe one for the event and one for its calendar), so the\n    check also counts refetch rounds per edit. If the refetches are over\n    budget, an edit logs more than one round, or sync bursts show as\n    hitches, coalesce the notifications with a short trailing debounce, the\n    usual remedy (a TODO, not built now: it delays every update and has no\n    host to test it).\n"},{"oldText":"  announcement can name events without applying the rule a second time. `DayEvents`' private memberwise `init` and `static let empty` gain\n  the property.\n","newText":"  announcement can name events without applying the rule a second time. All\n  three are computed, so `DayEvents`' private memberwise `init`, its\n  synthesized `Equatable` and `static let empty` don't change, and there's\n  no stored copy to keep in step. *(Computed, per the /autoplan eng review;\n  an earlier line said the init gains a stored property.)*\n"},{"oldText":"  only, never titles or ids at `.public`, and it's deleted in the same Step 2\n  commit, so it never ships.\n","newText":"  only, never titles or ids at `.public`, and Step 2b's second commit\n  deletes it before anything ships.\n"},{"oldText":"  other batches, so that hunk is one comment line (R5). The store and\n","newText":"  other batches, so its hunks are this one comment line and C7's one code\n  line (R5). The store and\n"},{"oldText":"    /// Replaces a refetched day without marking it used. True if it changed.\n    mutating func replaceIfCached(_ events: [CalendarEvent], on day: Date) -> Bool\n","newText":""},{"oldText":"    var days: [Date] { get }\n    mutating func removeAll()\n}\n","newText":"    mutating func removeAll()\n    /// Replaces a refetched day without marking it used. True if it changed.\n    private mutating func replaceIfCached(_ events: [CalendarEvent], on day: Date) -> Bool\n}\n```\n\nPlacement and its announcement (eng review), with `(lower, upper) =\ndayBounds(bounds)`:\n\n```\nstartMinute(atMinute: nil, on: day, minutes)          Add to … (no drag)\n   ├─ blocks = Block.timeline(on: day); bounds = placementBounds(drawn hours, earliest: now's line on today)\n   ├─ busy   = DayEvents(events: store.events(on: day), on: day).busy\n   └─ BlockDrag.appendedStart(after: blocks, avoiding: busy, minutes, bounds)\n        candidate = blocks empty ? lower : max(firstLine(atOrAfter: last end), lower)\n        while candidate..<candidate+length overlaps a busy span:\n            candidate = firstLine(atOrAfter: that span's end)      strictly later each time, so it ends\n        candidate + length <= upper ? candidate : the current result (clampedStart, endingByMidnight)\n\nplace(todo, start) ── editing.plan ──┬─ true  ─► PlanAnnouncement.added(…) ─┬─ estimate known: post now, high priority\n                                     │                                     └─ via the prompt: pendingAnnouncement → sheet onDismiss posts\n                                     └─ false ─► PlanAnnouncement.couldntAdd(title), high priority\n"},{"oldText":"  insets to the blocks column when the lane is reserved (C7).\n- The Add path posts its VoiceOver announcement (D7).\n","newText":"  insets to the blocks column when the lane is reserved, on both sides, under\n  the timeline's Dynamic Type cap (C7).\n- The Add path posts its VoiceOver announcement at high priority, through\n  `pendingAnnouncement` and the sheet's `onDismiss` when the estimate prompt\n  is involved (D7).\n- `.task { await calendarEvents?.requestAccessIfNeeded() }`, as `TodayView`\n  has: Plan now counts events, so a first launch that lands on Plan (the\n  morning gate, or the evening) asks for access there instead of showing\n  D8's note until Today or Settings is visited. The call does nothing once\n  access is decided. *(Eng review.)*\n"},{"oldText":"| `Support/BlockDrag.swift` | `appendedStart(after:avoiding:minutes:bounds:)` with no default for `avoiding`, so a missed call site (say, after the anytime merge) fails to compile instead of silently skipping D7; `addedAnnouncement(start:minutes:busy:)` (D7) |\n| `DailyPlannerTests/BlockDragTests.swift` | Append-over-busy and announcement cases (D7); the existing `appendedStart` calls pass `avoiding: []` |\n","newText":"| `Support/BlockDrag.swift` | `appendedStart(after:avoiding:minutes:bounds:)` with no default for `avoiding`, so a missed call site (say, after the anytime merge) fails to compile instead of silently skipping D7 |\n| `Support/PlanAnnouncement.swift` | New: `added(title:dayName:start:minutes:busy:locale:)` and `couldntAdd(title:)` (D7, eng review) |\n| `DailyPlannerTests/BlockDragTests.swift` | Append-over-busy cases (D7); the existing `appendedStart` calls pass `avoiding: []` |\n| `DailyPlannerTests/PlanAnnouncementTests.swift` | New: the announcement cases, in `de_DE` (D7) |\n"},{"oldText":"| `Views/DayTimeline.swift`, `Views/EventView.swift` | Stale comments (E6, with D2): one in `DayTimeline`, two in `EventView`; \"free\" in `EventContent`'s label for timed events (D9) |\n","newText":"| `Views/TimelineStyle.swift` | `contentWidth(_:gutterWidth:)`, the width right of the gutter that blocks and the lane share (C7, eng review) |\n| `Views/DayTimeline.swift`, `Views/EventView.swift` | Stale comments (E6, with D2): one in `DayTimeline`, two in `EventView`; \"free\" in `EventContent`'s label for timed events (D9); `DayTimeline.areas(of:width:)` calls `TimelineStyle.contentWidth` instead of its own formula, one line, same result (C7) |\n"},{"oldText":"`TodayView`, `PlanView`, `DailyPlannerApp`, and no code in `DayTimeline`.\n","newText":"`TodayView`, `PlanView`, `DailyPlannerApp`. `DayTimeline` gets one comment\nline and one code line (`areas(of:width:)`), neither near the drop input the\nanytime batch's PR 2 reworks.\n"},{"oldText":"commit inside Step 3 (R5).\n","newText":"commit inside Step 3 (R5), and Step 2b's two commits.\n"},{"oldText":"   `DayEvents.busy`/`busyTimed`, `BlockDrag.appendedStart(avoiding:)` and\n   `addedAnnouncement`, and `CalendarAccess.capacityNote`, with their tests.\n2. **Store.** First E6's one-off check on the Mac (widened facts log, result\n   into D3). Then the cache, the refetch of each cached day, the time zone\n   clear, E6's deletions and its store and `CalendarEvent` comments.\n","newText":"   `DayEvents.busy`/`busyTimed`, `BlockDrag.appendedStart(avoiding:)`,\n   `PlanAnnouncement`, and `CalendarAccess.capacityNote`, with their tests.\n2. **Store.** *(Split by the /autoplan eng review, so a human step doesn't\n   block the agent.)*\n   - **2a.** The cache, the refetch of each cached day, the time zone clear,\n     the day named in the DEBUG fetch log (E3), and the store and\n     `CalendarEvent` comments. An agent does this alone; Step 3 follows.\n   - **2b. E6's one-off check, which gates shipping, not Step 3.** One\n     commit widens the DEBUG facts log (E6). The owner builds that commit on\n     the Mac, runs it with real calendars, reads the log and records the\n     result in D3. A second commit deletes the facts log and its helpers.\n     Both are DEBUG-only, so the widened log never reaches a release build,\n     and nothing ships before the second commit.\n"},{"oldText":"   `CalendarAccess.explanation`'s two strings, and E6's view comments,\n","newText":"   `CalendarAccess.explanation`'s two strings, `TimelineStyle.contentWidth`\n   and `DayTimeline`'s one-line use of it (C7), and E6's view comments,\n"},{"oldText":"  - `replaceIfCached` returns false for equal events, true for changed ones,\n    and doesn't change which day goes next.\n  - `days` lists the cached days; `removeAll` empties it.\n  - `store` on a cached day replaces it and marks it used; `replaceIfCached`\n    on an uncached day returns false and caches nothing.\n","newText":"  - Storing a cached day again doesn't evict the other day: store A, store\n    B, store A, and B is still there (an LRU that queued A twice would drop\n    it). *(Eng review.)*\n  - `store` on a cached day replaces it and marks it used.\n  - `removeAll` empties it: every day's `events(on:)` is nil.\n"},{"oldText":"- **Add announcement** (`BlockDragTests`, D7): \"Added at 10:00\" with no\n  overlap; one overlap names it; three name the earliest-starting one \"and 2\n  more\"; a tie on start picks the lower id; free events are never named.\n","newText":"  - A task longer than the bounds, with busy spans present, gets exactly\n    the current result (`endingByMidnight`): a 6h task on 20:00–24:00 with a\n    busy span 21:00–22:00 starts at 18:00. *(Eng review.)*\n- **Add announcement** (`PlanAnnouncementTests`, new, D7; every case in\n  `de_DE`, so times read \"10:00\" on any machine): \"Read chapter 4 added to\n  Tomorrow at 10:00\" with no overlap, and \"… added to Today at …\" on today;\n  one overlap names it; three name the first \"and 2 more\"; two overlapping\n  events with the same start name the longer one, and with the same start and\n  length the lower id (`busyTimed` order); free events are never named;\n  `couldntAdd` gives \"Couldn't add Read chapter 4. It's still in the\n  backlog.\" *(Moved out of `BlockDragTests` by the eng review.)*\n"},{"oldText":"  day did, and keeps which day goes next.\n","newText":"  day did, and keeps which day goes next (store A, store B, read A,\n  `refetchAll`, store C: B is gone). It asks the closure for cached days only.\n"},{"oldText":"xcrun simctl install booted build/Build/Products/Debug-iphonesimulator/DailyPlanner.app\nxcrun simctl launch booted de.lucaveh.DailyPlanner -seedEvents\nxcrun simctl privacy booted revoke calendar de.lucaveh.DailyPlanner\nxcrun simctl privacy booted reset calendar de.lucaveh.DailyPlanner\nlog stream --predicate 'subsystem == \"de.lucaveh.DailyPlanner\" AND category == \"Calendar\"'\n```\n\n","newText":"xcrun simctl boot \"iPhone 18 Pro\" || true\nxcrun simctl install \"iPhone 18 Pro\" build/Build/Products/Debug-iphonesimulator/DailyPlanner.app\nxcrun simctl launch \"iPhone 18 Pro\" de.lucaveh.DailyPlanner -seedEvents\nxcrun simctl privacy \"iPhone 18 Pro\" revoke calendar de.lucaveh.DailyPlanner\nxcrun simctl privacy \"iPhone 18 Pro\" reset calendar de.lucaveh.DailyPlanner\nxcrun simctl spawn \"iPhone 18 Pro\" log stream --predicate 'subsystem == \"de.lucaveh.DailyPlanner\" AND category == \"Calendar\"'\nlog stream --predicate 'subsystem == \"de.lucaveh.DailyPlanner\" AND category == \"Calendar\"'\n```\n\nThe simulator is named, not `booted`: with several simulators booted\n(three were, during the review), `booted` picks one of them, which was an\niPhone 17. `boot` fails harmlessly when it's already booted. The first `log\nstream` reads the simulator's log, the second the Mac app's. *(Eng review.)*\n"},{"oldText":"- Revoking calendar access (`xcrun simctl privacy booted revoke calendar\n  de.lucaveh.DailyPlanner`, then relaunch without `-seedEvents`): Plan's bar\n","newText":"- Revoking calendar access (`xcrun simctl privacy \"iPhone 18 Pro\" revoke\n  calendar de.lucaveh.DailyPlanner`, then relaunch without `-seedEvents`): Plan's bar\n"},{"oldText":"  the backlog.\n","newText":"  the backlog. Each is heard in full: once for a task with an estimate (the\n  row disappears under focus), and once after the estimate prompt closes for\n  one without. After the anytime batch has merged, an add is announced\n  once, not twice. *(Eng review.)*\n- After `xcrun simctl privacy \"iPhone 18 Pro\" reset calendar\n  de.lucaveh.DailyPlanner`, a launch that opens on Plan (no `-seedEvents`)\n  asks for calendar access there. *(Eng review.)*\n\n**iPhone 18 Pro simulator with real events** (no `-seedEvents`; add three or\nfour events for today and tomorrow in the simulator's Calendar app, then\nread the log with the `xcrun simctl spawn … log stream` command):\n\n- The first switch of Plan to Tomorrow logs one fetch naming tomorrow, with\n  its time (R1, measured on iOS as well as the Intel Mac); later switches\n  log none. *(Eng review.)*\n"},{"oldText":"  switch to Tomorrow, which fetches the new day.\n","newText":"  switch to Tomorrow, which fetches the new day.\n- An activation (switch to another app and back) logs two refetches, one per\n  cached day, together within the 16.7 ms budget (E2). One edit in\n  Calendar.app logs one round of two refetches. If either fails, record the\n  times and counts and add the coalescing TODO. *(Eng review.)*\n- Changing the Mac's time zone in System Settings (Date & Time, set the time\n  zone manually) with Today and Plan Tomorrow open: the log shows each\n  view's day fetched again, and events sit at their new wall-clock times on\n  both (E2). Set it back after. *(Eng review.)*\n"},{"oldText":"  but at launch instead of at the tap), or move both to one two-day fetch.\n","newText":"  but at launch instead of at the tap), or move both to one two-day fetch.\n  Measured on the Mac and, since the eng review, on the iOS simulator with\n  real events (Manual verification).\n"},{"oldText":"  `.append`, and both batches add to `BlockDrag.swift`. The rule after either\n  merge order: `.append` passes `avoiding:` the day's busy spans; `.anytime`\n  never calls `appendedStart`; `.at` (a drop) is unchanged. The evening\n  reminder may edit `SettingsView`. This slice's hunks are the ones listed\n  above; whoever merges second rebases. The shared\n  notes folder has a note for the anytime session listing these hunks,\n  including `startMinute` and `BlockDrag` for D7, and an idea for the\n  evening-reminder batch (a \"Tomorrow: N events, Xh free\" line, C6). Both\n  are already written.\n","newText":"  `.append`, and both batches add to `BlockDrag.swift`. The evening reminder\n  may edit `SettingsView`. This slice's hunks are the ones listed above;\n  whoever merges second rebases.\n\n  *(Rewritten by the /autoplan eng review, which read the anytime plan on\n  its branch, at 6b9ff6d.)* Four more places meet, each with one owner:\n  - **Placement** (anytime E11, E12). Its `BlockDrag.appendedStart(after:\n    minutes:hours:earliest:)` and `appendedStartIfFits` wrap this slice's\n    `appendedStart`, so they take `avoiding:` with no default and pass it\n    through; `avoiding` having no default makes a missed one fail to\n    compile. Every placement without a drag steps over busy events: `.append`\n    (Add to …) and, in anytime's PR 2, \"Move to Timeline\". \"Add to …\n    (Anytime)\" places no time, and a drop (`.at`) is unchanged. D7 tells an\n    add from a drop by `PendingDrop.minute == nil` now, and by `.append`\n    after anytime's E12.\n  - **The Add announcement** (anytime E15 announces the same action). One\n    announcement per add, built by `PlanAnnouncement` (D7): anytime's\n    \"<title> added to Tomorrow\" with this slice's time and overlap appended,\n    posted at high priority, through `pendingAnnouncement` and the sheet's\n    `onDismiss` after the prompt. On a failed add, this slice says \"Couldn't\n    add …\" (DX review), where anytime's E15 says nothing; the failure line\n    stays.\n  - **`EmptyPlanMessage`** (anytime D14 changes its hint text). This slice\n    owns when and where it shows (C7); anytime owns the words.\n  - **`BlockDrag.swift`** both add to it; the announcement text no longer\n    goes there, which leaves this slice one changed function in it.\n\n  The shared notes folder has a note for the anytime session listing this\n  slice's hunks, including `startMinute` and `BlockDrag` for D7, and an idea\n  for the evening-reminder batch (a \"Tomorrow: N events, Xh free\" line, C6).\n  The eng review adds these four to the anytime note.\n"},{"oldText":"`CalendarAccess.explanation`'s two strings (Files).\n\n","newText":"`CalendarAccess.explanation`'s two strings (Files).\n\n*(Added by the /autoplan eng review, written in Step 4 like the rest:)* two\nmore TODOs, also \"if seen\". Coalesce `EKEventStoreChanged` bursts with a\nshort trailing debounce, if E2's refetch checks fail or sync bursts show as\nhitches.\nLimit the event details' link to http, https and mailto: `EventDetails`\n(from #38) opens any scheme an event's URL has through `Link`, though it\nshows the URL (shortened in the middle) and needs a tap, as Calendar.app\ndoes.\n\n"},{"oldText":"   appending right after the last block, meetings or not. /autoplan\n","newText":"   appending right after the last block, meetings or not. Once the anytime\n   batch has merged, its \"Move to Timeline\" follows the same rule. /autoplan\n"}]} -->
+~~~~~~
 
 Methodology loaded: `plan-eng-review` (SKILL.md + sections/review-sections.md),
 2,109 lines, ranges 1–600, 601–1200, 1201–1800, 1801–2109 (EOF). Skipped per
@@ -2742,7 +2887,388 @@ None. The taste calls and User Challenges belong to the final gate.
 - Manual verification: simulator commands name "iPhone 18 Pro" (with `simctl boot` first) instead of `booted`; the simulator log uses `xcrun simctl spawn "iPhone 18 Pro" log stream`; added checks: one announcement per add heard in full (and once after the anytime merge), Plan asks for access, the first switch on the iOS simulator with real events, the Mac refetch budget, and a Mac time zone change.
 - Docs: TODOS also gets coalescing store-change bursts (if E2's checks fail) and limiting the event link to http, https and mailto.
 - Superseded accepted bullets (build from the Decisions, Tests and Manual verification sections; these lines above are history): CEO "D3: … whole-day timed events count 0..<1440" → they don't count (D3, E4); CEO "Refines Tests: … `update` on an uncached day" → `replaceIfCached`, now private; CEO "Refines Tests (spec pass 3): … then whole-day spans" → `timed` order only; CEO "Docs: … VoiceOver 'free' follow-up" → "free" is in this slice (D9); CEO "Refines D2: … only `AllDayEventsRow` opens" → the iOS-only fallback needs the user's OK (R6); design "D8: … 'Calendar events not counted'" text → the DX text from `capacityNote`; design "smallest iOS 26 iPhone simulator" → iPhone 17e on iOS 27.2; DX "`BlockDrag.addedAnnouncement`" and "Added at 10:00" → `PlanAnnouncement` and "<title> added to Tomorrow at 10:00"; design "D7: … names the earliest-starting busy event" and DX "ties on start broken by id" → the first overlapping event in `busyTimed` order (start, longer first, id); design "C7: … (trailing inset of lane width plus gap via `EventLane.areas`)" → inset on both sides from `TimelineStyle.contentWidth` (C7 geometry above); DX "E6: … deleted in the same Step 2 commit" → Step 2b's second commit; DX "Steps and commands: one commit per step except D7's `startMinute` hunk" → also Step 2b's two commits; CEO "Refines Docs and R5 (spec pass 3): … `.anytime` never calls `appendedStart`" → "Add to … (Anytime)" doesn't, anytime's "Move to Timeline" does, with `avoiding:` (R5).
+- Gate (2026-11-14, `rec`): uc1 b adds the TODO "capacity hours apart from the timeline's visible hours" (R8, Docs, Not in this slice); uc2 b adds D10: free timed events (`availability == .free`) on Today and Plan get half the busy fill (`TimelineStyle.eventFreeFill(in:)`, 0.05 light, 0.1 dark) and a dashed 1pt `.secondary` outline (`eventFreeStrokeWidth = 1`, `eventFreeDash = [4, 3]`) through `EventFill(isFree:)` (default false), with `DayTimeline`'s one call passing it; the all-day row is unchanged; SPEC's timeline line; manual checks on Plan, Today, dark mode and Increased Contrast; no unit test (a view branch).
+- E2 (second pass): queued `EKEventStoreChanged` notifications collapse into one refetch round (`refetchScheduled` and one `DispatchQueue.main.async` hop, calendar list included); budget one round of two refetches within 33 ms on the Intel Mac debug build and one round per Calendar.app edit; an activation's P flip after 18:00 is counted apart (R1); remedies by failure, both TODOs: a trailing debounce for extra rounds, an off-main EventKit query for a slow round.
+- E1 (second pass): an empty cached day is a hit (`[]`, not nil), with a test; the DEBUG stub goes through the cache (the `store == nil` branch moves into the one fetch function), with a `-seedEvents` fetch-count check.
+- Steps (second pass): the Mac hitch, R1 and refetch-budget checks run on a build after Step 2b's deletion commit.
+- C7 (second pass): `TimelineStyle.contentWidth`'s input is the width inside the timeline's leading inset; the overlay subtracts `leadingInset` and places the hint at `leadingInset + gutterWidth + gutterSpacing`; legacy Mac scroll bars (about 15pt) are absorbed by the hint's padding; the hint hides while `pendingDrop != nil` and returns on Cancel (taste at the second gate); hiding it during a live hover is a TODO after the anytime batch's PR 2.
+- D7 (second pass): failures after the estimate prompt also go through `pendingAnnouncement`; `place` takes an explicit `viaPrompt`; `PlanAnnouncement.couldntAdd(title:stillInBacklog:)` says "Couldn't add <title>. It's still in the backlog." only when it is, else "Couldn't add <title>."; `PlanAnnouncement.overlap(start:minutes:busy:)` is its own function, which anytime's Move to Timeline appends after the merge (Today and Plan); with anytime's `EditResult`, `.saved` announces, `.unchanged` is the failure, `.unsaved` appends ", not saved yet", all built by `PlanAnnouncement`.
+- Tests (second pass): exact fit after a step-over (block ending 1320, busy 1320..<1380, 60m → 1380); an empty day is a hit; `couldntAdd`'s two forms; `overlap` empty without an overlap. Manual: two-window "Couldn't add <title>."; hint hidden while the prompt waits.
+- R2 says `.unknown` events also push Add to …; Files lists `Views/PlanStyle.swift`; the Goal lists four things.
+- Superseded by the second pass: the first eng bullet "E2: … within 16.7 ms … trailing-debounce TODO" → 33 ms per round, coalescing built, two TODOs by failure; the first eng "D7 announcement: … 'Couldn't add <title>. It's still in the backlog.' when `editing.plan` returns false" → only when still in the backlog; the first eng "C7 geometry … both from `TimelineStyle.contentWidth`" → its input is the width inside the leading inset; the first eng "R5 … anytime's E15 says nothing" (R5 text) → it says "Couldn't add <title>", the short form; CEO "Docs: … including the deferred free-event style" and design "Docs: … the free-event style if UC2 is declined" → UC2 accepted, built as D10.
 <!-- /autoplan-accepted:eng -->
+
+### Eng phase, second invocation (after the gate)
+
+<!-- autoplan-baseline-edits:eng {"sourceSha256":"917e475a48fd3d38ae586c55cc0fe16e68b8436a0e5cddab3fbd6d41e3091f8d","replacements":[{"oldText":"This slice does three things:\n","newText":"This slice does four things:\n"},{"oldText":"D2, D7, D8, D9 and D3's whole-day rule are taste calls for you to confirm.\n","newText":"D2, D7, D8, D9 and D3's whole-day rule were taste calls; you confirmed them\nat the gate on 2026-11-14. D10 is the User Challenge you accepted there.\n"},{"oldText":"  (a one-line code hunk). The hint follows the timeline's Dynamic Type cap,\n","newText":"  (a one-line code hunk). Its input is the width inside the timeline's\n  leading inset, which is what `DayTimeline` measures (its `GeometryReader`\n  sits inside `.padding(.leading, TimelineStyle.leadingInset)`). The overlay\n  sees the whole timeline, so it passes its width minus `leadingInset` and\n  places the hint at `leadingInset + gutterWidth + gutterSpacing`, as\n  `frame(span:slot:in:)` places blocks. On a Mac set to always show scroll\n  bars the overlay is also about 15pt wider than the scroll content; the\n  hint's own padding (16pt) absorbs that, so it still clears the lane.\n  *(Corrected by the eng review's second pass.)* The hint follows the timeline's Dynamic Type cap,\n"},{"oldText":"  so the copy stays as it is here. The Today tab keeps its current overlay.\n","newText":"  so the copy stays as it is here. The Today tab keeps its current overlay.\n  While a placement waits for its estimate (`pendingDrop != nil`), the hint\n  hides, since the waiting ghost sits in that column; Cancel brings it back.\n  A live drag's hover ghost can still pass under the hint, as it already\n  does on a day without events: `PlanDayView` can't see the timeline's\n  hover (the `dragged` ghost survives a cancelled drag), and a hover\n  callback from `DayTimeline` belongs after the anytime batch's PR 2 drop\n  rework (a TODO). *(Codex, eng review's second pass; a taste call at the\n  gate.)*\n"},{"oldText":"- **D2: Events on Plan open on tap, on both days.** *(Open question 1;\n  auto-decided yes by /autoplan as a taste call, for you to confirm at its\n  final gate.)*\n","newText":"- **D2: Events on Plan open on tap, on both days.** *(Auto-decided yes by\n  /autoplan as a taste call; confirmed at the gate, d1 a.)*\n"},{"oldText":"  review as a taste call, for you to confirm at its final gate.)* Add to Today\n","newText":"  review as a taste call; confirmed at the gate, d2 a and d3 a.)* Add to Today\n"},{"oldText":"    hears \"Couldn't add <title>. It's still in the backlog.\" Nothing changed,\n    so retrying is safe; the cause is already logged. *(Added by the /autoplan\n    DX review.)*\n","newText":"    hears \"Couldn't add <title>. It's still in the backlog.\" when the task is\n    still in `backlog` right after (a rolled-back save: retrying is safe, and\n    the cause is already logged), and just \"Couldn't add <title>.\" when it\n    isn't: `Todo.plan` also refuses a task planned or closed meanwhile, say\n    in another window while the estimate prompt was open, and then it's no\n    longer in the backlog. *(Added by the /autoplan DX review; the second\n    variant from Codex in the eng review's second pass.)* If the anytime\n    batch's `EditResult` (its E13) lands first,\n    `.saved` is success, `.unchanged` is the failure, and `.unsaved` adds its\n    \", not saved yet\"; `PlanAnnouncement` builds all three (R5). *(Eng\n    review, second pass.)*\n"},{"oldText":"    estimate prompt, it stores the text in `@State pendingAnnouncement:\n    String?` and the sheet's `onDismiss` posts and clears it, because a\n    dismissing sheet also cuts announcements off; the anytime batch's E15\n    plans the same mechanism. Cancel and the midnight discard leave it nil.\n    *(Eng review.)*\n","newText":"    estimate prompt, it stores the text, success or failure alike, in\n    `@State pendingAnnouncement: String?` and the sheet's `onDismiss` posts\n    and clears it, because a dismissing sheet also cuts announcements off;\n    the anytime batch's E15 plans the same mechanism. `place` gets an\n    explicit `viaPrompt: Bool` from its two callers (`schedule` passes\n    `false`, the prompt's `onConfirm` `true`) rather than inferring it from\n    `pendingDrop`, which `onConfirm` clears right after. Cancel and the\n    midnight discard leave it nil. *(Eng review; failures and `viaPrompt`\n    from its second pass.)*\n"},{"oldText":"    `PlanAnnouncement.added(title:dayName:start:minutes:busy:locale:)` and\n    `PlanAnnouncement.couldntAdd(title:)`, not in `BlockDrag`: it's strings,\n","newText":"    `PlanAnnouncement.added(title:dayName:start:minutes:busy:locale:)`,\n    `PlanAnnouncement.overlap(start:minutes:busy:)` (the \", overlapping …\"\n    clause `added` ends with, empty when nothing overlaps) and\n    `PlanAnnouncement.couldntAdd(title:stillInBacklog:)`, not in `BlockDrag`: it's strings,\n"},{"oldText":"    batch's other announcement strings can join this enum when the branches\n    meet. *(Eng review; replaces `BlockDrag.addedAnnouncement(start:minutes:busy:)`.)*\n","newText":"    batch's other announcement strings (\", anytime\", \", not saved yet\") join\n    this enum when the branches meet, so one type owns every Add string and\n    the failure texts. Its \"Move to Timeline\" announcement (\"Moved to <start>\n    to <end>\") appends `overlap(…)` too, on Today and Plan, since D7's\n    fallback can land that move on a meeting as well. *(Codex, eng review's\n    second pass.)* *(Eng review; replaces\n    `BlockDrag.addedAnnouncement(start:minutes:busy:)`.)*\n"},{"oldText":"  review; `replaceIfCached` private and `days` dropped by the eng review.)*\n","newText":"  review; `replaceIfCached` private and `days` dropped by the eng review.)*\n  An empty day is a hit: `events(on:)` returns `[]`, not nil, for a cached\n  day with no events, so a weekend doesn't fetch on every minute's redraw.\n  - The DEBUG stub (`-seedEvents`, previews) goes through the same cache:\n    the store's `events(on:)` checks the cache first, and only its fetch\n    differs (EventKit, or the stub's fixed events filtered by the calendar\n    selection). So the simulator checks under `-seedEvents` see the cache's\n    fetches in the log too, and the `store == nil` branch moves from\n    `events(on:)` into that one fetch function. *(Eng review, second\n    pass.)*\n"},{"oldText":"  | `EKEventStoreChanged`, foreground (`refresh()`) | Refetches each cached day (at most two). Bumps `revision` once if any changed |\n","newText":"  | `EKEventStoreChanged`, foreground (`refresh()`) | Refetches each cached day (at most two). Bumps `revision` once if any changed. Notifications already queued on main collapse into one refetch (below) |\n"},{"oldText":"    next change.\n","newText":"    next change.\n  - **One refetch per burst.** One edit in Calendar.app can post\n    `EKEventStoreChanged` more than once (reports describe one for the event\n    and one for its calendar), and an iCloud sync posts many. The handler\n    sets `refetchScheduled` and, if it wasn't set, refetches on the next\n    main-queue turn (`DispatchQueue.main.async`), clearing the flag; the\n    calendar list reload goes with it. Notifications already queued\n    collapse into that one round, with no delay anyone sees. A trailing\n    debounce (a second or two) would also merge notifications spread over\n    time, at the cost of delaying every update: a TODO, only if the check\n    below still logs more than one round per edit. *(Eng review, second\n    pass.)*\n"},{"oldText":"    two days, so up to twice today's work, on the main thread. Budget: both\n    refetches together within one frame at 60 Hz (16.7 ms), read from the\n    DEBUG fetch log on the Intel Mac's debug build (the Mac checks). One\n    edit in Calendar.app can post `EKEventStoreChanged` more than once\n    (reports describe one for the event and one for its calendar), so the\n    check also counts refetch rounds per edit. If the refetches are over\n    budget, an edit logs more than one round, or sync bursts show as\n    hitches, coalesce the notifications with a short trailing debounce, the\n    usual remedy (a TODO, not built now: it delays every update and has no\n    host to test it).\n","newText":"    two days on the main thread. PR #22 measured one fetch at 3.8–16.5 ms\n    (Intel Mac, debug build), so one round is up to about 33 ms. Budget: a\n    round of two refetches within two frames at 60 Hz (33 ms) in the DEBUG\n    fetch log on that Mac, and one round per Calendar.app edit. After 18:00\n    an activation can also flip P to tomorrow and miss the cache: that\n    fetch is R1's first-fetch case, logged with the day it names, and\n    counted apart. Two remedies, by failure: more than one round per edit\n    means the trailing debounce above; one round over 33 ms means running\n    the EventKit query off the main actor and publishing on main (compare,\n    then bump `revision` only on a change). Both are TODOs, built only if\n    the check fails. *(Budget and remedies corrected by the eng review's\n    second pass: the first one-frame budget could fail on one round, and a\n    debounce doesn't make a round cheaper.)*\n"},{"oldText":"place(todo, start) ── editing.plan ──┬─ true  ─► PlanAnnouncement.added(…) ─┬─ estimate known: post now, high priority\n                                     │                                     └─ via the prompt: pendingAnnouncement → sheet onDismiss posts\n                                     └─ false ─► PlanAnnouncement.couldntAdd(title), high priority\n","newText":"place(todo, start, viaPrompt) ── editing.plan ──┬─ true  ─► PlanAnnouncement.added(…)  (ends with overlap(…))\n                                                └─ false ─► PlanAnnouncement.couldntAdd(title, stillInBacklog: backlog contains it)\n   either text, high priority ──┬─ viaPrompt false: post now\n                                └─ viaPrompt true: pendingAnnouncement → the sheet's onDismiss posts and clears it\n"},{"oldText":"| `Support/PlanAnnouncement.swift` | New: `added(title:dayName:start:minutes:busy:locale:)` and `couldntAdd(title:)` (D7, eng review) |\n","newText":"| `Support/PlanAnnouncement.swift` | New: `added(title:dayName:start:minutes:busy:locale:)`, `overlap(start:minutes:busy:)` and `couldntAdd(title:stillInBacklog:)` (D7, eng review) |\n"},{"oldText":"| `Views/CapacityBar.swift` | An optional note for \"calendar events not counted\" (D8) |\n","newText":"| `Views/CapacityBar.swift` | An optional note for \"calendar events not counted\" (D8) |\n| `Views/PlanStyle.swift` | The note's font and colour (D8) |\n"},{"oldText":"     and nothing ships before the second commit.\n","newText":"     and nothing ships before the second commit. The Mac's hitch, R1 and\n     refetch-budget checks run on a build after that second commit: the\n     facts log reruns a 60-day query on every fetch until it finds a match,\n     which the logged fetch time leaves out but a hitch includes. *(Eng\n     review, second pass.)*\n"},{"oldText":"  - `removeAll` empties it: every day's `events(on:)` is nil.\n","newText":"  - `removeAll` empties it: every day's `events(on:)` is nil.\n  - An empty day is a hit: store `[]` for A, and `events(on: A)` is `[]`,\n    not nil. *(Eng review, second pass.)*\n"},{"oldText":"    short for it is skipped.\n","newText":"    short for it is skipped.\n  - An exact fit at the end after stepping over: bounds 360..<1440, a block\n    ending at 1320, a busy span 1320..<1380, a 60m task starts at 1380\n    (`candidate + length == upper` returns the candidate, not the fallback).\n    *(Eng review, second pass.)*\n"},{"oldText":"  backlog.\" *(Moved out of `BlockDragTests` by the eng review.)*\n","newText":"  backlog.\" when still in the backlog and \"Couldn't add Read chapter 4.\"\n  when not; `overlap` is empty with no overlap. *(Moved out of\n  `BlockDragTests` by the eng review.)*\n"},{"oldText":"- Switching to Today and back shows each day's events.\n","newText":"- Switching to Today and back shows each day's events. With the\n  `xcrun simctl spawn … log stream` command open, the first switch to\n  Tomorrow logs one fetch naming tomorrow and later switches log none: the\n  stub goes through the cache (E1). *(Eng review, second pass.)*\n"},{"oldText":"  most three lines (C7).\n","newText":"  most three lines (C7). With the estimate prompt open for a task without\n  an estimate (iPad, where the ghost stays visible), the hint is hidden;\n  Cancel brings it back.\n"},{"oldText":"  the backlog. Each is heard in full: once for a task with an estimate (the\n","newText":"  the backlog. Planning the same task in a second window (Mac) while the\n  first window's estimate prompt is open, then confirming, announces just\n  \"Couldn't add <title>.\" Each is heard in full: once for a task with an estimate (the\n"},{"oldText":"**Mac with real calendars** (the `-seedEvents` stub never fetches, so the\ncache and fetch checks belong here):\n","newText":"**Mac with real calendars** (the cache's timings and EventKit's change\nnotifications only show here; build after Step 2b's deletion commit, so the\nfacts log's extra query doesn't skew the times):\n"},{"oldText":"  refetches, once per cached day.\n","newText":"  refetches, once per cached day. The same holds on a day with no events\n  (Plan Today on an empty day over a few minutes: no fetch per minute).\n"},{"oldText":"- An activation (switch to another app and back) logs two refetches, one per\n  cached day, together within the 16.7 ms budget (E2). One edit in\n  Calendar.app logs one round of two refetches. If either fails, record the\n  times and counts and add the coalescing TODO. *(Eng review.)*\n","newText":"- An activation (switch to another app and back) logs one round of two\n  refetches, one per cached day, within the 33 ms budget (E2). One edit in\n  Calendar.app logs one round. An activation after 18:00 that flips Plan to\n  tomorrow logs that day's first fetch separately (R1). If a check fails,\n  record the times and counts and add the matching TODO from E2. *(Eng\n  review.)*\n"},{"oldText":"  free time. The remedy now is turning it off in Settings, which also hides\n","newText":"  free time, and Add to … steps over its events too (D7). The remedy now is turning it off in Settings, which also hides\n"},{"oldText":"  its branch, at 6b9ff6d.)* Four more places meet, each with one owner:\n","newText":"  its branch at 6b9ff6d, and checked again at f2e433c in its second pass.)*\n  Four more places meet, each with one owner:\n"},{"oldText":"    `onDismiss` after the prompt. On a failed add, this slice says \"Couldn't\n    add …\" (DX review), where anytime's E15 says nothing; the failure line\n    stays.\n","newText":"    `onDismiss` after the prompt, failures included. At f2e433c anytime's E15\n    also announces a failed add, as \"Couldn't add <title>\"; the merged\n    branches use `couldntAdd(title:stillInBacklog:)`, whose short form is\n    exactly that text and whose long form adds \"It's still in the backlog.\"\n    when it is. The block id `plan` returns feeds anytime's landing (its\n    D13); D7's announcement doesn't touch it. Anytime's E13 changes\n    `BlockEditing.plan` to return `EditResult` (`.unchanged`, `.saved`,\n    `.unsaved`) with the new block's id: whoever merges second maps D7's\n    `true`/`false` onto it (`.saved` announces, `.unchanged` is the failure,\n    `.unsaved` appends anytime's \", not saved yet\"), and `PlanAnnouncement`\n    owns all of those strings.\n"},{"oldText":"*(Added by the /autoplan eng review, written in Step 4 like the rest:)* two\nmore TODOs, also \"if seen\". Coalesce `EKEventStoreChanged` bursts with a\n","newText":"*(Added by the /autoplan eng review, written in Step 4 like the rest:)*\nthree more TODOs, also \"if seen\". Coalesce `EKEventStoreChanged` bursts with a\n"},{"oldText":"hitches.\n","newText":"hitches.\nHide the empty-plan hint while a drag hovers the timeline, once\n`DayTimeline` reports its hover (after the anytime batch's PR 2 drop\nrework).\n"}]} -->
+
+Methodology loaded: `plan-eng-review` (SKILL.md + sections/review-sections.md),
+2,109 lines, ranges 1–600, 601–1200, 1201–1800, 1801–2109 (EOF), the same
+bytes as the first invocation (SHA-256 `f69136f1…`). Skipped per /autoplan,
+as before: preamble, the skill's own questions, its outside-voice block, the
+report file, review log and dashboard.
+
+**Why it ran.** At the gate (2026-11-14) you answered `rec`. uc1 b and uc2
+b change the plan, so /autoplan applies them and re-runs Eng before asking
+for approval again (B2). Applied before this snapshot:
+- uc1 b: capacity hours apart from visible hours become a TODO for a later
+  slice (R8, Docs, "Not in this slice").
+- uc2 b: D10, free timed events drawn with half the fill and a dashed 1pt
+  outline on Today and Plan (`EventFill(isFree:)`, three `TimelineStyle`
+  tokens, one more `DayTimeline` code line).
+- The gate's answers recorded under "Answered questions"; Open questions
+  cleared; status line updated.
+
+**Target:** the Implementation plan as amended, snapshot `eng 112e3cd2…5c94`.
+Evidence read again where the amendments or findings touch it:
+`EventView`'s `EventFill` (`EventView.swift:7-27`, `:178`), `TimelineStyle`'s
+event tokens (`TimelineStyle.swift:78-95`), `DayTimeline`'s width reading
+(`DayTimeline.swift:390-392`, `:505`) and `EventFill` call (`:407`),
+`CalendarEventStore`'s stub branch and facts log (`:135-147`, `:325-341`),
+and the anytime plan at f2e433c (E13, E15).
+
+#### Step 0: Scope Challenge
+
+- **What exists for D10:** `EventFill` already draws every timed and all-day
+  event (`EventView.swift:7`); `TimelineStyle.eventFill(in:)` is the busy
+  fill (`TimelineStyle.swift:87`). D10 is one parameter, three tokens and a
+  call-site argument; nothing new is needed.
+- **Minimum change:** uc1 b adds only a TODO. D10 is the smallest form the
+  design voices proposed.
+- **Complexity:** 22 changed files now (`Views/PlanStyle.swift` added to the
+  table, D10 adds no file), 2 new types. The gate trips again; /autoplan
+  never reduces scope (P2); structure question auto-decided: **Original
+  arrangement**, for the first invocation's reasons. Result: **scope
+  accepted as-is**.
+- **Search:** no new pattern. The zero-delay coalesce below is the standard
+  "collapse queued notifications into one main-queue hop" [Layer 1].
+- **Distribution:** none.
+
+Scope Challenge findings:
+- [INFORMATIONAL] (confidence: 9/10) R5, anytime plan at f2e433c
+  (anytime-blocks.md:520 "`enum EditResult { case unchanged, saved, unsaved
+  }`"; :558-559 "A failed "Add to …" … announces "Couldn't add <title>"") —
+  S1: R5 was written against 6b9ff6d. At f2e433c anytime's `plan` returns
+  `EditResult`, its failure text differs from this slice's, and it adds ",
+  not saved yet". Reviewer: eng subagent; verified.
+
+Disposition: S1 accepted (mechanical, P4): R5 names the mapping (`.saved`
+announces, `.unchanged` is the failure, `.unsaved` appends ", not saved
+yet"), one failure text (this slice's), `PlanAnnouncement` owns every Add
+string; the shared note asks the anytime plan to record `avoiding:` and the
+failure text itself.
+
+**Premise table (new claims).**
+
+| # | Claim | Receipt | Verdict |
+| --- | --- | --- | --- |
+| 1 | `EventFill` draws timed and all-day events, one call each | `DailyPlanner/Views/DayTimeline.swift:407`, `DailyPlanner/Views/EventView.swift:178` | true |
+| 2 | The busy fill is `.secondary` at 0.1 light, 0.2 dark | `DailyPlanner/Views/TimelineStyle.swift:87-89` | true |
+| 3 | `DayTimeline` measures its width inside the leading inset | `DailyPlanner/Views/DayTimeline.swift:390-392`, `:505` | true (finding E2-5) |
+| 4 | The facts log reruns a 60-day query on every fetch until a match | `DailyPlanner/Services/CalendarEventStore.swift:325-335` | true (finding E2-3) |
+| 5 | The stub returns fixed events before any cache | `DailyPlanner/Services/CalendarEventStore.swift:135-141` | true (finding E2-8) |
+| 6 | An empty cached day is a hit today | `DailyPlanner/Services/CalendarEventStore.swift:143` | true (kept by a new test) |
+| 7 | Anytime's `plan` returns `EditResult` and announces "Couldn't add <title>" | anytime-blocks.md:516-563 at f2e433c | true (S1) |
+| 8 | Two refetches can take up to about 33 ms | PR #22 body, line 55 (3.8–16.5 ms per fetch) | true, cited |
+
+unverified=0.
+
+```
+REALITY: premise-table pass 8 new claims, unverified=0 DailyPlanner/Views/DayTimeline.swift:390
+REALITY: already-done pass origin/main is still 9d97e15; nothing since touches the named files DailyPlanner/Services/CalendarEventStore.swift:63
+REALITY: surface-check pass the Commands block is unchanged since the first invocation's check; DispatchQueue.main.async and StrokeStyle(dash:) are platform APIs DailyPlanner/Services/CalendarEventStore.swift:82
+REALITY: binding-decisions pass the gate's answers (uc1 b, uc2 b, d1–d9 a, p1 b) are applied and none is undone docs/plans/plan-calendar-events.md:1101
+REALITY: numbers pass 33 ms is two times the 16.5 ms per fetch from commit 93035a5 (PR #22) [measured: PR #22 body]; 1380 for the exact-fit test re-derived by hand against DailyPlanner/Support/BlockDrag.swift:73-130 [measured: hand derivation]
+REALITY: deferred-asks pass no linked issue; uc1's capacity hours are a TODO you chose docs/plans/plan-calendar-events.md:57
+REALITY: pr-count pass one PR for this slice docs/plans/plan-calendar-events.md:622
+```
+
+#### Dual voices
+
+**Codex eng voice** (completed, `OUTSIDE_STATUS: completed provider=codex`,
+model gpt-6-astra; its quota had reset by this run). Verbatim:
+
+```
+CODEX SAYS (eng — architecture challenge):
+════════════════════════════════════════════════════════════
+1. **Medium — R5 misses the anytime branch’s changed success contract.** D7 assumes `editing.plan(...) -> Bool`, matching [BlockEditing.swift:37](/Users/luca/Projects/daily-planner/.claude/worktrees/plan-calendar-events-ecf9c7/DailyPlanner/Views/BlockEditing.swift:37). However, the parallel plan’s E13 changes it to return the created block’s ID with an `EditResult`; E15 already specifies failed-Add announcements, contrary to R5’s claim that it says nothing. Resolving this as merely duplicate announcement code risks losing landing feedback or announcing the wrong result.
+
+   Recommendation: Specify the merged result handling and announcement ownership against the current anytime E13/E15 because success, failure, landing feedback and prompt dismissal now share a changed API.
+
+2. **Medium — “Move to Timeline” inherits the overlap fallback without its warning.** R5 routes that action through D7’s append algorithm, but only Add receives the overlap-aware announcement. The anytime plan’s E15 announces only the moved time range. For example, at 16:00 with bounds ending at 17:00, no timed blocks, and a busy event covering 16:00–17:00, a 30-minute move falls back to 16:00. The anytime `IfFits` check accepts it because it is not before `earliest`. VoiceOver then announces an ordinary successful move despite the conflict.
+
+   Recommendation: Extend overlap reporting to Move to Timeline on both Today and Plan, with a merged-branch test for this fallback, because passing `avoiding:` does not guarantee a conflict-free result.
+
+3. **Medium — The failed-Add announcement can assert a false backlog state.** D7 says every `false` result means “It’s still in the backlog.” [Todo.plan’s guard](/Users/luca/Projects/daily-planner/.claude/worktrees/plan-calendar-events-ecf9c7/DailyPlanner/Models/Plan.swift:19) also refuses tasks already planned or closed elsewhere. Open an estimate prompt, plan the task in another window, then confirm: this call fails, but the task is already absent from the backlog. Existing tests explicitly cover duplicate planning and closed tasks.
+
+   Recommendation: Use neutral failure wording or distinguish refusal from a rolled-back save and check current backlog membership because a rejected operation does not establish that retrying from the backlog is possible.
+
+4. **Medium — C7’s “blocks column is empty whenever the hint shows” assumption is false during placement.** The proposed visibility condition checks committed blocks only. [DayTimeline.swift:449](/Users/luca/Projects/daily-planner/.claude/worktrees/plan-calendar-events-ecf9c7/DailyPlanner/Views/DayTimeline.swift:449) draws hover and estimate-prompt ghosts in that same column before any block is committed. On an event-filled empty day, dragging through the viewport centre therefore puts the newly visible hint over the placement preview. The existing event-lane guard currently suppresses that hint in this scenario.
+
+   Recommendation: Suppress the hint while a timeline hover or pending placement is active, and verify drag exit and prompt cancellation restore it, because committed-block emptiness does not mean the column contains no placement UI. Use actual hover state rather than `dragged != nil`, which the code documents can survive cancellation.
+
+VERDICT: FINDINGSVERDICT: clean
+════════════════════════════════════════════════════════════
+```
+
+(The CLI's text ended "VERDICT: FINDINGSVERDICT: clean / FINDINGS: P2"; the
+result checker read it as completed with findings.)
+
+**Claude eng subagent** (completed; `INPUT: eng 112e3cd2…5c94` matched the
+snapshot; it read the 1,142-line prompt in full). Verdict: sound, ship after
+the medium items; the D7 algorithm, its test values, the two-day bound, the
+observation pattern and the time-zone handling check out. Findings: Medium 3
+(R5 stale against anytime at f2e433c; the refetch budget and its remedy;
+the widened facts log skews the Mac perf checks); Low-medium 1 (an empty day
+must be a cache hit); Low 7 (C7's width is measured inside the leading
+inset; a failed add after the prompt isn't deferred; two D7 test gaps and
+R2's wording; `-seedEvents` never touches the cache; store-change bursts
+cost twice; `dayEvents` rebuilt per body; the any-scheme event link now
+reachable from Plan); doc nits (PlanStyle missing from Files, "three
+things", the deferred free-style bullet).
+
+```
+ENG DUAL VOICES — CONSENSUS TABLE:
+  Dimension                           Claude  Codex  Consensus
+  1. Architecture sound?               yes*    yes*   CONFIRMED (*with the merge fixes)
+  2. Test coverage sufficient?         partly  partly CONFIRMED: gaps added (empty day, exact fit, hint restore)
+  3. Perf risks + budget/bench named?  no      —      single-voice (Claude): budget corrected
+  4. Security threats covered?         yes     —      single-voice (Claude): link schemes stay a TODO
+  5. Error paths handled?              partly  no     CONFIRMED: failure announcements fixed
+  6. Deployment risk manageable?       yes*    partly CONFIRMED: merge contract with anytime at f2e433c
+CONFIRMED = native + outside agree; primary cannot replace outside. DISAGREE → taste.
+Missing/disabled voice = N/A, never CONFIRMED. Flag any single-voice critical finding.
+```
+
+Confirmed 4/6, 0 disagreements, 2 single-voice. No critical finding.
+Codex 1 confirms the Claude reviewer's finding 1 (both voices).
+
+**Cross-model dispositions (Codex):**
+- X1 (= Claude 1, confirmed): accepted (R5 maps `EditResult`, names the
+  block id's use for anytime's landing).
+- X2: accepted (mechanical, P1): `PlanAnnouncement.overlap(…)` is a
+  separate function; anytime's Move to Timeline appends it on Today and
+  Plan after the merge; recorded in R5 and the shared note. The
+  merged-branch test belongs to whoever merges second.
+- X3: accepted (mechanical, P1): `couldntAdd(title:stillInBacklog:)`; the
+  short form is anytime's text; a Mac two-window check added.
+- X4: partly accepted, a **taste call** for the gate: the hint hides while a
+  placement waits for its estimate (`pendingDrop`), Cancel restores it; a
+  live hover ghost can still pass under it, as on days without events today,
+  because `PlanDayView` can't see the timeline's hover and a hover callback
+  belongs after the anytime batch's PR 2 drop rework (TODO). The
+  alternative: add a hover callback to `DayTimeline` now.
+
+#### Section 1: Architecture
+
+The first invocation's dependency graph stands; D10 adds one edge:
+
+```
+DayEvents.Timed.event.availability ── == .free ──► DayTimeline ──► EventFill(isFree:) ──► TimelineStyle.eventFreeFill / eventFreeStrokeWidth / eventFreeDash
+                                                     (all-day row: EventFill(color:) unchanged)
+CalendarEventStore.events(on:) ─► cache hit? ─ no ─► fetchEvents(day) ─┬─ EventKit (store)
+                                                                       └─ DEBUG stub: fixedEvents filtered by selection
+EKEventStoreChanged ×N ─► refetchScheduled? ─ no ─► DispatchQueue.main.async { loadCalendars(); refetchAll } (one round)
+```
+
+- **Design twice:** no new module in this pass (D10 is a parameter on an
+  existing view).
+- **Red flags:** (2) information leakage: the "is free" test lives in two
+  places, D9's label and D10's fill. Both read `availability == .free` on
+  the same `CalendarEvent`, one enum case; a shared `Timed.isFree` would
+  add a Support property for one comparison, so it stays inline
+  (accepted, P5). (6) two ways to do one task: the stub's separate
+  `events(on:)` path → one fetch function under the cache (E2-8). Others:
+  none.
+
+Findings:
+- [INFORMATIONAL] (confidence: 9/10) `DailyPlanner/Views/DayTimeline.swift:390-392`
+  ("GeometryReader { proxy in … areas(of: lane, width: proxy.size.width)")
+  inside `:505` ("`.padding(.leading, TimelineStyle.leadingInset)`") —
+  E2-5: C7's "same content width" was off by `leadingInset` (8pt) and, on a
+  Mac with legacy scroll bars, about 15pt.
+- [INFORMATIONAL] (confidence: 8/10) `DailyPlanner/Services/CalendarEventStore.swift:135-141`
+  ("guard let store else { … return fixedEvents.filter …") — E2-8:
+  `-seedEvents` and previews skip the cache, so no simulator check can see
+  it.
+- [INFORMATIONAL] (confidence: 7/10) `DailyPlanner/Services/CalendarEventStore.swift:82-89`
+  ("addObserver(forName: .EKEventStoreChanged … self?.refetch()") — E2-9:
+  each queued notification refetches two days now.
+
+Dispositions (mechanical): E2-5 accepted (the input is the width inside the
+inset; the overlay subtracts it and offsets the hint; the scroll-bar
+tolerance is written down). E2-8 accepted (the stub's branch moves below the
+cache; a `-seedEvents` fetch-count check added). E2-9 accepted (a
+`refetchScheduled` flag and one main-queue hop; the trailing debounce stays
+a TODO).
+
+#### Section 2: Code quality
+
+- [INFORMATIONAL] (confidence: 8/10) docs/plans/plan-calendar-events.md D7
+  ("`place` builds the text only for an add (`minute == nil`…)") — E2-6:
+  only success went through `pendingAnnouncement`; a failure after the
+  prompt was posted while the sheet closed. And "via the prompt" was
+  implied by `pendingDrop`, which `onConfirm` clears right after `place`.
+- [INFORMATIONAL] (confidence: 9/10) Files table, Goal, superseded list —
+  E2-12: `Views/PlanStyle.swift` (D8's note style) missing; "three things"
+  over a list of four; the CEO block's "deferred free-event style" bullet
+  not superseded.
+
+Dispositions (mechanical): E2-6 accepted (both through
+`pendingAnnouncement`; an explicit `viaPrompt` argument). E2-12 accepted
+(row added, "four things", superseded in the eng block).
+
+#### Section 3: Tests
+
+The first invocation's diagram stands, with these changes:
+
+```
+[+] Support/CalendarEventCache.swift
+  └── [★★★ PLANNED] empty day is a hit ([] not nil) [eng 2]
+[+] Support/BlockDrag.swift appendedStart(avoiding:)
+  └── [★★★ PLANNED] exact fit at the end after a step-over → 1380 [eng 2]
+[+] Views/EventView.swift EventFill(isFree:) [NEW, D10]      [GAP] no host: previews ("Tomorrow, events",
+                                                                    "Today, events", dark) + manual check
+USER FLOWS
+  ├── [★★ PLANNED] free Gym / "Lunch with Sam" look lighter and dashed; all-day row unchanged — manual [D10]
+  ├── [★★ PLANNED] dashed outline visible in dark mode and Increased Contrast — manual [D10]
+  ├── [★★ PLANNED] -seedEvents: one fetch on the first switch, none after — manual [eng 2]
+  ├── [★★ PLANNED] failed add after the prompt heard in full — manual [eng 2]
+  ├── [★★ PLANNED] empty day: no fetch per minute on the Mac — manual [eng 2]
+  ├── [★★ PLANNED] hint hidden while the estimate prompt waits; Cancel restores it — manual [Codex X4]
+  └── [★★ PLANNED] "Couldn't add <title>." after planning it in a second window — manual [Codex X3]
+
+COVERAGE (planned): code paths 22/25 with ★★★ unit tests (1 existing, 21
+planned); the 3 GAPs are the store's EventKit wiring, the views and
+`EventFill(isFree:)`, which the test target can't host. User flows: 24,
+all with manual checks.
+```
+
+- **D10 has no unit test:** a view branch on one enum case; the value bar's
+  question 2 (what regression would a test catch that the previews don't?)
+  has no answer without a host. Rejected with that reason.
+- **Regression rule:** `EventFill`'s default (`isFree: false`) keeps every
+  existing call drawing as now; the all-day row keeps the default. Checked
+  by the existing previews, unchanged except where an event is free.
+- Test plan artifact updated (D10 and the second pass's checks):
+  `~/.gstack/projects/LucaAlv-daily-planner/luca-claude-plan-calendar-events-ecf9c7-eng-review-test-plan-20261114-012221.md`.
+
+Findings:
+- [INFORMATIONAL] (confidence: 9/10) Tests, `CalendarEventCacheTests` — E2-4:
+  no test that an empty day is a hit.
+- [INFORMATIONAL] (confidence: 8/10) Tests, `BlockDragTests` — E2-7: no exact
+  fit at the end after a step-over; R2 didn't say `.unknown` events push
+  Add.
+
+Dispositions (mechanical): E2-4 and E2-7 accepted.
+
+#### Section 4: Performance
+
+- [INFORMATIONAL] (confidence: 8/10) E2 (first invocation's budget,
+  "within one frame at 60 Hz (16.7 ms)") against PR #22's 3.8–16.5 ms per
+  fetch — E2-2: one round of two refetches can exceed the budget on its
+  own, and the named remedy (a debounce) cuts rounds, not a round's cost;
+  an activation after 18:00 adds a first fetch for the flipped P.
+- [INFORMATIONAL] (confidence: 8/10) `DailyPlanner/Services/CalendarEventStore.swift:325-335`
+  — E2-3: the widened facts log's 60-day query runs inside fetches until it
+  matches, so Mac hitch and budget checks taken before Step 2b's deletion
+  measure it too.
+- [INFORMATIONAL] (confidence: 5/10) `DailyPlanner/Views/PlanDayView.swift:162-164`
+  (`dayEvents` is a computed property read by the all-day row, the bar, the
+  timeline and the overlay) — E2-10: rebuilt about five times per body.
+  Medium confidence, verify this is actually an issue: tens of events in
+  practice.
+
+Dispositions: E2-2 accepted (mechanical, P3: budget two frames, 33 ms, per
+round; one round per edit; the P flip counted apart; remedies by failure).
+E2-3 accepted (mechanical: Mac perf checks after 2b's deletion). E2-10
+rejected (P5: computing it once means threading it through the anytime
+batch's contested hunks for no measured cost; revisit with a profile).
+
+#### Security
+
+- E2-11 (Claude, Low): D2 makes `EventDetails`' any-scheme `Link` reachable
+  from Plan as well as Today. Kept as the TODO, not built here (mechanical,
+  P5): limiting schemes changes Today's existing behaviour too, and meeting
+  links often use app schemes (`tel:`, `facetime:`, `msteams:`), so it
+  deserves its own decision.
+
+#### NOT in scope (second pass)
+
+- **Computing `dayEvents` once per body:** no measured cost (E2-10).
+- **A shared `Timed.isFree`:** one enum comparison in two views.
+- **Limiting event link schemes:** a TODO (E2-11).
+- **A trailing debounce, an off-main refetch:** TODOs behind E2's checks.
+
+#### What already exists (second pass)
+
+`EventFill` and `TimelineStyle`'s event tokens (D10 adds a parameter and
+three tokens); the current store's empty-day hit (kept by a test); the
+first invocation's list stands.
+
+#### Failure modes (second pass)
+
+| New path | Realistic failure | Test or handling | User sees |
+| --- | --- | --- | --- |
+| D10 style | Dashed outline invisible in dark mode | `.secondary` stroke; dark and Increased Contrast check | A visible outline |
+| Coalesced refetch | A change lost between flag and hop | The flag clears before the refetch reads the store; any later notification schedules again | Current events |
+| Stub through cache | Settings toggle not reflected under `-seedEvents` | `setShown` clears the cache, as for EventKit; "Turning Home off" check | Updated lane |
+| Failed add after prompt | Announcement cut off | `pendingAnnouncement` for failures too | The failure, heard |
+
+Critical gaps: **0**.
+
+#### Implementation Tasks (second pass)
+
+- [ ] **T10 (P2, human: ~1h / CC: ~10min)** — EventView, TimelineStyle, DayTimeline — Draw free timed events lighter with a dashed outline (D10)
+  - Surfaced by: gate uc2 b
+  - Files: `DailyPlanner/Views/EventView.swift`, `DailyPlanner/Views/TimelineStyle.swift`, `DailyPlanner/Views/DayTimeline.swift`
+  - Verify: previews; dark mode and Increased Contrast check
+- [ ] **T11 (P2, human: ~30min / CC: ~5min)** — CalendarEventStore — Coalesce queued store-change notifications; route the stub through the cache
+  - Surfaced by: Section 1 E2-8, E2-9
+  - Files: `DailyPlanner/Services/CalendarEventStore.swift`
+  - Verify: `-seedEvents` fetch-count check; one round per Calendar.app edit
+- [ ] **T12 (P2, human: ~30min / CC: ~5min)** — PlanDayView — Defer failure announcements after the prompt; explicit `viaPrompt`
+  - Surfaced by: Section 2 E2-6
+  - Files: `DailyPlanner/Views/PlanDayView.swift`
+  - Verify: VoiceOver check of a failed add through the prompt
+- [ ] **T13 (P2, human: ~15min / CC: ~3min)** — C7 hint — Subtract the leading inset and offset the hint like `frame(span:slot:in:)`
+  - Surfaced by: Section 1 E2-5
+  - Files: `DailyPlanner/Views/PlanDayView.swift`
+  - Verify: hint left of the lane on iPhone 17e and the Mac
+- [ ] **T14 (P2, human: ~15min / CC: ~3min)** — Tests — Empty day is a hit; exact fit after a step-over
+  - Surfaced by: Section 3 E2-4, E2-7
+  - Files: `DailyPlannerTests/CalendarEventCacheTests.swift`, `DailyPlannerTests/BlockDragTests.swift`
+  - Verify: `-only-testing` runs of both suites
+- [ ] **T15 (P3, human: ~1h / CC: ~10min)** — TODOS — Capacity hours apart from visible hours (uc1 b)
+  - Surfaced by: gate uc1 b
+  - Files: `docs/TODOS.md`
+  - Verify: the TODO reads as in Docs
+
+#### TODOS.md updates (all phases, second pass)
+
+Step 4 writes them. Changed by the gate: R4's free-event style is no longer
+a TODO (built, D10); capacity hours apart from visible hours is added
+(uc1 b). The rest stand: "Show As" in event details, R2's per-calendar
+option, a marker on blocks over busy events, event hit targets and keyboard
+focus, scrolling after Add on iPhone, a trailing debounce or off-main
+refetch if E2's checks fail, limiting event link schemes.
+
+#### Completion summary (second pass)
+
+- Step 0: Scope Challenge — scope accepted as-is (S1 = Claude 1 = Codex X1; Codex X2 on the merge contract)
+- Reality rows: 7/7 applicable rows emitted (`PLAN_REALITY: phase=eng rows=7/7 missing=none unverified=1 verdict=complete`; the one unverified number is PR #22's fetch time, re-measured in Step 5), 0 unverified premises in the table
+- Architecture Review: 4 issues found (E2-5, E2-8, E2-9; Codex X4)
+- Code Quality Review: 2 issues found (E2-6, E2-12); Codex X3 counted here too (3)
+- Test Review: diagram produced, 2 gaps identified (E2-4, E2-7); 3 code paths without a host, all with manual checks
+- Performance Review: 3 issues found (E2-2, E2-3, E2-10; one rejected)
+- NOT in scope: written
+- What already exists: written
+- TODOS.md updates: 9 items (written in Step 4)
+- Failure modes: 0 critical gaps flagged
+- Unresolved decisions: 0 in this review
+- Outside voice: codex, completed (4 findings); native eng subagent completed (11 findings and doc nits)
+- Parallelization: 2 lanes, as in the first invocation
+- Lake Score: N/A
 
 <!-- AUTONOMOUS DECISION LOG -->
 ## Decision Audit Trail
@@ -2814,3 +3340,21 @@ None. The taste calls and User Challenges belong to the final gate.
 | 63 | Eng S3 | N13: time zone and iOS real-event checks; added tests | Mechanical | P1 | New behaviour needs a check | Skip |
 | 64 | Eng S4 | N5: refetch budget, debounce only if measured over | Mechanical | P3 | No change without a measurement | Debounce now |
 | 65 | Eng TODOS | Seven TODOs written in Step 4 | Mechanical | P3 | All "if missed in daily use"; written after approval | Write now |
+| 66 | Gate | uc1 b: capacity hours apart from visible hours, a TODO | User answer | — | `rec` | Keep the SPEC model only |
+| 67 | Gate | uc2 b: free timed events look different (D10) | User answer | — | `rec` | Keep it a TODO |
+| 68 | Gate | d1–d9 a, p1 b | User answer | — | `rec` | — |
+| 69 | Eng2 0 | S1/X1: R5 against anytime f2e433c (EditResult mapping, one owner of Add strings) | Mechanical | P4 | Both voices; anytime's contract changed | Leave to the merge |
+| 70 | Eng2 X2 | Move to Timeline appends the overlap clause | Mechanical | P1 | D7's fallback can land a move on a meeting | Silent overlap |
+| 71 | Eng2 X3 | couldntAdd(title:stillInBacklog:) | Mechanical | P1 | Todo.plan also refuses tasks planned elsewhere | One text |
+| 72 | Eng2 X4 | Hint hides while the estimate prompt waits; hover a TODO | Taste | P3 | PlanDayView can't see hover; DayTimeline's drop input is contested | Hover callback now |
+| 73 | Eng2 S4 | Refetch budget 33 ms per round, remedies by failure | Mechanical | P3 | One round could fail 16.7 ms; a debounce doesn't make a round cheaper | Keep 16.7 ms |
+| 74 | Eng2 S4 | Mac perf checks after Step 2b's deletion | Mechanical | P1 | The facts log's query skews hitches | Measure any time |
+| 75 | Eng2 S3 | Empty-day hit and exact-fit tests; R2 wording | Mechanical | P1 | Cheap regressions to catch | Skip |
+| 76 | Eng2 S1 | C7 width inside the leading inset | Mechanical | P5 | Match DayTimeline's measurement | Approximate |
+| 77 | Eng2 S2 | Failures through pendingAnnouncement; explicit viaPrompt | Mechanical | P5 | Same cut-off as success; no inference from pendingDrop | Post failures at once |
+| 78 | Eng2 S1 | Stub goes through the cache | Mechanical | P1 | One path; simulator can check the cache | Keep two paths |
+| 79 | Eng2 S1 | Zero-delay coalesce of store changes | Mechanical | P2 | Two fetches per notification now | TODO only |
+| 80 | Eng2 S4 | dayEvents computed once per body | Mechanical | P5 | Rejected: no measured cost; contested hunks | Compute once |
+| 81 | Eng2 Sec | Event link schemes stay a TODO | Mechanical | P5 | Changes Today too; app-scheme meeting links | Allowlist now |
+| 82 | Eng2 S2 | Doc nits: PlanStyle row, four things, superseded bullets | Mechanical | P5 | Accuracy | Leave |
+| 83 | Eng2 S3 | No unit test for D10 | Mechanical | P5 | View branch, no host; previews and manual checks | Snapshot test |
