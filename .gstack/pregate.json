@@ -14,6 +14,13 @@
       "command": "xcodegen generate --quiet && xcodebuild test -scheme DailyPlanner -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO",
       "fix": "run the command locally (outside the Claude sandbox) and fix the failing test or build error",
       "timeout_s": 900
+    },
+    {
+      "id": "no-usernotifications-in-hostless-code",
+      "when": ["DailyPlanner/Support/**", "DailyPlanner/Models/**"],
+      "command": "! grep -rlE '^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*import([[:space:]]+(struct|class|enum|protocol|func|var|let|typealias))?[[:space:]]+UserNotifications' DailyPlanner/Support DailyPlanner/Models",
+      "fix": "UserNotifications can't be used in the hostless DailyPlannerTests bundle (no app to belong to). Keep Support and Models Foundation-only and move the framework mapping to DailyPlanner/Services, as CalendarAccess/CalendarEventStore do",
+      "timeout_s": 30
     }
   ]
 }

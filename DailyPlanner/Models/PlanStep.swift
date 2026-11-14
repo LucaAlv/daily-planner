@@ -13,7 +13,8 @@ struct PlanStep: Equatable {
     /// because tomorrow was picked early.
     let unreviewed: [Date]
     /// The oldest unreviewed day, unless review was skipped today; nil on the
-    /// planning step. A skip lasts the rest of the day it was made on.
+    /// planning step. A skip lasts the rest of the day it was made on, unless
+    /// a reminder tap came after it.
     let reviewDay: Date?
 
     /// Where Review's carry-over outcome puts blocks: always P, never the
@@ -25,11 +26,13 @@ struct PlanStep: Equatable {
     /// What the carry-over outcome reads: named by P.
     var carryTitle: String { isPlanningToday ? "Today" : "Tomorrow" }
 
-    /// `evening` is the evening start in force, and `skippedAt` the instant
-    /// "Skip to Plan" was pressed, if it was.
+    /// `evening` is the evening start in force, `skippedAt` the instant "Skip
+    /// to Plan" was pressed, and `sessionOpenedAt` the instant of the last
+    /// reminder tap, if any: a skip made before that tap doesn't count, so the
+    /// evening reminder opens review again.
     init(
         planDay: Date, now: Date, today: Date, blocks: [Block], reviews: [DayReview], evening: EveningTime,
-        skippedAt: Date?, calendar: Calendar = .current
+        skippedAt: Date?, sessionOpenedAt: Date?, calendar: Calendar = .current
     ) {
         let today = calendar.startOfDay(for: today)
         plannedDay = PlanDay.clamped(planDay, today: today, calendar: calendar)
@@ -38,7 +41,11 @@ struct PlanStep: Equatable {
         unreviewed = DayReview.unreviewedDays(
             blocks: blocks, reviews: reviews, today: today, includingToday: !isPlanningToday && isEvening
         )
-        let skipped = skippedAt.map { calendar.startOfDay(for: $0) == today } ?? false
+        // On today, and not before the last tap ("not before": a skip at the
+        // tap's own instant counts). Otherwise it lasts the day.
+        let skipped = skippedAt.map { skip in
+            calendar.startOfDay(for: skip) == today && sessionOpenedAt.map { skip >= $0 } ?? true
+        } ?? false
         reviewDay = skipped ? nil : unreviewed.first
     }
 }

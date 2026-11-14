@@ -12,17 +12,21 @@ struct PlanStepTests {
         Calendar.current.startOfDay(for: store.day(offset))
     }
 
-    /// `store.day(0)` at `hour:minute`.
-    func at(_ hour: Int, _ minute: Int = 0) -> Date {
-        Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: store.day(0))!
+    /// `store.day(day)` at `hour:minute`.
+    func at(_ hour: Int, _ minute: Int = 0, day: Int = 0) -> Date {
+        Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: store.day(day))!
     }
 
+    /// `today` is the offset of the clock's today from `store.day(0)`, and
+    /// `now` is at `hour:minute` on it.
     func step(
-        planDay: Int, hour: Int, minute: Int = 0, evening: EveningTime = .default, skippedAt: Date? = nil
+        planDay: Int, hour: Int, minute: Int = 0, today: Int = 0, evening: EveningTime = .default,
+        skippedAt: Date? = nil, sessionOpenedAt: Date? = nil
     ) throws -> PlanStep {
         PlanStep(
-            planDay: store.day(planDay), now: at(hour, minute), today: startOfDay(0), blocks: try store.fetch(),
-            reviews: try store.fetch(), evening: evening, skippedAt: skippedAt
+            planDay: store.day(planDay), now: at(hour, minute, day: today), today: startOfDay(today),
+            blocks: try store.fetch(), reviews: try store.fetch(), evening: evening, skippedAt: skippedAt,
+            sessionOpenedAt: sessionOpenedAt
         )
     }
 
@@ -78,6 +82,59 @@ struct PlanStepTests {
         store.block(store.todo(), day: -1)
         let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: at(21))!
         #expect(try step(planDay: 0, hour: 9, skippedAt: yesterday).reviewDay == startOfDay(-1))
+    }
+
+    // MARK: The evening reminder's tap (E5)
+
+    /// Today's review is up at 21:30 under a 21:30 start (P tomorrow); a skip
+    /// and a tap at the given instants.
+    func skipAndTap(skippedAt: Date, sessionOpenedAt: Date?) throws -> PlanStep {
+        store.block(store.todo(), day: 0)
+        return try step(
+            planDay: 1, hour: 23, minute: 55, evening: EveningTime(minuteOfDay: 21 * 60 + 30),
+            skippedAt: skippedAt, sessionOpenedAt: sessionOpenedAt
+        )
+    }
+
+    /// A skip made before the tap doesn't count: the reminder opens review
+    /// again, even after "Skip to Plan".
+    @Test func aSkipBeforeTheTapDoesNotHideReview() throws {
+        let step = try skipAndTap(skippedAt: at(21, 10), sessionOpenedAt: at(21, 30))
+        #expect(step.reviewDay == startOfDay(0))
+    }
+
+    @Test func aSkipAfterTheTapHidesReview() throws {
+        let step = try skipAndTap(skippedAt: at(21, 40), sessionOpenedAt: at(21, 30))
+        #expect(step.reviewDay == nil)
+        #expect(step.unreviewed == [startOfDay(0)])
+    }
+
+    @Test func aMorningSkipDoesNotSurviveAnEveningTap() throws {
+        let step = try skipAndTap(skippedAt: at(8), sessionOpenedAt: at(21, 30))
+        #expect(step.reviewDay == startOfDay(0))
+    }
+
+    /// "Not before": a skip at the tap's own instant counts.
+    @Test func aSkipAtTheTapsInstantCounts() throws {
+        let step = try skipAndTap(skippedAt: at(21, 30), sessionOpenedAt: at(21, 30))
+        #expect(step.reviewDay == nil)
+    }
+
+    /// A tap at 23:50 and a skip at 00:10: the skip is on the new today and
+    /// after the tap, so it counts. (Yesterday, now unreviewed, stays hidden.)
+    @Test func aSkipJustAfterMidnightFollowingATapCounts() throws {
+        store.block(store.todo(), day: 0)
+        let step = try step(
+            planDay: 1, hour: 0, minute: 30, today: 1, skippedAt: at(0, 10, day: 1), sessionOpenedAt: at(23, 50)
+        )
+        #expect(step.reviewDay == nil)
+        #expect(step.unreviewed == [startOfDay(0)])
+    }
+
+    /// With no tap, the evening skip rule is unchanged.
+    @Test func withoutATapASkipLastsTheDay() throws {
+        let step = try skipAndTap(skippedAt: at(21, 10), sessionOpenedAt: nil)
+        #expect(step.reviewDay == nil)
     }
 
     @Test func noSkipNeverHidesReview() throws {

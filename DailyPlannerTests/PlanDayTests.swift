@@ -124,6 +124,31 @@ struct PlanDayTests {
         #expect(resolved(current: day(0), lastStandard: day(0), now: date(17, 5), evening: earlier) == day(1))
     }
 
+    // MARK: The tap's day (D3)
+
+    /// A reminder tap puts P on the standard day for that moment: tomorrow at
+    /// the reminder minute, and today for a tap left until the next morning
+    /// (never "the day after the reminder").
+    @Test func theTapsDayIsTheStandardDayAtTheMomentOfTheTap() {
+        #expect(standard(date(21, 30), evening: lateEvening) == day(1))
+        #expect(standard(date(days: 1, 8), evening: lateEvening) == day(1))
+    }
+
+    /// R3: a tap and an activation a minute later agree, in either order.
+    @Test func aTapAndAnActivationCommute() {
+        let tapNow = date(21, 30)
+        let activationNow = date(21, 31)
+        // The tap sets P and the applied standard day to the standard day, so
+        // the activation resolves to the same day.
+        let tapDay = standard(tapNow, evening: lateEvening)
+        #expect(resolved(current: tapDay, lastStandard: tapDay, now: activationNow, evening: lateEvening) == tapDay)
+        // An activation first (hand-picked today, standard tomorrow), then the
+        // tap: the tap's day is the day the activation resolved to.
+        let activated = resolved(current: day(0), lastStandard: day(1), now: tapNow, evening: lateEvening)
+        #expect(activated == day(0))
+        #expect(tapDay == day(1))
+    }
+
     // MARK: clamped
 
     @Test func clampedKeepsTodayAndTomorrow() {
