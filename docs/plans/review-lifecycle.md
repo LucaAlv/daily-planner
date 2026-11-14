@@ -8,10 +8,11 @@ None.
 
 Branch: `claude/review-lifecycle-680036` · Base: `main` @ 9d97e15
 
-**Status (2026-11-13): proposed, waiting on the open questions.** Q1–Q4 under
-"Open questions" are product calls for the user. Until they're answered, D1,
-D2, D3 and D5 carry the recommended answers (D3 changed in the CEO review).
-D4 and D6–D8 are engineering and design decisions that follow from rules already decided. No code has changed.
+**Status (2026-11-14): approved, not yet implemented.** At the /autoplan gate
+the user took every recommendation: Q1–Q4 as recommended below, and both User
+Challenges (session versus task; Backlog on a done block) stay as written. D4
+and D6–D8 are engineering and design decisions that follow from rules already
+decided. No code has changed.
 
 ## Goal
 
@@ -715,8 +716,8 @@ a comment that links the PR.
 
 ## Open questions
 
-Each one is for the user. The first option is the recommendation, and the
-decision above assumes it.
+Answered on 2026-11-14 at the /autoplan gate: the user took the first option
+(the recommendation) in each, so the decisions above stand.
 
 - **Q1 (item 1 → D1): Where can a done row be marked not done?**
   - **Every done row**, via the ± menu → Mark as Not Done. *(Recommended)*
