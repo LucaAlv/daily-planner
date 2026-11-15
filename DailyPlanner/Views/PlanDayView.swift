@@ -298,8 +298,8 @@ struct PlanDayView: View {
     }
 
     /// The grid line nearest a drop, or the first one after the day's last
-    /// block. On today, never before the first grid line after now (D7), as
-    /// the drop delegate's hover ghost places it.
+    /// block and past busy events. On today, never before the first grid line
+    /// after now (D7), as the drop delegate's hover ghost places it.
     private func startMinute(atMinute minute: Double?, on day: Date, minutes: Int) -> Int {
         let blocks = Block.timeline(on: day, from: allBlocks)
         let earliest = day == clock.today
@@ -310,7 +310,10 @@ struct PlanDayView: View {
         if let minute {
             return BlockDrag.placedStart(atMinute: minute, minutes: minutes, bounds: bounds)
         }
-        return BlockDrag.appendedStart(after: blocks.compactMap(\.minuteSpan), avoiding: [], minutes: minutes, bounds: bounds)
+        // plan-calendar-events D7: Add to … steps over the day's busy events.
+        // The busy spans are of this call's `day` (a pending drop's), not `self.day`.
+        let busy = DayEvents(events: calendarEvents?.events(on: day) ?? [], on: day).busy
+        return BlockDrag.appendedStart(after: blocks.compactMap(\.minuteSpan), avoiding: busy, minutes: minutes, bounds: bounds)
     }
 
     /// Drops the drawer to peek for a drag, so the timeline shows, and keeps
