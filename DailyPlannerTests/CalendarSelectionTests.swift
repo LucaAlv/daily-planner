@@ -165,4 +165,13 @@ struct CalendarSelectionTests {
         #expect(CalendarAccess.unavailable(.restricted).explanation != nil)
         #expect(CalendarAccess.unavailable(.restricted).action == nil)
     }
+
+    @Test func capacityNoteNamesTheCauseAndTheFix() {
+        #expect(CalendarAccess.granted.capacityNote == nil)
+        let allow = "Calendar events not counted. Allow access in Settings."
+        #expect(CalendarAccess.notDetermined.capacityNote == allow)
+        #expect(CalendarAccess.unavailable(.denied).capacityNote == allow)
+        #expect(CalendarAccess.unavailable(.writeOnly).capacityNote == allow)
+        #expect(CalendarAccess.unavailable(.restricted).capacityNote == "Calendar events not counted: calendar access is restricted.")
+    }
 }

@@ -75,6 +75,14 @@ enum TimelineStyle {
         }
     }
 
+    /// The width right of the gutter that blocks and the event lane share,
+    /// from `width`, the width inside the timeline's leading inset. One rule
+    /// for `DayTimeline` and Plan's empty-day hint, so the hint centres in the
+    /// blocks column.
+    static func contentWidth(_ width: CGFloat, gutterWidth: CGFloat) -> CGFloat {
+        max(0, width - gutterWidth - gutterSpacing - trailingInset)
+    }
+
     // MARK: Calendar events
 
     /// Between the block area and the event lane.
@@ -88,6 +96,15 @@ enum TimelineStyle {
         .secondary.opacity(colorScheme == .dark ? 0.2 : 0.1)
     }
     static let eventStrokeWidth: CGFloat = 0.5
+    /// An event shown as Free (plan-calendar-events D10): half the busy fill
+    /// and a dashed outline in place of the hairline, so a sighted user sees
+    /// why Add to … lands on it but steps over a busy one. `.secondary` is a
+    /// hierarchical style, so the outline darkens under Increased Contrast.
+    static func eventFreeFill(in colorScheme: ColorScheme) -> Color {
+        .secondary.opacity(colorScheme == .dark ? 0.1 : 0.05)
+    }
+    static let eventFreeStrokeWidth: CGFloat = 1
+    static let eventFreeDash: [CGFloat] = [4, 3]
     static func eventBar(_ color: CalendarEvent.RGB?) -> Color {
         guard let color else { return .secondary.opacity(eventBarOpacity) }
         return Color(.sRGB, red: color.red, green: color.green, blue: color.blue).opacity(eventBarOpacity)

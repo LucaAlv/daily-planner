@@ -9,7 +9,7 @@ nonisolated struct CalendarEvent: Equatable, Sendable, Identifiable {
     }
 
     /// EventKit's "Show As". `.unknown` is EventKit's `.notSupported`, from
-    /// calendars without availability. Kept for Plan Tomorrow's busy minutes.
+    /// calendars without availability, which count as busy (`DayEvents.busy`).
     enum Availability: Sendable {
         case busy, free, tentative, unavailable, unknown
     }
@@ -62,6 +62,13 @@ nonisolated struct DayEvents: Equatable, Sendable {
 
         var id: String { event.id }
         var span: Range<Int> { startMinute..<endMinute }
+
+        /// Whether it takes free time (plan-calendar-events D3): anything but
+        /// "Show As: Free", and not a zero-length event. Tested on the event,
+        /// not the span, which always has a minute: on the fall-back day an
+        /// event in the repeated hour runs backwards on the wall clock but
+        /// still has a real duration.
+        var isBusy: Bool { event.availability != .free && event.end > event.start }
     }
 
     static let empty = DayEvents(timed: [], allDay: [])
@@ -73,6 +80,17 @@ nonisolated struct DayEvents: Equatable, Sendable {
     let allDay: [CalendarEvent]
 
     var isEmpty: Bool { timed.isEmpty && allDay.isEmpty }
+
+    /// The timed events that take free time, in `timed` order. Nothing in the
+    /// all-day row counts: not all-day events whatever their Show As (a visit
+    /// or a deadline is a marker, not hours you can't work in), and not a timed
+    /// event covering the whole day, so a multi-day one counts on its first
+    /// and last days only. Built from `timed`, so the lane and the capacity
+    /// bar can't disagree about where an event is.
+    var busyTimed: [Timed] { timed.filter(\.isBusy) }
+
+    /// `busyTimed`'s spans, for `DayCapacity`, which merges overlaps.
+    var busy: [Range<Int>] { busyTimed.map(\.span) }
 
     private init(timed: [Timed], allDay: [CalendarEvent]) {
         self.timed = timed

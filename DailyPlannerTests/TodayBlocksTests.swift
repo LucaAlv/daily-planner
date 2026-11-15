@@ -311,5 +311,24 @@ struct SampleEventsTests {
         #expect(events.timed.count == 5)
         #expect(EventLane(events: events.timed, hours: .default).isReserved)
     }
+
+    /// plan-calendar-events E5: tomorrow's samples sit on tomorrow (5 timed, 2
+    /// all-day) and read "15h free" whatever the launch hour; today's free
+    /// "Lunch with Sam" can spill past midnight at 23:50 but doesn't count.
+    @Test(arguments: [0, 12, 23])
+    func tomorrowReadsFifteenHoursFree(hour: Int) {
+        let calendar = Calendar.current
+        let now = calendar.date(bySettingHour: hour, minute: 50, second: 0, of: store.now)!
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!
+        let samples = SampleEvents.events(now: now)
+        let own = Set(SampleEvents.tomorrowEvents(now: now).map(\.id))
+        let shown = samples.filter { CalendarSelection().isShown(calendarID: $0.calendarID, in: SampleEvents.calendars) }
+        let day = DayEvents(events: shown, on: tomorrow)
+        #expect(day.timed.filter { own.contains($0.id) }.count == 5)
+        #expect(day.allDay.filter { own.contains($0.id) }.count == 2)
+        #expect(day.busy.count >= 4)
+        #expect(DayCapacity(planned: [], hours: .default, busy: day.busy).freeMinutes == 15 * 60)
+        #expect(Set(samples.map(\.id)).count == samples.count)
+    }
 }
 #endif

@@ -28,10 +28,16 @@ enum SampleEvents {
     /// What the stub store lists in Settings: "3 of 4 shown" by default.
     static let calendars = [work, home, holidays, birthdays]
 
+    /// Today's events, then tomorrow's (`tomorrowEvents`). The stub store
+    /// returns all of them for every day, and `DayEvents` keeps the ones on it.
+    static func events(now: Date) -> [CalendarEvent] {
+        todayEvents(now: now) + tomorrowEvents(now: now)
+    }
+
     /// A long event, one running now, two overlapping, a free one, and more
     /// all-day events than the row shows at once. Relative to `now`, slid late
     /// or early in the day so the timed ones stay on it.
-    static func events(now: Date) -> [CalendarEvent] {
+    static func todayEvents(now: Date) -> [CalendarEvent] {
         let rounded = TimelineGeometry.minute(of: now) / 15 * 15
         let anchor = min(max(rounded, 4 * 60), 24 * 60 - 165)
         return [
@@ -45,6 +51,29 @@ enum SampleEvents {
             allDayEvent("Sam's visit", calendar: home, on: now),
             allDayEvent("Sam's birthday", calendar: birthdays, on: now),
         ]
+    }
+
+    /// The day after `now`, at fixed times, so the capacity bar reads a round
+    /// number (plan-calendar-events E5): on the default 06:00–24:00 range,
+    /// 3h busy (Standup 30m, Dentist 1h, and Design review with the 1:1 over it,
+    /// 1h 30m once merged) leaves 15h free. The free Gym and the all-day
+    /// events don't count. Ids differ from today's: the timed ones start at
+    /// 1440 and over, and `allDayEvent` ids include the day.
+    static func tomorrowEvents(now: Date) -> [CalendarEvent] {
+        let day = 24 * 60
+        return [
+            event("Gym", calendar: home, on: now, start: day + 7 * 60, minutes: 60, availability: .free),
+            event("Standup", on: now, start: day + 9 * 60 + 30, minutes: 30),
+            event("Dentist", calendar: home, on: now, start: day + 11 * 60, minutes: 60),
+            designReview(on: now, start: day + 14 * 60),
+            event("1:1 with Alex", on: now, start: day + 14 * 60 + 30, minutes: 60),
+            allDayEvent("Sam's visit", calendar: home, on: tomorrow(of: now), availability: .busy),
+            allDayEvent("Founders' Day", calendar: holidays, on: tomorrow(of: now), availability: .unknown),
+        ]
+    }
+
+    private static func tomorrow(of now: Date) -> Date {
+        Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now))!
     }
 
     /// An event with every detail the event view shows, and notes long
@@ -86,11 +115,16 @@ enum SampleEvents {
         )
     }
 
-    static func allDayEvent(_ title: String, calendar: SampleCalendar = work, on day: Date) -> CalendarEvent {
+    static func allDayEvent(
+        _ title: String, calendar: SampleCalendar = work, on day: Date,
+        availability: CalendarEvent.Availability = .free
+    ) -> CalendarEvent {
         let interval = DayEvents.interval(of: day)
         return CalendarEvent(
-            id: "\(title)@allDay", title: title, calendarTitle: calendar.title, calendarColor: calendar.color,
-            start: interval.start, end: interval.end, isAllDay: true, availability: .free, calendarID: calendar.id
+            // The day is in the id: tomorrow repeats today's titles.
+            id: "\(title)@allDay@\(interval.start.timeIntervalSinceReferenceDate)", title: title,
+            calendarTitle: calendar.title, calendarColor: calendar.color,
+            start: interval.start, end: interval.end, isAllDay: true, availability: availability, calendarID: calendar.id
         )
     }
 }

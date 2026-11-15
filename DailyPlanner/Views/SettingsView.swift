@@ -313,7 +313,7 @@ private struct CalendarToggleSections: View {
     }
 
     private var footer: some View {
-        Text("Daily Planner can't see which calendars you've hidden in the Calendar app. Calendars turned off here don't show on Today.")
+        Text("Daily Planner can't see which calendars you've hidden in the Calendar app. Calendars turned off here don't show on Today or Plan, and don't count against free time.")
     }
 }
 

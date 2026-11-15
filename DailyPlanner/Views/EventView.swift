@@ -6,12 +6,14 @@ import SwiftUI
 /// Like `BlockFill`, drawn under the now-line while the content sits above it.
 struct EventFill: View {
     let color: CalendarEvent.RGB?
+    /// A timed event shown as Free: lighter, with a dashed outline (D10).
+    var isFree = false
 
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         TimelineStyle.shape
-            .fill(TimelineStyle.eventFill(in: colorScheme))
+            .fill(isFree ? TimelineStyle.eventFreeFill(in: colorScheme) : TimelineStyle.eventFill(in: colorScheme))
             // The opaque base keeps the hour lines from striking out the text.
             .background(.background, in: TimelineStyle.shape)
             .overlay(alignment: .leading) {
@@ -21,7 +23,14 @@ struct EventFill: View {
             }
             .clipShape(TimelineStyle.shape)
             .overlay {
-                TimelineStyle.shape.strokeBorder(.separator, lineWidth: TimelineStyle.eventStrokeWidth)
+                if isFree {
+                    TimelineStyle.shape.strokeBorder(
+                        .secondary,
+                        style: StrokeStyle(lineWidth: TimelineStyle.eventFreeStrokeWidth, dash: TimelineStyle.eventFreeDash)
+                    )
+                } else {
+                    TimelineStyle.shape.strokeBorder(.separator, lineWidth: TimelineStyle.eventStrokeWidth)
+                }
             }
     }
 }
@@ -33,7 +42,7 @@ struct EventContent: View {
     let size: CGSize
     /// Drawn duration in minutes (after clipping to the hour range).
     let minutes: Int
-    /// Opens the event's details on a tap; Plan leaves it off.
+    /// Opens the event's details on a tap.
     var opens = false
 
     /// Scales like `BlockContent`'s tiers, so events and blocks change layout
@@ -45,10 +54,13 @@ struct EventContent: View {
     private var isShort: Bool { minutes < TimelineStyle.shortMinutes }
     /// Too narrow for the normal title and the times, as overlapping events
     /// are in the lane. It still gets what fits of the title in the smallest
-    /// font, since not every timeline opens events.
+    /// font.
     private var isNarrow: Bool { size.width < titleMinWidth }
     private var hasRoomForTimes: Bool { size.height >= fullContentMinHeight }
     private var title: String { event.event.title }
+    /// Said after the times (D9): a free event doesn't count against free time
+    /// and Add to … doesn't step over it. Busy ones get no extra word.
+    private var availabilityWord: String { event.event.availability == .free ? ", free" : "" }
 
     /// The event's real times, not its span: one clipped to the hour range or
     /// at midnight still reads when it really starts and ends.
@@ -90,7 +102,7 @@ struct EventContent: View {
         .help("\(title)\n\(start) – \(end) · \(event.event.calendarTitle)")
         #endif
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title), \(start) to \(end), calendar event, \(event.event.calendarTitle)")
+        .accessibilityLabel("\(title), \(start) to \(end)\(availabilityWord), calendar event, \(event.event.calendarTitle)")
         .accessibilitySortPriority(Double(24 * 60 - event.startMinute))
         .opensEvent(event.event, isEnabled: opens)
     }
