@@ -346,9 +346,11 @@ final class CalendarEventStore {
     }
 
     #if DEBUG
-    /// No titles. What all-day events and subscribed calendars report as
-    /// availability (the all-day busy rule for Plan Tomorrow assumes holidays
-    /// aren't `.busy`), and which end-date convention all-day events use.
+    /// No titles. E6's one-off check (plan-calendar-events): which kinds of
+    /// calendar report "not supported" (`.unknown`) for *timed* events, which
+    /// the busy rule counts as busy. Only subscribed calendars should; if a
+    /// personal one (local, calDAV, exchange) shows up, raise it before
+    /// shipping. Deleted by the next commit, before anything ships.
     ///
     /// A single day rarely holds such an event, so this looks ahead with its
     /// own query. It retries on later fetches until one matches, then stops.
@@ -357,10 +359,10 @@ final class CalendarEventStore {
         let lookAheadDays = 60
         let end = Calendar.current.date(byAdding: .day, value: lookAheadDays, to: start)!
         let predicate = store.predicateForEvents(withStart: start, end: end, calendars: calendars)
-        let matching = store.events(matching: predicate).filter { $0.isAllDay || $0.calendar?.type == .subscription }
+        let matching = store.events(matching: predicate).filter { !$0.isAllDay && $0.availability == .notSupported }
         let types = calendars.map { Self.typeName($0.type) }.sorted().joined(separator: ", ")
         guard !matching.isEmpty else {
-            Self.logger.notice("Calendar facts: no all-day or subscribed event in the next \(lookAheadDays, privacy: .public) days, calendars: \(types, privacy: .public)")
+            Self.logger.notice("Calendar facts: no timed event with availability not supported in the next \(lookAheadDays, privacy: .public) days, calendars: \(types, privacy: .public)")
             return
         }
         loggedCalendarFacts = true
