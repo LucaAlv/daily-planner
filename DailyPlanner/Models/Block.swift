@@ -154,16 +154,20 @@ extension Block {
     }
 
     /// The blocks the Anytime strip shows, in the todos' backlog order, the
-    /// user's own priority. Done rows keep their place, as on the timeline.
-    /// Together with `timeline(on:from:)`, covers each of the day's open or
-    /// done blocks exactly once.
-    static func anytime(on day: Date, from blocks: [Block]) -> [Block] {
-        shownToday(on: day, from: blocks, anytime: true).sorted { lhs, rhs in
+    /// user's own priority. Done rows keep their place, as on the timeline,
+    /// so a tick on Today doesn't move a row. With `openFirst` (Plan, which
+    /// never ticks and can't act on done rows), open rows come before done
+    /// ones, each group in backlog order. Together with `timeline(on:from:)`,
+    /// covers each of the day's open or done blocks exactly once.
+    static func anytime(on day: Date, from blocks: [Block], openFirst: Bool = false) -> [Block] {
+        let ordered = shownToday(on: day, from: blocks, anytime: true).sorted { lhs, rhs in
             guard let left = lhs.todo, let right = rhs.todo, left !== right else {
                 return lhs.id.uuidString < rhs.id.uuidString
             }
             return Todo.isInBacklogOrder(left, right)
         }
+        guard openFirst else { return ordered }
+        return ordered.filter(\.isOpen) + ordered.filter { !$0.isOpen }
     }
 
     /// What Today shows of `day`, on the timeline or in the strip.

@@ -65,4 +65,13 @@ nonisolated struct TimelineGeometry: Equatable, Sendable {
         guard calendar.startOfDay(for: now) == calendar.startOfDay(for: today) else { return nil }
         return minute(of: now, calendar: calendar)
     }
+
+    /// True when `day` is `today` but `now` isn't on it: after midnight,
+    /// until `DayClock.refresh` runs, `today` is still yesterday (or `now`
+    /// is before it, after a time-zone change). A plan or a move on that day
+    /// is refused then, since it can't be placed against now.
+    static func clockIsBehind(day: Date, today: Date, now: Date, calendar: Calendar = .current) -> Bool {
+        calendar.startOfDay(for: day) == calendar.startOfDay(for: today)
+            && minuteIfToday(now: now, today: today, calendar: calendar) == nil
+    }
 }

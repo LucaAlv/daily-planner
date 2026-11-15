@@ -59,14 +59,21 @@ struct DailyPlannerApp: App {
         // `-clockOffsetDays N` shifts the app's clock by N days, so a planned
         // day can become yesterday for testing the morning gate;
         // `-clockOffsetMinutes M` shifts it by minutes too, so the evening
-        // start can be checked in the morning. One clock for both.
+        // start can be checked in the morning. `-clockTime HH:mm` sets the
+        // time of day at launch and lets it run on from there, with or
+        // without the day offset (not for midnight checks: the shifted
+        // midnight posts no day change, so relaunch with the offset). One
+        // clock for all three.
         let offsetDays = UserDefaults.standard.integer(forKey: "clockOffsetDays")
-        let offsetMinutes = UserDefaults.standard.integer(forKey: "clockOffsetMinutes")
+        var offsetMinutes = UserDefaults.standard.integer(forKey: "clockOffsetMinutes")
+        let clockTime = UserDefaults.standard.string(forKey: "clockTime").flatMap(DayClock.clockTime(parsing:))
+        if let clockTime {
+            let launch = DayClock.shifted(.now, days: offsetDays, minutes: 0, calendar: .current)
+            offsetMinutes = DayClock.minutes(toClockTime: clockTime, from: launch, calendar: .current)
+        }
         if offsetDays != 0 || offsetMinutes != 0 {
-            _clock = State(initialValue: DayClock(now: {
-                let calendar = Calendar.current
-                let shifted = calendar.date(byAdding: .day, value: offsetDays, to: .now)!
-                return calendar.date(byAdding: .minute, value: offsetMinutes, to: shifted)!
+            _clock = State(initialValue: DayClock(now: { [offsetMinutes] in
+                DayClock.shifted(.now, days: offsetDays, minutes: offsetMinutes, calendar: .current)
             }))
         }
         if ProcessInfo.processInfo.arguments.contains(SampleEvents.launchArgument) {

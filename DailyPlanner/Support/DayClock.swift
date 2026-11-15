@@ -59,3 +59,37 @@ final class DayClock {
         if start != today { today = start }
     }
 }
+
+// MARK: - Debug clock
+
+extension DayClock {
+    /// The DEBUG `-clockTime HH:mm` launch argument as minutes after midnight:
+    /// two digits each, hour 0–23 and minute 0–59, else nil.
+    nonisolated static func clockTime(parsing string: String) -> Int? {
+        let parts = string.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2, parts.allSatisfy({ $0.count == 2 && $0.allSatisfy(\.isASCII) }),
+              let hour = Int(parts[0]), let minute = Int(parts[1]),
+              (0..<24).contains(hour), (0..<60).contains(minute)
+        else { return nil }
+        return hour * 60 + minute
+    }
+
+    /// The debug clock's reading of the real `date`: moved by `days` calendar
+    /// days (`-clockOffsetDays`), then by `minutes`, which keeps its seconds.
+    nonisolated static func shifted(_ date: Date, days: Int, minutes: Int, calendar: Calendar) -> Date {
+        let moved = calendar.date(byAdding: .day, value: days, to: date) ?? date
+        return moved.addingTimeInterval(TimeInterval(minutes) * 60)
+    }
+
+    /// Whole minutes that move `launch` to the wall-clock time `clockTime` on
+    /// its own day, keeping its seconds, so `TimelineView(.everyMinute)` ticks
+    /// still line up. Measured between real instants, so it holds on a DST
+    /// day. Pass `launch` already moved by `-clockOffsetDays`.
+    nonisolated static func minutes(toClockTime clockTime: Int, from launch: Date, calendar: Calendar) -> Int {
+        let second = calendar.component(.second, from: launch)
+        guard let target = calendar.date(
+            bySettingHour: clockTime / 60, minute: clockTime % 60, second: second, of: launch
+        ) else { return 0 }
+        return Int((target.timeIntervalSince(launch) / 60).rounded())
+    }
+}

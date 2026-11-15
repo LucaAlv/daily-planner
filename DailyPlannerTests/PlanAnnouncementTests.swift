@@ -73,4 +73,10 @@ struct PlanAnnouncementTests {
         #expect(PlanAnnouncement.couldntAdd(title: "Read chapter 4", stillInBacklog: true) == "Couldn't add Read chapter 4. It's still in the backlog.")
         #expect(PlanAnnouncement.couldntAdd(title: "Read chapter 4", stillInBacklog: false) == "Couldn't add Read chapter 4.")
     }
+
+    /// anytime-blocks E15: an anytime add names no time.
+    @Test func anytimeAddNamesTheDayAndNoTime() {
+        #expect(PlanAnnouncement.addedAnytime(title: "Run", dayName: "Today") == "Run added to Today, anytime")
+        #expect(PlanAnnouncement.addedAnytime(title: "Run", dayName: "Tomorrow") == "Run added to Tomorrow, anytime")
+    }
 }

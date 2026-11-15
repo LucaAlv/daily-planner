@@ -78,10 +78,10 @@ struct BlockRemoval {
     /// Whether this block is offered the removal at all: on today, only one
     /// that hasn't started (`Block.isRemovableFromPlan`).
     var allows: (Block) -> Bool = { _ in true }
-    /// Returns whether the block left the plan: false only when it couldn't
-    /// be removed (closed, or not after today). A failed save still returns
-    /// true, since the removal stays pending (see `BlockEditing.remove`).
-    let perform: (Block) -> Bool
+    /// `.unchanged` when it couldn't be removed (closed, or not after
+    /// today); `.unsaved` when the save failed and the removal stays pending
+    /// (see `BlockEditing.remove`).
+    let perform: (Block) -> EditResult
 }
 
 /// A block's checkbox, title and time, sized to the block's frame.
@@ -269,13 +269,23 @@ struct BlockContent: View {
     private func remove(with removal: BlockRemoval) {
         // Read before removing: the deleted block no longer has a todo to ask.
         let name = title
-        guard removal.perform(block) else { return }
-        announce("\(name) removed")
+        if let message = removal.perform(block).announcement("\(name) removed") {
+            announceEdit(message)
+        }
     }
 
     private func announce(_ message: String) {
         AccessibilityNotification.Announcement(message).post()
     }
+}
+
+/// Posts a VoiceOver announcement at high priority, for an edit that moves or
+/// removes the element with focus: the focus move would cut a
+/// default-priority announcement off.
+func announceEdit(_ message: String) {
+    var text = AttributedString(message)
+    text.accessibilitySpeechAnnouncementPriority = .high
+    AccessibilityNotification.Announcement(text).post()
 }
 
 extension View {

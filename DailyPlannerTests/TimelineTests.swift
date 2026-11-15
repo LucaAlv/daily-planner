@@ -182,6 +182,22 @@ struct TimelineNowTests {
         #expect(TimelineGeometry.minuteIfToday(now: nextDay, today: today) == nil)
     }
 
+    /// E22: a plan on today needs now to be on today too.
+    @Test func clockIsBehindWhenNowIsntOnToday() {
+        let calendar = Calendar.current
+        let today = calendar.date(from: DateComponents(year: 2026, month: 3, day: 28))!
+        let tomorrow = calendar.date(from: DateComponents(year: 2026, month: 3, day: 29))!
+        let nextDay = calendar.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: 0, minute: 1))!
+        let dayBefore = calendar.date(from: DateComponents(year: 2026, month: 3, day: 27, hour: 23, minute: 59))!
+        let midnight = today
+        let lastMinute = calendar.date(from: DateComponents(year: 2026, month: 3, day: 28, hour: 23, minute: 59))!
+        #expect(TimelineGeometry.clockIsBehind(day: today, today: today, now: nextDay))
+        #expect(TimelineGeometry.clockIsBehind(day: today, today: today, now: dayBefore))
+        #expect(!TimelineGeometry.clockIsBehind(day: today, today: today, now: midnight))
+        #expect(!TimelineGeometry.clockIsBehind(day: today, today: today, now: lastMinute))
+        #expect(!TimelineGeometry.clockIsBehind(day: tomorrow, today: today, now: nextDay))
+    }
+
     @Test func visibleSpanClipsToTheRange() {
         let workday = TimelineGeometry(hours: TimelineHours(start: 9, end: 17))
         #expect(workday.visibleSpan(start: 510, minutes: 60) == 540..<570)

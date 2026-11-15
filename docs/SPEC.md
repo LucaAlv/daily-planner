@@ -92,6 +92,9 @@ even after **Skip to Plan**.
   now.
 - Drag a task from the backlog onto the timeline. If it has no estimate, the app
   asks for one on drop.
+- An Anytime strip sits above the timeline, also when empty: drag a task onto
+  it to commit it to the day without a time. Open blocks can be removed from
+  the plan: on today, timed blocks that haven't started and anytime blocks.
 - **Capacity bar:** "6h 30m planned · 9h free". Free time is the visible hour
   range minus calendar events: timed events in the timeline count unless shown
   as Free, events in the all-day row don't, and overlapping events count once.

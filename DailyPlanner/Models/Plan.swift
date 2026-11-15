@@ -12,7 +12,8 @@ extension Todo {
     }
 
     /// Plans this todo on `day` as a block of `minutes`: the length the caller
-    /// resolved and placed `startMinute` with. Sets the estimate to `minutes`
+    /// resolved and placed `startMinute` with. A nil start plans an anytime
+    /// block: committed to the day, with no time. Sets the estimate to `minutes`
     /// only when the todo has none, so one estimated elsewhere meanwhile is
     /// kept and the block still matches the slot that was shown.
     ///
@@ -20,7 +21,8 @@ extension Todo {
     /// `today` (it already has an open block, e.g. from Review's Tomorrow, or
     /// it's closed), `day` is before `today` (a drop decoded after midnight
     /// that targets what is now yesterday), `minutes` isn't positive, or the
-    /// block wouldn't fit `0..<1440`. The start isn't checked against now:
+    /// block wouldn't fit `0..<1440` (an anytime block: `minutes` is over a
+    /// day). The start isn't checked against now:
     /// the caller places a block on today after now (`BlockDrag.placementBounds`),
     /// except one that must end at midnight. This re-check is the duplicate guard for
     /// a stale drop, a second window or a sync that landed meanwhile.
@@ -29,14 +31,17 @@ extension Todo {
     /// the todo stays in the backlog, and the error is rethrown.
     @discardableResult
     func plan(
-        on day: Date, startMinute: Int, minutes: Int, today: Date, in context: ModelContext
+        on day: Date, startMinute: Int?, minutes: Int, today: Date, in context: ModelContext
     ) throws -> Block? {
         let calendar = Calendar.current
         let target = calendar.startOfDay(for: day)
-        guard isPlannable(today: today), target >= calendar.startOfDay(for: today),
-              // Subtracted, not added: a corrupt synced estimate can be huge.
-              minutes > 0, startMinute >= 0, minutes <= 24 * 60 - startMinute
-        else { return nil }
+        guard isPlannable(today: today), target >= calendar.startOfDay(for: today), minutes > 0 else { return nil }
+        if let startMinute {
+            // Subtracted, not added: a corrupt synced estimate can be huge.
+            guard startMinute >= 0, minutes <= 24 * 60 - startMinute else { return nil }
+        } else {
+            guard minutes <= 24 * 60 else { return nil }
+        }
 
         let previousEstimate = estimateMinutes
         let block = Block(todo: self, day: target, startMinute: startMinute, plannedMinutes: minutes)
@@ -79,12 +84,14 @@ extension Block {
     /// there's no outcome to record, and an open todo returns to the backlog
     /// by derivation. A completed todo stays completed and so in no list: the
     /// block was a leftover session of a finished task (review-lifecycle D2).
-    /// For a block on a later day, or a timed block on today that starts after
-    /// `now`'s minute. One that has started, or was missed, goes through the
+    /// For a block on a later day, a timed block on today that starts after
+    /// `now`'s minute, or an anytime block on today, which isn't missed until
+    /// the day ends. One that has started, or was missed, goes through the
     /// review instead, so the miss counts.
     ///
     /// Returns false and changes nothing for a block that is closed, on an
-    /// earlier day, or on today and anytime or started by `now`. Saves. On
+    /// earlier day, on today and started by `now`, or on today while `now`
+    /// isn't (a clock not yet refreshed after midnight). Saves. On
     /// failure the error is rethrown with the removal still pending in
     /// memory, as Today and Backlog leave a failed save: the block is out of
     /// the plan either way, and the next save retries it. Never `rollback()`, which would also discard every other
@@ -101,16 +108,19 @@ extension Block {
     }
 
     /// Whether `removeFromPlan` would take this block off: open, and on a day
-    /// after `today`, or on today, timed and starting after `now`'s minute.
+    /// after `today`, or on today while `now` is too, and anytime or starting
+    /// after `now`'s minute. With `today` stale after midnight, yesterday's
+    /// anytime block stays put, so it still reaches the review.
     func isRemovableFromPlan(today: Date, now: Date) -> Bool {
         let calendar = Calendar.current
         guard isOpen else { return false }
         let start = calendar.startOfDay(for: day)
         let today = calendar.startOfDay(for: today)
         if start > today { return true }
-        guard start == today, let startMinute,
+        guard start == today,
               let nowMinute = TimelineGeometry.minuteIfToday(now: now, today: today, calendar: calendar)
         else { return false }
+        guard let startMinute else { return true }
         return startMinute > nowMinute
     }
 

@@ -404,22 +404,25 @@ final class ReviewSession {
     /// refreshes the rolled-back models) with the marks the retry needs, so
     /// they're watched afresh.
     func finishing(_ apply: () throws -> Void) rethrows {
-        let paused = watches.values.map(\.block)
+        // By the stored id: a block deleted meanwhile mustn't be read.
+        let paused = watches.map { (id: $0.key, block: $0.value.block) }
         watches = [:]
         do {
             try apply()
         } catch {
-            for block in paused where markedDone.contains(block.id) { watch(block) }
+            for (id, block) in paused where markedDone.contains(id) { watch(block, id: id) }
             throw error
         }
     }
 
-    private func watch(_ block: Block) {
+    private func watch(_ block: Block, id: UUID? = nil) {
+        let id = id ?? block.id
+        guard !Self.isGone(block) else { return forget(id) }
         let token = UUID()
-        watches[block.id] = (block, token)
+        watches[id] = (block, token)
         withObservationTracking {
             _ = block.outcomeRaw
-        } onChange: { [weak self, id = block.id] in
+        } onChange: { [weak self] in
             // `onChange` runs before the change lands, so look afterwards.
             Task { @MainActor in self?.outcomeChanged(id, token: token) }
         }
@@ -427,11 +430,24 @@ final class ReviewSession {
 
     private func outcomeChanged(_ id: UUID, token: UUID) {
         guard let watched = watches[id], watched.token == token, markedDone.contains(id) else { return }
+        guard !Self.isGone(watched.block) else { return forget(id) }
         if watched.block.isOpen {
             // Changed back already, e.g. refetched after a failed Finish.
-            watch(watched.block)
+            watch(watched.block, id: id)
             return
         }
+        forget(id)
+    }
+
+    /// Deleted meanwhile: Plan's Remove can take a marked block off today
+    /// while the session lives on. Checked before any other read of a
+    /// watched block, which would trap.
+    private static func isGone(_ block: Block) -> Bool {
+        block.isDeleted || block.modelContext == nil
+    }
+
+    /// Ends a mark: the block was ticked elsewhere, or is gone.
+    private func forget(_ id: UUID) {
         watches[id] = nil
         markedDone.remove(id)
         draft.clearMarkedDoneChoice(for: id)

@@ -61,7 +61,14 @@ struct TimelineDrop {
     /// A task on its way onto the grid, drawn as a dashed block.
     struct Ghost: Equatable {
         var title: String
-        var minutes: Int
+        /// Nil for a task with no estimate yet: the strip shows no length,
+        /// and the grid draws a guess (`drawingMinutes`).
+        var minutes: Int?
+        /// What's being dragged, which each target checks against what it takes.
+        var kind: PlanDragKind = .task
+
+        /// The length the grid draws.
+        var drawingMinutes: Int { minutes ?? PlanStyle.unknownEstimateGhostMinutes }
     }
 
     /// The task being dragged. Nil refuses the drag: only a drag this view
@@ -73,11 +80,13 @@ struct TimelineDrop {
     /// The earliest start a drop takes, a grid line: the first one after now
     /// on today, so a new block never starts in the past. Nil places anywhere.
     var earliestStart: Int? = nil
-    /// A drop's todo id, its unsnapped minute and the day shown when it
-    /// happened, which is captured before the payload decodes. Main-actor
-    /// isolated, which makes it Sendable, so the payload's completion handler
-    /// can carry it back to the main actor.
-    var perform: @MainActor (UUID, Double, Date) -> Void
+    /// What the grid takes: Plan's takes backlog tasks.
+    var accepts: Set<PlanDragKind> = [.task]
+    /// A drop's payload (nil when it didn't decode), its unsnapped minute and
+    /// the day shown when it happened, captured before the payload decodes.
+    /// Main-actor isolated, which makes it Sendable, so the payload's
+    /// completion handler can carry it back to the main actor.
+    var perform: @MainActor (Landing) -> Void
 }
 
 /// The scroll view and its scroll-to-now logic. Lives below `DayTimeline` so
@@ -449,7 +458,7 @@ private struct TimelineContent: View {
                     }
 
                     if let (ghost, start) = droppingTask,
-                       let span = geometry.visibleSpan(start: start, minutes: ghost.minutes) {
+                       let span = geometry.visibleSpan(start: start, minutes: ghost.drawingMinutes) {
                         let frame = frame(span: span, slot: BlockLayout.Slot(column: 0, columnCount: 1), in: areas.blocks)
                         TodoGhost(title: ghost.title, size: frame.size)
                             .offset(x: frame.minX, y: frame.minY)
@@ -872,17 +881,21 @@ private struct TimelineDropDelegate: DropDelegate {
         geometry.minute(forY: info.location.y - verticalInset)
     }
 
+    private var accepts: Bool {
+        drop.hover.map { drop.accepts.contains($0.kind) } ?? false
+    }
+
     func validateDrop(info: DropInfo) -> Bool {
-        drop.hover != nil && info.hasItemsConforming(to: [.planDragItem])
+        accepts && info.hasItemsConforming(to: [.planDragItem])
     }
 
     /// A copy, never a move, even for our own drag: `hover` can outlive a
     /// cancelled one, and a source app takes a move to mean it should delete
     /// what was dragged. TextEdit does.
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        guard let hover = drop.hover else { return DropProposal(operation: .forbidden) }
+        guard let hover = drop.hover, accepts else { return DropProposal(operation: .forbidden) }
         hoverStart = BlockDrag.placedStart(
-            atMinute: minute(of: info), minutes: hover.minutes,
+            atMinute: minute(of: info), minutes: hover.drawingMinutes,
             bounds: BlockDrag.placementBounds(hours: geometry.hours, earliest: drop.earliestStart)
         )
         return DropProposal(operation: .copy)
@@ -897,12 +910,8 @@ private struct TimelineDropDelegate: DropDelegate {
     func performDrop(info: DropInfo) -> Bool {
         let minute = minute(of: info)
         hoverStart = nil
-        guard drop.hover != nil, let provider = info.itemProviders(for: [.planDragItem]).first else { return false }
-        let perform = drop.perform, day = day
-        _ = provider.loadTransferable(type: PlanDragItem.self) { result in
-            guard case .success(let item) = result else { return }
-            Task { @MainActor in perform(item.todoID, minute, day) }
-        }
+        guard accepts, let provider = info.itemProviders(for: [.planDragItem]).first else { return false }
+        PlanDrop.load(provider, minute: minute, day: day, perform: drop.perform)
         return true
     }
 }
@@ -1039,9 +1048,13 @@ private struct BlockGhost: View {
     }
 }
 
-/// A task on its way onto the grid: a dashed, translucent block with its title.
-private struct TodoGhost: View {
+/// A task on its way onto the grid or the Anytime strip: a dashed,
+/// translucent block with its title, and on the strip its length once known.
+struct TodoGhost: View {
     let title: String
+    /// A trailing length label; the timeline leaves it nil, since the
+    /// ghost's height shows the length there.
+    var minutes: Int?
     let size: CGSize
 
     var body: some View {
@@ -1053,11 +1066,19 @@ private struct TodoGhost: View {
                     style: StrokeStyle(lineWidth: PlanStyle.ghostStrokeWidth, dash: PlanStyle.ghostDash)
                 )
             }
-            .overlay(alignment: .topLeading) {
-                Text(title)
-                    .font(PlanStyle.ghostFont)
-                    .lineLimit(1)
-                    .padding(PlanStyle.ghostPadding)
+            .overlay(alignment: minutes == nil ? .topLeading : .leading) {
+                HStack {
+                    Text(title)
+                        .lineLimit(1)
+                    if let minutes {
+                        Spacer(minLength: PlanStyle.ghostPadding)
+                        Text(Estimate.short(minutes: max(minutes, 1)))
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                }
+                .font(PlanStyle.ghostFont)
+                .padding(PlanStyle.ghostPadding)
             }
             .frame(width: size.width, height: size.height)
             .clipped()
@@ -1237,6 +1258,6 @@ private struct HourGrid: View {
 #Preview("Pending drop") {
     DayTimeline(day: .now, hours: .default, drop: TimelineDrop(
         pending: (TimelineDrop.Ghost(title: "Renew passport", minutes: 45), 10 * 60 + 15),
-        perform: { _, _, _ in }
+        perform: { _ in }
     ))
 }

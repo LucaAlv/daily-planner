@@ -24,6 +24,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Subtle marker on tasks without an estimate
 - [x] Show an inline message when saving a captured task fails (currently silent, logged only)
 - [ ] Tab from the quick-entry field to the estimate chips, and each further Tab steps through 15m · 30m · 1h · 2h · Custom (⇧Tab back); return still saves the task with the chosen estimate. Decide whether Tab selects the chip it lands on or only focuses it (space to pick), and what Tab does on Custom's Stepper. Hardware keyboard only (Mac, iPad, iPhone with a keyboard)
+- [ ] A "Today" toggle in quick entry that captures straight onto today's Anytime strip, if planning anytime work from the Plan tab proves slow
 - [ ] Complete and delete a task from the backlog and the task detail: today only Review's Drop removes a task, so a typo or a duplicate has to be planned, missed and dropped (review-lifecycle review)
 
 ## 2. Today (timeline)
@@ -31,7 +32,8 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Vertical timeline with the hour range from Settings (default 06:00–24:00)
 - [x] Red now-line that moves with the current time; scroll to it on open
 - [x] Anytime strip above the timeline
-- [ ] A way to create anytime blocks: nothing does yet, except Review's Tomorrow carrying one forward. Candidates: Plan Tomorrow's strip as a drop target (needs its own empty state, since Today hides the strip when empty), or a Backlog "Add to Today (anytime)" action that needs no drag infrastructure
+- [x] A way to create anytime blocks: drop a backlog task on Plan's Anytime strip (today or tomorrow), which always shows, or use a backlog row's "Add to Today (Anytime)" / "Add to Tomorrow (Anytime)" (VoiceOver action, Mac context menu). Review's Tomorrow still carries one forward (`docs/plans/anytime-blocks.md` D1, D2)
+- [ ] Anytime blocks as the day's list: change an anytime block's length without giving it a time, and reorder the strip apart from the backlog, if daily use leans on the strip
 - [ ] Drag a block between the Anytime strip and the timeline (anytime ↔ timed; shares the drop-on-grid target with Plan Tomorrow's backlog drag). Until then an anytime block can't be given a time
 - [ ] Scope Today's block fetch to the day: `TodayView` queries every block ever stored and filters in Swift (twice, with the strip). Rebuild a day-scoped query at midnight once history gets long. The morning gate adds one more all-block fetch per activation (`RootView`, plan-today R4)
 - [x] iOS: the large title is no longer a blur while Today's inset (all-day row or Anytime strip) shows: the inset is a sibling above the timeline, as `CapacityBar` is on Plan Tomorrow. A mask on the scroll view doesn't work, because it cuts the title too. The title stays large while the inset shows, on purpose, at a cost of about 70 pt of grid
@@ -92,7 +94,10 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] Hide Plan's empty-day hint while a drag hovers the timeline, once `DayTimeline` reports its hover (after the anytime blocks' drop rework)
 - [ ] Limit the event details' link to http, https and mailto: `EventDetails` opens any scheme an event's URL has through `Link`, though it shows the URL and needs a tap, as Calendar.app does
 - [x] Drop flow: define what happens when a task is longer than the visible hour range: it starts at the range start and the timeline widens to fit it; if it would then run past midnight, it starts early enough to end at midnight (D3 in `docs/plans/settings-hour-range.md`). Before, `Todo.plan` refused a block past midnight, so the drop, Add to Tomorrow or estimate prompt created nothing
-- [ ] Show the planned day's anytime blocks on Plan, with Remove (today's already show on the Today tab, so tomorrow is the real gap): Review's Tomorrow can carry one forward, and it then counts in the capacity bar but shows nowhere (plan R6, R11)
+- [x] Show the planned day's anytime blocks on Plan, with Remove: Plan's Anytime strip, on today and tomorrow, with Remove from Today/Tomorrow on open rows (a long-press menu on iOS). Today's anytime blocks can be removed until the day ends, since they aren't missed before (anytime-blocks D5)
+- [ ] A placed block can start at once: on now's grid line (at 14:15:30 it lands at 14:15), or, for a backlog task late in the day, when it's kept before midnight (2 h at 23:30 lands at 22:00). Remove then refuses it straight away. Decide whether placement should change (plan-today D7) or "hasn't started" should include a start equal to now's minute (D9) (anytime-blocks R10)
+- [ ] Misses can leave Review: a missed block can be moved to a later time (or sent to anytime) and then removed. Move to Anytime then Remove works at any hour, even at 23:59 when no later time is left. If review history matters, record the miss on the block independently of where it sits now (plan-today D9)
+- [ ] Reveal a block placed by a menu action ("Add to …", "Move to Timeline") when it lands outside the visible part of the timeline: sighted Mac users get no feedback otherwise (VoiceOver users get an announcement)
 - [ ] Auto-scroll during a backlog drag: on iOS the system does it, including above the iPhone drawer; the Mac scrolls at the bottom edge but not the top (spike S6)
 - [x] iPhone: the backlog drawer drops to its peek height while a timeline block is dragged, so the block and the bottom auto-scroll zone don't hide under it
 - [ ] Open the estimate prompt as a popover at the drop slot on Mac and iPad, not a sheet (needs an anchor from `DayTimeline`, plan D14)
@@ -101,7 +106,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Decide what "Remove from Today" / "Remove from Tomorrow" does to a completed task's replanned block: the block is deleted and the task stays completed, in no list (review-lifecycle D2)
 - [x] Ticking a task done on Today keeps its open block on tomorrow (D16 runs only in review): neither cleaned up on Today nor left to Remove. Review's Tomorrow, the only source, no longer gives an open task a second open block from today on, so a tick can't leave one behind (review-lifecycle D3, D7). Pairs made before that build stay until Remove or their day's review
 - [x] D16: make the later-block cleanup independent of review row order (a done block sent to Tomorrow plus an open block of the same task marked Done): Finish applies the not-done choices before the Done ones (review-lifecycle D4)
-- [ ] Remove from Today/Tomorrow by touch on iPhone and iPad: today it's only in the Mac context menu and VoiceOver, because a long press lifts the block (review-lifecycle R5)
+- [ ] Remove from Today or Tomorrow for sighted touch users on Plan's timeline blocks (iPhone and iPad): it's a VoiceOver action only on iOS, because a long press lifts the block (review-lifecycle R5). Plan's strip rows have a long-press menu since the anytime PR
 - [ ] Show an open block of a completed task differently on Plan, so a leftover reads as one (from Review's Tomorrow on a done task, or a review Done that keeps today's block); its Remove item could then read "Remove (task stays done)" (review-lifecycle review)
 - [ ] Tomorrow's title goes blank once the timeline scrolls, and the large title draws under the capacity bar on overscroll: Plan now uses the inline title on iPhone with the Today · Tomorrow switch in the bar (plan-today D13). Check on a device while scrolling and overscrolling, then tick
 - [x] Narrow blocks on tomorrow (no checkbox) show a clipped title instead of drawing blank

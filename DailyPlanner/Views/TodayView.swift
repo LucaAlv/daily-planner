@@ -44,8 +44,10 @@ struct TodayView: View {
                     if !anytime.isEmpty {
                         AnytimeStrip(
                             blocks: anytime,
-                            onToggle: { editing.toggle($0, at: clock.currentDate) },
-                            onOpen: open
+                            actions: AnytimeStrip.Actions(
+                                toggle: { editing.toggle($0, at: clock.currentDate) },
+                                open: open
+                            )
                         )
                     }
                 }

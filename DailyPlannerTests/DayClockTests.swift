@@ -98,4 +98,57 @@ struct DayClockTests {
         center.post(name: name, object: nil)
         #expect(clock.today == Calendar.current.startOfDay(for: fakeNow.date))
     }
+
+    // MARK: -clockTime (DEBUG launch argument)
+
+    @Test func clockTimeParsesTwoDigitHoursAndMinutes() {
+        #expect(DayClock.clockTime(parsing: "08:00") == 480)
+        #expect(DayClock.clockTime(parsing: "23:59") == 23 * 60 + 59)
+        #expect(DayClock.clockTime(parsing: "00:00") == 0)
+        for refused in ["25:99", "8", "8:00", "24:00", "12:60", "", "12:3a", "12:00:00", "-1:00"] {
+            #expect(DayClock.clockTime(parsing: refused) == nil, "\(refused)")
+        }
+    }
+
+    /// A fixed zone, so the DST case doesn't depend on the machine's.
+    func berlin() -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
+        return calendar
+    }
+
+    /// Reads `date` as "HH:mm:ss" on its day in `calendar`.
+    func wallClock(_ date: Date, _ calendar: Calendar) -> (day: Int, hour: Int, minute: Int, second: Int) {
+        let parts = calendar.dateComponents([.day, .hour, .minute, .second], from: date)
+        return (parts.day!, parts.hour!, parts.minute!, parts.second!)
+    }
+
+    @Test func clockTimeKeepsTheRealSecondsAndRunsOn() {
+        let calendar = berlin()
+        let launch = calendar.date(from: DateComponents(year: 2026, month: 3, day: 28, hour: 12, second: 30))!
+        let shift = DayClock.minutes(toClockTime: 8 * 60, from: launch, calendar: calendar)
+        #expect(shift == -4 * 60)
+        let atLaunch = DayClock.shifted(launch, days: 0, minutes: shift, calendar: calendar)
+        #expect(wallClock(atLaunch, calendar) == (28, 8, 0, 30))
+        let later = DayClock.shifted(launch.addingTimeInterval(90), days: 0, minutes: shift, calendar: calendar)
+        #expect(wallClock(later, calendar) == (28, 8, 2, 0))
+    }
+
+    /// 29 March 2026 skips 02:00–03:00 in Berlin: from 01:30 to 08:00 is
+    /// five and a half real hours, and the clock still reads 08:00.
+    @Test func clockTimeHoldsOnADSTDay() {
+        let calendar = berlin()
+        let launch = calendar.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: 1, minute: 30, second: 15))!
+        let shift = DayClock.minutes(toClockTime: 8 * 60, from: launch, calendar: calendar)
+        #expect(shift == 5 * 60 + 30)
+        #expect(wallClock(DayClock.shifted(launch, days: 0, minutes: shift, calendar: calendar), calendar) == (29, 8, 0, 15))
+    }
+
+    @Test func clockTimeAddsToTheDayOffset() {
+        let calendar = berlin()
+        let real = calendar.date(from: DateComponents(year: 2026, month: 3, day: 27, hour: 12, second: 5))!
+        let launch = DayClock.shifted(real, days: 2, minutes: 0, calendar: calendar)
+        let shift = DayClock.minutes(toClockTime: 23 * 60 + 30, from: launch, calendar: calendar)
+        #expect(wallClock(DayClock.shifted(real, days: 2, minutes: shift, calendar: calendar), calendar) == (29, 23, 30, 5))
+    }
 }
