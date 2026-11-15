@@ -41,7 +41,8 @@ around one habit: **review today and plan tomorrow, every evening.**
 - A **red now-line** that moves with the current time. The view scrolls to it
   when opened.
 - **Anytime strip** above the timeline, for tasks committed to today without a
-  specific time.
+  specific time. Move to Timeline gives a block a time, and Move to Anytime
+  takes it away.
 - Block height matches planned duration. **Overlapping blocks sit side by side**
   in columns, the way Calendar lays out overlapping events. They never cover
   each other.

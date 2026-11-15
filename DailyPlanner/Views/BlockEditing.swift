@@ -30,6 +30,17 @@ struct BlockEditing {
         commit("resize", block, animation: TimelineStyle.dropAnimation) { block.resize(toMinutes: minutes) }.changed
     }
 
+    /// Takes an open timed block off the timeline into the Anytime strip
+    /// (see `Block.makeAnytime`).
+    func makeAnytime(_ block: Block) -> EditResult {
+        commit("move to anytime", block, animation: TimelineStyle.dropAnimation) { block.makeAnytime() }
+    }
+
+    /// Gives an open anytime block a start (see `Block.makeTimed`).
+    func makeTimed(_ block: Block, at start: Int) -> EditResult {
+        commit("move to timeline", block, animation: TimelineStyle.dropAnimation) { block.makeTimed(atStartMinute: start) }
+    }
+
     /// Plans a todo on a day (see `Todo.plan`), which saves itself; a nil
     /// start plans an anytime block. Returns the new block's id, or nil when
     /// none was created: a failed save is logged and leaves nothing behind,

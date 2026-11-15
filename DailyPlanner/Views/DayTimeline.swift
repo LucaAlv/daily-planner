@@ -33,6 +33,8 @@ struct DayTimeline: View {
     var onOpen: ((Block) -> Void)?
     /// Offered on open blocks when set; Today doesn't pass one.
     var removal: BlockRemoval?
+    /// "Move to Anytime", offered where it `allows`; both tabs pass one.
+    var anytimeMove: AnytimeMove?
     /// Accepts backlog tasks dragged onto the grid when set; Today doesn't pass one.
     var drop: TimelineDrop?
     /// Told when a block is lifted (true) and when it's dropped or the drag is
@@ -45,8 +47,8 @@ struct DayTimeline: View {
     var body: some View {
         TimelineScroller(
             day: day, hours: hours, blocks: blocks, events: events, nowMinute: nowMinute,
-            onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal, drop: drop,
-            onBlockDrag: onBlockDrag, opensEvents: opensEvents
+            onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal,
+            anytimeMove: anytimeMove, drop: drop, onBlockDrag: onBlockDrag, opensEvents: opensEvents
         )
             // Everything inside scales with the labels, so it shares their cap;
             // otherwise the gutter would outgrow the capped labels.
@@ -103,6 +105,7 @@ private struct TimelineScroller: View {
     let onResize: (Block, Int) -> Bool
     let onOpen: ((Block) -> Void)?
     let removal: BlockRemoval?
+    let anytimeMove: AnytimeMove?
     let drop: TimelineDrop?
     let onBlockDrag: ((Bool) -> Void)?
     let opensEvents: Bool
@@ -178,7 +181,8 @@ private struct TimelineScroller: View {
                 day: day, geometry: geometry, gutterWidth: gutterWidth, verticalInset: verticalInset,
                 blocks: blocks, events: events, nowMinute: nowMinute, nowLineMinute: visibleNowMinute,
                 viewport: viewport,
-                onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal, drop: drop,
+                onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal,
+                anytimeMove: anytimeMove, drop: drop,
                 opensEvents: opensEvents, isDragging: $isDragging, scrollOffset: offset, onAutoScroll: autoScroll(to:)
             )
             // A new start hour moves everything on the grid; `keepTopTime`
@@ -320,6 +324,7 @@ private struct TimelineContent: View {
     let onResize: (Block, Int) -> Bool
     let onOpen: ((Block) -> Void)?
     let removal: BlockRemoval?
+    let anytimeMove: AnytimeMove?
     let drop: TimelineDrop?
     let opensEvents: Bool
     @Binding var isDragging: Bool
@@ -567,6 +572,7 @@ private struct TimelineContent: View {
             span: block.minuteSpan ?? 0..<0, onToggle: onToggle.map { toggle in { droppedID = nil; toggle(block) } },
             reschedule: reschedule,
             removal: removal.flatMap { block.isOpen && $0.allows(block) ? $0 : nil },
+            anytimeMove: anytimeMove.flatMap { $0.allows(block) ? $0 : nil },
             onOpen: openAction
         )
         #if os(iOS)
