@@ -84,6 +84,14 @@ struct BlockRemoval {
     let perform: (Block) -> EditResult
 }
 
+/// How a timeline sends an open timed block to the Anytime strip ("Move to
+/// Anytime"), for the Mac's context menu and VoiceOver. Both tabs pass one.
+struct AnytimeMove {
+    /// Whether the block is offered the move: open and timed.
+    var allows: (Block) -> Bool = \.isReschedulable
+    let perform: (Block) -> EditResult
+}
+
 /// A block's checkbox, title and time, sized to the block's frame.
 struct BlockContent: View {
     let block: Block
@@ -100,6 +108,8 @@ struct BlockContent: View {
     var reschedule: Reschedule?
     /// Set on blocks that can be taken off the day.
     var removal: BlockRemoval?
+    /// Set on blocks that can go to the Anytime strip.
+    var anytimeMove: AnytimeMove?
     /// Opens the block's task, as VoiceOver's default action. Nil leaves the
     /// block with no default action, button trait or hint.
     var onOpen: (() -> Void)?
@@ -212,6 +222,9 @@ struct BlockContent: View {
                 Button(isDone ? "Mark not done" : "Mark done", action: onToggle)
             }
             rescheduleActions
+            if let anytimeMove {
+                Button("Move to Anytime") { moveToAnytime(with: anytimeMove) }
+            }
             if let removal {
                 Button(removal.title) { remove(with: removal) }
             }
@@ -221,6 +234,9 @@ struct BlockContent: View {
         // Not on iOS, where a long press would compete with the 0.3 s hold
         // that lifts the block; VoiceOver has the same action there.
         .contextMenu {
+            if let anytimeMove {
+                Button("Move to Anytime") { moveToAnytime(with: anytimeMove) }
+            }
             if let removal {
                 Button(removal.title, role: .destructive) { remove(with: removal) }
             }
@@ -270,6 +286,13 @@ struct BlockContent: View {
         // Read before removing: the deleted block no longer has a todo to ask.
         let name = title
         if let message = removal.perform(block).announcement("\(name) removed") {
+            announceEdit(message)
+        }
+    }
+
+    private func moveToAnytime(with move: AnytimeMove) {
+        let name = title
+        if let message = move.perform(block).announcement("\(name) moved to anytime") {
             announceEdit(message)
         }
     }

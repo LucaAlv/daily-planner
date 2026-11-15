@@ -236,7 +236,14 @@ struct PlanDayView: View {
 
     /// Always shown, empty too, so what's above the timeline doesn't depend
     /// on the day's anytime blocks (D2). Plan neither ticks nor opens rows.
+    /// Redrawn every minute on today, so Move to Timeline follows the clock.
     private var anytimeStrip: some View {
+        ticking { strip }
+            .background(.bar)
+            .overlay(alignment: .bottom) { Divider() }
+    }
+
+    private var strip: some View {
         AnytimeStrip(
             blocks: Block.anytime(on: day, from: allBlocks, openFirst: true),
             emptyHint: backlog.isEmpty ? "None" : "Drag a task here to do it anytime",
@@ -252,11 +259,37 @@ struct PlanDayView: View {
                     },
                     day: day,
                     perform: { handleDrop($0, placement: .anytime(fromAction: false)) }
+                ),
+                moveToTimeline: MoveToTimeline(
+                    start: timelineStart(for:),
+                    perform: { block in
+                        guard let start = timelineStart(for: block) else { return nil }
+                        return (start, editing.makeTimed(block, at: start))
+                    },
+                    busy: dayEvents.busyTimed
                 )
             )
         )
-        .background(.bar)
-        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    /// Where Move to Timeline puts an anytime block: after the later of the
+    /// day's last block and now on today, or nil when it wouldn't fit before
+    /// midnight (D4).
+    private func timelineStart(for block: Block) -> Int? {
+        guard !clockIsBehind(on: day) else { return nil }
+        let blocks = Block.timeline(on: day, from: allBlocks)
+        return BlockDrag.appendedStartIfFits(
+            after: blocks.compactMap(\.minuteSpan), avoiding: busySpans(on: day), minutes: block.plannedMinutes,
+            hours: drawnHours(blocks), earliest: earliestStart(on: day)
+        )
+    }
+
+    /// Sends an open timed block to the strip, which shows it landing.
+    private func moveToAnytime(_ block: Block) -> EditResult {
+        guard !clockIsBehind(on: day) else { return .unchanged }
+        let result = editing.makeAnytime(block)
+        if result.changed { landingID = block.id }
+        return result
     }
 
     /// Remove from Today or Tomorrow, on the timeline and the strip.
@@ -296,6 +329,7 @@ struct PlanDayView: View {
                 day: day, hours: drawnHours(blocks), blocks: blocks, events: dayEvents.timed, nowMinute: nowMinute,
                 onMove: editing.move, onResize: editing.resize,
                 removal: removal,
+                anytimeMove: AnytimeMove(perform: moveToAnytime),
                 drop: TimelineDrop(
                     hover: dragged,
                     pending: pendingDrop.flatMap { drop -> (ghost: TimelineDrop.Ghost, start: Int)? in
@@ -447,18 +481,29 @@ struct PlanDayView: View {
     /// after now (D7), as the drop delegate's hover ghost places it.
     private func startMinute(atMinute minute: Double?, on day: Date, minutes: Int) -> Int {
         let blocks = Block.timeline(on: day, from: allBlocks)
-        let earliest = day == clock.today
-            ? TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today)
-                .map(BlockDrag.firstLine(atOrAfter:))
-            : nil
-        let bounds = BlockDrag.placementBounds(hours: drawnHours(blocks), earliest: earliest)
+        let hours = drawnHours(blocks), earliest = earliestStart(on: day)
         if let minute {
-            return BlockDrag.placedStart(atMinute: minute, minutes: minutes, bounds: bounds)
+            return BlockDrag.placedStart(atMinute: minute, minutes: minutes, hours: hours, earliest: earliest)
         }
         // plan-calendar-events D7: Add to … steps over the day's busy events.
         // The busy spans are of this call's `day` (a pending drop's), not `self.day`.
-        let busy = DayEvents(events: calendarEvents?.events(on: day) ?? [], on: day).busy
-        return BlockDrag.appendedStart(after: blocks.compactMap(\.minuteSpan), avoiding: busy, minutes: minutes, bounds: bounds)
+        return BlockDrag.appendedStart(
+            after: blocks.compactMap(\.minuteSpan), avoiding: busySpans(on: day), minutes: minutes, hours: hours,
+            earliest: earliest
+        )
+    }
+
+    /// The busy events of `day`, which every placement without a drag steps over.
+    private func busySpans(on day: Date) -> [Range<Int>] {
+        DayEvents(events: calendarEvents?.events(on: day) ?? [], on: day).busy
+    }
+
+    /// The first grid line at or after now on today, read when the block is
+    /// placed; nil on a later day.
+    private func earliestStart(on day: Date) -> Int? {
+        guard day == clock.today else { return nil }
+        return TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today)
+            .map(BlockDrag.firstLine(atOrAfter:))
     }
 
     /// Drops the drawer to peek for a drag, so the timeline shows, and keeps

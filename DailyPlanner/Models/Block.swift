@@ -142,6 +142,27 @@ extension Block {
         return true
     }
 
+    /// Takes an open timed block off the timeline into the Anytime strip,
+    /// keeping its length (a resize included). Missed or under way, it stays
+    /// on its day, so the review still sees it. Returns false and changes
+    /// nothing unless the block is reschedulable (open and timed).
+    @discardableResult func makeAnytime() -> Bool {
+        guard isReschedulable else { return false }
+        startMinute = nil
+        return true
+    }
+
+    /// Gives an open anytime block a start, keeping its length. Doesn't
+    /// check now: the caller places it (`BlockDrag.appendedStartIfFits`).
+    /// Returns false and changes nothing unless the block is open and
+    /// anytime and fits between `start` and midnight.
+    @discardableResult func makeTimed(atStartMinute start: Int) -> Bool {
+        guard isOpen, isAnytime, start >= 0, BlockLength.end(start: start, minutes: plannedMinutes) <= 24 * 60
+        else { return false }
+        startMinute = start
+        return true
+    }
+
     /// The blocks the Today timeline draws, by start time: timed blocks on
     /// `day` that are open or done. Reviewed outcomes (moved, backlog,
     /// dropped, or unknown to this build) are hidden because the task lives

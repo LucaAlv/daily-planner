@@ -15,6 +15,10 @@ struct TodayView: View {
     @Query private var allBlocks: [Block]
     /// The task a tapped block opened, pushed on Today's stack.
     @State private var openedTodo: Todo?
+    /// The block that opened it, for the detail's Move to Anytime.
+    @State private var openedBlockID: UUID?
+    /// The block that just landed in the strip, which scrolls to it.
+    @State private var landingID: UUID?
     #if os(iOS)
     @State private var showsSettings = false
     #endif
@@ -42,13 +46,26 @@ struct TodayView: View {
                 VStack(spacing: 0) {
                     if !dayEvents.allDay.isEmpty { AllDayEventsRow(events: dayEvents.allDay, opensEvents: true) }
                     if !anytime.isEmpty {
-                        AnytimeStrip(
-                            blocks: anytime,
-                            actions: AnytimeStrip.Actions(
-                                toggle: { editing.toggle($0, at: clock.currentDate) },
-                                open: open
+                        // Every minute, so Move to Timeline follows the clock.
+                        TimelineView(.everyMinute) { _ in
+                            AnytimeStrip(
+                                blocks: anytime, landing: landingID,
+                                actions: AnytimeStrip.Actions(
+                                    toggle: { editing.toggle($0, at: clock.currentDate) },
+                                    open: open,
+                                    moveToTimeline: MoveToTimeline(
+                                        start: { timelineStart(for: $0, hours: hours, blocks: blocks, events: dayEvents) },
+                                        perform: { block in
+                                            guard let start = timelineStart(
+                                                for: block, hours: hours, blocks: blocks, events: dayEvents
+                                            ) else { return nil }
+                                            return (start, editing.makeTimed(block, at: start))
+                                        },
+                                        busy: dayEvents.busyTimed
+                                    )
+                                )
                             )
-                        )
+                        }
                     }
                 }
                 .background(.bar)
@@ -61,7 +78,8 @@ struct TodayView: View {
                     day: clock.today, hours: hours, blocks: blocks, events: dayEvents.timed,
                     nowMinute: TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today),
                     onToggle: { editing.toggle($0, at: clock.currentDate) },
-                    onMove: editing.move, onResize: editing.resize, onOpen: open, opensEvents: true
+                    onMove: editing.move, onResize: editing.resize, onOpen: open,
+                    anytimeMove: AnytimeMove(perform: moveToAnytime), opensEvents: true
                 )
             }
             .overlay {
@@ -73,7 +91,9 @@ struct TodayView: View {
             }
         }
         // Keyed by the todo, so a second open never reuses the first's drafts.
-        .navigationDestination(item: $openedTodo) { TodoDetailView(todo: $0).id($0.persistentModelID) }
+        .navigationDestination(item: $openedTodo) { todo in
+            TodoDetailView(todo: todo, blockAction: detailAction).id(todo.persistentModelID)
+        }
         // The timeline is on screen, the context the usage string describes.
         .task { await calendarEvents?.requestAccessIfNeeded() }
         .navigationTitle("Today")
@@ -93,7 +113,43 @@ struct TodayView: View {
     }
 
     private func open(_ block: Block) {
+        openedBlockID = block.id
         openedTodo = block.todo
+    }
+
+    /// "Move to Anytime" for the open timed block the detail was opened from:
+    /// on iPhone and iPad a timeline block has no menu, since its long press
+    /// lifts it. Gone once it's anytime; the detail stays open.
+    private var detailAction: TodoDetailView.BlockAction? {
+        guard let block = allBlocks.first(where: { $0.id == openedBlockID }), block.isReschedulable else { return nil }
+        return TodoDetailView.BlockAction(title: "Move to Anytime") {
+            let name = block.todo?.title ?? ""
+            if let message = moveToAnytime(block).announcement("\(name) moved to anytime") { announceEdit(message) }
+        }
+    }
+
+    /// Sends an open timed block to the strip, which shows it landing.
+    private func moveToAnytime(_ block: Block) -> EditResult {
+        guard TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today) != nil else {
+            Self.logger.debug("Move to Anytime refused: the clock hasn't caught up with midnight")
+            return .unchanged
+        }
+        let result = editing.makeAnytime(block)
+        if result.changed { landingID = block.id }
+        return result
+    }
+
+    /// Where Move to Timeline puts an anytime block: after the later of the
+    /// day's last block and now, past busy events where it can (as Add to …
+    /// on Plan), or nil when it wouldn't fit before midnight.
+    private func timelineStart(for block: Block, hours: TimelineHours, blocks: [Block], events: DayEvents) -> Int? {
+        guard let nowMinute = TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today) else {
+            return nil
+        }
+        return BlockDrag.appendedStartIfFits(
+            after: blocks.compactMap(\.minuteSpan), avoiding: events.busy, minutes: block.plannedMinutes,
+            hours: hours, earliest: BlockDrag.firstLine(atOrAfter: nowMinute)
+        )
     }
 }
 

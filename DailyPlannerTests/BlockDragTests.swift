@@ -354,3 +354,55 @@ struct BlockDragPlacementBoundsTests {
         #expect(BlockDrag.appendedStart(after: [], avoiding: [], minutes: 30, bounds: bounds) == 14 * 60 + 15)
     }
 }
+
+/// Anytime → timed (anytime-blocks E11): placement with the view's hours and
+/// earliest line, and a fits check that never places a block before either.
+struct BlockDragFitsTests {
+    let hours = TimelineHours.default
+
+    @Test func wrappersPassHoursAndEarliestThrough() {
+        let earliest = 14 * 60 + 15
+        let bounds = BlockDrag.placementBounds(hours: hours, earliest: earliest)
+        #expect(
+            BlockDrag.placedStart(atMinute: 9 * 60, minutes: 30, hours: hours, earliest: earliest)
+                == BlockDrag.placedStart(atMinute: 9 * 60, minutes: 30, bounds: bounds)
+        )
+        #expect(
+            BlockDrag.appendedStart(after: [600..<660], avoiding: [], minutes: 30, hours: hours, earliest: earliest)
+                == BlockDrag.appendedStart(after: [600..<660], avoiding: [], minutes: 30, bounds: bounds)
+        )
+    }
+
+    @Test func nothingFitsWhenEarliestIsPastWhatFitsBeforeMidnight() {
+        let half = BlockDrag.firstLine(atOrAfter: 23 * 60 + 30), ten = BlockDrag.firstLine(atOrAfter: 23 * 60 + 50)
+        #expect(BlockDrag.placedStartIfFits(atMinute: 9 * 60, minutes: 120, hours: hours, earliest: half) == nil)
+        #expect(BlockDrag.appendedStartIfFits(after: [], avoiding: [], minutes: 120, hours: hours, earliest: half) == nil)
+        #expect(BlockDrag.placedStartIfFits(atMinute: 9 * 60, minutes: 15, hours: hours, earliest: ten) == nil)
+        #expect(BlockDrag.appendedStartIfFits(after: [], avoiding: [], minutes: 15, hours: hours, earliest: ten) == nil)
+    }
+
+    @Test func aBlockThatFitsIsPlaced() {
+        let earliest = 14 * 60 + 15
+        #expect(BlockDrag.placedStartIfFits(atMinute: 9 * 60, minutes: 30, hours: hours, earliest: earliest) == earliest)
+        #expect(BlockDrag.appendedStartIfFits(after: [900..<960], avoiding: [], minutes: 30, hours: hours, earliest: earliest) == 960)
+        // Exactly: earliest == 1440 − minutes.
+        #expect(BlockDrag.placedStartIfFits(atMinute: 9 * 60, minutes: 60, hours: hours, earliest: 1380) == 1380)
+        #expect(BlockDrag.appendedStartIfFits(after: [], avoiding: [], minutes: 60, hours: hours, earliest: 1380) == 1380)
+        #expect(BlockDrag.appendedStartIfFits(after: [600..<660], avoiding: [], minutes: 60, hours: hours, earliest: nil) == 660)
+    }
+
+    /// `appendedStart` clamps back onto the last block (`noRoomLeftClampsToFit`).
+    /// Steps over busy events like Add to …, and still never back onto a block.
+    @Test func fitsStepOverBusyEvents() {
+        #expect(BlockDrag.appendedStartIfFits(after: [540..<600], avoiding: [600..<660], minutes: 30, hours: hours, earliest: nil) == 660)
+        #expect(BlockDrag.appendedStartIfFits(after: [1380..<1410], avoiding: [1410..<1440], minutes: 30, hours: hours, earliest: nil) == 1410)
+    }
+
+    @Test func appendingNeverLandsOnTheLastBlock() {
+        #expect(BlockDrag.appendedStart(after: [1380..<1430], avoiding: [], minutes: 60, hours: hours, earliest: nil) == 1380)
+        #expect(BlockDrag.appendedStartIfFits(after: [1380..<1430], avoiding: [], minutes: 60, hours: hours, earliest: nil) == nil)
+        let untilEight = TimelineHours(start: 9, end: 20)
+        #expect(BlockDrag.appendedStartIfFits(after: [1110..<1170], avoiding: [], minutes: 60, hours: untilEight, earliest: nil) == nil)
+        #expect(BlockDrag.appendedStartIfFits(after: [1110..<1140], avoiding: [], minutes: 60, hours: untilEight, earliest: nil) == 1140)
+    }
+}

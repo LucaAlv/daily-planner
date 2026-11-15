@@ -8,6 +8,16 @@ struct TodoDetailView: View {
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "TodoDetail")
 
     let todo: Todo
+    /// An action on the block that opened this task, e.g. Today's "Move to
+    /// Anytime" for touch, where a timeline block has no menu. Nil shows
+    /// none, as from the Backlog.
+    var blockAction: BlockAction?
+
+    /// A button for one of the opening block's edits.
+    struct BlockAction {
+        let title: String
+        let perform: () -> Void
+    }
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -28,8 +38,9 @@ struct TodoDetailView: View {
         case title, newItem, notes
     }
 
-    init(todo: Todo) {
+    init(todo: Todo, blockAction: BlockAction? = nil) {
         self.todo = todo
+        self.blockAction = blockAction
         _titleDraft = State(initialValue: todo.title)
         _notesDraft = State(initialValue: todo.notes)
         _choice = State(initialValue: EstimateChoice(minutes: todo.estimateMinutes))
@@ -47,6 +58,11 @@ struct TodoDetailView: View {
             }
             Section("Estimate") {
                 EstimatePicker(choice: choice, onChange: setEstimate)
+            }
+            if let blockAction {
+                Section {
+                    Button(blockAction.title, action: blockAction.perform)
+                }
             }
             Section("Checklist") {
                 ForEach(todo.sortedChecklist, id: \.id) { item in

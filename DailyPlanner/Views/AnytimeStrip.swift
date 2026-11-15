@@ -33,6 +33,9 @@ struct AnytimeStrip: View {
         var removal: BlockRemoval?
         /// Takes backlog tasks dragged onto the strip.
         var drop: AnytimeDrop?
+        /// "Move to Timeline" on open rows, in the same menu and as a
+        /// VoiceOver action; both tabs pass one.
+        var moveToTimeline: MoveToTimeline?
     }
 
     var body: some View {
@@ -42,6 +45,22 @@ struct AnytimeStrip: View {
         )
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
+}
+
+/// How a strip row gets a time: after the later of the day's last block and
+/// now (D4). On today, read inside the minute `TimelineView`, so what's
+/// offered follows the clock.
+struct MoveToTimeline {
+    /// Where the block would land, or nil when it can't (it doesn't fit
+    /// before midnight). Side-effect free: VoiceOver omits the action then,
+    /// and the menu shows it disabled.
+    let start: (Block) -> Int?
+    /// Computes the start again and moves the block there: where it landed
+    /// and whether that saved, or nil when it no longer fits.
+    let perform: (Block) -> (start: Int, result: EditResult)?
+    /// The day's busy events, which the placement steps over when it can and
+    /// the announcement names when it lands on one (plan-calendar-events D7).
+    var busy: [DayEvents.Timed] = []
 }
 
 /// How the strip takes tasks dragged onto it. A system drag and drop, like
@@ -114,7 +133,8 @@ private struct AnytimeStripContent: View {
         // Below the all-day row and the capacity bar, above the grid summary.
         .accessibilitySortPriority(Double(24 * 60 + 2))
         .anytimeDropTarget(actions.drop.map { AnytimeDropDelegate(drop: $0, isTargeted: $isTargeted) })
-        .onChange(of: landed) { _, id in
+        // Initially too: a Move to Anytime can show a hidden strip with its row.
+        .onChange(of: landed, initial: true) { _, id in
             guard let id else { return }
             withAnimation(reduceMotion ? nil : TimelineStyle.dropAnimation) { scrolledID = id }
             tinted = id
@@ -172,7 +192,7 @@ private struct AnytimeStripContent: View {
                         block: block, height: rowHeight, isTinted: tinted == block.id,
                         onToggle: actions.toggle.map { toggle in { toggle(block) } },
                         onOpen: actions.open.map { open in { open(block) } },
-                        removal: actions.removal
+                        removal: actions.removal, moveToTimeline: actions.moveToTimeline
                     )
                 }
             }
@@ -230,6 +250,7 @@ private struct AnytimeRow: View {
     let onToggle: (() -> Void)?
     let onOpen: (() -> Void)?
     let removal: BlockRemoval?
+    let moveToTimeline: MoveToTimeline?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -272,12 +293,26 @@ private struct AnytimeRow: View {
                 if let onToggle {
                     Button(isDone ? "Mark not done" : "Mark done", action: onToggle)
                 }
+                if block.isOpen, let moveToTimeline, moveToTimeline.start(block) != nil {
+                    Button("Move to Timeline") { move(with: moveToTimeline) }
+                }
                 if let offeredRemoval {
                     Button(offeredRemoval.title) { remove(with: offeredRemoval) }
                 }
             }
             .accessibilityOpen(onOpen)
-            .rowMenu(removal != nil) {
+            .rowMenu(removal != nil || moveToTimeline != nil) {
+                if block.isOpen, let moveToTimeline {
+                    // Kept visible when it can't fit, as macOS keeps
+                    // unavailable commands, saying why.
+                    if moveToTimeline.start(block) != nil {
+                        Button("Move to Timeline") { move(with: moveToTimeline) }
+                    } else {
+                        Button("Move to Timeline") {}
+                            .disabled(true)
+                            .help("Doesn't fit before midnight")
+                    }
+                }
                 if let offeredRemoval {
                     Button(offeredRemoval.title, role: .destructive) { remove(with: offeredRemoval) }
                 }
@@ -317,6 +352,16 @@ private struct AnytimeRow: View {
         .padding(.trailing, TimelineStyle.horizontalPadding)
         .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
         .contentShape(TimelineStyle.shape)
+    }
+
+    private func move(with move: MoveToTimeline) {
+        guard let (start, result) = move.perform(block) else {
+            return announceEdit("Doesn't fit before midnight")
+        }
+        let end = BlockLength.end(start: start, minutes: block.plannedMinutes)
+        let moved = "Moved to \(TimelineHours.label(forMinute: start)) to \(TimelineHours.label(forMinute: end))"
+            + PlanAnnouncement.overlap(start: start, minutes: block.plannedMinutes, busy: move.busy)
+        if let message = result.announcement(moved) { announceEdit(message) }
     }
 
     private func remove(with removal: BlockRemoval) {
@@ -375,8 +420,7 @@ private extension View {
         }
     }
 
-    /// A context menu only where the strip offers removal, so Today's rows
-    /// keep their plain long press.
+    /// A context menu only where the strip offers an action for it.
     @ViewBuilder
     func rowMenu<Items: View>(_ isOffered: Bool, @ViewBuilder _ items: () -> Items) -> some View {
         if isOffered {

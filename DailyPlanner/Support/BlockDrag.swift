@@ -94,6 +94,42 @@ nonisolated enum BlockDrag {
         return endingByMidnight(clampedStart(afterBlocks, minutes: minutes, bounds: bounds), minutes: minutes)
     }
 
+    /// `placedStart` into `placementBounds(hours:earliest:)`, the bounds a
+    /// view places a new block into: its drawn hours, from `earliest` (the
+    /// first grid line after now on today, else nil).
+    static func placedStart(atMinute minute: Double, minutes: Int, hours: TimelineHours, earliest: Int?) -> Int {
+        placedStart(atMinute: minute, minutes: minutes, bounds: placementBounds(hours: hours, earliest: earliest))
+    }
+
+    /// `appendedStart` into `placementBounds(hours:earliest:)`, stepping over
+    /// `busy` as every placement without a drag does (plan-calendar-events
+    /// D7). No default for `busy`, so a call site can't skip it.
+    static func appendedStart(
+        after spans: [Range<Int>], avoiding busy: [Range<Int>], minutes: Int, hours: TimelineHours, earliest: Int?
+    ) -> Int {
+        appendedStart(after: spans, avoiding: busy, minutes: minutes, bounds: placementBounds(hours: hours, earliest: earliest))
+    }
+
+    /// `placedStart(atMinute:minutes:hours:earliest:)`, or nil when the block
+    /// would start before `earliest`: an anytime block given a time never
+    /// starts missed, so one that doesn't fit before midnight stays anytime.
+    static func placedStartIfFits(atMinute minute: Double, minutes: Int, hours: TimelineHours, earliest: Int?) -> Int? {
+        let start = placedStart(atMinute: minute, minutes: minutes, hours: hours, earliest: earliest)
+        return start >= (earliest ?? .min) ? start : nil
+    }
+
+    /// `appendedStart(after:minutes:hours:earliest:)`, or nil when the block
+    /// would start before `earliest` or before the end of the last of
+    /// `spans`: `appendedStart` clamps back to fit, onto that block. A range
+    /// ending before midnight stands in for midnight here.
+    static func appendedStartIfFits(
+        after spans: [Range<Int>], avoiding busy: [Range<Int>], minutes: Int, hours: TimelineHours, earliest: Int?
+    ) -> Int? {
+        let start = appendedStart(after: spans, avoiding: busy, minutes: minutes, hours: hours, earliest: earliest)
+        let after = max(earliest ?? .min, spans.map(\.upperBound).max() ?? .min)
+        return start >= after ? start : nil
+    }
+
     /// The first grid line at or after `minute`, e.g. now on today's timeline.
     static func firstLine(atOrAfter minute: Int) -> Int {
         let step = TimeGrid.step
