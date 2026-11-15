@@ -4,7 +4,9 @@ import SwiftData
 /// One placement of a todo on a specific day. Rescheduling to another day
 /// creates a new block instead of editing the old one, so past days stay
 /// intact for review stats. Within its day, an open block is moved and
-/// resized in place.
+/// resized in place. The one exception: Review's carry moves an open block
+/// on a later day to an earlier one (the morning gate's "Today" on a task
+/// already planned tomorrow), since it has no history yet.
 @Model
 final class Block {
     enum Outcome: String {
@@ -29,8 +31,9 @@ final class Block {
     var completedAt: Date?
     /// Where Review's Tomorrow outcome carried a moved block: the start of the
     /// planned day it went to (today or tomorrow, from the morning gate or the
-    /// evening session). Nil for every other block, and for blocks moved by
-    /// builds before it existed (`movedDay(finishedAt:)` infers those).
+    /// evening session), or of today when the task was already planned there.
+    /// Nil for every other block, and for blocks moved by builds before it
+    /// existed (`movedDay(finishedAt:)` infers those).
     var movedTo: Date?
     var todo: Todo?
 

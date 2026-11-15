@@ -99,6 +99,25 @@ struct DaySummaryTests {
         #expect(summary.accuracySample == sample(basis: 60, actual: 40))
     }
 
+    /// Mark as Not Done: the block leaves the Done count before Finish and
+    /// stays out of it with an outcome; it's still planned.
+    @Test func aTickedBlockMarkedNotDoneDoesntCountAsDone() throws {
+        let block = doneBlock(day: -1, planned: 30, actual: 40)
+        let before = try summary(day: -1)
+        var draft = try draft(day: -1, [(block, ReviewChoice.done(actualMinutes: 40))])
+        draft.setChoice(nil, for: block)
+        draft.toggleNotDoneMark(for: block, minutes: 40)
+        let marked = try summary(day: -1, draft: draft)
+        #expect(before.doneCount == 1)
+        #expect(marked.doneCount == 0)
+        #expect(marked.pendingCount == 0)
+        #expect(marked.actualMinutes == 0)
+        #expect(marked.plannedCount == before.plannedCount)
+        #expect(marked.plannedMinutes == before.plannedMinutes)
+        draft.setChoice(.backlog, for: block)
+        #expect(try summary(day: -1, draft: draft).doneCount == 0)
+    }
+
     /// A tick or untick on Today mid-review makes the choice stop applying.
     @Test func basisChangeMidReviewDropsTheChoice() throws {
         let ticked = store.block(store.todo(), day: -1)
