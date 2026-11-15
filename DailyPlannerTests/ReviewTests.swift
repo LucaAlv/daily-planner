@@ -331,6 +331,25 @@ struct ReviewTests {
         #expect(session.markedDone.isEmpty)
     }
 
+    /// E21: Plan's Remove can delete a block the review holds as marked done
+    /// (an anytime block on today). A failed Finish re-watches its marks, and
+    /// must skip the deleted one rather than read it.
+    @Test func deletedMarkedBlockLeavesTheSession() async throws {
+        let block = store.block(store.todo(), day: -1, startMinute: nil)
+        let session = ReviewSession(blocks: try blocks(on: -1))
+        session.toggleMark(block)
+        let id = block.id
+        #expect(session.markedDone == [id])
+        store.context.delete(block)
+        try store.context.save()
+
+        struct FinishFailed: Error {}
+        #expect(throws: FinishFailed.self) { try session.finishing { throw FinishFailed() } }
+        await settle()
+        #expect(session.markedDone.isEmpty)
+        #expect(session.unconfirmedMinutes[id] == nil)
+    }
+
     // MARK: Mark as Not Done
 
     /// Issue #11: a ticked block moves to Not done and needs an outcome; a

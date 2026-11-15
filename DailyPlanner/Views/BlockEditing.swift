@@ -12,7 +12,7 @@ struct BlockEditing {
 
     /// Ticks a block done, or reopens it.
     func toggle(_ block: Block, at date: Date) {
-        commit("tick", animation: TimelineStyle.tickAnimation) {
+        commit("tick", block, animation: TimelineStyle.tickAnimation) {
             if block.outcome == .done {
                 block.reopen()
             } else {
@@ -23,11 +23,11 @@ struct BlockEditing {
     }
 
     func move(_ block: Block, to start: Int) -> Bool {
-        commit("move", animation: TimelineStyle.dropAnimation) { block.move(toStartMinute: start) }
+        commit("move", block, animation: TimelineStyle.dropAnimation) { block.move(toStartMinute: start) }.changed
     }
 
     func resize(_ block: Block, to minutes: Int) -> Bool {
-        commit("resize", animation: TimelineStyle.dropAnimation) { block.resize(toMinutes: minutes) }
+        commit("resize", block, animation: TimelineStyle.dropAnimation) { block.resize(toMinutes: minutes) }.changed
     }
 
     /// Plans a todo on a day (see `Todo.plan`), which saves itself. Returns
@@ -40,37 +40,64 @@ struct BlockEditing {
                 try todo.plan(on: day, startMinute: startMinute, minutes: minutes, today: today, in: context)
             } != nil
         } catch {
-            logger.error("Saving a planned block failed: \(error.localizedDescription)")
+            logFailure("plan", Self.describe(todo: todo, day: day, start: startMinute, minutes: minutes), error)
             return false
         }
     }
 
     /// Takes an open block off the plan (see `Block.removeFromPlan`), which
-    /// saves itself. Returns whether it was removed: a failed save is logged
-    /// and the removal stays pending, like the other edits here.
+    /// saves itself. `.unchanged` when it couldn't be removed; a failed save
+    /// is logged and the removal stays pending (`.unsaved`), like the other
+    /// edits here.
     @discardableResult
-    func remove(_ block: Block, today: Date, now: Date) -> Bool {
+    func remove(_ block: Block, today: Date, now: Date) -> EditResult {
+        // Read first: a deleted block can't be asked afterwards.
+        let description = Self.describe(block)
         do {
             return try withAnimation(animation(TimelineStyle.dropAnimation)) {
                 try block.removeFromPlan(today: today, now: now, in: context)
-            }
+            } ? .saved : .unchanged
         } catch {
-            logger.error("Saving a block removal failed: \(error.localizedDescription)")
-            return true
+            logFailure("removal", description, error)
+            return .unsaved
         }
     }
 
     /// Applies `change` animated and saves it, unless it reports no change.
-    /// Returns whether it changed anything.
     @discardableResult
-    private func commit(_ name: String, animation: Animation, _ change: () -> Bool) -> Bool {
-        guard withAnimation(self.animation(animation), change) else { return false }
+    private func commit(_ name: String, _ block: Block, animation: Animation, _ change: () -> Bool) -> EditResult {
+        guard withAnimation(self.animation(animation), change) else { return .unchanged }
         do {
             try context.save()
+            return .saved
         } catch {
-            logger.error("Saving a block \(name, privacy: .public) failed: \(error.localizedDescription)")
+            logFailure(name, Self.describe(block), error)
+            return .unsaved
         }
-        return true
+    }
+
+    /// The operation, which block, and the error's domain and code, all
+    /// public so a sysdiagnose can say what failed; never a title.
+    private func logFailure(_ operation: String, _ description: String, _ error: any Error) {
+        let error = error as NSError
+        logger.error("""
+            Saving a block \(operation, privacy: .public) failed: \(description, privacy: .public), \
+            \(error.domain, privacy: .public) \(error.code, privacy: .public)
+            """)
+    }
+
+    private static func describe(_ block: Block) -> String {
+        "block \(block.id.uuidString) on \(dayLabel(block.day)), "
+            + "start \(block.startMinute.map(String.init) ?? "anytime"), \(block.plannedMinutes) min"
+    }
+
+    private static func describe(todo: Todo, day: Date, start: Int?, minutes: Int) -> String {
+        "new block of todo \(todo.id.uuidString) on \(dayLabel(day)), "
+            + "start \(start.map(String.init) ?? "anytime"), \(minutes) min"
+    }
+
+    private static func dayLabel(_ day: Date) -> String {
+        day.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
     }
 
     private func animation(_ animation: Animation) -> Animation {
