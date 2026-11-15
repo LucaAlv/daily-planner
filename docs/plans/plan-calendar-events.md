@@ -9,7 +9,7 @@ None.
 Branch: `claude/plan-calendar-events-ecf9c7` · Base: `main` @ 9d97e15 (calendar
 settings and opening a calendar event, #38)
 
-**Status (2026-11-14): approved, not built yet.** D3 is answered: all-day
+**Status (2026-11-15): built, the PR is open.** Not run by the agent that built it: Step 2b's one-off check on the Mac with real calendars (E6, which gates shipping) and the manual checks under "Manual verification". Approved on 2026-11-14. D3 is answered: all-day
 events never count. At /autoplan's first gate you took every recommendation
 (`rec`): the taste calls stand (D2, D7, D8, D9 and D3's whole-day rule),
 capacity hours become a TODO for a later slice (R8, uc1b), and free events

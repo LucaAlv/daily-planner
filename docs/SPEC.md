@@ -86,12 +86,19 @@ even after **Skip to Plan**.
   start (a day still under way isn't reviewed).
 - Two panes. The backlog sits on the left on Mac and iPad; on iPhone it's a
   pull-up drawer. The chosen day's timeline fills the rest.
-- On today, new blocks start no earlier than now, the timeline shows today's
-  calendar events, and the capacity bar counts from now.
+- The timeline shows the day's calendar events, read-only; tap one for its
+  details. Events shown as Free are drawn lighter, with a dashed outline. On
+  today, new blocks start no earlier than now, and the capacity bar counts from
+  now.
 - Drag a task from the backlog onto the timeline. If it has no estimate, the app
   asks for one on drop.
 - **Capacity bar:** "6h 30m planned · 9h free". Free time is the visible hour
-  range minus calendar events.
+  range minus calendar events: timed events in the timeline count unless shown
+  as Free, events in the all-day row don't, and overlapping events count once.
+  Without calendar access the bar says events aren't counted.
+- Add to Today / Add to Tomorrow starts after the day's last block, and past
+  any busy calendar event it would land on. VoiceOver hears where the task
+  went.
 
 ### Settings
 On the Mac in the Settings window (⌘,); on iPhone and iPad from a button on Today.
