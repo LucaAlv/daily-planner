@@ -44,10 +44,23 @@ nonisolated enum CalendarAccess: Equatable, Sendable {
     var explanation: String? {
         switch self {
         case .granted: nil
-        case .notDetermined: "Today shows your events once you allow access."
-        case .unavailable(.denied): "Today shows no calendar events. Turn on Full Access in System Settings."
+        case .notDetermined: "Today and Plan show your events once you allow access."
+        case .unavailable(.denied): "Today and Plan show no calendar events. Turn on Full Access in System Settings."
         case .unavailable(.writeOnly): "Daily Planner needs Full Access to read your events."
         case .unavailable(.restricted): "Screen Time or a device profile blocks calendar access."
+        }
+    }
+
+    /// The capacity bar's note that free time ignores calendar events, since
+    /// without full access the store returns none and the bar would read as if
+    /// the calendar were empty. Nil with full access. Says the way out unless
+    /// there is none (restricted).
+    var capacityNote: String? {
+        switch self {
+        case .granted: nil
+        case .notDetermined, .unavailable(.denied), .unavailable(.writeOnly):
+            "Calendar events not counted. Allow access in Settings."
+        case .unavailable(.restricted): "Calendar events not counted: calendar access is restricted."
         }
     }
 

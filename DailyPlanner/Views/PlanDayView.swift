@@ -310,7 +310,7 @@ struct PlanDayView: View {
         if let minute {
             return BlockDrag.placedStart(atMinute: minute, minutes: minutes, bounds: bounds)
         }
-        return BlockDrag.appendedStart(after: blocks.compactMap(\.minuteSpan), minutes: minutes, bounds: bounds)
+        return BlockDrag.appendedStart(after: blocks.compactMap(\.minuteSpan), avoiding: [], minutes: minutes, bounds: bounds)
     }
 
     /// Drops the drawer to peek for a drag, so the timeline shows, and keeps

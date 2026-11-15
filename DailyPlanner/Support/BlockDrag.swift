@@ -70,11 +70,28 @@ nonisolated enum BlockDrag {
     /// Start for a new block of `minutes` added without a drop: the first grid
     /// line at or after the latest end among `spans` (the day's timed blocks),
     /// or the lower bound when there are none, clamped like a placement.
-    static func appendedStart(after spans: [Range<Int>], minutes: Int, bounds: Range<Int>) -> Int {
-        guard let end = spans.map(\.upperBound).max() else {
-            return endingByMidnight(clampedStart(dayBounds(bounds).lower, minutes: minutes, bounds: bounds), minutes: minutes)
+    ///
+    /// plan-calendar-events D7: if that slot overlaps a span in `busy` (the
+    /// day's busy events), the block moves past it, to the first grid line at
+    /// or after its end, until it fits before the end of `bounds`. When
+    /// nothing fits, it keeps the plain placement after the last block,
+    /// overlapping the event. It never reaches back into an earlier gap, so
+    /// blocks added in a row stay in order. `busy` has no default, so a call
+    /// site that forgets it fails to compile.
+    static func appendedStart(
+        after spans: [Range<Int>], avoiding busy: [Range<Int>], minutes: Int, bounds: Range<Int>
+    ) -> Int {
+        let (lower, upper) = dayBounds(bounds)
+        let length = BlockLength.clamped(minutes)
+        let afterBlocks = spans.map(\.upperBound).max().map { max(firstLine(atOrAfter: $0), lower) } ?? lower
+        var candidate = afterBlocks
+        // Each move lands past the span's end, so the candidate only grows.
+        while candidate + length <= upper,
+              let span = busy.first(where: { !$0.isEmpty && $0.lowerBound < candidate + length && $0.upperBound > candidate }) {
+            candidate = firstLine(atOrAfter: span.upperBound)
         }
-        return endingByMidnight(clampedStart(firstLine(atOrAfter: end), minutes: minutes, bounds: bounds), minutes: minutes)
+        if candidate + length <= upper { return candidate }
+        return endingByMidnight(clampedStart(afterBlocks, minutes: minutes, bounds: bounds), minutes: minutes)
     }
 
     /// The first grid line at or after `minute`, e.g. now on today's timeline.

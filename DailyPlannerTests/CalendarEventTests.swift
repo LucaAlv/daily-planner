@@ -25,11 +25,12 @@ struct CalendarEventTests {
     }
 
     func event(
-        _ id: String, _ start: Date, _ end: Date, allDay: Bool = false, title: String? = nil
+        _ id: String, _ start: Date, _ end: Date, allDay: Bool = false, title: String? = nil,
+        availability: CalendarEvent.Availability = .busy
     ) -> CalendarEvent {
         CalendarEvent(
             id: id, title: title ?? id, calendarTitle: "Work", calendarColor: nil,
-            start: start, end: end, isAllDay: allDay, availability: .busy
+            start: start, end: end, isAllDay: allDay, availability: availability
         )
     }
 
@@ -223,5 +224,93 @@ struct CalendarEventTests {
         var moved = plain
         moved.location = "Room 2"
         #expect(plain != moved)
+    }
+
+    // MARK: Busy time (plan-calendar-events D3)
+
+    @Test func busyTimedEventCountsItsSpanAndFreeDoesnt() {
+        let result = day(
+            30,
+            event("busy", date(30, 9), date(30, 10)),
+            event("free", date(30, 11), date(30, 12), availability: .free)
+        )
+        #expect(result.busy == [540..<600])
+        #expect(result.busyTimed.map(\.id) == ["busy"])
+    }
+
+    @Test(arguments: [CalendarEvent.Availability.busy, .tentative, .unavailable, .unknown])
+    func nonFreeTimedEventsCount(availability: CalendarEvent.Availability) {
+        #expect(day(30, event("a", date(30, 9), date(30, 10), availability: availability)).busy == [540..<600])
+    }
+
+    @Test func eventCrossingMidnightCountsOnBothDays() {
+        let late = event("a", date(30, 22), date(31, 1))
+        #expect(day(30, late).busy == [1320..<1440])
+        #expect(day(31, late).busy == [0..<60])
+    }
+
+    /// What the lane draws is what counts: the conference's middle day is in
+    /// the all-day row, so it doesn't count there.
+    @Test(arguments: [CalendarEvent.Availability.busy, .free])
+    func wholeDayTimedEventDoesntCount(availability: CalendarEvent.Availability) {
+        let conference = event("conference", date(26, 9), date(28, 17), availability: availability)
+        #expect(day(27, conference).busy.isEmpty)
+        #expect(day(26, conference).busy == (availability == .busy ? [540..<1440] : []))
+        #expect(day(28, conference).busy == (availability == .busy ? [0..<1020] : []))
+    }
+
+    @Test func zeroLengthEventDoesntCount() {
+        let result = day(30, event("a", date(30, 10), date(30, 10)))
+        #expect(spans(result) == [600..<601])
+        #expect(result.busy.isEmpty)
+    }
+
+    @Test(arguments: [CalendarEvent.Availability.busy, .free, .tentative, .unavailable, .unknown], [false, true])
+    func allDayEventsNeverCount(availability: CalendarEvent.Availability, endsAtLastSecond: Bool) {
+        let end = endsAtLastSecond ? date(30, 23, 59).addingTimeInterval(59) : date(31)
+        let result = day(30, event("a", date(30), end, allDay: true, availability: availability))
+        #expect(result.allDay.count == 1)
+        #expect(result.busy.isEmpty)
+    }
+
+    @Test func busySpansEqualTheLanesSpansOnTheSpringForwardDay() {
+        let result = day(29, month: 3, event("a", date(29, 1, 30, month: 3), date(29, 3, 30, month: 3)))
+        #expect(result.busy == spans(result))
+        #expect(result.busy == [90..<210])
+    }
+
+    @Test func fallBackRepeatedHourCountsItsLaneSpan() {
+        let start = date(25, 2, 30, offsetHours: 2)
+        let end = date(25, 2, 15, offsetHours: 1)
+        #expect(day(25, event("a", start, end)).busy == [150..<195])
+    }
+
+    // MARK: Capacity from events
+
+    /// The same day as `SampleEvents` gives tomorrow (plan-calendar-events E5).
+    private var sampleDay: DayEvents {
+        day(
+            30,
+            event("standup", date(30, 9, 30), date(30, 10)),
+            event("dentist", date(30, 11), date(30, 12)),
+            event("review", date(30, 14), date(30, 15)),
+            event("1:1", date(30, 14, 30), date(30, 15, 30)),
+            event("gym", date(30, 7), date(30, 8), availability: .free),
+            event("visit", date(30), date(31), allDay: true),
+            event("holiday", date(30), date(31), allDay: true, availability: .unknown)
+        )
+    }
+
+    @Test func eventsReduceFreeTime() {
+        let all = DayCapacity(planned: [], hours: .default, busy: sampleDay.busy)
+        #expect(all.freeMinutes == 15 * 60)
+        let working = DayCapacity(planned: [], hours: TimelineHours(start: 9, end: 18), busy: sampleDay.busy)
+        #expect(working.freeMinutes == 6 * 60)
+    }
+
+    @Test func onTodayOnlyTheRestOfAMeetingCounts() {
+        let meeting = day(30, event("a", date(30, 13, 30), date(30, 14, 30)))
+        let capacity = DayCapacity(planned: [], hours: .default, busy: meeting.busy, from: 14 * 60)
+        #expect(capacity.freeMinutes == 10 * 60 - 30)
     }
 }

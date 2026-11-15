@@ -206,31 +206,98 @@ struct BlockDragPlaceTests {
 
 struct BlockDragAppendTests {
     @Test func noSpansStartsAtTheLowerBound() {
-        #expect(BlockDrag.appendedStart(after: [], minutes: 30, bounds: day) == 360)
-        #expect(BlockDrag.appendedStart(after: [], minutes: 30, bounds: -60..<1500) == 0)
+        #expect(BlockDrag.appendedStart(after: [], avoiding: [], minutes: 30, bounds: day) == 360)
+        #expect(BlockDrag.appendedStart(after: [], avoiding: [], minutes: 30, bounds: -60..<1500) == 0)
     }
 
     @Test func startsAtTheFirstLineAfterTheLatestEnd() {
         // Latest end 10:40 → 10:45, whichever span comes last.
-        #expect(BlockDrag.appendedStart(after: [600..<640, 540..<600], minutes: 30, bounds: day) == 645)
+        #expect(BlockDrag.appendedStart(after: [600..<640, 540..<600], avoiding: [], minutes: 30, bounds: day) == 645)
     }
 
     @Test func latestEndOnALineStartsThere() {
-        #expect(BlockDrag.appendedStart(after: [540..<660], minutes: 30, bounds: day) == 660)
+        #expect(BlockDrag.appendedStart(after: [540..<660], avoiding: [], minutes: 30, bounds: day) == 660)
     }
 
     @Test func endBeforeTheRangeStartsAtTheLowerBound() {
-        #expect(BlockDrag.appendedStart(after: [300..<330], minutes: 30, bounds: day) == 360)
+        #expect(BlockDrag.appendedStart(after: [300..<330], avoiding: [], minutes: 30, bounds: day) == 360)
     }
 
     @Test func noRoomLeftClampsToFit() {
-        #expect(BlockDrag.appendedStart(after: [1380..<1430], minutes: 60, bounds: day) == 1380)
+        #expect(BlockDrag.appendedStart(after: [1380..<1430], avoiding: [], minutes: 60, bounds: day) == 1380)
     }
 
     @Test func blockLongerThanALateRangeEndsAtMidnight() {
         let evening = 1200..<1440
-        #expect(BlockDrag.appendedStart(after: [], minutes: 360, bounds: evening) == 1080)
-        #expect(BlockDrag.appendedStart(after: [1200..<1260], minutes: 360, bounds: evening) == 1080)
+        #expect(BlockDrag.appendedStart(after: [], avoiding: [], minutes: 360, bounds: evening) == 1080)
+        #expect(BlockDrag.appendedStart(after: [1200..<1260], avoiding: [], minutes: 360, bounds: evening) == 1080)
+    }
+}
+
+/// plan-calendar-events D7: Add to … steps over busy events.
+struct BlockDragAppendOverBusyTests {
+    /// E5's busy spans: Standup, Dentist, and the merged Design review and 1:1.
+    let sample = [570..<600, 660..<720, 840..<900, 870..<930]
+
+    func start(after blocks: [Range<Int>] = [], busy: [Range<Int>], minutes: Int = 30, bounds: Range<Int> = day) -> Int {
+        BlockDrag.appendedStart(after: blocks, avoiding: busy, minutes: minutes, bounds: bounds)
+    }
+
+    @Test func movesPastABusyEvent() {
+        #expect(start(after: [540..<570], busy: [570..<600]) == 600)
+    }
+
+    @Test func backToBackEventsChainAndOrderDoesntMatter() {
+        #expect(start(after: [540..<570], busy: [570..<600, 600..<660]) == 660)
+        #expect(start(after: [540..<570], busy: [600..<660, 570..<600]) == 660)
+        #expect(start(after: [540..<570], busy: [570..<630, 600..<660]) == 660)
+    }
+
+    @Test func aTaskThatEndsWhenTheEventStartsStaysPut() {
+        #expect(start(after: [540..<570], busy: [600..<660]) == 570)
+    }
+
+    @Test func aGapTooShortIsSkipped() {
+        #expect(start(after: [540..<570], busy: [585..<600], minutes: 30) == 600)
+    }
+
+    @Test func anExactFitAtTheEndAfterSteppingOverIsTaken() {
+        #expect(start(after: [1260..<1320], busy: [1320..<1380], minutes: 60) == 1380)
+    }
+
+    @Test func eventsBeforeTheStartDontMoveIt() {
+        #expect(start(after: [600..<660], busy: [540..<600]) == 660)
+    }
+
+    @Test func nothingFittingKeepsThePlainPlacement() {
+        // Plain placement: after the last block, overlapping the event.
+        #expect(start(after: [540..<600], busy: [600..<1440]) == 600)
+        #expect(start(busy: [360..<1440]) == 360)
+    }
+
+    @Test func offGridEndSnapsUpToTheNextLine() {
+        #expect(start(after: [540..<600], busy: [600..<610]) == 615)
+    }
+
+    @Test func onTodayItNeverStartsBeforeNow() {
+        let bounds = BlockDrag.placementBounds(hours: .default, earliest: BlockDrag.firstLine(atOrAfter: 14 * 60 + 7))
+        #expect(bounds == 855..<1440)
+        #expect(start(after: [540..<600], busy: [840..<900], bounds: bounds) == 900)
+    }
+
+    @Test func fourHourAppendsAgainstTheSampleDay() {
+        var blocks: [Range<Int>] = []
+        var starts: [Int] = []
+        for _ in 0..<4 {
+            let next = start(after: blocks, busy: sample, minutes: 60)
+            starts.append(next)
+            blocks.append(next..<next + 60)
+        }
+        #expect(starts == [360, 420, 480, 600])
+    }
+
+    @Test func aTaskLongerThanTheBoundsKeepsTheCurrentResult() {
+        #expect(start(busy: [1260..<1320], minutes: 360, bounds: 1200..<1440) == 1080)
     }
 }
 
@@ -282,8 +349,8 @@ struct BlockDragPlacementBoundsTests {
 
     @Test func appendingStartsAfterTheLaterOfTheLastBlockAndNow() {
         let bounds = bounds(now: 14 * 60 + 7)
-        #expect(BlockDrag.appendedStart(after: [9 * 60..<10 * 60], minutes: 30, bounds: bounds) == 14 * 60 + 15)
-        #expect(BlockDrag.appendedStart(after: [14 * 60..<15 * 60], minutes: 30, bounds: bounds) == 15 * 60)
-        #expect(BlockDrag.appendedStart(after: [], minutes: 30, bounds: bounds) == 14 * 60 + 15)
+        #expect(BlockDrag.appendedStart(after: [9 * 60..<10 * 60], avoiding: [], minutes: 30, bounds: bounds) == 14 * 60 + 15)
+        #expect(BlockDrag.appendedStart(after: [14 * 60..<15 * 60], avoiding: [], minutes: 30, bounds: bounds) == 15 * 60)
+        #expect(BlockDrag.appendedStart(after: [], avoiding: [], minutes: 30, bounds: bounds) == 14 * 60 + 15)
     }
 }
