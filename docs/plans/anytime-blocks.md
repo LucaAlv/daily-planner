@@ -4,6 +4,10 @@
 
 Branch: `claude/anytime-blocks-999d3e` · Base: `main` @ 9d97e15
 
+**Status (2026-11-15): PR 1 built** (Plan's strip, Remove, creating anytime
+blocks; branch `claude/anytime-blocks-999d3e`). PR 2 (the Move actions) is
+next; PR 3 (the drags) stays deferred.
+
 **Status (2026-11-14): approved, not built.** The user answered D1–D5 on
 2026-11-13 and accepted every recommendation. D6–D12 follow from earlier plans
 and weren't asked. At the /autoplan final gate on 2026-11-14 the user took every

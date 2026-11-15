@@ -1,16 +1,22 @@
 import SwiftUI
 
-/// The backlog on the Plan tab: rows to drag onto the planned day's timeline, in the
-/// Backlog tab's order. Capture and reordering stay in that tab, and rows don't
-/// open the task, since that would push over the planning view.
+/// The backlog on the Plan tab: rows to drag onto the planned day's timeline
+/// or its Anytime strip, in the Backlog tab's order. Capture and reordering
+/// stay in that tab, and rows don't open the task, since that would push over
+/// the planning view.
 struct PlanBacklogList: View {
     let backlog: [Todo]
-    /// "Add to Today" or "Add to Tomorrow".
-    let addTitle: String
+    /// "Today" or "Tomorrow", for "Add to Today" and "Add to Today (Anytime)".
+    let dayName: String
     /// A row's drag began. Can run twice for one drag (iPad does).
     var onDragStart: (Todo) -> Void
-    /// The way to plan a task without dragging it.
+    /// The ways to plan a task without dragging it: after the day's last
+    /// block, or anytime on the day.
     var onAdd: (Todo) -> Void
+    var onAddAnytime: (Todo) -> Void
+
+    private var addTitle: String { "Add to \(dayName)" }
+    private var addAnytimeTitle: String { "Add to \(dayName) (Anytime)" }
 
     var body: some View {
         if backlog.isEmpty {
@@ -34,10 +40,12 @@ struct PlanBacklogList: View {
                             .background(.background, in: TimelineStyle.shape)
                     }
                     .accessibilityAction(named: addTitle) { onAdd(todo) }
+                    .accessibilityAction(named: addAnytimeTitle) { onAddAnytime(todo) }
                     #if os(macOS)
                     // A long press is the drag on iOS.
                     .contextMenu {
                         Button(addTitle) { onAdd(todo) }
+                        Button(addAnytimeTitle) { onAddAnytime(todo) }
                     }
                     #endif
             }

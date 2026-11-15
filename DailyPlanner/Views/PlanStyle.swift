@@ -26,6 +26,9 @@ enum PlanStyle {
 
     static let emptyTitleFont = Font.subheadline
     static let emptyHintFont = Font.footnote
+    /// The empty strip's hint scales down this far before it truncates, so
+    /// "anytime" isn't the word cut off.
+    static let hintMinimumScale: CGFloat = 0.85
 
     // MARK: Backlog pane
 
@@ -67,6 +70,13 @@ enum PlanStyle {
     static let ghostDash: [CGFloat] = [5, 3]
     static let ghostFont = Font.caption.weight(.medium)
     static let ghostPadding: CGFloat = 6
+
+    // MARK: Landing
+
+    /// How long a row that just landed in the Anytime strip stays tinted.
+    static let landingTintDuration: Duration = .seconds(1)
+    /// The tint's fade; Reduce Motion drops it.
+    static let landingFade = Animation.easeOut(duration: 0.4)
 
     // MARK: Motion
 

@@ -30,18 +30,19 @@ struct BlockEditing {
         commit("resize", block, animation: TimelineStyle.dropAnimation) { block.resize(toMinutes: minutes) }.changed
     }
 
-    /// Plans a todo on a day (see `Todo.plan`), which saves itself. Returns
-    /// whether it created a block: a failed save is logged and leaves nothing
-    /// behind, so the todo stays in the backlog.
+    /// Plans a todo on a day (see `Todo.plan`), which saves itself; a nil
+    /// start plans an anytime block. Returns the new block's id, or nil when
+    /// none was created: a failed save is logged and leaves nothing behind,
+    /// so the todo stays in the backlog.
     @discardableResult
-    func plan(_ todo: Todo, on day: Date, startMinute: Int, minutes: Int, today: Date) -> Bool {
+    func plan(_ todo: Todo, on day: Date, startMinute: Int?, minutes: Int, today: Date) -> UUID? {
         do {
             return try withAnimation(animation(TimelineStyle.dropAnimation)) {
                 try todo.plan(on: day, startMinute: startMinute, minutes: minutes, today: today, in: context)
-            } != nil
+            }?.id
         } catch {
             logFailure("plan", Self.describe(todo: todo, day: day, start: startMinute, minutes: minutes), error)
-            return false
+            return nil
         }
     }
 

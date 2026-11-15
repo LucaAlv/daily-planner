@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 /// Tasks committed to the day without a time, in a strip above the timeline.
@@ -8,28 +9,91 @@ import SwiftUI
 /// block column.
 struct AnytimeStrip: View {
     let blocks: [Block]
-    let onToggle: (Block) -> Void
-    let onOpen: (Block) -> Void
+    /// Drawn as a muted row when there are no blocks: Plan's strip always
+    /// shows. Nil draws nothing in its place; Today hides an empty strip.
+    var emptyHint: String?
+    /// VoiceOver's hint on the empty row, for the path without a drag.
+    var emptyAccessibilityHint: String?
+    /// A block that just landed in the strip: once `blocks` holds it, the
+    /// strip scrolls to it and tints it briefly. The parent's, since a saved
+    /// insert reaches `@Query` a pass later.
+    var landing: UUID?
+    var actions: Actions
+
+    /// What the strip's rows can do. Each is optional, so a call site names
+    /// only what it uses.
+    struct Actions {
+        /// Ticks a row. Nil draws no checkbox (Plan, which doesn't tick).
+        var toggle: ((Block) -> Void)?
+        /// Opens a row's task on a tap. Nil leaves rows untappable.
+        var open: ((Block) -> Void)?
+        /// Offered on open rows: a VoiceOver action, and a context menu on
+        /// every platform. On iOS that's a long-press menu, which timeline
+        /// blocks can't have (their long press lifts them).
+        var removal: BlockRemoval?
+        /// Takes backlog tasks dragged onto the strip.
+        var drop: AnytimeDrop?
+    }
 
     var body: some View {
-        AnytimeStripContent(blocks: blocks, onToggle: onToggle, onOpen: onOpen)
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        AnytimeStripContent(
+            blocks: blocks, emptyHint: emptyHint, emptyAccessibilityHint: emptyAccessibilityHint,
+            landing: landing, actions: actions
+        )
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
+}
+
+/// How the strip takes tasks dragged onto it. A system drag and drop, like
+/// `TimelineDrop`, which it mirrors without a minute.
+struct AnytimeDrop {
+    /// The task being dragged; nil refuses the drag (see `TimelineDrop.hover`).
+    var hover: TimelineDrop.Ghost?
+    /// A drop waiting on its estimate prompt: the strip stays lit.
+    var pending: TimelineDrop.Ghost?
+    /// What the strip takes: backlog tasks.
+    var accepts: Set<PlanDragKind> = [.task]
+    /// The day shown, captured when a drop is performed.
+    let day: Date
+    var perform: @MainActor (Landing) -> Void
 }
 
 private struct AnytimeStripContent: View {
     let blocks: [Block]
-    let onToggle: (Block) -> Void
-    let onOpen: (Block) -> Void
+    let emptyHint: String?
+    let emptyAccessibilityHint: String?
+    let landing: UUID?
+    let actions: AnytimeStrip.Actions
 
     @ScaledMetric(relativeTo: .caption) private var gutterWidth = TimelineStyle.gutterWidth
     @ScaledMetric(relativeTo: .subheadline) private var rowHeight = TimelineStyle.anytimeRowHeight
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// A task hovering over the strip. Here, so hover doesn't redraw the parent.
+    @State private var isTargeted = false
+    @State private var scrolledID: UUID?
+    /// The row tinted after landing.
+    @State private var tinted: UUID?
+    @State private var rowWidth: CGFloat = 0
 
     private var visibleRows: (full: Int, capped: Double) {
         dynamicTypeSize.isAccessibilitySize
             ? TimelineStyle.anytimeVisibleRowsAccessibility
             : TimelineStyle.anytimeVisibleRows
+    }
+
+    /// The task drawn over the strip: the hovering one, else one waiting on
+    /// its estimate prompt.
+    private var ghost: TimelineDrop.Ghost? {
+        if isTargeted, let hover = actions.drop?.hover { return hover }
+        return actions.drop?.pending
+    }
+
+    private var isEmptyRow: Bool { blocks.isEmpty && emptyHint != nil }
+
+    /// `landing`, once `blocks` holds it.
+    private var landed: UUID? {
+        landing.flatMap { id in blocks.contains { $0.id == id } ? id : nil }
     }
 
     var body: some View {
@@ -41,34 +105,118 @@ private struct AnytimeStripContent: View {
                 .frame(width: gutterWidth, height: rowHeight, alignment: .trailing)
                 // The container's label says it.
                 .accessibilityHidden(true)
-            rows
+            column
         }
         .padding(.leading, TimelineStyle.leadingInset)
         .padding(.trailing, TimelineStyle.trailingInset)
         .padding(.vertical, TimelineStyle.anytimeVerticalPadding)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Anytime")
-        // Below the all-day row, above the grid summary.
+        .modifier(StripAccessibility(empty: isEmptyRow, hint: emptyAccessibilityHint))
+        // Below the all-day row and the capacity bar, above the grid summary.
         .accessibilitySortPriority(Double(24 * 60 + 2))
+        .anytimeDropTarget(actions.drop.map { AnytimeDropDelegate(drop: $0, isTargeted: $isTargeted) })
+        .onChange(of: landed) { _, id in
+            guard let id else { return }
+            withAnimation(reduceMotion ? nil : TimelineStyle.dropAnimation) { scrolledID = id }
+            tinted = id
+        }
+        .task(id: tinted) {
+            guard tinted != nil else { return }
+            try? await Task.sleep(for: PlanStyle.landingTintDuration)
+            withAnimation(reduceMotion ? nil : PlanStyle.landingFade) { tinted = nil }
+        }
     }
 
+    /// The block column: the rows, or the empty row, with the hover state.
+    /// Its height never changes with hover or a pending drop (D12).
     @ViewBuilder
+    private var column: some View {
+        if isEmptyRow {
+            emptyRow
+                .frame(maxWidth: .infinity, minHeight: rowHeight, maxHeight: rowHeight)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
+        } else {
+            rows
+                .overlay { if ghost != nil { HoverOutline() } }
+        }
+    }
+
+    /// The hint, or the hovering task as a dashed row in its place, which is
+    /// the outline then.
+    @ViewBuilder
+    private var emptyRow: some View {
+        if let ghost {
+            TodoGhost(title: ghost.title, minutes: ghost.minutes, size: CGSize(width: rowWidth, height: rowHeight))
+        } else if let emptyHint {
+            Text(emptyHint)
+                .font(PlanStyle.emptyHintFont)
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+                .minimumScaleFactor(PlanStyle.hintMinimumScale)
+                .padding(.leading, TimelineStyle.barWidth + TimelineStyle.horizontalPadding)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+    }
+
+    /// One scroll view at every count, so a fourth row doesn't swap the
+    /// container and reset the rows. It's as tall as its rows up to the cap,
+    /// then scrolls.
     private var rows: some View {
-        let list = VStack(spacing: TimelineStyle.columnGap) {
-            ForEach(blocks) { block in
-                AnytimeRow(
-                    block: block, height: rowHeight,
-                    onToggle: { onToggle(block) }, onOpen: { onOpen(block) }
+        let count = Double(blocks.count)
+        let height = blocks.count > visibleRows.full
+            ? visibleRows.capped * (rowHeight + TimelineStyle.columnGap)
+            : count * rowHeight + max(count - 1, 0) * TimelineStyle.columnGap
+        return ScrollView(.vertical) {
+            VStack(spacing: TimelineStyle.columnGap) {
+                ForEach(blocks, id: \.id) { block in
+                    AnytimeRow(
+                        block: block, height: rowHeight, isTinted: tinted == block.id,
+                        onToggle: actions.toggle.map { toggle in { toggle(block) } },
+                        onOpen: actions.open.map { open in { open(block) } },
+                        removal: actions.removal
+                    )
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollPosition(id: $scrolledID, anchor: .center)
+        .frame(height: height)
+    }
+}
+
+/// The empty strip reads "Anytime, none" as one element; with rows, the
+/// strip is a container labelled "Anytime".
+private struct StripAccessibility: ViewModifier {
+    let empty: Bool
+    let hint: String?
+
+    func body(content: Content) -> some View {
+        if empty {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Anytime, none")
+                .accessibilityHint(hint ?? "")
+        } else {
+            content
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Anytime")
+        }
+    }
+}
+
+/// The block column lit for a drop: tinted, with a dashed outline.
+private struct HoverOutline: View {
+    var body: some View {
+        TimelineStyle.shape
+            .fill(PlanStyle.ghostFill)
+            .overlay {
+                TimelineStyle.shape.strokeBorder(
+                    PlanStyle.ghostStroke,
+                    style: StrokeStyle(lineWidth: PlanStyle.ghostStrokeWidth, dash: PlanStyle.ghostDash)
                 )
             }
-        }
-        if blocks.count > visibleRows.full {
-            ScrollView(.vertical) { list }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(height: visibleRows.capped * (rowHeight + TimelineStyle.columnGap))
-        } else {
-            list
-        }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -77,8 +225,11 @@ private struct AnytimeStripContent: View {
 private struct AnytimeRow: View {
     let block: Block
     let height: CGFloat
-    let onToggle: () -> Void
-    let onOpen: () -> Void
+    /// Just landed (D13).
+    let isTinted: Bool
+    let onToggle: (() -> Void)?
+    let onOpen: (() -> Void)?
+    let removal: BlockRemoval?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -87,48 +238,251 @@ private struct AnytimeRow: View {
     /// Below one minute counts as one, like `Block.endMinute`, so a corrupt
     /// block doesn't read "0m".
     private var minutes: Int { max(block.plannedMinutes, 1) }
+    /// Removal for an open row that allows it.
+    private var offeredRemoval: BlockRemoval? {
+        removal.flatMap { block.isOpen && $0.allows(block) ? $0 : nil }
+    }
 
     var body: some View {
-        Button(action: onOpen) {
-            HStack(alignment: .firstTextBaseline, spacing: TimelineStyle.contentSpacing) {
+        tappable(onOpen)
+            .background { BlockFill(state: isDone ? .done : .upcoming) }
+            .overlay {
+                if isTinted {
+                    TimelineStyle.shape.fill(PlanStyle.ghostFill)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+            }
+            // On top of the body's button, so the leading 44 pt tick instead.
+            .overlay(alignment: .leading) {
+                if let onToggle {
+                    Button(action: onToggle) {
+                        Color.clear
+                            .frame(width: TimelineStyle.checkboxHitWidth, height: height)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .help(title)
+            .doneFeedback(isDone: isDone)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(title), anytime, \(Estimate.spoken(minutes: minutes))\(isDone ? ", done" : "")")
+            .accessibilityActions {
+                if let onToggle {
+                    Button(isDone ? "Mark not done" : "Mark done", action: onToggle)
+                }
+                if let offeredRemoval {
+                    Button(offeredRemoval.title) { remove(with: offeredRemoval) }
+                }
+            }
+            .accessibilityOpen(onOpen)
+            .rowMenu(removal != nil) {
+                if let offeredRemoval {
+                    Button(offeredRemoval.title, role: .destructive) { remove(with: offeredRemoval) }
+                }
+            }
+    }
+
+    @ViewBuilder
+    private func tappable(_ onOpen: (() -> Void)?) -> some View {
+        if let onOpen {
+            Button(action: onOpen) { content }
+                .buttonStyle(.plain)
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
+        HStack(alignment: .firstTextBaseline, spacing: TimelineStyle.contentSpacing) {
+            if onToggle != nil {
                 Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
                     .font(TimelineStyle.checkboxFont)
                     .foregroundStyle(.tint)
                     .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
-                Text(title)
-                    .font(TimelineStyle.titleFont)
-                    .foregroundStyle(isDone ? .secondary : .primary)
-                    .lineLimit(1)
-                Spacer(minLength: TimelineStyle.contentSpacing)
-                Text(Estimate.short(minutes: minutes))
-                    .font(TimelineStyle.timeFont)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .fixedSize()
             }
-            .padding(.leading, TimelineStyle.barWidth + TimelineStyle.horizontalPadding)
-            .padding(.trailing, TimelineStyle.horizontalPadding)
-            .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
-            .contentShape(TimelineStyle.shape)
+            Text(title)
+                .font(TimelineStyle.titleFont)
+                .foregroundStyle(isDone ? .secondary : .primary)
+                .lineLimit(1)
+            Spacer(minLength: TimelineStyle.contentSpacing)
+            Text(Estimate.short(minutes: minutes))
+                .font(TimelineStyle.timeFont)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
         }
-        .buttonStyle(.plain)
-        .background { BlockFill(state: isDone ? .done : .upcoming) }
-        // On top of the body's button, so the leading 44 pt tick instead.
-        .overlay(alignment: .leading) {
-            Button(action: onToggle) {
-                Color.clear
-                    .frame(width: TimelineStyle.checkboxHitWidth, height: height)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+        .padding(.leading, TimelineStyle.barWidth + TimelineStyle.horizontalPadding)
+        .padding(.trailing, TimelineStyle.horizontalPadding)
+        .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
+        .contentShape(TimelineStyle.shape)
+    }
+
+    private func remove(with removal: BlockRemoval) {
+        // Read before removing: the deleted block no longer has a todo to ask.
+        let name = title
+        if let message = removal.perform(block).announcement("\(name) removed") {
+            announceEdit(message)
         }
-        .help(title)
-        .doneFeedback(isDone: isDone)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title), anytime, \(Estimate.spoken(minutes: minutes))\(isDone ? ", done" : "")")
-        .accessibilityActions {
-            Button(isDone ? "Mark not done" : "Mark done", action: onToggle)
-        }
-        .accessibilityOpen(onOpen)
     }
 }
+
+/// Takes system drags of `PlanDragItem`s onto the strip. Always a copy, never
+/// a move, as on the timeline (plan-tomorrow R13).
+private struct AnytimeDropDelegate: DropDelegate {
+    let drop: AnytimeDrop
+    @Binding var isTargeted: Bool
+
+    private var accepts: Bool {
+        drop.hover.map { drop.accepts.contains($0.kind) } ?? false
+    }
+
+    func validateDrop(info: DropInfo) -> Bool {
+        accepts && info.hasItemsConforming(to: [.planDragItem])
+    }
+
+    func dropEntered(info: DropInfo) {
+        isTargeted = accepts
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: accepts ? .copy : .forbidden)
+    }
+
+    func dropExited(info: DropInfo) {
+        isTargeted = false
+    }
+
+    /// Returns before the payload decodes, so the day is captured here.
+    func performDrop(info: DropInfo) -> Bool {
+        isTargeted = false
+        guard accepts, let provider = info.itemProviders(for: [.planDragItem]).first else { return false }
+        PlanDrop.load(provider, minute: nil, day: drop.day, perform: drop.perform)
+        return true
+    }
+}
+
+private extension View {
+    /// Nil adds no drop target, so Today's strip is unchanged.
+    @ViewBuilder
+    func anytimeDropTarget(_ delegate: AnytimeDropDelegate?) -> some View {
+        if let delegate {
+            contentShape(Rectangle())
+                .onDrop(of: [.planDragItem], delegate: delegate)
+        } else {
+            self
+        }
+    }
+
+    /// A context menu only where the strip offers removal, so Today's rows
+    /// keep their plain long press.
+    @ViewBuilder
+    func rowMenu<Items: View>(_ isOffered: Bool, @ViewBuilder _ items: () -> Items) -> some View {
+        if isOffered {
+            contextMenu { items() }
+        } else {
+            self
+        }
+    }
+}
+
+// MARK: - Previews
+
+#if DEBUG
+/// Plan's strip over an in-memory store: `rows` are anytime blocks on today,
+/// in that order, and `hover` or `pending` light it for a drop.
+private struct AnytimeStripPreview: View {
+    let container: ModelContainer
+    let emptyHint: String
+    var hover: TimelineDrop.Ghost?
+    var pending: TimelineDrop.Ghost?
+    var landingTitle: String?
+
+    init(
+        rows: [(title: String, minutes: Int, done: Bool)], emptyHint: String = "Drag a task here to do it anytime",
+        hover: TimelineDrop.Ghost? = nil, pending: TimelineDrop.Ghost? = nil, landingTitle: String? = nil
+    ) {
+        container = try! ModelContainer(
+            for: Todo.self, ChecklistItem.self, Block.self, DayReview.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        for (index, row) in rows.enumerated() {
+            let todo = Todo(title: row.title, estimateMinutes: row.minutes, backlogSortIndex: Double(index))
+            container.mainContext.insert(todo)
+            let block = Block(todo: todo, day: .now, startMinute: nil, plannedMinutes: row.minutes)
+            container.mainContext.insert(block)
+            if row.done { block.markDone(at: .now) }
+        }
+        self.emptyHint = emptyHint
+        self.hover = hover
+        self.pending = pending
+        self.landingTitle = landingTitle
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Strip(emptyHint: emptyHint, hover: hover, pending: pending, landingTitle: landingTitle)
+                .background(.bar)
+                .overlay(alignment: .bottom) { Divider() }
+            Spacer()
+        }
+        .modelContainer(container)
+    }
+
+    private struct Strip: View {
+        let emptyHint: String
+        let hover: TimelineDrop.Ghost?
+        let pending: TimelineDrop.Ghost?
+        let landingTitle: String?
+        @Query private var all: [Block]
+        @State private var landing: UUID?
+
+        var body: some View {
+            let blocks = Block.anytime(on: .now, from: all, openFirst: true)
+            AnytimeStrip(
+                blocks: blocks, emptyHint: emptyHint,
+                emptyAccessibilityHint: "Use a backlog task's Add to Today (Anytime) action", landing: landing,
+                actions: AnytimeStrip.Actions(
+                    removal: BlockRemoval(title: "Remove from Today", perform: { _ in .unchanged }),
+                    drop: AnytimeDrop(hover: hover, pending: pending, day: .now, perform: { _ in })
+                )
+            )
+            .task {
+                // Lands after the first pass, as a saved insert does.
+                try? await Task.sleep(for: .seconds(1))
+                landing = blocks.first { $0.todo?.title == landingTitle }?.id
+            }
+        }
+    }
+}
+
+#Preview("Plan strip, empty") {
+    AnytimeStripPreview(rows: [])
+}
+
+#Preview("Plan strip, empty backlog") {
+    AnytimeStripPreview(rows: [], emptyHint: "None")
+}
+
+#Preview("Plan strip, rows and a done row") {
+    AnytimeStripPreview(rows: [("Water the plants", 15, false), ("Inbox zero", 30, true), ("Call mum", 20, false)])
+}
+
+#Preview("Plan strip, hovered empty") {
+    AnytimeStripPreview(rows: [], pending: TimelineDrop.Ghost(title: "Renew passport", minutes: 45))
+}
+
+#Preview("Plan strip, hovered with rows") {
+    AnytimeStripPreview(rows: [("Water the plants", 15, false)], pending: TimelineDrop.Ghost(title: "Renew passport", minutes: nil))
+}
+
+/// Five rows overflow at three and a half; the last lands below the fold,
+/// so the strip scrolls to it and tints it.
+#Preview("Plan strip, overflow landing") {
+    AnytimeStripPreview(
+        rows: [("One", 15, false), ("Two", 30, false), ("Three", 20, false), ("Four", 45, false), ("Five", 60, false)],
+        landingTitle: "Five"
+    )
+}
+#endif
