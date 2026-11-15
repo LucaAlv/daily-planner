@@ -128,6 +128,73 @@ struct TodayBlocksTests {
         #expect(Block.timeline(on: store.now, from: blocks).isEmpty)
     }
 
+    // MARK: Anytime ↔ timed (anytime-blocks E4)
+
+    /// D8: any open timed block, missed (08:00) or under way (11:45) included.
+    @Test(arguments: [480, 705, 900] as [Int])
+    func makeAnytimeKeepsTheLengthAndMovesTheBlockToTheStrip(start: Int) throws {
+        let block = store.block(store.todo(), day: 0, startMinute: start, plannedMinutes: 30)
+        block.resize(toMinutes: 50)
+        #expect(block.makeAnytime())
+        #expect(block.startMinute == nil)
+        #expect(block.plannedMinutes == 50)
+        let blocks: [Block] = try store.fetch()
+        #expect(Block.anytime(on: store.now, from: blocks) == [block])
+        #expect(Block.timeline(on: store.now, from: blocks).isEmpty)
+    }
+
+    @Test(arguments: [Block.Outcome.done, .moved, .backlog, .dropped])
+    func makeAnytimeRefusesAClosedBlock(outcome: Block.Outcome) {
+        let block = store.block(store.todo(), day: 0, startMinute: 540, outcome: outcome)
+        #expect(!block.makeAnytime())
+        #expect(block.startMinute == 540)
+    }
+
+    @Test func makeAnytimeRefusesAnAnytimeBlock() {
+        let block = store.block(store.todo(), day: 0, startMinute: nil)
+        #expect(!block.makeAnytime())
+        #expect(block.isAnytime)
+    }
+
+    @Test func makeTimedSetsTheStartAndKeepsTheLength() {
+        let block = store.block(store.todo(), day: 0, startMinute: nil, plannedMinutes: 60)
+        #expect(block.makeTimed(atStartMinute: 1380))
+        #expect(block.startMinute == 1380)
+        #expect(block.plannedMinutes == 60)
+    }
+
+    @Test func makeTimedRefusesWhatDoesntFitOrIsntOpenAndAnytime() {
+        let anytime = store.block(store.todo(), day: 0, startMinute: nil, plannedMinutes: 60)
+        #expect(!anytime.makeTimed(atStartMinute: -15))
+        #expect(!anytime.makeTimed(atStartMinute: 23 * 60 + 30))
+        #expect(anytime.isAnytime)
+        let timed = store.block(store.todo(), day: 0, startMinute: 540)
+        #expect(!timed.makeTimed(atStartMinute: 600))
+        #expect(timed.startMinute == 540)
+        let done = store.block(store.todo(), day: 0, startMinute: nil, outcome: .done)
+        #expect(!done.makeTimed(atStartMinute: 600))
+        #expect(done.isAnytime)
+    }
+
+    /// A corrupt length counts as `BlockLength` says: at least a minute, at
+    /// most a day.
+    @Test func makeTimedFollowsBlockLengthForACorruptLength() {
+        let zero = store.block(store.todo(), day: 0, startMinute: nil, plannedMinutes: 0)
+        #expect(zero.makeTimed(atStartMinute: 1439))
+        let huge = store.block(store.todo(), day: 0, startMinute: nil, plannedMinutes: .max)
+        #expect(!huge.makeTimed(atStartMinute: 1))
+        #expect(huge.makeTimed(atStartMinute: 0))
+    }
+
+    /// R8: an under-way block sent to anytime counts in full again.
+    @Test func remainingCountsAnUnderWayBlockMadeAnytimeInFull() throws {
+        let block = store.block(store.todo(), day: 0, startMinute: 11 * 60 + 30, plannedMinutes: 60)
+        #expect(Block.remaining(on: store.now, nowMinute: 12 * 60, from: try store.fetch()) == [30])
+        block.makeAnytime()
+        #expect(Block.remaining(on: store.now, nowMinute: 12 * 60, from: try store.fetch()) == [60])
+    }
+
+
     @Test func endMinuteCountsNonPositiveDurationsAsOneMinute() {
         let todo = store.todo()
         #expect(store.block(todo, day: 0, startMinute: 600, plannedMinutes: 45).endMinute == 645)
