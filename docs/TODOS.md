@@ -23,7 +23,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Manual drag-to-reorder of backlog tasks (`backlogSortIndex`)
 - [x] Subtle marker on tasks without an estimate
 - [x] Show an inline message when saving a captured task fails (currently silent, logged only)
-- [ ] Tab from the quick-entry field to the estimate chips, and each further Tab steps through 15m · 30m · 1h · 2h · Custom (⇧Tab back); return still saves the task with the chosen estimate. Decide whether Tab selects the chip it lands on or only focuses it (space to pick), and what Tab does on Custom's Stepper. Hardware keyboard only (Mac, iPad, iPhone with a keyboard)
+- [x] Tab in the quick-entry field steps the estimate through 15m · 30m · 1h · 2h · Custom and back to none (⇧Tab backwards). The caret stays in the field, so return saves with the chosen estimate; ↑/↓ step Custom by 15 minutes. Hardware keyboard only (`docs/plans/quick-entry-keyboard.md`)
 - [ ] A "Today" toggle in quick entry that captures straight onto today's Anytime strip, if planning anytime work from the Plan tab proves slow
 - [ ] Complete and delete a task from the backlog and the task detail: today only Review's Drop removes a task, so a typo or a duplicate has to be planned, missed and dropped (review-lifecycle review)
 
@@ -101,7 +101,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] Auto-scroll during a backlog drag: on iOS the system does it, including above the iPhone drawer; the Mac scrolls at the bottom edge but not the top (spike S6)
 - [x] iPhone: the backlog drawer drops to its peek height while a timeline block is dragged, so the block and the bottom auto-scroll zone don't hide under it
 - [ ] Open the estimate prompt as a popover at the drop slot on Mac and iPad, not a sheet (needs an anchor from `DayTimeline`, plan D14)
-- [ ] A backlog row dragged onto a text field (quick entry, task detail) inserts the task's raw UUID: drags are visible only to this process, but it still counts as text (plan R13)
+- [x] A backlog row dragged onto a text field (quick entry, task detail) no longer inserts the task's raw UUID: rows drag as a private declared type that only the timeline accepts (plan R13, D8 in `docs/plans/quick-entry-keyboard.md`)
 - [ ] Drag a backlog row between two Mac windows: refused for now, because the target window didn't start the drag (`hover` is nil there). Foreign text is turned away by type, so `hover` is the only thing refusing the second window
 - [x] Decide what "Remove from Today" / "Remove from Tomorrow" does to a completed task's replanned block: the block is deleted and the task stays completed, in no list (review-lifecycle D2)
 - [x] Ticking a task done on Today keeps its open block on tomorrow (D16 runs only in review): neither cleaned up on Today nor left to Remove. Review's Tomorrow, the only source, no longer gives an open task a second open block from today on, so a tick can't leave one behind (review-lifecycle D3, D7). Pairs made before that build stay until Remove or their day's review
