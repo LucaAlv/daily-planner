@@ -39,8 +39,7 @@ struct DayTimeline: View {
     /// cancelled (false). Not for `drop`'s system drags. Plan lowers its
     /// drawer with it, so the lifted block stays in sight; Today doesn't pass one.
     var onBlockDrag: ((Bool) -> Void)?
-    /// Opens an event's details on a tap. Today passes true; Plan's
-    /// events stay untappable for now.
+    /// Opens an event's details on a tap. Today and Plan pass true.
     var opensEvents = false
 
     var body: some View {
@@ -404,7 +403,10 @@ private struct TimelineContent: View {
                     .accessibilityHidden(true)
 
                     ForEach(eventPlacements) { placement in
-                        EventFill(color: placement.event.event.calendarColor)
+                        EventFill(
+                            color: placement.event.event.calendarColor,
+                            isFree: placement.event.event.availability == .free
+                        )
                             .frame(width: placement.frame.width, height: placement.frame.height)
                             .offset(x: placement.frame.minX, y: placement.frame.minY)
                     }
@@ -806,8 +808,7 @@ private struct TimelineContent: View {
 
     /// The width right of the gutter, split between blocks and the lane.
     private func areas(of lane: EventLane, width: CGFloat) -> (blocks: EventLane.Area, lane: EventLane.Area?) {
-        let areaWidth = max(0, width - gutterWidth - TimelineStyle.gutterSpacing - TimelineStyle.trailingInset)
-        return lane.areas(width: areaWidth, gap: TimelineStyle.eventLaneGap)
+        lane.areas(width: TimelineStyle.contentWidth(width, gutterWidth: gutterWidth), gap: TimelineStyle.eventLaneGap)
     }
 
     /// A frame for `span` in `slot`'s column of `area`. Blocks and events share

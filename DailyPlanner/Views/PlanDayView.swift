@@ -8,10 +8,11 @@ import SwiftUI
 /// resize as on Today, and an open one that hasn't started can be taken off the
 /// plan again. The title and subtitle are `PlanView`'s.
 ///
-/// On today the timeline also shows the now-line, missed blocks and today's
-/// calendar events, new blocks start no earlier than now, and the capacity bar
-/// counts what's left of the day. Still no checkboxes: Plan is for planning,
-/// Today is for doing.
+/// Both days show the day's calendar events, read-only (tap one for its
+/// details), and the capacity bar subtracts the busy ones. On today the
+/// timeline also shows the now-line and missed blocks, new blocks start no
+/// earlier than now, and the capacity bar counts what's left of the day. Still
+/// no checkboxes: Plan is for planning, Today is for doing.
 struct PlanDayView: View {
     /// The day planned: `clock.today` or `clock.tomorrow`.
     let day: Date
@@ -47,6 +48,9 @@ struct PlanDayView: View {
     @State private var pendingDrop: PendingDrop?
     /// Counts planned tasks, for the drop haptic.
     @State private var planned = 0
+    /// What VoiceOver hears once the estimate prompt has closed: a dismissing
+    /// sheet cuts an announcement off. Nil unless an add went through it.
+    @State private var pendingAnnouncement: String?
     @ScaledMetric private var backlogWidth = PlanStyle.backlogWidth
     #if os(iOS)
     @State private var drawerDetent = PlanDrawerDetent.medium
@@ -82,17 +86,21 @@ struct PlanDayView: View {
 
     var body: some View {
         layout
-            .sheet(item: $pendingDrop, onDismiss: restoreDrawer) { drop in
+            .sheet(item: $pendingDrop, onDismiss: promptDismissed) { drop in
                 EstimatePrompt(
                     title: drop.todo.title,
                     onChange: { pendingDrop?.minutes = $0 },
                     onConfirm: { minutes in
-                        place(drop.todo, atMinute: drop.minute, on: drop.day, minutes: minutes)
+                        place(drop.todo, atMinute: drop.minute, on: drop.day, minutes: minutes, viaPrompt: true)
                         pendingDrop = nil
                     },
                     onCancel: { pendingDrop = nil }
                 )
             }
+            // Plan counts events now, so a first launch that lands here asks
+            // for access here, not only on Today or in Settings. Does nothing
+            // once access is decided.
+            .task { await calendarEvents?.requestAccessIfNeeded() }
             // A prompt for a day that's now in the past can't land; one for
             // tomorrow at 23:59 is today's at 00:00, which can still be planned.
             .onChange(of: clock.today) { _, today in
@@ -157,16 +165,17 @@ struct PlanDayView: View {
         PlanBacklogList(backlog: backlog, addTitle: "Add to \(dayName)", onDragStart: beginDrag, onAdd: add)
     }
 
-    /// Today's events, read-only as on the Today tab. Tomorrow shows none yet:
-    /// the store caches only today.
+    /// The planned day's events, read-only: timed ones in the lane, all-day
+    /// ones in the row above the bar. Fetched in `body`, so the row is there
+    /// at the first layout.
     private var dayEvents: DayEvents {
-        DayEvents(events: isToday ? calendarEvents?.events(on: day) ?? [] : [], on: day)
+        DayEvents(events: calendarEvents?.events(on: day) ?? [], on: day)
     }
 
     @ViewBuilder private var allDayRow: some View {
         let allDay = dayEvents.allDay
         if !allDay.isEmpty {
-            AllDayEventsRow(events: allDay)
+            AllDayEventsRow(events: allDay, opensEvents: true)
                 .background(.bar)
                 .overlay(alignment: .bottom) { Divider() }
         }
@@ -186,23 +195,28 @@ struct PlanDayView: View {
     }
 
     private var capacityBar: some View {
-        ticking {
-            CapacityBar(capacity: capacity(nowMinute: nowMinute))
+        // Read here, not inside the ticking closure, so the bar follows the
+        // store's revision.
+        let busy = dayEvents.busy
+        let note = calendarEvents?.access.capacityNote
+        return ticking {
+            CapacityBar(capacity: capacity(nowMinute: nowMinute, busy: busy), note: note)
         }
     }
 
     /// On today, the planned time still ahead against the free time from now
     /// (D10). Otherwise everything committed, anytime blocks too: work the
-    /// timeline doesn't draw.
-    private func capacity(nowMinute: Int?) -> DayCapacity {
+    /// timeline doesn't draw. Free time is the Settings range minus `busy`,
+    /// the day's busy events (plan-calendar-events D3).
+    private func capacity(nowMinute: Int?, busy: [Range<Int>]) -> DayCapacity {
         if let nowMinute {
             return DayCapacity(
                 planned: Block.remaining(on: day, nowMinute: nowMinute, from: allBlocks), hours: settings,
-                from: nowMinute
+                busy: busy, from: nowMinute
             )
         }
         let committed = Block.committed(on: day, from: allBlocks)
-        return DayCapacity(planned: committed.map(\.plannedMinutes), hours: settings)
+        return DayCapacity(planned: committed.map(\.plannedMinutes), hours: settings, busy: busy)
     }
 
     // The bar is a sibling above the timeline rather than a safe-area inset on
@@ -231,16 +245,18 @@ struct PlanDayView: View {
                     earliestStart: nowMinute.map(BlockDrag.firstLine(atOrAfter:)),
                     perform: handleDrop
                 ),
-                onBlockDrag: blockDragChanged
+                onBlockDrag: blockDragChanged,
+                opensEvents: true
             )
         }
         .overlay {
             // By committed, not drawn, blocks: an anytime-only day is
-            // planned, as the capacity bar says. Hidden behind today's events,
-            // as on the Today tab, which it would otherwise run into.
-            if Block.committed(on: day, from: allBlocks).isEmpty,
-               !EventLane(events: dayEvents.timed, hours: drawnHours(blocks)).isReserved {
-                EmptyPlanMessage(isToday: isToday)
+            // planned, as the capacity bar says. Events don't hide it (most
+            // days have some): it moves into the blocks column beside the
+            // lane. Hidden while an estimate prompt waits, since the waiting
+            // ghost sits in that column.
+            if pendingDrop == nil, Block.committed(on: day, from: allBlocks).isEmpty {
+                EmptyPlanMessage(isToday: isToday, lane: EventLane(events: dayEvents.timed, hours: drawnHours(blocks)))
             }
         }
     }
@@ -281,7 +297,7 @@ struct PlanDayView: View {
 
     private func schedule(_ todo: Todo, atMinute minute: Double?, on day: Date) {
         if let minutes = todo.estimateMinutes {
-            place(todo, atMinute: minute, on: day, minutes: minutes)
+            place(todo, atMinute: minute, on: day, minutes: minutes, viaPrompt: false)
         } else {
             pendingDrop = PendingDrop(todo: todo, minute: minute, day: day)
         }
@@ -289,12 +305,46 @@ struct PlanDayView: View {
 
     /// One resolved length for the slot and the block. The start is clamped
     /// with it, so a long task dropped late still fits above the last hour.
-    private func place(_ todo: Todo, atMinute minute: Double?, on day: Date, minutes: Int) {
+    ///
+    /// An add (`minute == nil`) is announced, since Add to … can land well
+    /// past the last block now (plan-calendar-events D7); a drop stays silent.
+    /// Success or failure, it's posted right away, or after the estimate
+    /// prompt has closed when the add went through it (`viaPrompt`).
+    private func place(_ todo: Todo, atMinute minute: Double?, on day: Date, minutes: Int, viaPrompt: Bool) {
         let start = startMinute(atMinute: minute, on: day, minutes: minutes)
-        if editing.plan(todo, on: day, startMinute: start, minutes: minutes, today: clock.today) {
-            planned += 1
+        let didPlan = editing.plan(todo, on: day, startMinute: start, minutes: minutes, today: clock.today)
+        if didPlan { planned += 1 }
+        if minute == nil {
+            let text = didPlan
+                ? PlanAnnouncement.added(
+                    title: todo.title, dayName: day == clock.today ? "Today" : "Tomorrow", start: start, minutes: minutes,
+                    busy: DayEvents(events: calendarEvents?.events(on: day) ?? [], on: day).busyTimed
+                )
+                // A rolled-back save leaves it in the backlog, where trying
+                // again is safe; a task planned or closed meanwhile (another
+                // window) isn't there any more.
+                : PlanAnnouncement.couldntAdd(title: todo.title, stillInBacklog: backlog.contains { $0.id == todo.id })
+            if viaPrompt { pendingAnnouncement = text } else { announce(text) }
         }
         restoreDrawer()
+    }
+
+    /// The prompt is gone: the drawer returns, and an add that went through it
+    /// is heard now, since a dismissing sheet would have cut it off.
+    private func promptDismissed() {
+        restoreDrawer()
+        guard let text = pendingAnnouncement else { return }
+        pendingAnnouncement = nil
+        announce(text)
+    }
+
+    /// High priority, like `BacklogView.announceSaveFailure`: the added task's
+    /// backlog row disappears and takes VoiceOver focus with it, which would
+    /// cut a default-priority announcement off.
+    private func announce(_ text: String) {
+        var message = AttributedString(text)
+        message.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(message).post()
     }
 
     /// The grid line nearest a drop, or the first one after the day's last
@@ -347,11 +397,50 @@ struct PlanDayView: View {
     }
 }
 
-/// Shown over the grid when the planned day has no committed blocks.
+/// Shown over the grid when the planned day has no committed blocks. With
+/// events in the lane it centres in the blocks column beside it, which is
+/// empty whenever this shows, so it never runs into an event.
+///
+/// Follows the timeline's Dynamic Type cap, like `AllDayEventsRow`: the cap
+/// sits above `EmptyPlanContent`, whose gutter is a `@ScaledMetric` and must
+/// read the capped size to line up with the timeline's.
 private struct EmptyPlanMessage: View {
     let isToday: Bool
+    let lane: EventLane
 
     var body: some View {
+        EmptyPlanContent(isToday: isToday, lane: lane)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            // Over the timeline's grid and drop target, which must still get taps and drops.
+            .allowsHitTesting(false)
+    }
+}
+
+private struct EmptyPlanContent: View {
+    let isToday: Bool
+    let lane: EventLane
+
+    @ScaledMetric(relativeTo: .caption) private var gutterWidth = TimelineStyle.gutterWidth
+
+    var body: some View {
+        if lane.isReserved {
+            // The overlay sees the whole timeline; the blocks column is laid
+            // out inside its leading inset, right of the hour gutter, exactly
+            // as `DayTimeline` does (`TimelineStyle.contentWidth`).
+            GeometryReader { proxy in
+                let content = TimelineStyle.contentWidth(proxy.size.width - TimelineStyle.leadingInset, gutterWidth: gutterWidth)
+                let blocks = lane.areas(width: content, gap: TimelineStyle.eventLaneGap).blocks
+                message
+                    .frame(width: blocks.width)
+                    .frame(maxHeight: .infinity)
+                    .padding(.leading, TimelineStyle.leadingInset + gutterWidth + TimelineStyle.gutterSpacing + blocks.x)
+            }
+        } else {
+            message
+        }
+    }
+
+    private var message: some View {
         VStack(spacing: 4) {
             Text(isToday ? "Nothing planned for today" : "Nothing planned for tomorrow")
                 .font(PlanStyle.emptyTitleFont)
@@ -382,9 +471,12 @@ private struct PlanDayPreview: View {
     let calendarEvents: CalendarEventStore?
     let day: Date
 
+    /// `events` adds the sample events; `noAccess` gives the store no calendar
+    /// access, so the capacity bar says events aren't counted.
     init(
         hours: TimelineHours = .default, today: Bool = false, hour: Int = 20, minute: Int = 0,
-        blocks: [Sample], backlog: [(title: String, estimate: Int?)] = Self.backlog, events: Bool = false
+        blocks: [Sample], backlog: [(title: String, estimate: Int?)] = Self.backlog, events: Bool = false,
+        noAccess: Bool = false
     ) {
         let calendar = Calendar.current
         let now = calendar.date(from: DateComponents(year: 2026, month: 10, day: 30, hour: hour, minute: minute))!
@@ -407,7 +499,11 @@ private struct PlanDayPreview: View {
             )
         }
         clock = DayClock(now: { now })
-        calendarEvents = events ? CalendarEventStore(fixedEvents: SampleEvents.events(now: now)) : nil
+        calendarEvents = events || noAccess
+            ? CalendarEventStore(
+                fixedEvents: events ? SampleEvents.events(now: now) : [], access: noAccess ? .unavailable(.denied) : .granted
+            )
+            : nil
         defaults = UserDefaults(suiteName: "PlanDayPreview.\(hours.start)-\(hours.end)")!
         defaults.set(hours.start, forKey: TimelineHours.startKey)
         defaults.set(hours.end, forKey: TimelineHours.endKey)
@@ -502,6 +598,23 @@ private struct PlanDayPreview: View {
         ("Groceries", 17 * 60, 45, nil),
         ("Water the plants", nil, 15, nil),
     ], events: true)
+}
+
+/// Tomorrow with E5's samples: 3h busy of 18h reads "Nothing planned · 15h
+/// free", and the drag hint sits left of the lane.
+#Preview("Tomorrow, events") {
+    PlanDayPreview(blocks: [], events: true)
+}
+
+/// Blocks keep about 70% of the width beside the lane at this size.
+#Preview("Tomorrow, events, planned") {
+    PlanDayPreview(blocks: PlanDayPreview.planned, events: true)
+        .dynamicTypeSize(.accessibility3)
+}
+
+/// Without access the bar says events aren't counted.
+#Preview("Tomorrow, no access") {
+    PlanDayPreview(blocks: [], noAccess: true)
 }
 
 /// Late: 23:30, so a dropped 90-minute task still ends at midnight.

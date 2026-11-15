@@ -18,6 +18,9 @@ enum PlanStyle {
     /// Past the free time, for the fill and the label. Amber like a missed
     /// block: over capacity is a warning, not an error.
     static let overColor = Color.orange
+    /// "Calendar events not counted": quieter than the label, and never amber.
+    static let capacityNoteFont = Font.footnote
+    static let capacityNoteColor = Color.secondary
 
     // MARK: Empty day
 
