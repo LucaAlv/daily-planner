@@ -23,6 +23,16 @@ struct PlanTests {
         try todo.plan(on: day ?? tomorrow, startMinute: start, minutes: minutes, today: today, in: store.context)
     }
 
+    @discardableResult
+    func planAnytime(_ todo: Todo, day: Date? = nil, minutes: Int = 30) throws -> Block? {
+        try todo.plan(on: day ?? tomorrow, startMinute: nil, minutes: minutes, today: today, in: store.context)
+    }
+
+    /// Today at `hour:minute`.
+    func at(_ hour: Int, _ minute: Int = 0) -> Date {
+        Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: today)!
+    }
+
     // MARK: isPlannable
 
     /// The backlog lists exactly the plannable todos, since it filters with
@@ -199,6 +209,52 @@ struct PlanTests {
         #expect(try plan(cancelled) == nil)
     }
 
+    // MARK: plan, anytime
+
+    @Test func planAnytimeCreatesAnOpenAnytimeBlockOnTodayAndTomorrow() throws {
+        for day in [today, tomorrow] {
+            let todo = store.todo()
+            let block = try #require(try planAnytime(todo, day: day, minutes: 45))
+            #expect(block.isAnytime && block.isOpen)
+            #expect(block.day == day)
+            #expect(block.plannedMinutes == 45)
+            #expect(todo.estimateMinutes == 45)
+            #expect(!todo.isPlannable(today: today))
+        }
+        #expect(try backlog().isEmpty)
+    }
+
+    @Test func planAnytimeKeepsAnExistingEstimate() throws {
+        let todo = store.todo()
+        todo.estimateMinutes = 20
+        #expect(try planAnytime(todo, minutes: 45) != nil)
+        #expect(todo.estimateMinutes == 20)
+    }
+
+    /// An anytime block has no start to fit, but still at most a day.
+    @Test(arguments: [(0, false), (-15, false), (1440, true), (1441, false), (Int.max, false)] as [(Int, Bool)])
+    func planAnytimeRequiresALengthWithinADay(minutes: Int, plans: Bool) throws {
+        let todo = store.todo()
+        #expect((try planAnytime(todo, minutes: minutes) != nil) == plans)
+        #expect(todo.estimateMinutes == (plans ? minutes : nil))
+    }
+
+    @Test func anOpenAnytimeBlockTodayHoldsTheTodo() throws {
+        let todo = store.todo()
+        try #require(try planAnytime(todo, day: today))
+        #expect(!todo.isPlannable(today: today))
+        #expect(try plan(todo, day: today) == nil)
+        #expect(try planAnytime(todo, day: today) == nil)
+        #expect(try planAnytime(todo) == nil)
+        #expect(try store.fetch(FetchDescriptor<Block>()).count == 1)
+    }
+
+    @Test func planAnytimeRejectsAPastDay() throws {
+        let todo = store.todo()
+        #expect(try planAnytime(todo, day: store.day(-1)) == nil)
+        #expect(try store.fetch(FetchDescriptor<Block>()).isEmpty)
+    }
+
     // MARK: Failed saves
 
     /// The todo has to stay in the backlog and keep no estimate after a failed
@@ -212,6 +268,22 @@ struct PlanTests {
 
         #expect(throws: (any Error).self) {
             try todo.plan(on: tomorrow, startMinute: 9 * 60, minutes: 30, today: today, in: store.context)
+        }
+        #expect(todo.estimateMinutes == nil)
+        #expect((todo.blocks ?? []).isEmpty)
+        #expect(todo.isPlannable(today: today))
+        #expect(Todo.backlog(from: try store.fetch(Todo.openDescriptor), today: today).count == 1)
+        #expect(try store.fetch(FetchDescriptor<Block>()).isEmpty)
+    }
+
+    @Test func failedAnytimePlanLeavesTheTodoInTheBacklog() throws {
+        let store = try ReadOnlyStore { $0.insert(Todo(title: "Seed", backlogSortIndex: 0)) }
+        defer { store.remove() }
+        let today = Calendar.current.startOfDay(for: .now)
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
+        let todo = try #require(try store.fetch(Todo.openDescriptor).first)
+        #expect(throws: (any Error).self) {
+            try todo.plan(on: tomorrow, startMinute: nil, minutes: 30, today: today, in: store.context)
         }
         #expect(todo.estimateMinutes == nil)
         #expect((todo.blocks ?? []).isEmpty)
@@ -379,13 +451,51 @@ struct PlanTests {
         let missed = store.block(store.todo("Missed"), day: 0, startMinute: 8 * 60)
         let anytime = store.block(store.todo("Anytime"), day: 0, startMinute: nil)
         let doneLater = store.block(store.todo("Done later"), day: 0, startMinute: 15 * 60, outcome: .done)
-        for block in [started, atNow, missed, anytime, doneLater] {
+        let doneAnytime = store.block(store.todo("Done anytime"), day: 0, startMinute: nil, outcome: .done)
+        for block in [started, atNow, missed, doneLater, doneAnytime] {
             #expect(!block.isRemovableFromPlan(today: today, now: store.now))
             #expect(try !block.removeFromPlan(today: today, now: store.now, in: store.context))
         }
-        #expect(later.isRemovableFromPlan(today: today, now: store.now))
-        #expect(try later.removeFromPlan(today: today, now: store.now, in: store.context))
+        for block in [later, anytime] {
+            #expect(block.isRemovableFromPlan(today: today, now: store.now))
+            #expect(try block.removeFromPlan(today: today, now: store.now, in: store.context))
+        }
         #expect(try store.fetch(FetchDescriptor<Block>()).count == 5)
+    }
+
+    /// D5: an anytime block isn't missed until the day ends, so it can be
+    /// removed from today at any hour; yesterday's goes to the review.
+    @Test func anOpenAnytimeBlockOnTodayIsRemovableAllDay() {
+        let anytime = store.block(store.todo(), day: 0, startMinute: nil)
+        #expect(anytime.isRemovableFromPlan(today: today, now: at(8)))
+        #expect(anytime.isRemovableFromPlan(today: today, now: at(23, 59)))
+        let done = store.block(store.todo(), day: 0, startMinute: nil, outcome: .done)
+        #expect(!done.isRemovableFromPlan(today: today, now: at(8)))
+        let yesterday = store.block(store.todo(), day: -1, startMinute: nil)
+        #expect(!yesterday.isRemovableFromPlan(today: today, now: at(8)))
+        let tomorrows = store.block(store.todo(), day: 1, startMinute: nil)
+        #expect(tomorrows.isRemovableFromPlan(today: today, now: at(8)))
+    }
+
+    /// E3: only while now is on today. After midnight, until the clock
+    /// refreshes, `today` is still the old day, and after a time-zone change
+    /// now can be before it.
+    @Test func todaysAnytimeBlockStaysWhenTheClockIsBehind() {
+        let anytime = store.block(store.todo(), day: 0, startMinute: nil)
+        let calendar = Calendar.current
+        let nextDay = calendar.date(byAdding: .minute, value: 5, to: tomorrow)!
+        let dayBefore = calendar.date(byAdding: .minute, value: -5, to: today)!
+        #expect(!anytime.isRemovableFromPlan(today: today, now: nextDay))
+        #expect(!anytime.isRemovableFromPlan(today: today, now: dayBefore))
+    }
+
+    @Test func removingTodaysAnytimeBlockReturnsTheTodoToTheBacklog() throws {
+        let todo = store.todo()
+        let anytime = try #require(try planAnytime(todo, day: today))
+        #expect(try backlog().isEmpty)
+        #expect(try anytime.removeFromPlan(today: today, now: at(23, 59), in: store.context))
+        #expect(try store.fetch(FetchDescriptor<Block>()).isEmpty)
+        #expect(try backlog().map(\.id) == [todo.id])
     }
 
     /// Any open block on a later day goes, started or not by the clock.

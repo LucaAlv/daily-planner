@@ -1,7 +1,8 @@
 import Foundation
 
-/// What VoiceOver hears after Add to … on Plan (plan-calendar-events D7).
-/// Strings only, so the hostless tests cover them; `PlanDayView` posts them.
+/// What VoiceOver hears after Add to … and Add to … (Anytime) on Plan
+/// (plan-calendar-events D7, anytime-blocks E15). Strings only, so the
+/// hostless tests cover them; `PlanDayView` posts them. Drops stay silent.
 nonisolated enum PlanAnnouncement {
     /// "Read chapter 4 added to Tomorrow at 10:00", ending with `overlap(…)`.
     /// `dayName` is "Today" or "Tomorrow"; `busy` is `DayEvents.busyTimed`.
@@ -11,6 +12,12 @@ nonisolated enum PlanAnnouncement {
     ) -> String {
         let time = TimelineHours.label(forMinute: start, locale: locale)
         return "\(title) added to \(dayName) at \(time)" + overlap(start: start, minutes: minutes, busy: busy)
+    }
+
+    /// "Water the plants added to Tomorrow, anytime": an anytime block has no
+    /// time to name, and overlaps nothing.
+    static func addedAnytime(title: String, dayName: String) -> String {
+        "\(title) added to \(dayName), anytime"
     }
 
     /// ", overlapping Design review" when the block lands on busy events, and

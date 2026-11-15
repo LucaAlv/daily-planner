@@ -104,6 +104,30 @@ struct TodayBlocksTests {
         #expect(try titles() == ["First", "Second", "Third"])
     }
 
+    /// D10: Plan lists open rows first, then done ones, each in backlog order.
+    @Test func anytimeOpenFirstPutsDoneRowsAfterOpenOnes() throws {
+        func titles(openFirst: Bool) throws -> [String] {
+            Block.anytime(on: store.now, from: try store.fetch(), openFirst: openFirst).compactMap(\.todo?.title)
+        }
+        store.block(store.todo("A", sortIndex: 0), day: 0, startMinute: nil, outcome: .done)
+        store.block(store.todo("B", sortIndex: 1), day: 0, startMinute: nil)
+        store.block(store.todo("C", sortIndex: 2), day: 0, startMinute: nil, outcome: .done)
+        store.block(store.todo("D", sortIndex: 3), day: 0, startMinute: nil)
+        #expect(try titles(openFirst: true) == ["B", "D", "A", "C"])
+        #expect(try titles(openFirst: false) == ["A", "B", "C", "D"])
+    }
+
+    /// The real creation path: `plan` with no start lands in the strip.
+    @Test func plannedAnytimeBlockShowsInTheStripNotOnTheTimeline() throws {
+        let today = Calendar.current.startOfDay(for: store.now)
+        let block = try #require(
+            try store.todo("Anytime").plan(on: today, startMinute: nil, minutes: 30, today: today, in: store.context)
+        )
+        let blocks: [Block] = try store.fetch()
+        #expect(Block.anytime(on: store.now, from: blocks) == [block])
+        #expect(Block.timeline(on: store.now, from: blocks).isEmpty)
+    }
+
     @Test func endMinuteCountsNonPositiveDurationsAsOneMinute() {
         let todo = store.todo()
         #expect(store.block(todo, day: 0, startMinute: 600, plannedMinutes: 45).endMinute == 645)
