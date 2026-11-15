@@ -71,7 +71,6 @@ final class CalendarEventStore {
     @ObservationIgnored private var isListingCalendars = false
     #if DEBUG
     @ObservationIgnored private var fixedEvents: [CalendarEvent] = []
-    @ObservationIgnored private var loggedCalendarFacts = false
     #endif
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Calendar")
@@ -284,7 +283,6 @@ final class CalendarEventStore {
         let events = store.events(matching: predicate).compactMap(Self.calendarEvent)
         #if DEBUG
         logFetch(of: day, since: started)
-        logCalendarFactsOnce(from: store, calendars: calendars, start: interval.start)
         #endif
         return events
     }
@@ -344,57 +342,4 @@ final class CalendarEventStore {
         else { return nil }
         return CalendarEvent.RGB(red: Double(components[0]), green: Double(components[1]), blue: Double(components[2]))
     }
-
-    #if DEBUG
-    /// No titles. E6's one-off check (plan-calendar-events): which kinds of
-    /// calendar report "not supported" (`.unknown`) for *timed* events, which
-    /// the busy rule counts as busy. Only subscribed calendars should; if a
-    /// personal one (local, calDAV, exchange) shows up, raise it before
-    /// shipping. Deleted by the next commit, before anything ships.
-    ///
-    /// A single day rarely holds such an event, so this looks ahead with its
-    /// own query. It retries on later fetches until one matches, then stops.
-    private func logCalendarFactsOnce(from store: EKEventStore, calendars: [EKCalendar], start: Date) {
-        guard !loggedCalendarFacts else { return }
-        let lookAheadDays = 60
-        let end = Calendar.current.date(byAdding: .day, value: lookAheadDays, to: start)!
-        let predicate = store.predicateForEvents(withStart: start, end: end, calendars: calendars)
-        let matching = store.events(matching: predicate).filter { !$0.isAllDay && $0.availability == .notSupported }
-        let types = calendars.map { Self.typeName($0.type) }.sorted().joined(separator: ", ")
-        guard !matching.isEmpty else {
-            Self.logger.notice("Calendar facts: no timed event with availability not supported in the next \(lookAheadDays, privacy: .public) days, calendars: \(types, privacy: .public)")
-            return
-        }
-        loggedCalendarFacts = true
-        Self.logger.notice("Calendar facts: \(matching.count, privacy: .public) events in the next \(lookAheadDays, privacy: .public) days, calendars: \(types, privacy: .public)")
-        for fact in Set(matching.map(Self.calendarFact)).sorted() {
-            Self.logger.notice("Calendar fact: \(fact, privacy: .public)")
-        }
-    }
-
-    private static func calendarFact(_ event: EKEvent) -> String {
-        let type = event.calendar.map { typeName($0.type) } ?? "no"
-        return "\(type) calendar, availability \(availability(event.availability)), \(event.isAllDay ? allDayEnd(event.endDate) : "timed")"
-    }
-
-    /// Measured against the end's own day, since a multi-day event ends on a
-    /// later one.
-    private static func allDayEnd(_ end: Date) -> String {
-        let interval = DayEvents.interval(of: end)
-        if end == interval.start { return "all-day, ends at midnight" }
-        if end == interval.end.addingTimeInterval(-1) { return "all-day, ends 23:59:59" }
-        return "all-day, ends \(Int(interval.end.timeIntervalSince(end))) s before midnight"
-    }
-
-    private static func typeName(_ type: EKCalendarType) -> String {
-        switch type {
-        case .local: "local"
-        case .calDAV: "calDAV"
-        case .exchange: "exchange"
-        case .subscription: "subscribed"
-        case .birthday: "birthday"
-        @unknown default: "other"
-        }
-    }
-    #endif
 }
