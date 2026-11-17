@@ -2,62 +2,100 @@ import Foundation
 import Testing
 
 /// R9: Settings say 6–24, and an early block widened the range to 5–24 or
-/// 3–24. 60 pt per hour.
+/// 3–24. 60 pt per hour, the first hour line 12 pt below the content's top.
 struct TimelineHoldTests {
-    let settings = TimelineHours(start: 6, end: 24)
+    typealias Request = TimelineHold.Request
+    typealias Shown = TimelineHold.Shown
 
-    func drawn(
-        _ wanted: TimelineHours, from drawn: TimelineHours, offset: CGFloat, isSettingsChange: Bool = false
-    ) -> TimelineHours {
-        TimelineHold.drawn(wanted, from: drawn, isSettingsChange: isSettingsChange, offset: offset, pointsPerHour: 60)
+    let day = Date(timeIntervalSinceReferenceDate: 0)
+    let nextDay = Date(timeIntervalSinceReferenceDate: 86_400)
+
+    func request(_ start: Int, _ end: Int = 24, settings: Int? = 6, on day: Date? = nil) -> Request {
+        Request(day: day ?? self.day, hours: TimelineHours(start: start, end: end), settingsStart: settings)
     }
 
-    @Test func shrinkWithTheLostHourOnScreenKeepsTheOldStart() {
-        // At the top, as after dragging the 5:00 block down.
-        #expect(drawn(settings, from: TimelineHours(start: 5, end: 24), offset: 0) == TimelineHours(start: 5, end: 24))
-        // Part of the hour still shows.
-        #expect(drawn(settings, from: TimelineHours(start: 5, end: 24), offset: 59) == TimelineHours(start: 5, end: 24))
+    func settled(_ request: Request, from shown: Shown?, offset: CGFloat) -> TimelineHours {
+        TimelineHold.settled(request, shown: shown, offset: offset, verticalInset: 12, pointsPerHour: 60).hours
     }
 
-    @Test func shrinkWithTheLostHourScrolledOffDrawsTheNewStart() {
-        #expect(drawn(settings, from: TimelineHours(start: 5, end: 24), offset: 60) == settings)
-        #expect(drawn(settings, from: TimelineHours(start: 5, end: 24), offset: 59.6) == settings)  // within half a point
-        #expect(drawn(settings, from: TimelineHours(start: 5, end: 24), offset: 400) == settings)
+    // MARK: drawn: what the update that brings the request draws
+
+    @Test func aBlockChangeThatMovesTheStartLaterKeepsTheStartOnScreen() {
+        let shown = Shown(request(5))
+        #expect(TimelineHold.drawn(request(6), shown: shown) == TimelineHours(start: 5, end: 24))
     }
 
-    @Test func onlyTheHoursStillOnScreenAreKept() {
-        // 3:00–6:00 lost, scrolled 1.5 hours down: 3:00–4:00 is gone, 4:00–6:00 stays.
-        #expect(drawn(settings, from: TimelineHours(start: 3, end: 24), offset: 90) == TimelineHours(start: 4, end: 24))
-    }
-
-    @Test func aSettingsChangeIsDrawnAtOnce() {
-        #expect(drawn(settings, from: TimelineHours(start: 5, end: 24), offset: 0, isSettingsChange: true) == settings)
-    }
-
-    @Test func anEarlierOrUnchangedStartIsDrawnAsItComes() {
-        let wider = TimelineHours(start: 4, end: 24)
-        #expect(drawn(wider, from: TimelineHours(start: 5, end: 24), offset: 0) == wider)
-        // A block placed below a held start: the held hours are back in the range.
-        #expect(drawn(TimelineHours(start: 5, end: 24), from: TimelineHours(start: 5, end: 24), offset: 0) == TimelineHours(start: 5, end: 24))
+    @Test func aWiderRangeANewEndASettingsChangeAndANewDayAreDrawnAtOnce() {
+        let shown = Shown(request(5))
+        #expect(TimelineHold.drawn(request(4), shown: shown) == TimelineHours(start: 4, end: 24))
+        #expect(TimelineHold.drawn(request(5, 22), shown: shown) == TimelineHours(start: 5, end: 22))
+        #expect(TimelineHold.drawn(request(6, settings: 7), shown: shown) == TimelineHours(start: 6, end: 24))
+        #expect(TimelineHold.drawn(request(6, on: nextDay), shown: shown) == TimelineHours(start: 6, end: 24))
     }
 
     @Test func aHeldStartTakesTheNewEnd() {
-        #expect(drawn(TimelineHours(start: 6, end: 22), from: TimelineHours(start: 5, end: 24), offset: 0) == TimelineHours(start: 5, end: 22))
+        let held = Shown(request: request(6), hours: TimelineHours(start: 5, end: 24))
+        #expect(TimelineHold.drawn(request(6, 22), shown: held) == TimelineHours(start: 5, end: 22))
     }
 
-    /// Asked again when scrolling stops, with the same range wanted.
+    @Test func nothingShownOrNoSettingsRangeDrawsTheRequest() {
+        #expect(TimelineHold.drawn(request(6), shown: nil) == TimelineHours(start: 6, end: 24))
+        #expect(TimelineHold.drawn(request(6, settings: nil), shown: Shown(request(5, settings: nil))) == TimelineHours(start: 6, end: 24))
+    }
+
+    // MARK: settled: what stays once the request changed or scrolling stopped
+
+    @Test func aLostHourStillOnScreenIsKept() {
+        let shown = Shown(request(5))
+        // At the top, as after dragging the 5:00 block down.
+        #expect(settled(request(6), from: shown, offset: 0) == TimelineHours(start: 5, end: 24))
+        // The hour's line is above the top, but 11 pt of the hour still shows.
+        #expect(settled(request(6), from: shown, offset: 60) == TimelineHours(start: 5, end: 24))
+    }
+
+    @Test func aLostHourWhollyAboveTheTopGoes() {
+        let shown = Shown(request(5))
+        #expect(settled(request(6), from: shown, offset: 72) == TimelineHours(start: 6, end: 24))
+        #expect(settled(request(6), from: shown, offset: 71.6) == TimelineHours(start: 6, end: 24))  // within half a point
+        #expect(settled(request(6), from: shown, offset: 400) == TimelineHours(start: 6, end: 24))
+    }
+
+    @Test func onlyTheHoursStillOnScreenAreKept() {
+        // 3:00–6:00 lost, scrolled 1.5 hours past the first line: 3:00–4:00 is gone, 4:00–6:00 stays.
+        #expect(settled(request(6), from: Shown(request(3)), offset: 102) == TimelineHours(start: 4, end: 24))
+    }
+
     @Test func aHeldStartLetsGoOnceScrolledAway() {
-        let held = TimelineHours(start: 5, end: 24)
-        #expect(drawn(settings, from: held, offset: 30) == held)
-        #expect(drawn(settings, from: held, offset: 75) == settings)
+        let held = TimelineHold.settled(request(6), shown: Shown(request(5)), offset: 0, verticalInset: 12, pointsPerHour: 60)
+        #expect(held.hours == TimelineHours(start: 5, end: 24))
+        // Scrolling stops: asked again with the same request.
+        #expect(settled(request(6), from: held, offset: 30) == TimelineHours(start: 5, end: 24))
+        #expect(settled(request(6), from: held, offset: 90) == TimelineHours(start: 6, end: 24))
     }
 
-    @Test func settingsChangesAreTheStartsOfTheSettingsRange() {
-        #expect(TimelineHold.isSettingsChange(from: settings, to: TimelineHours(start: 5, end: 24)))
-        // A new end doesn't move the start.
-        #expect(!TimelineHold.isSettingsChange(from: settings, to: TimelineHours(start: 6, end: 22)))
-        #expect(!TimelineHold.isSettingsChange(from: settings, to: settings))
-        // No Settings range to tell by: never hold.
-        #expect(TimelineHold.isSettingsChange(from: nil, to: nil))
+    @Test func aSecondShrinkKeepsTheHeldStart() {
+        let held = Shown(request: request(5), hours: TimelineHours(start: 4, end: 24))
+        #expect(settled(request(6), from: held, offset: 0) == TimelineHours(start: 4, end: 24))
+    }
+
+    @Test func aBlockBackInTheHeldHoursEndsTheHold() {
+        let held = Shown(request: request(6), hours: TimelineHours(start: 5, end: 24))
+        #expect(settled(request(5), from: held, offset: 0) == TimelineHours(start: 5, end: 24))
+        #expect(TimelineHold.settled(request(5), shown: held, offset: 0, verticalInset: 12, pointsPerHour: 60) == Shown(request(5)))
+    }
+
+    @Test func aSettingsChangeOrANewDayIsNeverHeld() {
+        let shown = Shown(request(5))
+        #expect(settled(request(6, settings: 7), from: shown, offset: 0) == TimelineHours(start: 6, end: 24))
+        #expect(settled(request(6, on: nextDay), from: shown, offset: 0) == TimelineHours(start: 6, end: 24))
+    }
+
+    @Test func blockChangesKeepTheDayAndTheSettingsStart() {
+        #expect(TimelineHold.isBlockChange(from: request(5), to: request(6)))
+        // A new Settings end isn't a new start.
+        #expect(TimelineHold.isBlockChange(from: request(5), to: request(5, 22)))
+        #expect(!TimelineHold.isBlockChange(from: request(5), to: request(6, settings: 7)))
+        #expect(!TimelineHold.isBlockChange(from: request(5), to: request(6, on: nextDay)))
+        #expect(!TimelineHold.isBlockChange(from: request(5, settings: nil), to: request(6, settings: nil)))
     }
 }

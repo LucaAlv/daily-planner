@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 
 /// Which hour range a timeline draws when the range it's given changes (R9).
 ///
@@ -8,34 +9,71 @@ import CoreGraphics
 /// the time at the top stays put, but it can't scroll above the top: while
 /// those hours are on screen, the grid would still jump. So the timeline
 /// keeps drawing the hours it can't scroll by, and lets them go once they've
-/// scrolled away (asked again when scrolling stops) or the view reappears.
+/// scrolled out of sight (`settled`, asked again when scrolling stops) or the
+/// view has gone (`TimelineScroller` draws the request then).
 ///
-/// Only for block changes: a Settings change applies at once, so ⌘, still
-/// shows live on the Mac.
+/// Only a block change that moves the start later is held. A wider range, a
+/// new end, a Settings change (so ⌘, still shows live on the Mac) and a new
+/// day are drawn as they come.
 nonisolated enum TimelineHold {
-    /// The range to draw once `wanted` replaces `drawn`. `offset` is how far
-    /// the view is scrolled down from the top of the content, in points.
-    ///
-    /// Hours lost at the start are let go only as far as the view is
-    /// scrolled past them, so `keepTopTime` can scroll by them; the rest are
-    /// kept. A start that stays or moves earlier, a new end and a Settings
-    /// change are drawn as they come.
-    static func drawn(
-        _ wanted: TimelineHours, from drawn: TimelineHours, isSettingsChange: Bool,
-        offset: CGFloat, pointsPerHour: CGFloat
-    ) -> TimelineHours {
-        guard !isSettingsChange, wanted.start > drawn.start, pointsPerHour > 0 else { return wanted }
-        // Half a point of slack, as `keepTopTime` has at the top.
-        let hiddenHours = Int(max(0, (offset + 0.5) / pointsPerHour).rounded(.down))
-        let start = min(wanted.start, drawn.start + hiddenHours)
-        return start == wanted.start ? wanted : TimelineHours(start: start, end: wanted.end)
+    /// What the drawn range follows.
+    struct Request: Equatable {
+        var day: Date
+        /// The range the caller asks for: Settings widened around its blocks.
+        var hours: TimelineHours
+        /// The Settings start, which tells a Settings change from a block
+        /// change. Nil (no Settings range given) never holds.
+        var settingsStart: Int?
     }
 
-    /// Whether a new Settings range moved the start: the timeline then draws
-    /// the new range at once. Without a Settings range to tell, every change
-    /// counts as one, so nothing is held.
-    static func isSettingsChange(from old: TimelineHours?, to new: TimelineHours?) -> Bool {
-        guard let old, let new else { return true }
-        return old.start != new.start
+    /// The range on screen, and the request it was settled for.
+    struct Shown: Equatable {
+        var request: Request
+        var hours: TimelineHours
+
+        /// `request` drawn as asked.
+        init(_ request: Request) {
+            self.init(request: request, hours: request.hours)
+        }
+
+        init(request: Request, hours: TimelineHours) {
+            self.request = request
+            self.hours = hours
+        }
+    }
+
+    /// What to draw for `request`, given what's on screen. Read while
+    /// drawing, so it doesn't depend on the scroll offset: a block change
+    /// that moves the start later keeps the start on screen until `settled`
+    /// decides, so the update that brings it never draws the shorter range.
+    /// Anything else is drawn at once.
+    static func drawn(_ request: Request, shown: Shown?) -> TimelineHours {
+        guard let shown, isBlockChange(from: shown.request, to: request),
+              request.hours.start > shown.hours.start
+        else { return request.hours }
+        return TimelineHours(start: shown.hours.start, end: request.hours.end)
+    }
+
+    /// What stays on screen for `request` with the view scrolled `offset`
+    /// points down its content, whose first hour line sits `verticalInset`
+    /// below the top. Of the hours `drawn` keeps, those wholly out of sight,
+    /// above the top of the view, go: `keepTopTime` can scroll by them. The
+    /// rest stay. Asked when the request changes and when scrolling stops.
+    static func settled(
+        _ request: Request, shown: Shown?, offset: CGFloat, verticalInset: CGFloat, pointsPerHour: CGFloat
+    ) -> Shown {
+        let held = drawn(request, shown: shown)
+        guard held.start < request.hours.start, pointsPerHour > 0 else { return Shown(request) }
+        // Half a point of slack, as `keepTopTime` has at the top.
+        let hiddenHours = Int(max(0, (offset - verticalInset + 0.5) / pointsPerHour).rounded(.down))
+        let start = min(request.hours.start, held.start + hiddenHours)
+        guard start < request.hours.start else { return Shown(request) }
+        return Shown(request: request, hours: TimelineHours(start: start, end: request.hours.end))
+    }
+
+    /// Whether `new` only differs from `old` by its blocks: the same day and
+    /// the same Settings start.
+    static func isBlockChange(from old: Request, to new: Request) -> Bool {
+        old.day == new.day && old.settingsStart != nil && old.settingsStart == new.settingsStart
     }
 }

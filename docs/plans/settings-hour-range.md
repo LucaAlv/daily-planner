@@ -92,7 +92,7 @@ but only in `TimelineScroller`, far from that branch's one hunk there
     (R9's follow-up), `DayTimeline` takes the Settings range too, so it
     tells block changes from Settings changes: after a block change it
     keeps drawing the hours it can't scroll by (`TimelineHold`) until they
-    scroll out of sight or the view reappears. A Settings change still
+    scroll out of sight or the view goes away. A Settings change still
     moves the grid, so ⌘, applies live.
 - **D5: Now outside the range.** Before, `TimelineScroller` passed the now
   minute to the content only when it fell inside the hours. Once the range
