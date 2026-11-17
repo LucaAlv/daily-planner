@@ -37,7 +37,7 @@ enum MainWindowOutcome {
     case failed
 }
 
-/// The daily evening reminder: permission, scheduling, and the tap that opens
+/// The evening reminder: permission, scheduling, and the tap that opens
 /// the evening session. App-lifetime like `CalendarEventStore`.
 ///
 /// The decisions live in `EveningReminderMachine` (a pure reducer, tested
@@ -45,10 +45,11 @@ enum MainWindowOutcome {
 /// and feeds the results back as events. Settings reads `access`, `request`
 /// and `schedule` through `EveningReminderStatus`.
 ///
-/// One repeating request (`UNCalendarNotificationTrigger` on an hour and a
-/// minute) fires every day on the device's wall clock, whether or not the app
-/// is running, and follows DST and time zone changes. It never skips: it fires
-/// on days the session is already done too.
+/// One repeating request per chosen weekday (`UNCalendarNotificationTrigger`
+/// on a weekday, an hour and a minute; every day unless you chose fewer) fires
+/// on the device's wall clock, whether or not the app is running, and follows
+/// DST and time zone changes. On a chosen day it never skips: it fires on days
+/// the session is already done too.
 @Observable
 final class EveningReminder {
     /// `.checking` until the first read, which `init` starts.
@@ -220,7 +221,8 @@ final class EveningReminder {
     // MARK: Scheduling
 
     /// One scheduling pass. Reads the stored keys and the access when it
-    /// runs, so a rerun sees what changed meanwhile.
+    /// runs, so a rerun sees what changed meanwhile. What to remove, add and
+    /// keep is `EveningReminderPlan`'s call.
     private func reconcileOnce() async {
         guard let center else {
             send(.reconcileFinished(error: nil))
@@ -228,34 +230,32 @@ final class EveningReminder {
         }
         let isOn = defaults.bool(forKey: EveningReminderRequest.isOnKey)
         let evening = EveningTime.stored(in: defaults)
+        let weekdays = EveningReminderWeekdays.stored(in: defaults)
         logIfStartIsCorrupt(evening)
-        let wanted = EveningReminderRequest.wanted(isOn: isOn, access: machine.access, evening: evening)
-        let pending = await center.pendingNotificationRequests()
-        let existing = pending.first { $0.identifier == EveningReminderRequest.dailyIdentifier }
+        let wanted = EveningReminderRequest.wanted(
+            isOn: isOn, access: machine.access, evening: evening, weekdays: weekdays
+        )
+        let pending = await center.pendingNotificationRequests().map(Self.pendingReminder)
+        let plan = EveningReminderPlan(wanted: wanted, pending: pending)
 
-        guard let wanted else {
-            if existing != nil {
-                center.removePendingNotificationRequests(withIdentifiers: [EveningReminderRequest.dailyIdentifier])
-                Self.logger.notice("reminder.reconcile removed")
-            }
-            send(.reconcileFinished(error: nil))
-            return
+        if !plan.remove.isEmpty {
+            center.removePendingNotificationRequests(withIdentifiers: plan.remove)
+            Self.logger.notice("reminder.reconcile removed \(plan.remove.joined(separator: ","), privacy: .public)")
         }
-        // An identical request already pending: an activation in the trigger's
-        // second mustn't race its delivery, and "Scheduled daily." means a
-        // request really is pending.
-        if let existing, Self.matches(existing, wanted) {
-            Self.logger.notice("reminder.reconcile kept \(Self.label(wanted), privacy: .public)")
-            send(.reconcileFinished(error: nil))
-            return
+        if !plan.kept.isEmpty {
+            Self.logger.notice("reminder.reconcile kept \(Self.label(plan.kept), privacy: .public)")
         }
         do {
-            try await center.add(Self.notificationRequest(wanted, identifier: EveningReminderRequest.dailyIdentifier, repeats: true))
-            Self.logger.notice("reminder.reconcile added \(Self.label(wanted), privacy: .public)")
+            for request in plan.add {
+                try await center.add(Self.notificationRequest(request))
+            }
+            if !plan.add.isEmpty {
+                Self.logger.notice("reminder.reconcile added \(Self.label(plan.add), privacy: .public)")
+            }
             send(.reconcileFinished(error: nil))
         } catch {
             // Remove whatever was pending too, so the state is known: none.
-            center.removePendingNotificationRequests(withIdentifiers: [EveningReminderRequest.dailyIdentifier])
+            center.removePendingNotificationRequests(withIdentifiers: EveningReminderRequest.scheduledIdentifiers)
             let nsError = error as NSError
             Self.logger.error("reminder.add failed domain=\(nsError.domain, privacy: .public) code=\(nsError.code, privacy: .public)")
             send(.reconcileFinished(error: .init(domain: nsError.domain, code: nsError.code)))
@@ -269,31 +269,35 @@ final class EveningReminder {
         Self.logger.error("reminder.start corrupt, using 18:00")
     }
 
-    private static func notificationRequest(
-        _ wanted: EveningReminderRequest, identifier: String, repeats: Bool
-    ) -> UNNotificationRequest {
+    private static func content() -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = EveningReminderRequest.title
         content.body = EveningReminderRequest.body
         content.sound = .default
         content.categoryIdentifier = EveningReminderRequest.category
-        let trigger = UNCalendarNotificationTrigger(dateMatching: wanted.dateComponents, repeats: repeats)
-        return UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
+        return content
     }
 
-    /// Whether `existing` already is `wanted`: the same repeating hour and
-    /// minute, with the same text.
-    private static func matches(_ existing: UNNotificationRequest, _ wanted: EveningReminderRequest) -> Bool {
-        guard let trigger = existing.trigger as? UNCalendarNotificationTrigger, trigger.repeats else { return false }
-        let components = trigger.dateComponents
-        return components.hour == wanted.hour && components.minute == wanted.minute
-            && existing.content.title == EveningReminderRequest.title
-            && existing.content.body == EveningReminderRequest.body
-            && existing.content.categoryIdentifier == EveningReminderRequest.category
+    private static func notificationRequest(_ wanted: EveningReminderRequest) -> UNNotificationRequest {
+        let trigger = UNCalendarNotificationTrigger(dateMatching: wanted.dateComponents, repeats: true)
+        return UNNotificationRequest(identifier: wanted.identifier, content: content(), trigger: trigger)
     }
 
-    private static func label(_ request: EveningReminderRequest) -> String {
-        String(format: "%02d:%02d", request.hour, request.minute)
+    private nonisolated static func pendingReminder(_ request: UNNotificationRequest) -> PendingEveningReminder {
+        let trigger = request.trigger as? UNCalendarNotificationTrigger
+        let components = trigger?.dateComponents
+        return PendingEveningReminder(
+            identifier: request.identifier, repeats: trigger?.repeats ?? false,
+            weekday: components?.weekday, hour: components?.hour, minute: components?.minute,
+            title: request.content.title, body: request.content.body, category: request.content.categoryIdentifier
+        )
+    }
+
+    /// "18:00 on 2,3,4,5,6" (weekday numbers, Sunday = 1), for the log.
+    private static func label(_ requests: [EveningReminderRequest]) -> String {
+        guard let first = requests.first else { return "none" }
+        let days = requests.map { String($0.weekday) }.joined(separator: ",")
+        return String(format: "%02d:%02d", first.hour, first.minute) + " on " + days
     }
 
     // MARK: Delivered reminders and Plan
@@ -311,9 +315,7 @@ final class EveningReminder {
     }
 
     func removeDelivered() {
-        center?.removeDeliveredNotifications(
-            withIdentifiers: [EveningReminderRequest.dailyIdentifier, EveningReminderRequest.testIdentifier]
-        )
+        center?.removeDeliveredNotifications(withIdentifiers: EveningReminderRequest.allIdentifiers)
     }
 
     // MARK: Delegate
@@ -394,8 +396,8 @@ final class EveningReminder {
 
     #if DEBUG
     /// `-eveningReminderTest N`: one extra, one-off reminder N seconds after
-    /// launch, under its own identifier with the daily one's category and
-    /// text, so it never replaces the daily request and `reconcile()` never
+    /// launch, under its own identifier with the weekday ones' category and
+    /// text, so it never replaces a weekday request and `reconcile()` never
     /// removes it. It needs notifications allowed, so it waits for the first
     /// read.
     func scheduleTestReminder(inSeconds seconds: Int) {
@@ -412,16 +414,11 @@ final class EveningReminder {
             return
         }
         guard access == .granted, let center else {
-            Self.logger.notice("reminder.test skipped: notifications \(String(describing: self.access), privacy: .public); turn on Daily reminder first")
+            Self.logger.notice("reminder.test skipped: notifications \(String(describing: self.access), privacy: .public); turn on Reminder first")
             return
         }
-        let content = UNMutableNotificationContent()
-        content.title = EveningReminderRequest.title
-        content.body = EveningReminderRequest.body
-        content.sound = .default
-        content.categoryIdentifier = EveningReminderRequest.category
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(seconds), repeats: false)
-        let request = UNNotificationRequest(identifier: EveningReminderRequest.testIdentifier, content: content, trigger: trigger)
+        let request = UNNotificationRequest(identifier: EveningReminderRequest.testIdentifier, content: Self.content(), trigger: trigger)
         center.add(request) { error in
             if let error {
                 let nsError = error as NSError
@@ -433,9 +430,9 @@ final class EveningReminder {
     }
 
     /// `-eveningReminderReset`: removes pending and delivered requests for
-    /// both identifiers, since reinstalling doesn't reset a Mac.
+    /// every identifier, since reinstalling doesn't reset a Mac.
     func removeAllRequests() {
-        let identifiers = [EveningReminderRequest.dailyIdentifier, EveningReminderRequest.testIdentifier]
+        let identifiers = EveningReminderRequest.allIdentifiers
         center?.removePendingNotificationRequests(withIdentifiers: identifiers)
         center?.removeDeliveredNotifications(withIdentifiers: identifiers)
         Self.logger.notice("reminder.reset removed pending and delivered requests")

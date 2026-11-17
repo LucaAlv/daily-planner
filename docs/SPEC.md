@@ -112,8 +112,9 @@ even after **Skip to Plan**.
 On the Mac in the Settings window (⌘,); on iPhone and iPad from a button on Today.
 
 - **Evening session** (default 18:00): when your evening starts. From then,
-  Plan opens on Tomorrow and reviews today. An optional daily reminder at that
-  time (off by default) opens the evening session.
+  Plan opens on Tomorrow and reviews today. An optional reminder at that time
+  (off by default; every day, or the weekdays you choose) opens the evening
+  session.
 - Timeline hour range.
 - Calendar events: access, and which calendars show.
 

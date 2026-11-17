@@ -65,6 +65,28 @@ struct EveningReminderStatusTests {
         #expect(!status.showsSettingsButton)
     }
 
+    @Test func allowedAndOnForSomeDaysSaysSo() {
+        let status = EveningReminderStatus(
+            access: .granted, isOn: true, weekdays: EveningReminderWeekdays(2...6), request: .idle, schedule: .ok,
+            platform: .iOS
+        )
+        #expect(status.toggleIsOn)
+        #expect(status.line == "Scheduled on the days chosen below.")
+        #expect(!status.lineIsError)
+    }
+
+    /// Every day off keeps the toggle On (the stored choice) and says that
+    /// nothing is scheduled.
+    @Test func allowedAndOnWithNoDaysSchedulesNothing() {
+        let status = EveningReminderStatus(
+            access: .granted, isOn: true, weekdays: .none, request: .idle, schedule: .ok, platform: .iOS
+        )
+        #expect(status.toggleIsOn)
+        #expect(status.toggleIsEnabled)
+        #expect(status.line == "No days chosen, so none is scheduled.")
+        #expect(!status.lineIsError)
+    }
+
     @Test func allowedAndOffShowsNoLine() {
         let status = status(.granted, isOn: false)
         #expect(!status.toggleIsOn)
