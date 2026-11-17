@@ -100,6 +100,9 @@ struct TodayView: View {
         .navigationDestination(item: $openedTodo) { todo in
             TodoDetailView(todo: todo, blockAction: detailAction(in: dayBlocks)).id(todo.persistentModelID)
         }
+        // Closed at midnight: it was opened from a block that's now
+        // yesterday's, which Today no longer shows or acts on.
+        .onChange(of: clock.today) { openedTodo = nil }
         // The timeline is on screen, the context the usage string describes.
         .task { await calendarEvents?.requestAccessIfNeeded() }
         .navigationTitle("Today")
@@ -125,8 +128,7 @@ struct TodayView: View {
 
     /// "Move to Anytime" for the open timed block the detail was opened from:
     /// on iPhone and iPad a timeline block has no menu, since its long press
-    /// lifts it. Gone once it's anytime, or no longer on today after midnight;
-    /// the detail stays open.
+    /// lifts it. Gone once it's anytime; the detail stays open.
     private func detailAction(in dayBlocks: [Block]) -> TodoDetailView.BlockAction? {
         guard let block = dayBlocks.first(where: { $0.id == openedBlockID }), block.isReschedulable else { return nil }
         return TodoDetailView.BlockAction(title: "Move to Anytime") {

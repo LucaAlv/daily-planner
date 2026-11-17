@@ -105,9 +105,9 @@ struct RootView: View {
         let lastGateDay = morningGateDay == 0 ? nil : Date(timeIntervalSinceReferenceDate: morningGateDay)
         if let lastGateDay, Calendar.current.isDate(lastGateDay, inSameDayAs: clock.today) { return }
         guard let reviews = try? modelContext.fetch(FetchDescriptor<DayReview>()),
-              let blocks = try? modelContext.fetch(
-                  FetchDescriptor(predicate: Block.reviewCandidates(before: clock.today, reviews: reviews))
-              ),
+              let blocks = try? Block.reviewCandidates(before: clock.today, reviews: reviews).flatMap({
+                  try modelContext.fetch(FetchDescriptor(predicate: $0))
+              }),
               DayReview.gateIsDue(blocks: blocks, reviews: reviews, today: clock.today, lastGateDay: lastGateDay)
         else { return }
         selection = .plan

@@ -75,7 +75,7 @@ struct PlanView: View {
         // unreviewed (`Block.reviewCandidates`), so the fetch grows with what
         // waits for review, not with history. Rebuilt with each new review
         // and at midnight.
-        BlockQuery(Block.reviewCandidates(before: clock.tomorrow, reviews: reviews)) { candidates in
+        BlockQueries(Block.reviewCandidates(before: clock.tomorrow, reviews: reviews)) { candidates in
             content(candidates)
         }
     }

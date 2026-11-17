@@ -18,6 +18,12 @@ struct BlockScopeTests {
         try store.fetch(FetchDescriptor(predicate: predicate))
     }
 
+    /// Every block `Block.reviewCandidates`' predicates fetch, as the gate
+    /// and Plan put them together.
+    func fetchCandidates(before end: Date, reviews: [DayReview], perPredicate: Int = ReviewWindow.daysPerPredicate) throws -> [Block] {
+        try Block.reviewCandidates(before: end, reviews: reviews, perPredicate: perPredicate).flatMap(fetch)
+    }
+
     func titles(_ blocks: [Block]) -> Set<String> {
         Set(blocks.compactMap(\.todo?.title))
     }
@@ -141,14 +147,16 @@ struct BlockScopeTests {
         store.block(store.todo("Tomorrow"), day: 1)
     }
 
-    @Test(arguments: [false, true])
-    func reviewCandidatesFindTheSameUnreviewedDays(includingToday: Bool) throws {
+    /// Windows of one, two and three review days split the six reviews
+    /// across several predicates; the default puts them in one.
+    @Test(arguments: [false, true], [1, 2, 3, ReviewWindow.daysPerPredicate])
+    func reviewCandidatesFindTheSameUnreviewedDays(includingToday: Bool, perPredicate: Int) throws {
         makeHistory()
         let today = calendar.startOfDay(for: store.now)
         let end = includingToday ? DayClock.day(after: today, calendar: calendar) : today
         let reviews: [DayReview] = try store.fetch()
         let all: [Block] = try store.fetch()
-        let candidates = try fetch(Block.reviewCandidates(before: end, reviews: reviews))
+        let candidates = try fetchCandidates(before: end, reviews: reviews, perPredicate: perPredicate)
 
         let expected = DayReview.unreviewedDays(blocks: all, reviews: reviews, today: today, includingToday: includingToday)
         #expect(
@@ -163,7 +171,7 @@ struct BlockScopeTests {
         makeHistory()
         let reviews: [DayReview] = try store.fetch()
         let end = DayClock.day(after: store.now, calendar: calendar)
-        let candidates = try fetch(Block.reviewCandidates(before: end, reviews: reviews))
+        let candidates = try fetchCandidates(before: end, reviews: reviews)
         let fetched = titles(candidates)
         #expect(!fetched.contains { $0.hasPrefix("Settled") })
         #expect(!fetched.contains("Twice reviewed"))
@@ -176,7 +184,7 @@ struct BlockScopeTests {
         store.block(store.todo("Done"), day: -2, outcome: .done, actualMinutes: 30)
         store.block(store.todo("Moved"), day: -1, outcome: .moved)
         store.block(store.todo("Today"), day: 0, outcome: .done, actualMinutes: 30)
-        let candidates = try fetch(Block.reviewCandidates(before: calendar.startOfDay(for: store.now), reviews: []))
+        let candidates = try fetchCandidates(before: calendar.startOfDay(for: store.now), reviews: [])
         #expect(titles(candidates) == ["Done", "Moved"])
     }
 
@@ -187,7 +195,7 @@ struct BlockScopeTests {
         let today = calendar.startOfDay(for: store.now)
         let reviews: [DayReview] = try store.fetch()
         let all: [Block] = try store.fetch()
-        let candidates = try fetch(Block.reviewCandidates(before: today, reviews: reviews))
+        let candidates = try fetchCandidates(before: today, reviews: reviews)
         #expect(DayReview.gateIsDue(blocks: candidates, reviews: reviews, today: today, lastGateDay: nil))
         #expect(DayReview.gateIsDue(blocks: all, reviews: reviews, today: today, lastGateDay: nil))
     }
@@ -201,8 +209,53 @@ struct BlockScopeTests {
         store.block(store.todo("Today"), day: 0)
         let today = calendar.startOfDay(for: store.now)
         let reviews: [DayReview] = try store.fetch()
-        let candidates = try fetch(Block.reviewCandidates(before: today, reviews: reviews))
+        let candidates = try fetchCandidates(before: today, reviews: reviews)
         #expect(candidates.isEmpty)
         #expect(!DayReview.gateIsDue(blocks: candidates, reviews: reviews, today: today, lastGateDay: nil))
+    }
+
+    // MARK: Review windows
+
+    @Test func windowsRunBackToBackAndHoldAtMostTheirShareOfReviewDays() {
+        let days = (-9 ... -1).map { calendar.startOfDay(for: store.day($0)) }
+        let end = calendar.startOfDay(for: store.now)
+        // Shuffled, duplicated, and with days from `end` on, which are dropped.
+        let input = days.shuffled() + [days[3], end, store.day(2)]
+        let windows = ReviewWindow.windows(before: end, reviewedDays: input, perPredicate: 4)
+        #expect(windows.map(\.reviewedDays) == [Array(days[0 ..< 4]), Array(days[4 ..< 8]), [days[8]]])
+        #expect(windows.first?.start == .distantPast)
+        #expect(windows.last?.end == end)
+        #expect(zip(windows, windows.dropFirst()).allSatisfy { $0.end == $1.start && $1.start == $1.reviewedDays[0] })
+        #expect(windows.allSatisfy { window in window.reviewedDays.allSatisfy { $0 >= window.start && $0 < window.end } })
+    }
+
+    @Test func noReviewsMakeOneWindowOverEverythingBeforeTheEnd() {
+        let end = store.now
+        #expect(ReviewWindow.windows(before: end, reviewedDays: []) == [
+            ReviewWindow(start: .distantPast, end: end, reviewedDays: []),
+        ])
+    }
+
+    /// Three years and more of daily reviews take three default windows, so
+    /// no statement binds more than 500 review days. A day deep in history
+    /// without a review is still found, and settled days aren't fetched.
+    @Test func longHistorySplitsIntoBoundedWindowsWithTheSameAnswer() throws {
+        let historyDays = 1200
+        for offset in -historyDays ... -1 where offset != -1000 {
+            store.block(store.todo("Day \(offset)"), day: offset, outcome: .done, actualMinutes: 30)
+            store.review(day: offset)
+        }
+        store.block(store.todo("Closed by a drop"), day: -1000, outcome: .dropped)
+        store.block(store.todo("Today"), day: 0)
+        let today = calendar.startOfDay(for: store.now)
+        let reviews: [DayReview] = try store.fetch()
+        #expect(ReviewWindow.windows(before: today, reviewedDays: reviews.map(\.day)).count == 3)
+
+        let fetched = try fetchCandidates(before: today, reviews: reviews)
+        #expect(titles(fetched) == ["Closed by a drop"])
+        let all: [Block] = try store.fetch()
+        let expected = DayReview.unreviewedDays(blocks: all, reviews: reviews, today: today, includingToday: false)
+        #expect(DayReview.unreviewedDays(blocks: fetched, reviews: reviews, today: today, includingToday: false) == expected)
+        #expect(expected == [calendar.startOfDay(for: store.day(-1000))])
     }
 }

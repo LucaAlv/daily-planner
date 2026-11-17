@@ -1,0 +1,39 @@
+#if DEBUG
+import Foundation
+import SwiftData
+
+/// The DEBUG `-sampleBlocks N` launch argument's data, for checking Today,
+/// Plan and their fetches on a simulator without typing tasks in: `N`
+/// reviewed days of history before today, one confirmed done block each, and
+/// open blocks on today and tomorrow, timed and anytime.
+enum SampleBlocks {
+    static let launchArgument = "-sampleBlocks"
+
+    /// Inserts and saves the sample, relative to `now` (the app's clock, so
+    /// a shifted debug clock gets its own today), into a store without
+    /// blocks. A store that has some is left alone, so a relaunch with the
+    /// argument doesn't add a second set.
+    static func insert(historyDays: Int, now: Date, into context: ModelContext, calendar: Calendar = .current) throws {
+        guard try context.fetchCount(FetchDescriptor<Block>()) == 0 else { return }
+        func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: now) ?? now }
+        func plan(_ title: String, on offset: Int, start: Int?, minutes: Int) -> Block {
+            let todo = Todo(title: title, estimateMinutes: minutes)
+            context.insert(todo)
+            let block = Block(todo: todo, day: day(offset), startMinute: start, plannedMinutes: minutes)
+            context.insert(block)
+            return block
+        }
+        for daysAgo in stride(from: historyDays, to: 0, by: -1) {
+            let block = plan("Done \(daysAgo) days ago", on: -daysAgo, start: 9 * 60, minutes: 30)
+            block.markDone(at: day(-daysAgo))
+            block.actualMinutes = 35
+            context.insert(DayReview(day: day(-daysAgo)))
+        }
+        _ = plan("Today: write the report", on: 0, start: 10 * 60, minutes: 60)
+        _ = plan("Today: buy stamps", on: 0, start: nil, minutes: 15)
+        _ = plan("Tomorrow: dentist", on: 1, start: 9 * 60, minutes: 45)
+        _ = plan("Tomorrow: call the bank", on: 1, start: nil, minutes: 15)
+        try context.save()
+    }
+}
+#endif

@@ -37,8 +37,8 @@ extension Block {
 
     /// The blocks before `end` that `DayReview.unreviewedDays` needs to find
     /// every unreviewed day before it, given `reviews` (all of them, one row
-    /// per reviewed day). So the fetch grows with what waits for review, not
-    /// with history.
+    /// per reviewed day): the union of what these predicates fetch. So the
+    /// fetch grows with what waits for review, not with history.
     ///
     /// Two kinds: undecided blocks, which make their day unreviewed whatever
     /// its reviews, and blocks whose stored day matches no review's stored
@@ -47,14 +47,58 @@ extension Block {
     /// a time zone change moved one of them, and then it's fetched anyway and
     /// `unreviewedDays` decides by calendar day. The rest, decided blocks on
     /// reviewed days, are the bulk of history and change nothing.
-    static func reviewCandidates(before end: Date, reviews: [DayReview]) -> Predicate<Block> {
-        let reviewed = reviews.map(\.day)
+    ///
+    /// One predicate per `ReviewWindow`, so none binds more than
+    /// `ReviewWindow.daysPerPredicate` review days, however long the history: one
+    /// more predicate per that many reviewed days instead.
+    static func reviewCandidates(
+        before end: Date, reviews: [DayReview], perPredicate: Int = ReviewWindow.daysPerPredicate
+    ) -> [Predicate<Block>] {
         let done: String? = Outcome.done.rawValue
-        return #Predicate { block in
-            block.day < end
-                && (block.outcomeRaw == nil
-                    || (block.outcomeRaw == done && block.actualMinutes == nil)
-                    || !reviewed.contains(block.day))
+        return ReviewWindow.windows(before: end, reviewedDays: reviews.map(\.day), perPredicate: perPredicate)
+            .map { window in
+                let start = window.start, end = window.end, reviewed = window.reviewedDays
+                return #Predicate<Block> { block in
+                    block.day >= start && block.day < end
+                        && (block.outcomeRaw == nil
+                            || (block.outcomeRaw == done && block.actualMinutes == nil)
+                            || !reviewed.contains(block.day))
+                }
+            }
+    }
+}
+
+/// A stretch of stored days before some end and the review days stored in
+/// it, for `Block.reviewCandidates`. The windows run back to back from the
+/// distant past to the end, each starting on its first review day (the first
+/// at the distant past), so a block's stored day can only match a review day
+/// of its own window.
+nonisolated struct ReviewWindow: Equatable, Sendable {
+    /// Review days per window: well under the 999 values an older SQLite
+    /// binds in one statement, with room for the predicate's own.
+    static let daysPerPredicate = 500
+
+    let start: Date
+    let end: Date
+    /// Sorted, without duplicates, all in `start..<end`.
+    let reviewedDays: [Date]
+
+    /// At least one window, even without reviews. Review days from `end` on
+    /// are dropped: no block there is fetched. Precondition: `perPredicate > 0`.
+    static func windows(before end: Date, reviewedDays: [Date], perPredicate: Int = daysPerPredicate) -> [ReviewWindow] {
+        precondition(perPredicate > 0, "A window holds at least one review day")
+        // A Set, because CloudKit sync can duplicate reviews.
+        let days = Set(reviewedDays).filter { $0 < end }.sorted()
+        let chunks = stride(from: 0, to: days.count, by: perPredicate).map {
+            Array(days[$0 ..< min($0 + perPredicate, days.count)])
+        }
+        guard !chunks.isEmpty else { return [ReviewWindow(start: .distantPast, end: end, reviewedDays: [])] }
+        return chunks.indices.map { index in
+            ReviewWindow(
+                start: index == 0 ? .distantPast : chunks[index][0],
+                end: index + 1 < chunks.count ? chunks[index + 1][0] : end,
+                reviewedDays: chunks[index]
+            )
         }
     }
 }
