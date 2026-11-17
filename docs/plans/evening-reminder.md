@@ -19,6 +19,28 @@ closing, on a scratch-bundle build driven through accessibility (the red
 button and File ▸ Close, which ⌘W runs, both apply the start). Not checked by
 hand: typing into the Mac Starts field (D2's clamping), iPad, iPhone SE width.
 
+**Follow-up (2026-11-17): weekdays.** The reminder now fires on the weekdays
+you choose (all seven by default, so nothing changes for an existing user):
+one repeating request per chosen weekday (`UNCalendarNotificationTrigger` on
+weekday, hour and minute) under `evening-reminder-weekday-<1…7>` (Calendar
+weekday numbers, Sunday = 1), replacing the single `evening-reminder`
+request. The days are stored per device next to the toggle
+(`eveningReminderWeekdays`, a bitmask; no value means every day) and shown
+under the toggle while it's On, as seven round buttons in the locale's
+first-weekday order. Every reconcile removes a pending `evening-reminder`
+(the upgrade from the single-request build) and any weekday request not
+chosen; the remove/add/keep decision is the pure `EveningReminderPlan`.
+Turning every day off keeps the toggle On (it stays the stored choice, as
+under a denial) and schedules nothing; the status line says "No days
+chosen, so none is scheduled." Some days chosen reads "Scheduled on the days
+chosen below.", all seven still "Scheduled daily.". The toggle's visible
+label is now "Evening reminder", the same as its accessibility label. Each
+pass tries every day's add; a failed one removes only that day's request
+(`EveningReminderPlan.outcome(failed:)`), keeps the others, and sets
+`scheduleFailed`, whose line now reads "Couldn't set the reminder on one or
+more days, so it may not come on those. …". Where D5, D6, D7 and E1–E2 below say "daily" or "the daily
+identifier", read "on each chosen weekday" and "the weekday identifiers".
+
 ## Goal
 
 One todo from `docs/TODOS.md` › Settings:
@@ -64,7 +86,8 @@ things read it through `PlanDay.standard`:
   added). A skip still lasts the rest of the day (in memory, as now); only
   the reminder's tap clears it (E5).
 - **Choosing weekdays** for the reminder (todo added): up to seven
-  repeating requests, one per weekday.
+  repeating requests, one per weekday. Shipped later; see "Follow-up:
+  weekdays" at the top.
 - **An "Open Evening Session" App Intent** shared by Shortcuts, Siri and the
   notification (todo added).
 - **A hint about Focus and Scheduled Summary**, which can hold the reminder

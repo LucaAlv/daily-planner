@@ -63,10 +63,11 @@ struct SettingsView: View {
     }
 }
 
-/// When the evening starts, and the optional daily reminder at that time. From
-/// the start, not before, Plan switches to Tomorrow and reviews today. A new
-/// time applies to Plan when Settings closes (`EveningSessionHandling`), so
-/// nothing here touches Plan; the reminder moves at once.
+/// When the evening starts, and the optional reminder at that time on the days
+/// you choose. From the start, not before, Plan switches to Tomorrow and
+/// reviews today. A new time applies to Plan when Settings closes
+/// (`EveningSessionHandling`), so nothing here touches Plan; the reminder
+/// moves at once.
 ///
 /// First, because it shapes the app's core habit and the iOS sheet opens at
 /// the medium detent, where a section below Timeline's long footer would
@@ -77,6 +78,9 @@ private struct EveningSettingsSection: View {
     /// (`setOn(_:)`), which keeps the turn-on, abandon and store rules in one
     /// place.
     @AppStorage(EveningReminderRequest.isOnKey) private var reminderIsOn = false
+    /// The reminder's days. Written here, like the start, followed by a
+    /// reconcile; no stored value reads as every day.
+    @AppStorage(EveningReminderWeekdays.key) private var weekdaysRaw = EveningReminderWeekdays.all.rawValue
 
     /// Nil in previews without one: the toggle then shows off and disabled.
     @Environment(EveningReminder.self) private var reminder: EveningReminder?
@@ -101,15 +105,19 @@ private struct EveningSettingsSection: View {
         return earliest.date(on: Self.pickerDay)...latest.date(on: Self.pickerDay)
     }
 
+    private var weekdays: EveningReminderWeekdays {
+        EveningReminderWeekdays(rawValue: weekdaysRaw)
+    }
+
     private var status: EveningReminderStatus {
         guard let reminder else {
             return EveningReminderStatus(
-                access: .checking, isOn: false, request: .idle, schedule: .ok, platform: .current
+                access: .checking, isOn: false, weekdays: weekdays, request: .idle, schedule: .ok, platform: .current
             )
         }
         return EveningReminderStatus(
-            access: reminder.access, isOn: reminderIsOn, request: reminder.request, schedule: reminder.schedule,
-            platform: .current
+            access: reminder.access, isOn: reminderIsOn, weekdays: weekdays, request: reminder.request,
+            schedule: reminder.schedule, platform: .current
         )
     }
 
@@ -135,7 +143,9 @@ private struct EveningSettingsSection: View {
 
             Toggle(isOn: Binding(get: { status.toggleIsOn }, set: { reminder?.setOn($0) })) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Daily reminder")
+                    // The same words as the accessibility label, so Voice
+                    // Control's "Tap Evening reminder" finds it.
+                    Text("Evening reminder")
                     if let line = status.line {
                         // Static text, so nothing is announced as time passes.
                         Text(line)
@@ -147,6 +157,15 @@ private struct EveningSettingsSection: View {
             .disabled(reminder == nil || !status.toggleIsEnabled)
             .accessibilityLabel("Evening reminder")
             .accessibilityHint(status.hint ?? status.line ?? "")
+
+            // Only while the toggle shows On: the days mean nothing otherwise.
+            if status.toggleIsOn {
+                ReminderWeekdayPicker(weekdays: weekdays) { weekday, isOn in
+                    weekdaysRaw = weekdays.with(weekday, on: isOn).rawValue
+                    reminder?.reconcile()
+                }
+                .disabled(reminder == nil || !status.toggleIsEnabled)
+            }
 
             if status.showsSettingsButton {
                 Button("Open System Settings", action: openNotificationSettings)
@@ -175,6 +194,64 @@ private struct EveningSettingsSection: View {
         openURL(url) { accepted in
             if !accepted, let fallback { openURL(fallback) }
         }
+    }
+}
+
+/// The reminder's days: one round button per weekday, in the locale's order
+/// (Monday first in most of Europe, Sunday in the US).
+///
+/// A chosen day is bold in a tinted circle with a tint ring; the others are a
+/// plain thin outline. The letter is always `.primary`, never white on the
+/// tint, so it stays readable with any accent (the Mac's Yellow too), and the
+/// fill, ring and weight mark the state without relying on the tint's
+/// contrast.
+private struct ReminderWeekdayPicker: View {
+    let weekdays: EveningReminderWeekdays
+    let set: (_ weekday: Int, _ isOn: Bool) -> Void
+
+    private let calendar = Calendar.current
+
+    var body: some View {
+        #if os(macOS)
+        LabeledContent("Days") { buttons }
+        #else
+        // No label: seven buttons need the row's whole width at iPhone SE size.
+        buttons
+        #endif
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 4) {
+            ForEach(EveningReminderWeekdays.ordered(firstWeekday: calendar.firstWeekday), id: \.self) { weekday in
+                let isOn = weekdays.contains(weekday)
+                Button { set(weekday, !isOn) } label: {
+                    Text(calendar.veryShortWeekdaySymbols[weekday - 1])
+                        .font(.footnote.weight(isOn ? .bold : .regular))
+                        .foregroundStyle(.primary)
+                        .frame(width: 30, height: 30)
+                        .background {
+                            if isOn {
+                                Circle().fill(.tint.opacity(0.25))
+                                Circle().strokeBorder(.tint, lineWidth: 2)
+                            } else {
+                                Circle().strokeBorder(.secondary.opacity(0.5), lineWidth: 1)
+                            }
+                        }
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                #if os(iOS)
+                .frame(maxWidth: .infinity)
+                #endif
+                .accessibilityLabel(calendar.weekdaySymbols[weekday - 1])
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+                .accessibilityShowsLargeContentViewer()
+            }
+        }
+        // Seven fixed circles: a bigger size wouldn't fit an iPhone SE row.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Reminder days")
     }
 }
 
@@ -397,15 +474,17 @@ private struct SettingsPreview: View {
     init(
         hours: TimelineHours = .default, evening: EveningTime = .default,
         access: NotificationAccess = .notDetermined, request: EveningReminderMachine.RequestState = .idle,
-        schedule: EveningReminderMachine.ScheduleState = .ok, reminderOn: Bool = false
+        schedule: EveningReminderMachine.ScheduleState = .ok, reminderOn: Bool = false,
+        weekdays: EveningReminderWeekdays = .all
     ) {
         defaults = UserDefaults(
-            suiteName: "SettingsPreview.\(hours.start)-\(hours.end).\(evening.minuteOfDay).\(access).\(request).\(schedule).\(reminderOn)"
+            suiteName: "SettingsPreview.\(hours.start)-\(hours.end).\(evening.minuteOfDay).\(access).\(request).\(schedule).\(reminderOn).\(weekdays.rawValue)"
         )!
         defaults.set(hours.start, forKey: TimelineHours.startKey)
         defaults.set(hours.end, forKey: TimelineHours.endKey)
         defaults.set(evening.minuteOfDay, forKey: EveningTime.key)
         defaults.set(reminderOn, forKey: EveningReminderRequest.isOnKey)
+        defaults.set(weekdays.rawValue, forKey: EveningReminderWeekdays.key)
         reminder = EveningReminder(fixedAccess: access, request: request, schedule: schedule)
     }
 
@@ -451,6 +530,15 @@ private struct SettingsPreview: View {
 
 #Preview("Reminder, allowed, on") {
     SettingsPreview(access: .granted, reminderOn: true)
+}
+
+/// Weekdays only (Monday to Friday).
+#Preview("Reminder, allowed, weekdays") {
+    SettingsPreview(access: .granted, reminderOn: true, weekdays: EveningReminderWeekdays(2...6))
+}
+
+#Preview("Reminder, allowed, no days") {
+    SettingsPreview(access: .granted, reminderOn: true, weekdays: .none)
 }
 
 #Preview("Reminder, allowed, off") {

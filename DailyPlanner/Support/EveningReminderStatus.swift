@@ -20,10 +20,14 @@ nonisolated struct EveningReminderStatus: Equatable, Sendable {
     /// "Open System Settings".
     let showsSettingsButton: Bool
 
-    /// - Parameter isOn: the stored choice.
+    /// - Parameters:
+    ///   - isOn: the stored choice.
+    ///   - weekdays: the stored days. With none chosen the toggle keeps the
+    ///     stored choice and nothing is scheduled, which the line says.
     init(
-        access: NotificationAccess, isOn: Bool, request: EveningReminderMachine.RequestState,
-        schedule: EveningReminderMachine.ScheduleState, platform: Platform
+        access: NotificationAccess, isOn: Bool, weekdays: EveningReminderWeekdays,
+        request: EveningReminderMachine.RequestState, schedule: EveningReminderMachine.ScheduleState,
+        platform: Platform
     ) {
         switch (access, request, schedule) {
         case (.checking, _, _):
@@ -70,18 +74,24 @@ nonisolated struct EveningReminderStatus: Equatable, Sendable {
         case (.granted, _, .scheduleFailed):
             self.init(
                 on: true, enabled: true,
-                line: "Couldn't set the reminder, so none is scheduled. Turn it off and on to try again; Daily Planner also tries next time it opens.",
+                line: "Couldn't set the reminder on one or more days, so it may not come on those. Turn it off and on to try again; Daily Planner also tries next time it opens.",
                 isError: true
             )
 
         case (.granted, _, .ok):
-            self.init(on: isOn, enabled: true, line: isOn ? "Scheduled daily." : nil)
+            self.init(on: isOn, enabled: true, line: isOn ? Self.scheduledLine(weekdays) : nil)
 
         case (.notDetermined, _, _):
             // Before permission was asked, off whatever was stored: turning
             // it on asks.
             self.init(on: false, enabled: true)
         }
+    }
+
+    private static func scheduledLine(_ weekdays: EveningReminderWeekdays) -> String {
+        if weekdays.isEveryDay { return "Scheduled daily." }
+        if weekdays.isEmpty { return "No days chosen, so none is scheduled." }
+        return "Scheduled on the days chosen below."
     }
 
     private init(

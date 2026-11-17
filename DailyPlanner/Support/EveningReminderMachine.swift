@@ -70,7 +70,8 @@ nonisolated struct EveningReminderMachine: Equatable, Sendable {
         /// Write the stored choice.
         case store(isOn: Bool)
         /// Run one scheduling pass: read the stored keys now, add or remove
-        /// the daily request, then send `reconcileFinished`.
+        /// the weekday requests (one per chosen day), then send
+        /// `reconcileFinished`.
         case reconcile
         case log(String)
     }

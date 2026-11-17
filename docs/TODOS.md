@@ -120,7 +120,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Evening reminder (off by default): daily notification at the evening start that opens the evening session (`docs/plans/evening-reminder.md`, PR 2). Not checked on a Mac: the permission prompt, delivery and the tap's window rules (see "Spike results" there)
 - [ ] Offer the evening reminder from the Plan tab, for example once after the first finished evening session: off by default and only in Settings, it's easy to miss (`docs/plans/evening-reminder.md`)
 - [ ] A Snooze action on the evening reminder: a second, one-off request after a snooze length to choose (`docs/plans/evening-reminder.md`)
-- [ ] Choose the evening reminder's weekdays: up to seven repeating requests, one per weekday, so it stays quiet on days it doesn't apply (`docs/plans/evening-reminder.md`)
+- [x] Choose the evening reminder's weekdays: up to seven repeating requests, one per weekday, so it stays quiet on days it doesn't apply (`docs/plans/evening-reminder.md`)
 - [ ] An "Open Evening Session" App Intent, shared by Shortcuts automations, Siri, the Action button and the reminder's tap
 - [ ] Evening reminder: tell the user when Focus, Scheduled Summary or notification styles that are all off will hide it (`scheduledDeliverySetting`, the per-style settings); Time Sensitive delivery once the developer account exists
 - [ ] End a morning "Skip to Plan" at the evening start once Plan is on Tomorrow, if daily use shows a morning skip hiding the evening review (`docs/plans/evening-reminder.md`, was D11)
