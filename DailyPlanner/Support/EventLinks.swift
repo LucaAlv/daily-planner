@@ -10,6 +10,18 @@ nonisolated enum EventLinks {
         types: NSTextCheckingResult.CheckingType.link.rawValue
     )
 
+    /// Schemes an event's URL may open with a tap: web pages and email.
+    private static let openableSchemes: Set<String> = ["http", "https", "mailto"]
+
+    /// Whether the details view opens `url` with a tap. An event's URL comes
+    /// from whoever sent the invitation, so another scheme (`tel:`, `file:`,
+    /// an app's own) or none shows as text instead. Schemes are
+    /// case-insensitive.
+    static func isOpenable(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        return openableSchemes.contains(scheme)
+    }
+
     /// `notes` with every detected link (web addresses, email addresses) as
     /// a `.link` run. Text without one stays plain.
     static func attributed(_ notes: String) -> AttributedString {

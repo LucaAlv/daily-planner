@@ -39,10 +39,14 @@ struct EventDetailsView: View {
                         .textSelection(.enabled)
                 }
                 if let url = event.url {
-                    Link(destination: url) {
-                        Label(url.absoluteString, systemImage: "link")
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+                    let label = Label(url.absoluteString, systemImage: "link")
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if EventLinks.isOpenable(url) {
+                        Link(destination: url) { label }
+                    } else {
+                        // Any other scheme only shows, to be copied.
+                        label.textSelection(.enabled)
                     }
                 }
             }
