@@ -10,9 +10,6 @@ struct TodayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(TimelineHours.startKey) private var startHour = TimelineHours.defaultStart
     @AppStorage(TimelineHours.endKey) private var endHour = TimelineHours.defaultEnd
-    // All blocks, filtered in Swift: a dated predicate would freeze at init
-    // and miss midnight.
-    @Query private var allBlocks: [Block]
     /// The task a tapped block opened, pushed on Today's stack.
     @State private var openedTodo: Todo?
     /// The block that opened it, for the detail's Move to Anytime.
@@ -30,8 +27,17 @@ struct TodayView: View {
     }
 
     var body: some View {
-        let blocks = Block.timeline(on: clock.today, from: allBlocks)
-        let anytime = Block.anytime(on: clock.today, from: allBlocks)
+        // Today's blocks only, from a predicate rebuilt whenever `clock.today`
+        // changes, so it follows midnight.
+        BlockQuery(Block.onDay(clock.today)) { dayBlocks in
+            content(dayBlocks)
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ dayBlocks: [Block]) -> some View {
+        let blocks = Block.timeline(on: clock.today, from: dayBlocks)
+        let anytime = Block.anytime(on: clock.today, from: dayBlocks)
         // Widened so a block outside the Settings range is never hidden.
         let hours = TimelineHours(start: startHour, end: endHour).widened(toFit: blocks.compactMap(\.minuteSpan))
         // Fetched here, not in `.task`: an all-day row arriving after the first
@@ -92,7 +98,7 @@ struct TodayView: View {
         }
         // Keyed by the todo, so a second open never reuses the first's drafts.
         .navigationDestination(item: $openedTodo) { todo in
-            TodoDetailView(todo: todo, blockAction: detailAction).id(todo.persistentModelID)
+            TodoDetailView(todo: todo, blockAction: detailAction(in: dayBlocks)).id(todo.persistentModelID)
         }
         // The timeline is on screen, the context the usage string describes.
         .task { await calendarEvents?.requestAccessIfNeeded() }
@@ -119,9 +125,10 @@ struct TodayView: View {
 
     /// "Move to Anytime" for the open timed block the detail was opened from:
     /// on iPhone and iPad a timeline block has no menu, since its long press
-    /// lifts it. Gone once it's anytime; the detail stays open.
-    private var detailAction: TodoDetailView.BlockAction? {
-        guard let block = allBlocks.first(where: { $0.id == openedBlockID }), block.isReschedulable else { return nil }
+    /// lifts it. Gone once it's anytime, or no longer on today after midnight;
+    /// the detail stays open.
+    private func detailAction(in dayBlocks: [Block]) -> TodoDetailView.BlockAction? {
+        guard let block = dayBlocks.first(where: { $0.id == openedBlockID }), block.isReschedulable else { return nil }
         return TodoDetailView.BlockAction(title: "Move to Anytime") {
             let name = block.todo?.title ?? ""
             if let message = moveToAnytime(block).announcement("\(name) moved to anytime") { announceEdit(message) }

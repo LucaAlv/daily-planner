@@ -44,9 +44,8 @@ struct PlanView: View {
     /// Nil in previews without one. Only `arrivals` is read.
     @Environment(EveningReminder.self) private var reminder: EveningReminder?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    // All blocks, filtered in Swift: a dated predicate would freeze at init
-    // and miss midnight.
-    @Query private var allBlocks: [Block]
+    // Every review, one small row per reviewed day: the unreviewed days are
+    // found against all of them. Blocks come through `BlockQuery`s in `body`.
     @Query private var reviews: [DayReview]
 
     /// Drives the success haptic. Lives here because the finished day's
@@ -72,13 +71,24 @@ struct PlanView: View {
     }
 
     var body: some View {
+        // Not every block: only those that can make a day up to today
+        // unreviewed (`Block.reviewCandidates`), so the fetch grows with what
+        // waits for review, not with history. Rebuilt with each new review
+        // and at midnight.
+        BlockQuery(Block.reviewCandidates(before: clock.tomorrow, reviews: reviews)) { candidates in
+            content(candidates)
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ candidates: [Block]) -> some View {
         // A reminder that arrives while Plan is up is suppressed, but it marks
         // the evening start: reading `arrivals` redraws Plan, which recomputes
         // its step at once (`DayClock.currentDate` isn't observed). P doesn't
         // change, so a side picked by hand stays.
         let _ = reminder?.arrivals
         let step = PlanStep(
-            planDay: planDay, now: clock.currentDate, today: clock.today, blocks: allBlocks, reviews: reviews,
+            planDay: planDay, now: clock.currentDate, today: clock.today, blocks: candidates, reviews: reviews,
             evening: evening, skippedAt: skippedAt, sessionOpenedAt: sessionOpenedAt
         )
         let plannedDay = step.plannedDay
@@ -89,23 +99,26 @@ struct PlanView: View {
         // to the switch between steps and days rather than to each branch.
         ZStack {
             if let reviewed = reviewDay {
-                ReviewView(
-                    day: reviewed,
-                    blocks: Block.review(on: reviewed, from: allBlocks),
-                    // P, never `reviewed + 1`: a past day's carry-over goes to
-                    // the day being planned, and keeps going there after midnight.
-                    targetDay: step.carryTarget,
-                    carryTitle: step.carryTitle,
-                    // Here, once per render, rather than per tap in the review.
-                    priorAccuracy: EstimateAccuracy.earlierSample(
-                        endingOn: reviewed, days: EstimateAccuracy.windowDays, history: allBlocks
-                    ),
-                    session: sessions.session(for: reviewed, blocks: Block.review(on: reviewed, from: allBlocks)),
-                    onFinished: {
-                        finishedCount += 1
-                        sessions.reset()
-                    }
-                )
+                // The reviewed day and the earlier days its accuracy samples.
+                BlockQuery(Block.reviewWindow(endingOn: reviewed)) { window in
+                    ReviewView(
+                        day: reviewed,
+                        blocks: Block.review(on: reviewed, from: window),
+                        // P, never `reviewed + 1`: a past day's carry-over goes to
+                        // the day being planned, and keeps going there after midnight.
+                        targetDay: step.carryTarget,
+                        carryTitle: step.carryTitle,
+                        // Here, once per render, rather than per tap in the review.
+                        priorAccuracy: EstimateAccuracy.earlierSample(
+                            endingOn: reviewed, days: EstimateAccuracy.windowDays, history: window
+                        ),
+                        session: sessions.session(for: reviewed, blocks: Block.review(on: reviewed, from: window)),
+                        onFinished: {
+                            finishedCount += 1
+                            sessions.reset()
+                        }
+                    )
+                }
                 // A fresh session for every day.
                 .id(reviewed)
                 .transition(ReviewStyle.dayTransition(reduceMotion: reduceMotion))
