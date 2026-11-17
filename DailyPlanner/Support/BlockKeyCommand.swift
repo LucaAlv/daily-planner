@@ -10,6 +10,10 @@ import Foundation
 /// range and midnight like a drag. ⌘ or ⌃ with any of these leaves the key
 /// to the system (⌘↑ scrolls to the top, ⌃↑ is Mission Control), and so does
 /// ⌥ or ⇧ with return.
+///
+/// A single press saves its step at once. A held key steps the block's drag
+/// preview instead (`BlockLift.step`) and saves once on key up, so a hold
+/// doesn't write and announce at the key-repeat rate.
 nonisolated enum BlockKeyCommand: Equatable {
     /// -1 is earlier, 1 later.
     case move(by: Int)
@@ -35,6 +39,19 @@ nonisolated enum BlockKeyCommand: Equatable {
     enum Change: Equatable {
         case move(to: Int)
         case resize(to: Int)
+
+        /// What VoiceOver says once the change is saved, for a block at
+        /// `start` of `minutes`: only the value the change keeps is read, so
+        /// the times before or after the save both work.
+        func announcement(start: Int, minutes: Int) -> String {
+            switch self {
+            case .move(let newStart):
+                let end = BlockLength.end(start: newStart, minutes: minutes)
+                return "Moved to \(TimelineHours.label(forMinute: newStart)) to \(TimelineHours.label(forMinute: end))"
+            case .resize(let newMinutes):
+                return "Ends at \(TimelineHours.label(forMinute: BlockLength.end(start: start, minutes: newMinutes)))"
+            }
+        }
     }
 
     /// Nil for any other combination: a plain arrow still moves focus or
@@ -54,6 +71,15 @@ nonisolated enum BlockKeyCommand: Equatable {
         }
     }
 
+    /// The move or resize a press makes, as a step's direction; nil for open.
+    var step: (isResize: Bool, direction: Int)? {
+        switch self {
+        case .move(let direction): (false, direction)
+        case .resize(let direction): (true, direction)
+        case .open: nil
+        }
+    }
+
     /// The change a move or resize makes to a block at `start` of `minutes`
     /// on a timeline drawing `bounds`, or nil when it changes nothing (at a
     /// bound, or at the shortest length) and for `open`.
@@ -68,5 +94,28 @@ nonisolated enum BlockKeyCommand: Equatable {
         case .open:
             return nil
         }
+    }
+
+    /// The scroll offset (content y at the top of the visible area) that
+    /// brings `span` (content y) into view after a key step, with `margin`
+    /// points around it where they fit, or nil when it's already in view
+    /// or the view can't scroll that way. A span taller than the view shows
+    /// its top. The result is clamped to `0...maxOffset`.
+    static func scrollOffset(
+        revealing span: ClosedRange<CGFloat>, from offset: CGFloat, visibleHeight: CGFloat,
+        maxOffset: CGFloat, margin: CGFloat
+    ) -> CGFloat? {
+        guard visibleHeight > 0 else { return nil }
+        let margin = max(0, min(margin, (visibleHeight - (span.upperBound - span.lowerBound)) / 2))
+        let target: CGFloat
+        if span.lowerBound - margin < offset {
+            target = span.lowerBound - margin
+        } else if span.upperBound + margin > offset + visibleHeight {
+            target = min(span.upperBound + margin - visibleHeight, span.lowerBound - margin)
+        } else {
+            return nil
+        }
+        let clamped = min(max(target, 0), max(maxOffset, 0))
+        return abs(clamped - offset) < 0.5 ? nil : clamped
     }
 }

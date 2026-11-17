@@ -104,15 +104,14 @@ struct BlockContent: View {
     /// Ticks or unticks the block. Nil draws no checkbox and offers no
     /// "Mark done": Plan's tomorrow, where a tick would complete the task early.
     let onToggle: (() -> Void)?
-    /// Set on reschedulable blocks, for the VoiceOver move and resize
-    /// actions and the keyboard's (`BlockKeyCommand`).
+    /// Set on reschedulable blocks, for the VoiceOver move and resize actions.
     var reschedule: Reschedule?
     /// Set on blocks that can be taken off the day.
     var removal: BlockRemoval?
     /// Set on blocks that can go to the Anytime strip.
     var anytimeMove: AnytimeMove?
-    /// Opens the block's task, as VoiceOver's default action and on return.
-    /// Nil leaves the block with no default action, button trait or hint.
+    /// Opens the block's task, as VoiceOver's default action. Nil leaves the
+    /// block with no default action, button trait or hint.
     var onOpen: (() -> Void)?
 
     struct Reschedule {
@@ -214,14 +213,6 @@ struct BlockContent: View {
                 .buttonStyle(.plain)
             }
         }
-        // Only a block that moves or opens takes focus: not the drag's
-        // ghost, nor a done block on tomorrow.
-        .focusable(reschedule != nil || onOpen != nil)
-        #if os(macOS)
-        // The ring follows the block's rounded corners.
-        .contentShape(.focusEffect, TimelineStyle.shape)
-        #endif
-        .onKeyPress(keys: [.upArrow, .downArrow, .return], action: handleKey)
         .help(title)
         .doneFeedback(isDone: isDone)
         .accessibilityElement(children: .ignore)
@@ -254,66 +245,39 @@ struct BlockContent: View {
         .accessibilitySortPriority(Double(24 * 60 - (block.startMinute ?? 0)))
     }
 
-    /// VoiceOver can't drag, so each 15-minute step is an action. Steps that
-    /// would change nothing (at a bound, or at the minimum length) are left out.
+    /// VoiceOver can't drag, so each 15-minute step is an action, the same
+    /// step as the keyboard's (`BlockKeyCommand`). Steps that would change
+    /// nothing (at a bound, or at the minimum length) are left out.
     @ViewBuilder
     private var rescheduleActions: some View {
         if let reschedule, let startMinute = block.startMinute {
-            let minutes = block.plannedMinutes
             let step = TimeGrid.step
-            let earlier = BlockDrag.steppedStart(start: startMinute, minutes: minutes, by: -1, bounds: reschedule.bounds)
-            let later = BlockDrag.steppedStart(start: startMinute, minutes: minutes, by: 1, bounds: reschedule.bounds)
-            let longer = BlockDrag.steppedMinutes(start: startMinute, minutes: minutes, by: 1, bounds: reschedule.bounds)
-            let shorter = BlockDrag.steppedMinutes(start: startMinute, minutes: minutes, by: -1, bounds: reschedule.bounds)
-            if earlier != startMinute {
-                Button("Move \(step) minutes earlier") { move(to: earlier, with: reschedule) }
-            }
-            if later != startMinute {
-                Button("Move \(step) minutes later") { move(to: later, with: reschedule) }
-            }
-            if longer != minutes {
-                Button("Make \(step) minutes longer") { resize(to: longer, from: startMinute, with: reschedule) }
-            }
-            if shorter != minutes {
-                Button("Make \(step) minutes shorter") { resize(to: shorter, from: startMinute, with: reschedule) }
+            ForEach(Self.stepActions(step: step), id: \.name) { action in
+                if let change = action.command.change(
+                    start: startMinute, minutes: block.plannedMinutes, bounds: reschedule.bounds
+                ) {
+                    Button(action.name) { apply(change, from: startMinute, with: reschedule) }
+                }
             }
         }
     }
 
-    /// A key press while the block has focus (`BlockKeyCommand`). A step at
-    /// a bound is still handled, so the scroll view doesn't take the key and
-    /// jump away from the block.
-    private func handleKey(_ press: KeyPress) -> KeyPress.Result {
-        let key: BlockKeyCommand.Key = switch press.key {
-        case .upArrow: .up
-        case .downArrow: .down
-        default: .return
-        }
-        guard let command = BlockKeyCommand(key: key, modifiers: .init(press.modifiers)) else { return .ignored }
-        if command == .open {
-            guard let onOpen else { return .ignored }
-            // A held return opens once.
-            if press.phase == .down { onOpen() }
-            return .handled
-        }
-        guard let reschedule, let startMinute = block.startMinute else { return .ignored }
-        switch command.change(start: startMinute, minutes: block.plannedMinutes, bounds: reschedule.bounds) {
-        case .move(let newStart): move(to: newStart, with: reschedule)
-        case .resize(let newMinutes): resize(to: newMinutes, from: startMinute, with: reschedule)
-        case nil: break
-        }
-        return .handled
+    private static func stepActions(step: Int) -> [(name: String, command: BlockKeyCommand)] {
+        [
+            ("Move \(step) minutes earlier", .move(by: -1)),
+            ("Move \(step) minutes later", .move(by: 1)),
+            ("Make \(step) minutes longer", .resize(by: 1)),
+            ("Make \(step) minutes shorter", .resize(by: -1)),
+        ]
     }
 
-    private func move(to newStart: Int, with reschedule: Reschedule) {
-        guard reschedule.onMove(newStart) else { return }
-        let newEnd = BlockLength.end(start: newStart, minutes: block.plannedMinutes)
-        announce("Moved to \(TimelineHours.label(forMinute: newStart)) to \(TimelineHours.label(forMinute: newEnd))")
-    }
-
-    private func resize(to newMinutes: Int, from startMinute: Int, with reschedule: Reschedule) {
-        guard reschedule.onResize(newMinutes) else { return }
-        announce("Ends at \(TimelineHours.label(forMinute: startMinute + newMinutes))")
+    private func apply(_ change: BlockKeyCommand.Change, from startMinute: Int, with reschedule: Reschedule) {
+        let minutes = block.plannedMinutes
+        let saved = switch change {
+        case .move(let newStart): reschedule.onMove(newStart)
+        case .resize(let newMinutes): reschedule.onResize(newMinutes)
+        }
+        if saved { announce(change.announcement(start: startMinute, minutes: minutes)) }
     }
 
     private func remove(with removal: BlockRemoval) {
@@ -333,18 +297,6 @@ struct BlockContent: View {
 
     private func announce(_ message: String) {
         AccessibilityNotification.Announcement(message).post()
-    }
-}
-
-private extension BlockKeyCommand.Modifiers {
-    /// The four that choose a command; caps lock, and the function and
-    /// numeric-pad flags the Mac sets on arrow keys, don't count.
-    init(_ modifiers: EventModifiers) {
-        self = []
-        if modifiers.contains(.option) { insert(.option) }
-        if modifiers.contains(.shift) { insert(.shift) }
-        if modifiers.contains(.command) { insert(.command) }
-        if modifiers.contains(.control) { insert(.control) }
     }
 }
 

@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 /// 06:00–24:00, the default timeline.
@@ -76,5 +77,65 @@ struct BlockKeyCommandChangeTests {
 
     @Test func openChangesNothing() {
         #expect(BlockKeyCommand.open.change(start: 540, minutes: 60, bounds: day) == nil)
+    }
+}
+
+struct BlockKeyCommandAnnouncementTests {
+    @Test func moveReadsTheNewTimes() {
+        let message = BlockKeyCommand.Change.move(to: 555).announcement(start: 540, minutes: 60)
+        #expect(message == "Moved to \(TimelineHours.label(forMinute: 555)) to \(TimelineHours.label(forMinute: 615))")
+    }
+
+    @Test func resizeReadsTheNewEnd() {
+        let message = BlockKeyCommand.Change.resize(to: 75).announcement(start: 540, minutes: 60)
+        #expect(message == "Ends at \(TimelineHours.label(forMinute: 615))")
+    }
+
+    @Test func readsTheSameBeforeAndAfterTheSave() {
+        // A drop is read after the save, a single press with the times before it.
+        #expect(BlockKeyCommand.Change.move(to: 555).announcement(start: 540, minutes: 60)
+            == BlockKeyCommand.Change.move(to: 555).announcement(start: 555, minutes: 60))
+        #expect(BlockKeyCommand.Change.resize(to: 75).announcement(start: 540, minutes: 60)
+            == BlockKeyCommand.Change.resize(to: 75).announcement(start: 540, minutes: 75))
+    }
+}
+
+/// A 400 pt view over 1000 pt of content, scrolled to 200.
+struct BlockKeyCommandScrollTests {
+    func offset(revealing span: ClosedRange<CGFloat>, from offset: CGFloat = 200) -> CGFloat? {
+        BlockKeyCommand.scrollOffset(revealing: span, from: offset, visibleHeight: 400, maxOffset: 600, margin: 24)
+    }
+
+    @Test func inViewStays() {
+        #expect(offset(revealing: 300...400) == nil)
+        #expect(offset(revealing: 224...576) == nil)  // margins exactly fit
+    }
+
+    @Test func belowTheViewScrollsDownToItsEndAndMargin() {
+        #expect(offset(revealing: 560...620) == 244)
+    }
+
+    @Test func aboveTheViewScrollsUpToItsStartAndMargin() {
+        #expect(offset(revealing: 180...240) == 156)
+    }
+
+    @Test func aSpanTallerThanTheViewShowsItsTop() {
+        #expect(offset(revealing: 400...900) == 400)
+        #expect(offset(revealing: 100...700) == 100)
+    }
+
+    @Test func marginsShrinkToFitAnAlmostFullSpan() {
+        // 380 pt leaves 10 pt each side.
+        #expect(offset(revealing: 500...880) == 490)
+    }
+
+    @Test func clampsToTheContent() {
+        #expect(offset(revealing: 10...60) == 0)
+        #expect(offset(revealing: 950...1000) == 600)
+        #expect(offset(revealing: 950...1000, from: 600) == nil)  // already at the end
+    }
+
+    @Test func noViewNoScroll() {
+        #expect(BlockKeyCommand.scrollOffset(revealing: 0...10, from: 0, visibleHeight: 0, maxOffset: 0, margin: 24) == nil)
     }
 }
