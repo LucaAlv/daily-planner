@@ -48,12 +48,17 @@ struct DayTimeline: View {
     var onBlockDrag: ((Bool) -> Void)?
     /// Opens an event's details on a tap. Today and Plan pass true.
     var opensEvents = false
+    /// A block a menu action just placed (Add to …, Move to Timeline), by
+    /// id. Once it's drawn, the timeline scrolls just enough to show it,
+    /// and sets this back to nil.
+    var revealing: Binding<UUID?> = .constant(nil)
 
     var body: some View {
         TimelineScroller(
             day: day, hours: hours, settings: settings, blocks: blocks, events: events, nowMinute: nowMinute,
             onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal,
-            anytimeMove: anytimeMove, drop: drop, onBlockDrag: onBlockDrag, opensEvents: opensEvents
+            anytimeMove: anytimeMove, drop: drop, onBlockDrag: onBlockDrag, opensEvents: opensEvents,
+            revealing: revealing
         )
             // Everything inside scales with the labels, so it shares their cap;
             // otherwise the gutter would outgrow the capped labels.
@@ -116,7 +121,9 @@ private struct TimelineScroller: View {
     let drop: TimelineDrop?
     let onBlockDrag: ((Bool) -> Void)?
     let opensEvents: Bool
+    @Binding var revealing: UUID?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .caption) private var gutterWidth = TimelineStyle.gutterWidth
     /// Room above the first and below the last hour line for half a label,
     /// since labels are centred on their lines. Scroll-content y of a minute is
@@ -153,6 +160,12 @@ private struct TimelineScroller: View {
     struct Anchor: Equatable {
         var day: Date
         var startHour: Int
+    }
+
+    /// The block `revealing` names and its drawn span in content y.
+    struct RevealTarget: Equatable {
+        var id: UUID
+        var span: ClosedRange<CGFloat>
     }
 
     /// What the scroll math needs from the scroll view, in content coordinates.
@@ -194,6 +207,25 @@ private struct TimelineScroller: View {
         verticalInset + geometry.y(forMinute: minute)
     }
 
+    /// The largest content y at the top of the visible area, from the drawn
+    /// range: `viewport` only has the new content height once the scroll
+    /// view has laid it out, after a change that widened the range.
+    private var maxOffset: CGFloat {
+        max(0, geometry.contentHeight + 2 * verticalInset - viewport.visibleHeight)
+    }
+
+    /// Where the block `revealing` names is drawn, once all of it is
+    /// (`TimelineReveal.readySpan`). Nil until then, or with no view yet.
+    private var revealTarget: RevealTarget? {
+        guard let revealing, let block = blocks.first(where: { $0.id == revealing }),
+              let span = TimelineReveal.readySpan(
+                  start: block.startMinute, minutes: block.plannedMinutes, drawn: drawn,
+                  visibleHeight: viewport.visibleHeight
+              )
+        else { return nil }
+        return RevealTarget(id: revealing, span: contentY(forMinute: span.lowerBound)...contentY(forMinute: span.upperBound))
+    }
+
     var body: some View {
         ScrollView(.vertical) {
             TimelineContent(
@@ -202,7 +234,8 @@ private struct TimelineScroller: View {
                 nowMinute: nowMinute, nowLineMinute: visibleNowMinute, viewport: viewport,
                 onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal,
                 anytimeMove: anytimeMove, drop: drop,
-                opensEvents: opensEvents, isDragging: $isDragging, scrollOffset: offset, onAutoScroll: autoScroll(to:)
+                opensEvents: opensEvents, isDragging: $isDragging, scrollOffset: offset, onAutoScroll: autoScroll(to:),
+                onReveal: { reveal($0, animated: false) }
             )
             // A new start hour moves everything on the grid; `keepTopTime`
             // moves the view by as much at once, so animating the content
@@ -265,6 +298,19 @@ private struct TimelineScroller: View {
                 keepTopTime(startMovedBy: new.startHour - old.startHour)
             }
         }
+        .onChange(of: revealTarget) { _, target in
+            guard let target else { return }
+            reveal(target.span, animated: true)
+            revealing = nil
+        }
+        // A request whose block doesn't come keeps nothing waiting: the
+        // block was removed before the fetch brought it, or the timeline
+        // moved to another day (Plan's Today · Tomorrow, midnight). It
+        // would otherwise fire whenever that block drew here again.
+        .onChange(of: blocks.map(\.id)) { _, ids in
+            if let revealing, !ids.contains(revealing) { self.revealing = nil }
+        }
+        .onChange(of: day) { revealing = nil }
         .toolbar {
             if visibleNowMinute != nil, !isNowVisible {
                 ToolbarItem {
@@ -290,12 +336,11 @@ private struct TimelineScroller: View {
     /// visible of them.
     private func keepTopTime(startMovedBy hours: Int) {
         guard !(hours < 0 && offset.y <= 0.5) else { return }
-        // `geometry` already has the new start; `viewport` still has the old height.
-        let maxY = max(0, geometry.contentHeight + 2 * verticalInset - viewport.visibleHeight)
+        // `geometry` already has the new start; `viewport` still has the old content height.
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
-            position.scrollTo(y: min(max(0, offset.y - CGFloat(hours) * pointsPerHour), maxY))
+            position.scrollTo(y: min(max(0, offset.y - CGFloat(hours) * pointsPerHour), maxOffset))
         }
     }
 
@@ -309,6 +354,22 @@ private struct TimelineScroller: View {
             request, shown: shown, offset: offset.y, verticalInset: verticalInset, pointsPerHour: pointsPerHour
         )
         if next != shown { self.shown = next }
+    }
+
+    /// Scrolls just enough to show `span` (content y), with a margin where
+    /// it fits, or not at all when it already shows
+    /// (`TimelineReveal.scrollOffset`). A key step follows at once, as a
+    /// drag does; a block a menu action placed glides into view, or jumps
+    /// with Reduce Motion. Either counts as the user's scrolling, so a late
+    /// layout pass doesn't aim back at now.
+    private func reveal(_ span: ClosedRange<CGFloat>, animated: Bool) {
+        guard let y = TimelineReveal.scrollOffset(
+            revealing: span, from: offset.y, visibleHeight: viewport.visibleHeight,
+            maxOffset: maxOffset, margin: TimelineStyle.revealMargin
+        ) else { return }
+        guard animated, !reduceMotion else { return autoScroll(to: y) }
+        if userScrolledDay != day { userScrolledDay = day }
+        withAnimation { position.scrollTo(y: y) }
     }
 
     /// Moves the view for a block drag held near an edge, one frame at a time.
@@ -382,6 +443,8 @@ private struct TimelineContent: View {
     let scrollOffset: TimelineScroller.ScrollOffset
     /// Scrolls the view to a content y at its top, for edge auto-scroll.
     let onAutoScroll: (CGFloat) -> Void
+    /// Scrolls just enough to show a span in content y, for key steps.
+    let onReveal: (ClosedRange<CGFloat>) -> Void
 
     typealias Lift = BlockLift<ObjectIdentifier>
 
@@ -775,12 +838,7 @@ private struct TimelineContent: View {
         let end = BlockLength.end(start: start, minutes: minutes)
         let bottom = contentY(geometry.y(forMinute: end))
         let top = kind == .move ? contentY(geometry.y(forMinute: start)) : bottom
-        if let y = BlockKeyCommand.scrollOffset(
-            revealing: top...bottom, from: scrollOffset.y, visibleHeight: viewport.visibleHeight,
-            maxOffset: viewport.maxY, margin: TimelineStyle.keyStepRevealMargin
-        ) {
-            onAutoScroll(y)
-        }
+        onReveal(top...bottom)
     }
 
     private func announce(_ message: String) {

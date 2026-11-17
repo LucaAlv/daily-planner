@@ -16,6 +16,8 @@ struct TodayView: View {
     @State private var openedBlockID: UUID?
     /// The block that just landed in the strip, which scrolls to it.
     @State private var landingID: UUID?
+    /// The block Move to Timeline just placed, which the timeline scrolls to.
+    @State private var revealedID: UUID?
     #if os(iOS)
     @State private var showsSettings = false
     #endif
@@ -66,7 +68,9 @@ struct TodayView: View {
                                             guard let start = timelineStart(
                                                 for: block, hours: hours, blocks: blocks, events: dayEvents
                                             ) else { return nil }
-                                            return (start, editing.makeTimed(block, at: start))
+                                            let result = editing.makeTimed(block, at: start)
+                                            if result.changed { revealedID = block.id }
+                                            return (start, result)
                                         },
                                         busy: dayEvents.busyTimed
                                     )
@@ -86,7 +90,8 @@ struct TodayView: View {
                     nowMinute: TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today),
                     onToggle: { editing.toggle($0, at: clock.currentDate) },
                     onMove: editing.move, onResize: editing.resize, onOpen: open,
-                    anytimeMove: AnytimeMove(perform: moveToAnytime), opensEvents: true
+                    anytimeMove: AnytimeMove(perform: moveToAnytime), opensEvents: true,
+                    revealing: $revealedID
                 )
             }
             .overlay {

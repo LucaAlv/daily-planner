@@ -70,6 +70,9 @@ struct PlanDayView: View {
     @State private var pendingDrop: PendingDrop?
     /// The block that just landed in the strip, which scrolls to it.
     @State private var landingID: UUID?
+    /// The block an action just placed on the timeline (Add to …, Move to
+    /// Timeline), which the timeline scrolls to; a drop lands in sight.
+    @State private var revealedID: UUID?
     /// Counts planned tasks, for the drop haptic.
     @State private var planned = 0
     /// What VoiceOver hears once the estimate prompt has closed: a dismissing
@@ -271,7 +274,9 @@ struct PlanDayView: View {
                     start: timelineStart(for:),
                     perform: { block in
                         guard let start = timelineStart(for: block) else { return nil }
-                        return (start, editing.makeTimed(block, at: start))
+                        let result = editing.makeTimed(block, at: start)
+                        if result.changed { revealedID = block.id }
+                        return (start, result)
                     },
                     busy: dayEvents.busyTimed
                 )
@@ -353,7 +358,8 @@ struct PlanDayView: View {
                     perform: { handleDrop($0, placement: $0.minute.map(Placement.at)) }
                 ),
                 onBlockDrag: blockDragChanged,
-                opensEvents: true
+                opensEvents: true,
+                revealing: $revealedID
             )
         }
         .overlay {
@@ -439,7 +445,12 @@ struct PlanDayView: View {
             ? nil : editing.plan(todo, on: day, startMinute: start, minutes: minutes, today: clock.today)
         if let id {
             planned += 1
-            if case .anytime = placement { landingID = id }
+            switch placement {
+            case .anytime: landingID = id
+            // A prompt's day may have gone by now, and its block with it.
+            case .append: if day == self.day { revealedID = id }
+            case .at: break
+            }
         }
         if placement.isAction {
             let text = announcement(adding: todo, on: day, start: start, minutes: minutes, planned: id != nil)

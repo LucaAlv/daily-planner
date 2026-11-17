@@ -95,27 +95,4 @@ nonisolated enum BlockKeyCommand: Equatable {
             return nil
         }
     }
-
-    /// The scroll offset (content y at the top of the visible area) that
-    /// brings `span` (content y) into view after a key step, with `margin`
-    /// points around it where they fit, or nil when it's already in view
-    /// or the view can't scroll that way. A span taller than the view shows
-    /// its top. The result is clamped to `0...maxOffset`.
-    static func scrollOffset(
-        revealing span: ClosedRange<CGFloat>, from offset: CGFloat, visibleHeight: CGFloat,
-        maxOffset: CGFloat, margin: CGFloat
-    ) -> CGFloat? {
-        guard visibleHeight > 0 else { return nil }
-        let margin = max(0, min(margin, (visibleHeight - (span.upperBound - span.lowerBound)) / 2))
-        let target: CGFloat
-        if span.lowerBound - margin < offset {
-            target = span.lowerBound - margin
-        } else if span.upperBound + margin > offset + visibleHeight {
-            target = min(span.upperBound + margin - visibleHeight, span.lowerBound - margin)
-        } else {
-            return nil
-        }
-        let clamped = min(max(target, 0), max(maxOffset, 0))
-        return abs(clamped - offset) < 0.5 ? nil : clamped
-    }
 }
