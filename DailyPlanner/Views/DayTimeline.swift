@@ -573,7 +573,9 @@ private struct TimelineContent: View {
 
                     if let anchor = placements.first(where: { $0.block.id == moveTipAnchor.blockID }) {
                         BlockMoveTipLayer(
-                            blockFrame: anchor.frame, contentHeight: geometry.contentHeight,
+                            blockFrame: anchor.frame,
+                            obstacles: placements.filter { $0.id != anchor.id }.map(\.frame) + eventPlacements.map(\.frame),
+                            contentHeight: geometry.contentHeight,
                             minX: gutterWidth + TimelineStyle.gutterSpacing,
                             width: TimelineStyle.contentWidth(proxy.size.width, gutterWidth: gutterWidth),
                             isLifted: preview != nil

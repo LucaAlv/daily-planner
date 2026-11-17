@@ -94,13 +94,11 @@ extension Block {
         return startMinute <= nowMinute && nowMinute < endMinute
     }
 
-    /// The missed block Today's move-and-resize tip points at: the first by
-    /// start, in the timeline's order (`timeline(on:from:)`). Nil when none
-    /// is missed, which keeps the tip away (`BlockMoveTip`).
+    /// The missed block Today's move-and-resize tip points at: the first in
+    /// `blocks`, which come in the timeline's order (`timeline(on:from:)`).
+    /// Nil when none is missed, which keeps the tip away (`BlockMoveTip`).
     static func firstMissed(in blocks: [Block], nowMinute: Int?) -> Block? {
-        blocks
-            .filter { $0.isPast(nowMinute: nowMinute) }
-            .min { ($0.startMinute ?? 0, $0.id.uuidString) < ($1.startMinute ?? 0, $1.id.uuidString) }
+        blocks.first { $0.isPast(nowMinute: nowMinute) }
     }
 
     /// Marks the block done. The todo counts as completed once any of its

@@ -58,8 +58,12 @@ extension EnvironmentValues {
     @Entry var blockMoveTipAnchor = BlockMoveTipAnchor()
 }
 
-/// `BlockMoveTip` in the timeline's scroll content, right under its block
-/// (above it when there's no room below), across the blocks' width.
+/// `BlockMoveTip` in the timeline's scroll content, across the blocks'
+/// width, in free space right under its block or else right above it
+/// (`TipPlacement`), so it never covers a block or event and takes their
+/// taps. With no room on either side it waits, unshown. (If only its
+/// measured height finds no room, it has been laid out once invisibly, which
+/// TipKit counts as its one showing.)
 ///
 /// Inline rather than `popoverTip`: on iOS the popover takes the next touch
 /// anywhere to close itself, so the hold or tap it invites on its block does
@@ -68,6 +72,8 @@ extension EnvironmentValues {
 struct BlockMoveTipLayer: View {
     /// The anchored block's frame in the timeline's "timeline" space.
     let blockFrame: CGRect
+    /// The other blocks' and the events' frames, which the tip stays off.
+    let obstacles: [CGRect]
     let contentHeight: CGFloat
     /// Where the blocks' area starts and how wide it is.
     let minX: CGFloat
@@ -76,39 +82,90 @@ struct BlockMoveTipLayer: View {
     let isLifted: Bool
 
     /// Today scrolls to now, so an early missed block often starts above
-    /// the visible area. The tip waits until the block is mostly in view, so
-    /// it isn't spent (it shows once) where nobody sees it.
-    @State private var isBlockVisible = false
-    /// For placing the tip above its block.
-    @State private var tipHeight: CGFloat = 0
+    /// the visible area, a tip placed above it can sit under the bars, and
+    /// a fling can pass over both. The tip shows only once, so it waits until
+    /// its block and its slot have been in view for `dwell`, rather than
+    /// being spent where nobody reads it.
+    @State private var isInView = false
+    @State private var hasDwelt = false
+    /// The tip's height for finding room before it has been laid out: a
+    /// little over its default-size height, growing with the text.
+    @ScaledMetric(relativeTo: .body) private var estimatedHeight: CGFloat = 112
+    /// Its laid-out height. Until it's known the tip draws invisibly, so it
+    /// is revealed only where its real height fits and is in view: at large
+    /// text sizes it is far taller than the estimate.
+    @State private var measuredHeight: CGFloat?
+
+    private var tipHeight: CGFloat { measuredHeight ?? estimatedHeight }
 
     private static let tip = BlockMoveTip()
-    /// Room the tip needs below its block, a little over its height at
-    /// large text; with less, it goes above.
-    private static let roomBelow: CGFloat = 160
     private static let gap: CGFloat = 4
+    private static let dwell: Duration = .seconds(1)
 
     var body: some View {
-        let below = blockFrame.maxY + Self.roomBelow <= contentHeight
+        let placement = TipPlacement.free(
+            anchor: blockFrame.minY...blockFrame.maxY, height: tipHeight, gap: Self.gap,
+            obstacles: obstacles.map { $0.minY...$0.maxY }, contentHeight: contentHeight
+        )
+        // The block and the tip's slot, which must be in view together.
+        let probe = placement.map { blockFrame.union(slot($0)) } ?? blockFrame
         ZStack(alignment: .topLeading) {
             // Placed by padding, not an offset, which would leave the frame
             // the visibility check reads at the content's top.
             Color.clear
-                .frame(width: blockFrame.width, height: blockFrame.height)
-                .onScrollVisibilityChange(threshold: 0.5) { isBlockVisible = $0 }
-                .padding(.leading, blockFrame.minX)
-                .padding(.top, blockFrame.minY)
+                .frame(width: probe.width, height: probe.height)
+                .onScrollVisibilityChange(threshold: 0.9) { isInView = $0 }
+                .padding(.leading, probe.minX)
+                .padding(.top, probe.minY)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-            if isBlockVisible, !isLifted {
-                TipView(Self.tip, arrowEdge: below ? .top : .bottom)
-                    .frame(width: width)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tipHeight = $0 }
-                    .offset(x: minX, y: below ? blockFrame.maxY + Self.gap : blockFrame.minY - Self.gap - tipHeight)
-                    .transition(.opacity)
+            // Kept once laid out, and hidden rather than removed: TipKit counts
+            // each appearance of the view as a showing.
+            if hasDwelt || measuredHeight != nil, let placement {
+                let isRevealed = hasDwelt && measuredHeight != nil && !isLifted
+                tipView(placement)
+                    .opacity(isRevealed ? 1 : 0)
+                    .allowsHitTesting(isRevealed)
+                    .accessibilityHidden(!isRevealed)
+                    .padding(.leading, minX)
+                    .animation(.default, value: isRevealed)
             }
         }
+        .task(id: isInView) {
+            hasDwelt = false
+            guard isInView else { return }
+            try? await Task.sleep(for: Self.dwell)
+            if !Task.isCancelled { hasDwelt = true }
+        }
+    }
+
+    /// Where the tip goes, at its measured (or else estimated) height.
+    private func slot(_ placement: TipPlacement) -> CGRect {
+        switch placement {
+        case .below(let top): CGRect(x: minX, y: top, width: width, height: tipHeight)
+        case .above(let bottom): CGRect(x: minX, y: bottom - tipHeight, width: width, height: tipHeight)
+        }
+    }
+
+    /// Laid out by frame and padding, so above its block the tip's bottom
+    /// sits on the gap from its first frame, whatever its measured height.
+    @ViewBuilder
+    private func tipView(_ placement: TipPlacement) -> some View {
+        switch placement {
+        case .below(let top):
+            measuredTip(arrowEdge: .top)
+                .padding(.top, top)
+        case .above(let bottom):
+            measuredTip(arrowEdge: .bottom)
+                .frame(height: bottom, alignment: .bottom)
+        }
+    }
+
+    private func measuredTip(arrowEdge: Edge) -> some View {
+        TipView(Self.tip, arrowEdge: arrowEdge)
+            .frame(width: width)
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measuredHeight = $0 }
     }
 }
 
