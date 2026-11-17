@@ -132,7 +132,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Keyboard shortcuts on Mac/iPad: ⌘N new task, return to save. Not checked yet: the iPad's hold-⌘ shortcut list (the simulator wouldn't show it) and a physical keyboard
 - [ ] App-wide undo (⌘Z, shake) through `ModelContext.undoManager` for ticks, moves and resizes
 - [ ] Re-check block drag versus scrolling, and dragging a task out of Plan Tomorrow's drawer (it passed on the simulator), on a physical iPhone
-- [ ] ⌥↑/⌥↓ move and ⌥⇧↑/⌥⇧↓ resize the focused block via `.onKeyPress`, using `BlockDrag.stepped*`; return opens its task
+- [x] ⌥↑/⌥↓ move and ⌥⇧↑/⌥⇧↓ resize the focused block via `.onKeyPress`, using `BlockDrag.stepped*`; return opens its task (`BlockKeyCommand`). Blocks that move or open take focus, on Today and Plan. Not checked yet: the keys and the focus ring in the running Mac app, and an iPad with a hardware keyboard
 
 ## Sync
 
