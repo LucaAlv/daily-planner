@@ -112,7 +112,7 @@ private struct EveningSettingsSection: View {
     private var status: EveningReminderStatus {
         guard let reminder else {
             return EveningReminderStatus(
-                access: .checking, isOn: false, request: .idle, schedule: .ok, platform: .current
+                access: .checking, isOn: false, weekdays: weekdays, request: .idle, schedule: .ok, platform: .current
             )
         }
         return EveningReminderStatus(
@@ -143,7 +143,9 @@ private struct EveningSettingsSection: View {
 
             Toggle(isOn: Binding(get: { status.toggleIsOn }, set: { reminder?.setOn($0) })) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Reminder")
+                    // The same words as the accessibility label, so Voice
+                    // Control's "Tap Evening reminder" finds it.
+                    Text("Evening reminder")
                     if let line = status.line {
                         // Static text, so nothing is announced as time passes.
                         Text(line)
@@ -196,7 +198,13 @@ private struct EveningSettingsSection: View {
 }
 
 /// The reminder's days: one round button per weekday, in the locale's order
-/// (Monday first in most of Europe, Sunday in the US), filled when chosen.
+/// (Monday first in most of Europe, Sunday in the US).
+///
+/// A chosen day is bold in a tinted circle with a tint ring; the others are a
+/// plain thin outline. The letter is always `.primary`, never white on the
+/// tint, so it stays readable with any accent (the Mac's Yellow too), and the
+/// fill, ring and weight mark the state without relying on the tint's
+/// contrast.
 private struct ReminderWeekdayPicker: View {
     let weekdays: EveningReminderWeekdays
     let set: (_ weekday: Int, _ isOn: Bool) -> Void
@@ -218,10 +226,17 @@ private struct ReminderWeekdayPicker: View {
                 let isOn = weekdays.contains(weekday)
                 Button { set(weekday, !isOn) } label: {
                     Text(calendar.veryShortWeekdaySymbols[weekday - 1])
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(isOn ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                        .font(.footnote.weight(isOn ? .bold : .regular))
+                        .foregroundStyle(.primary)
                         .frame(width: 30, height: 30)
-                        .background(Circle().fill(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary)))
+                        .background {
+                            if isOn {
+                                Circle().fill(.tint.opacity(0.25))
+                                Circle().strokeBorder(.tint, lineWidth: 2)
+                            } else {
+                                Circle().strokeBorder(.secondary.opacity(0.5), lineWidth: 1)
+                            }
+                        }
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)

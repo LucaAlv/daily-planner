@@ -245,21 +245,30 @@ final class EveningReminder {
         if !plan.kept.isEmpty {
             Self.logger.notice("reminder.reconcile kept \(Self.label(plan.kept), privacy: .public)")
         }
-        do {
-            for request in plan.add {
+        // Every day is tried, so one failure doesn't cost the others.
+        var failed = Set<String>()
+        var firstError: NSError?
+        for request in plan.add {
+            do {
                 try await center.add(Self.notificationRequest(request))
+            } catch {
+                let nsError = error as NSError
+                failed.insert(request.identifier)
+                firstError = firstError ?? nsError
+                Self.logger.error("reminder.add failed weekday=\(request.weekday, privacy: .public) domain=\(nsError.domain, privacy: .public) code=\(nsError.code, privacy: .public)")
             }
-            if !plan.add.isEmpty {
-                Self.logger.notice("reminder.reconcile added \(Self.label(plan.add), privacy: .public)")
-            }
-            send(.reconcileFinished(error: nil))
-        } catch {
-            // Remove whatever was pending too, so the state is known: none.
-            center.removePendingNotificationRequests(withIdentifiers: EveningReminderRequest.scheduledIdentifiers)
-            let nsError = error as NSError
-            Self.logger.error("reminder.add failed domain=\(nsError.domain, privacy: .public) code=\(nsError.code, privacy: .public)")
-            send(.reconcileFinished(error: .init(domain: nsError.domain, code: nsError.code)))
         }
+        let added = plan.add.filter { !failed.contains($0.identifier) }
+        if !added.isEmpty {
+            Self.logger.notice("reminder.reconcile added \(Self.label(added), privacy: .public)")
+        }
+        let outcome = plan.outcome(failed: failed)
+        if !outcome.remove.isEmpty {
+            // A failed day's old request may still be pending: remove it, so
+            // the state is known (none that day).
+            center.removePendingNotificationRequests(withIdentifiers: outcome.remove)
+        }
+        send(.reconcileFinished(error: firstError.map { .init(domain: $0.domain, code: $0.code) }))
     }
 
     private func logIfStartIsCorrupt(_ evening: EveningTime) {
@@ -414,7 +423,7 @@ final class EveningReminder {
             return
         }
         guard access == .granted, let center else {
-            Self.logger.notice("reminder.test skipped: notifications \(String(describing: self.access), privacy: .public); turn on Reminder first")
+            Self.logger.notice("reminder.test skipped: notifications \(String(describing: self.access), privacy: .public); turn on Evening reminder first")
             return
         }
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(seconds), repeats: false)

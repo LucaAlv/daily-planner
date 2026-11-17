@@ -230,6 +230,45 @@ struct EveningReminderPlanTests {
         #expect(plan.changesNothing)
     }
 
+    // MARK: After the adds
+
+    @Test func noFailureRemovesNothingAndEveryDayIsScheduled() {
+        let pendingNow = [pending(request(2))]
+        let wanted = (2...6).map { request($0) }
+        let outcome = EveningReminderPlan(wanted: wanted, pending: pendingNow).outcome(failed: [])
+        #expect(outcome.remove.isEmpty)
+        #expect(outcome.scheduledWeekdays == [2, 3, 4, 5, 6])
+    }
+
+    /// A time change where one day's add fails: only that day goes (its old
+    /// request may still be pending at the old time); the kept and the other
+    /// added days stay.
+    @Test func oneFailedAddRemovesOnlyThatDay() {
+        let pendingNow = (1...7).map { pending(request($0)) }
+        let wanted = (1...7).map { request($0, hour: 21, minute: 30) }
+        let plan = EveningReminderPlan(wanted: wanted, pending: pendingNow)
+        let outcome = plan.outcome(failed: [EveningReminderRequest.identifier(weekday: 4)])
+        #expect(outcome.remove == [EveningReminderRequest.identifier(weekday: 4)])
+        #expect(outcome.scheduledWeekdays == [1, 2, 3, 5, 6, 7])
+    }
+
+    @Test func aFailedAddNeverRemovesAKeptDay() {
+        let monday = request(2)
+        let plan = EveningReminderPlan(wanted: [monday, request(3)], pending: [pending(monday)])
+        let outcome = plan.outcome(failed: [EveningReminderRequest.identifier(weekday: 3)])
+        #expect(outcome.remove == [EveningReminderRequest.identifier(weekday: 3)])
+        #expect(outcome.scheduledWeekdays == [2])
+    }
+
+    /// An identifier that wasn't added this pass can't have failed.
+    @Test func aFailureOutsideTheAddsIsIgnored() {
+        let monday = request(2)
+        let plan = EveningReminderPlan(wanted: [monday], pending: [pending(monday)])
+        let outcome = plan.outcome(failed: [EveningReminderRequest.identifier(weekday: 2)])
+        #expect(outcome.remove.isEmpty)
+        #expect(outcome.scheduledWeekdays == [2])
+    }
+
     @Test func aDuplicatePendingIdentifierIsRemovedOnce() {
         let plan = EveningReminderPlan(wanted: [], pending: [legacy(), legacy(hour: 19)])
         #expect(plan.remove == [EveningReminderRequest.legacyDailyIdentifier])

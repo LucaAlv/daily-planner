@@ -45,7 +45,7 @@ struct DailyPlannerApp: App {
         #if DEBUG
         // `-eveningReminderTest N` schedules one extra, one-off reminder N
         // seconds after launch (it needs notifications allowed, so turn
-        // Reminder on first), with the weekday ones' category and text,
+        // Evening reminder on first), with the weekday ones' category and text,
         // so delivery and taps can be checked without moving the evening
         // start. `-eveningReminderReset` removes pending and delivered
         // requests at launch: reinstalling doesn't reset a Mac.

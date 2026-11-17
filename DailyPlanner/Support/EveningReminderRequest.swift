@@ -168,4 +168,23 @@ nonisolated struct EveningReminderPlan: Equatable, Sendable {
     }
 
     var changesNothing: Bool { remove.isEmpty && add.isEmpty }
+
+    /// What the pass leaves behind once every add was tried and the ones in
+    /// `failed` threw. Only a failed day is removed: an add that failed after
+    /// a time change may have left that day's old request pending, and
+    /// removing it keeps the state known (no reminder that day). Days kept or
+    /// added in the same pass stay. The pass reports the error, so Settings
+    /// doesn't say "Scheduled…".
+    func outcome(failed: Set<String>) -> Outcome {
+        let failedAdds = add.filter { failed.contains($0.identifier) }
+        let scheduled = (kept + add.filter { !failed.contains($0.identifier) }).map(\.weekday).sorted()
+        return Outcome(remove: failedAdds.map(\.identifier), scheduledWeekdays: scheduled)
+    }
+
+    struct Outcome: Equatable, Sendable {
+        /// The failed days' identifiers, to remove.
+        let remove: [String]
+        /// The weekdays with a request pending after the pass, Sunday first.
+        let scheduledWeekdays: [Int]
+    }
 }

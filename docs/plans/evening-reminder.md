@@ -33,8 +33,12 @@ chosen; the remove/add/keep decision is the pure `EveningReminderPlan`.
 Turning every day off keeps the toggle On (it stays the stored choice, as
 under a denial) and schedules nothing; the status line says "No days
 chosen, so none is scheduled." Some days chosen reads "Scheduled on the days
-chosen below.", all seven still "Scheduled daily.". The toggle's label is
-now "Reminder". Where D5, D6, D7 and E1–E2 below say "daily" or "the daily
+chosen below.", all seven still "Scheduled daily.". The toggle's visible
+label is now "Evening reminder", the same as its accessibility label. Each
+pass tries every day's add; a failed one removes only that day's request
+(`EveningReminderPlan.outcome(failed:)`), keeps the others, and sets
+`scheduleFailed`, whose line now reads "Couldn't set the reminder on one or
+more days, so it may not come on those. …". Where D5, D6, D7 and E1–E2 below say "daily" or "the daily
 identifier", read "on each chosen weekday" and "the weekday identifiers".
 
 ## Goal

@@ -9,7 +9,9 @@ struct EveningReminderStatusTests {
         _ access: NotificationAccess, isOn: Bool, request: Machine.RequestState = .idle,
         schedule: Machine.ScheduleState = .ok, platform: EveningReminderStatus.Platform = .iOS
     ) -> EveningReminderStatus {
-        EveningReminderStatus(access: access, isOn: isOn, request: request, schedule: schedule, platform: platform)
+        EveningReminderStatus(
+            access: access, isOn: isOn, weekdays: .all, request: request, schedule: schedule, platform: platform
+        )
     }
 
     // MARK: Checking
@@ -137,7 +139,7 @@ struct EveningReminderStatusTests {
         let status = status(.granted, isOn: true, schedule: .scheduleFailed(domain: "UNErrorDomain", code: 1))
         #expect(status.toggleIsOn)
         #expect(status.toggleIsEnabled)
-        #expect(status.line == "Couldn't set the reminder, so none is scheduled. Turn it off and on to try again; Daily Planner also tries next time it opens.")
+        #expect(status.line == "Couldn't set the reminder on one or more days, so it may not come on those. Turn it off and on to try again; Daily Planner also tries next time it opens.")
         #expect(status.lineIsError)
         #expect(!status.showsSettingsButton)
     }

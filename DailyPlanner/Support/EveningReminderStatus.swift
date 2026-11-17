@@ -25,7 +25,7 @@ nonisolated struct EveningReminderStatus: Equatable, Sendable {
     ///   - weekdays: the stored days. With none chosen the toggle keeps the
     ///     stored choice and nothing is scheduled, which the line says.
     init(
-        access: NotificationAccess, isOn: Bool, weekdays: EveningReminderWeekdays = .all,
+        access: NotificationAccess, isOn: Bool, weekdays: EveningReminderWeekdays,
         request: EveningReminderMachine.RequestState, schedule: EveningReminderMachine.ScheduleState,
         platform: Platform
     ) {
@@ -74,7 +74,7 @@ nonisolated struct EveningReminderStatus: Equatable, Sendable {
         case (.granted, _, .scheduleFailed):
             self.init(
                 on: true, enabled: true,
-                line: "Couldn't set the reminder, so none is scheduled. Turn it off and on to try again; Daily Planner also tries next time it opens.",
+                line: "Couldn't set the reminder on one or more days, so it may not come on those. Turn it off and on to try again; Daily Planner also tries next time it opens.",
                 isError: true
             )
 
