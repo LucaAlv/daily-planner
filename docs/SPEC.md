@@ -34,6 +34,10 @@ around one habit: **review today and plan tomorrow, every evening.**
 - Tasks open into a detail view with notes and a **checklist** (checkable items
   that can be reordered).
 - Manual drag-to-reorder. Tasks without an estimate show a subtle marker.
+- **Complete** or **delete** a task from the backlog (swipe, the Mac's context
+  menu) or its detail view. Complete closes it without a block. Delete removes
+  a task that was never planned; one with blocks is cancelled instead, as
+  Review's Drop does, so past days keep their history.
 
 ### 2. Today (timeline)
 - A vertical timeline, like Calendar's day view, with the hour range set in

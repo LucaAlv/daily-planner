@@ -22,35 +22,53 @@ struct BacklogView: View {
     var body: some View {
         let backlog = Todo.backlog(from: openTodos, today: clock.today)
         ScrollViewReader { proxy in
-            // A real container (not Group), so the inset below is attached once
-            // around the if/else rather than to each branch.
-            ZStack {
+            // No EditButton: a long-press (iOS) or click (Mac) drag
+            // reorders, and a tap or click still opens the detail.
+            // Complete and Delete are swipes (VoiceOver lists them as
+            // actions) and, on the Mac, the context menu; iOS has no
+            // menu, since a long press is the reorder. No full swipe,
+            // and no confirmation: without undo, two deliberate steps.
+            //
+            // The List stays when the backlog is empty, with the empty
+            // state over it: swapping it out while the keyboard is up
+            // (the last row completed or deleted) lost the large title
+            // and left quick entry under the keyboard.
+            List {
+                ForEach(Array(backlog.enumerated()), id: \.element.id) { index, todo in
+                    NavigationLink(value: todo) { BacklogRow(todo: todo) }
+                        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                            Button("Complete", systemImage: "checkmark") { complete(todo) }
+                                .tint(.green)
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button("Delete", systemImage: "trash", role: .destructive) { delete(todo) }
+                        }
+                        #if os(macOS)
+                        .contextMenu {
+                            Button("Complete", systemImage: "checkmark") { complete(todo) }
+                            Divider()
+                            Button("Delete", systemImage: "trash", role: .destructive) { delete(todo) }
+                        }
+                        #endif
+                        .accessibilityActions {
+                            if index > 0 {
+                                Button("Move Up") { moveTodos(from: [index], to: index - 1, in: backlog) }
+                            }
+                            if index < backlog.count - 1 {
+                                Button("Move Down") { moveTodos(from: [index], to: index + 2, in: backlog) }
+                            }
+                        }
+                }
+                .onMove { moveTodos(from: $0, to: $1, in: backlog) }
+            }
+            .overlay {
                 if backlog.isEmpty {
                     ContentUnavailableView(
                         "Backlog Empty", systemImage: "tray",
                         description: Text("Type a task below and press return.")
                     )
-                } else {
-                    // No EditButton: a long-press (iOS) or click (Mac) drag
-                    // reorders, and a tap or click still opens the detail.
-                    List {
-                        ForEach(Array(backlog.enumerated()), id: \.element.id) { index, todo in
-                            NavigationLink(value: todo) { BacklogRow(todo: todo) }
-                                .accessibilityActions {
-                                    if index > 0 {
-                                        Button("Move Up") { moveTodos(from: [index], to: index - 1, in: backlog) }
-                                    }
-                                    if index < backlog.count - 1 {
-                                        Button("Move Down") { moveTodos(from: [index], to: index + 2, in: backlog) }
-                                    }
-                                }
-                        }
-                        .onMove { moveTodos(from: $0, to: $1, in: backlog) }
-                    }
                 }
             }
-            // Outside the if/else, so the field keeps focus when the first
-            // capture turns the empty state into the list.
             .safeAreaInset(edge: .bottom) {
                 QuickEntryField(
                     text: $entry.title, choice: $entry.choice, saveFailed: entry.saveFailed,
@@ -64,7 +82,26 @@ struct BacklogView: View {
             }
         }
         .navigationTitle("Backlog")
-        .navigationDestination(for: Todo.self) { TodoDetailView(todo: $0) }
+        .navigationDestination(for: Todo.self) { TodoDetailView(todo: $0, showsBacklogActions: true) }
+    }
+
+    /// See `Todo.complete`, which saves; a failed save is logged and the
+    /// change stays pending, so the row leaves either way.
+    private func complete(_ todo: Todo) {
+        do {
+            _ = try withAnimation { try todo.complete(today: clock.today, now: clock.currentDate, in: modelContext) }
+        } catch {
+            Self.logger.error("Completing a todo failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// See `Todo.delete`, which saves and fails as `complete` does.
+    private func delete(_ todo: Todo) {
+        do {
+            _ = try withAnimation { try todo.delete(today: clock.today, now: clock.currentDate, in: modelContext) }
+        } catch {
+            Self.logger.error("Deleting a todo failed: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// Captures the draft. Returns true to keep the field focused for the next
