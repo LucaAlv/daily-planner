@@ -14,6 +14,11 @@ struct DayTimeline: View {
     /// The day shown; a new day scrolls to now again.
     let day: Date
     let hours: TimelineHours
+    /// The Settings range `hours` widens. A start change that comes with a
+    /// new start here is drawn at once; one from the blocks alone keeps the
+    /// hours the view can't scroll by while they're on screen
+    /// (`TimelineHold`, R9). Nil draws every change at once.
+    var settings: TimelineHours?
     /// Timed blocks to draw, e.g. from `Block.timeline(on:from:)`.
     var blocks: [Block] = []
     /// Read-only calendar events, clipped to `hours`. Blocks give up width for
@@ -46,7 +51,7 @@ struct DayTimeline: View {
 
     var body: some View {
         TimelineScroller(
-            day: day, hours: hours, blocks: blocks, events: events, nowMinute: nowMinute,
+            day: day, hours: hours, settings: settings, blocks: blocks, events: events, nowMinute: nowMinute,
             onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal,
             anytimeMove: anytimeMove, drop: drop, onBlockDrag: onBlockDrag, opensEvents: opensEvents
         )
@@ -96,7 +101,9 @@ struct TimelineDrop {
 /// math uses the same values as the drawing.
 private struct TimelineScroller: View {
     let day: Date
+    /// The range asked for; `drawn` is the one on screen.
     let hours: TimelineHours
+    let settings: TimelineHours?
     let blocks: [Block]
     let events: [DayEvents.Timed]
     let nowMinute: Int?
@@ -130,6 +137,10 @@ private struct TimelineScroller: View {
     /// Where the visible area starts, kept out of view state so following it
     /// doesn't redraw the timeline on every scroll frame.
     @State private var offset = ScrollOffset()
+    /// The range on screen and the request it was settled for, so a
+    /// change can still see what was drawn before it (`TimelineHold`).
+    /// Nil until the view first appears.
+    @State private var shown: TimelineHold.Shown?
 
     /// The content's y at the top of the visible area, as `scrollTo(y:)`
     /// measures it. A class, so writing it invalidates nothing.
@@ -161,13 +172,21 @@ private struct TimelineScroller: View {
         }
     }
 
+    private var request: TimelineHold.Request {
+        TimelineHold.Request(day: day, hours: hours, settingsStart: settings?.start)
+    }
+
+    /// The range on screen: `hours`, with a start held after a block change
+    /// (R9) until those hours scroll out of sight or the view goes away.
+    private var drawn: TimelineHours { TimelineHold.drawn(request, shown: shown) }
+
     private var geometry: TimelineGeometry {
-        TimelineGeometry(hours: hours, pointsPerHour: pointsPerHour)
+        TimelineGeometry(hours: drawn, pointsPerHour: pointsPerHour)
     }
 
     /// `nowMinute` when it falls inside the hour range, so there's a line to show.
     private var visibleNowMinute: Int? {
-        guard let nowMinute, (hours.startMinute...hours.endMinute).contains(nowMinute) else { return nil }
+        guard let nowMinute, (drawn.startMinute...drawn.endMinute).contains(nowMinute) else { return nil }
         return nowMinute
     }
 
@@ -179,8 +198,8 @@ private struct TimelineScroller: View {
         ScrollView(.vertical) {
             TimelineContent(
                 day: day, geometry: geometry, gutterWidth: gutterWidth, verticalInset: verticalInset,
-                blocks: blocks, events: events, nowMinute: nowMinute, nowLineMinute: visibleNowMinute,
-                viewport: viewport,
+                blocks: blocks, events: events, placementHours: hours,
+                nowMinute: nowMinute, nowLineMinute: visibleNowMinute, viewport: viewport,
                 onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal,
                 anytimeMove: anytimeMove, drop: drop,
                 opensEvents: opensEvents, isDragging: $isDragging, scrollOffset: offset, onAutoScroll: autoScroll(to:)
@@ -189,13 +208,16 @@ private struct TimelineScroller: View {
             // moves the view by as much at once, so animating the content
             // would slide it past and back. `disablesAnimations` also stops
             // the ghosts' and pill's own `.animation(_:value:)`.
-            .transaction(value: hours.start) {
+            .transaction(value: drawn.start) {
                 $0.animation = nil
                 $0.disablesAnimations = true
             }
         }
         .scrollDisabled(isDragging)
-        .onChange(of: isDragging) { _, dragging in onBlockDrag?(dragging) }
+        .onChange(of: isDragging) { _, dragging in
+            onBlockDrag?(dragging)
+            if !dragging { letGoOfHiddenHours() }
+        }
         .scrollPosition($position)
         .onScrollGeometryChange(for: Viewport.self) { scroll in
             Viewport(
@@ -216,6 +238,7 @@ private struct TimelineScroller: View {
         }
         .onScrollPhaseChange { _, phase in
             if phase == .interacting { userScrolledDay = day }
+            if phase == .idle { letGoOfHiddenHours() }
         }
         .onScrollGeometryChange(for: Bool.self) { [visibleNowMinute] scroll in
             guard let visibleNowMinute else { return true }
@@ -225,7 +248,16 @@ private struct TimelineScroller: View {
         } action: { _, visible in
             isNowVisible = visible
         }
-        .onChange(of: Anchor(day: day, startHour: hours.start)) { old, new in
+        .onAppear { if shown == nil { shown = TimelineHold.Shown(request) } }
+        // Out of sight, a held start can go without its jump being seen,
+        // which `keepTopTime` can't scroll away.
+        .onDisappear { shown = TimelineHold.Shown(request) }
+        .onChange(of: request) { _, request in
+            shown = TimelineHold.settled(
+                request, shown: shown, offset: offset.y, verticalInset: verticalInset, pointsPerHour: pointsPerHour
+            )
+        }
+        .onChange(of: Anchor(day: day, startHour: drawn.start)) { old, new in
             if new.day != old.day {
                 // Geometry doesn't change at midnight, so the new day needs its own trigger.
                 scrollToNowUntilUserScrolls()
@@ -244,17 +276,18 @@ private struct TimelineScroller: View {
         }
     }
 
-    /// Scrolls by the hours the range gained or lost at its start, so the time
-    /// at the top of the view stays there instead of the grid jumping by those
-    /// hours: when Settings changes the start while the timeline shows, or a
-    /// drop or removal shrinks the range widened around an early block.
+    /// Scrolls by the hours the drawn range gained or lost at its start, so
+    /// the time at the top of the view stays there instead of the grid
+    /// jumping by those hours: when Settings changes the start while the
+    /// timeline shows, when a drop or removal shrinks the range widened
+    /// around an early block, and when a held start lets go.
     ///
     /// Two limits. A view at the top stays there when the start moves
     /// earlier, so the added hours show, e.g. a long task placed above the
     /// range (`BlockDrag.placedStart`). And a shrink can't scroll above the
-    /// top: when the removed hours are on screen, as they are when the early
-    /// block was just dragged, the grid still moves up by what was visible of
-    /// them (R9, see TODOS).
+    /// top: after a block change, the hours it can't scroll by stay drawn
+    /// (`TimelineHold`), but a Settings change moves the grid up by what was
+    /// visible of them.
     private func keepTopTime(startMovedBy hours: Int) {
         guard !(hours < 0 && offset.y <= 0.5) else { return }
         // `geometry` already has the new start; `viewport` still has the old height.
@@ -264,6 +297,18 @@ private struct TimelineScroller: View {
         withTransaction(transaction) {
             position.scrollTo(y: min(max(0, offset.y - CGFloat(hours) * pointsPerHour), maxY))
         }
+    }
+
+    /// Draws the hours a held start kept once they've scrolled out of sight
+    /// (`TimelineHold.settled`), asked when scrolling stops and a drag ends. Not while a block is
+    /// lifted: its drag follows the pointer in content y, which a shorter
+    /// content would shift under it.
+    private func letGoOfHiddenHours() {
+        guard !isDragging, let shown, shown.hours != hours else { return }
+        let next = TimelineHold.settled(
+            request, shown: shown, offset: offset.y, verticalInset: verticalInset, pointsPerHour: pointsPerHour
+        )
+        if next != shown { self.shown = next }
     }
 
     /// Moves the view for a block drag held near an edge, one frame at a time.
@@ -311,6 +356,11 @@ private struct TimelineContent: View {
     let verticalInset: CGFloat
     let blocks: [Block]
     let events: [DayEvents.Timed]
+    /// The range blocks and dropped tasks are placed in: the caller's, as
+    /// it places them. `geometry` may draw more, hours held after a block
+    /// change (R9), but nothing moves or drops into them, so a drag, a key
+    /// step, a VoiceOver step and a backlog drop all stop at the same start.
+    let placementHours: TimelineHours
     /// Now, for which blocks are missed or current, even outside the hour range.
     let nowMinute: Int?
     /// Now when it's inside the hour range, so there's a line to draw.
@@ -548,9 +598,17 @@ private struct TimelineContent: View {
         // auto-scroll at the top can carry the first hour line below the pointer.
         .dropTarget(drop.map { drop in
             TimelineDropDelegate(
-                drop: drop, day: day, geometry: geometry, verticalInset: verticalInset, hoverStart: $hoverStart
+                drop: drop, day: day, geometry: geometry, placementHours: placementHours,
+                verticalInset: verticalInset, hoverStart: $hoverStart
             )
         })
+    }
+
+    /// The bounds a lift moves and resizes in: `placementHours` at the drawn
+    /// scale. A lift reads only heights from it otherwise, which don't
+    /// depend on the start.
+    private var placementGeometry: TimelineGeometry {
+        TimelineGeometry(hours: placementHours, pointsPerHour: geometry.pointsPerHour)
     }
 
     /// The task over the grid, or the one waiting on its estimate prompt.
@@ -577,7 +635,7 @@ private struct TimelineContent: View {
     @ViewBuilder
     private func content(for placement: Placement) -> some View {
         let block = placement.block
-        let bounds = geometry.hours.startMinute..<geometry.hours.endMinute
+        let bounds = placementHours.startMinute..<placementHours.endMinute
         // Every other write first ends the dropped block's no-animation
         // override, in the same event as its change, so ticks and VoiceOver
         // steps on it animate again.
@@ -798,13 +856,13 @@ private struct TimelineContent: View {
             withAnimation(reduceMotion ? nil : TimelineStyle.liftAnimation) { lift = new }
         case .changed(let y):
             guard lift.liftedID == id, let travel = travel(to: y, for: id) else { break }
-            changeLift { $0.update(id: id, translation: travel, geometry: geometry) }
+            changeLift { $0.update(id: id, translation: travel, geometry: placementGeometry) }
             tracker.edge?.move(to: contentY(y) - scrollOffset.y, visibleHeight: viewport.visibleHeight)
             followEdge()
         case .ended(let y):
             var new = lift
             // A lift always has its start; 0 drops in place if not.
-            let drop = new.end(id: id, translation: travel(to: y, for: id) ?? 0, geometry: geometry)
+            let drop = new.end(id: id, translation: travel(to: y, for: id) ?? 0, geometry: placementGeometry)
             // A drop lands in place under the ghost, whose shadow fades out;
             // a cancel or in-place drop fades the ghost and brings the origin back.
             withAnimation(drop == nil ? TimelineStyle.cancelAnimation : TimelineStyle.ghostFadeAnimation) { lift = new }
@@ -891,7 +949,7 @@ private struct TimelineContent: View {
         tracker.scrollY = y
         guard y != base else { return }
         onAutoScroll(y)
-        changeLift { $0.update(id: id, translation: edge.travel(from: start.y, offset: y), geometry: geometry) }
+        changeLift { $0.update(id: id, translation: edge.travel(from: start.y, offset: y), geometry: placementGeometry) }
     }
 
     /// Writes a drop, provided its block is still on the timeline (by
@@ -931,7 +989,7 @@ private struct TimelineContent: View {
                               start: start, minutes: block.plannedMinutes,
                               translation: travel(to: value.location.y, for: ObjectIdentifier(block))
                                   ?? value.translation.height,
-                              geometry: geometry
+                              geometry: placementGeometry
                           ) {
                     // The cancel path cleared the lift first: rebuild the drop,
                     // from this drag's own start when it's the one tracked.
@@ -1004,6 +1062,8 @@ private struct TimelineDropDelegate: DropDelegate {
     let drop: TimelineDrop
     let day: Date
     let geometry: TimelineGeometry
+    /// The caller's range, which a held start (R9) doesn't widen.
+    let placementHours: TimelineHours
     let verticalInset: CGFloat
     @Binding var hoverStart: Int?
 
@@ -1026,7 +1086,7 @@ private struct TimelineDropDelegate: DropDelegate {
         guard let hover = drop.hover, accepts else { return DropProposal(operation: .forbidden) }
         hoverStart = BlockDrag.placedStart(
             atMinute: minute(of: info), minutes: hover.drawingMinutes,
-            bounds: BlockDrag.placementBounds(hours: geometry.hours, earliest: drop.earliestStart)
+            bounds: BlockDrag.placementBounds(hours: placementHours, earliest: drop.earliestStart)
         )
         return DropProposal(operation: .copy)
     }

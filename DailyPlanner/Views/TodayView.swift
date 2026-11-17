@@ -39,7 +39,8 @@ struct TodayView: View {
         let blocks = Block.timeline(on: clock.today, from: dayBlocks)
         let anytime = Block.anytime(on: clock.today, from: dayBlocks)
         // Widened so a block outside the Settings range is never hidden.
-        let hours = TimelineHours(start: startHour, end: endHour).widened(toFit: blocks.compactMap(\.minuteSpan))
+        let settings = TimelineHours(start: startHour, end: endHour)
+        let hours = settings.widened(toFit: blocks.compactMap(\.minuteSpan))
         // Fetched here, not in `.task`: an all-day row arriving after the first
         // layout would push the now-line down after the scroll to now.
         let dayEvents = DayEvents(events: calendarEvents?.events(on: clock.today) ?? [], on: clock.today)
@@ -81,7 +82,7 @@ struct TodayView: View {
                 // `clock.currentDate`, not the context's date, so a fixed preview
                 // clock agrees with `clock.today`.
                 DayTimeline(
-                    day: clock.today, hours: hours, blocks: blocks, events: dayEvents.timed,
+                    day: clock.today, hours: hours, settings: settings, blocks: blocks, events: dayEvents.timed,
                     nowMinute: TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today),
                     onToggle: { editing.toggle($0, at: clock.currentDate) },
                     onMove: editing.move, onResize: editing.resize, onOpen: open,

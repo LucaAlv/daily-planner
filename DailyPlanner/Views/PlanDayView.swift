@@ -333,7 +333,8 @@ struct PlanDayView: View {
                 // No `onToggle`, so no checkboxes: ticking tomorrow's block
                 // would complete the task early (R10), and Today is where
                 // today's work is ticked.
-                day: day, hours: drawnHours(blocks), blocks: blocks, events: dayEvents.timed, nowMinute: nowMinute,
+                day: day, hours: drawnHours(blocks), settings: settings, blocks: blocks, events: dayEvents.timed,
+                nowMinute: nowMinute,
                 onMove: editing.move, onResize: editing.resize,
                 removal: removal,
                 anytimeMove: AnytimeMove(perform: moveToAnytime),

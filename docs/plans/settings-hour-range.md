@@ -88,10 +88,12 @@ but only in `TimelineScroller`, far from that branch's one hunk there
     Settings change made while the view is at the top.
   - A shrink can't scroll above the top. When the removed hours are on
     screen, as they are when the early block was just dragged, the grid
-    still moves up by the part of them that was visible. Fully fixing R9
-    means drawing the old start until those hours scroll away. That needs
-    DayTimeline to tell block changes from Settings changes, so it's a TODO,
-    not part of this slice.
+    would still move up by the part of them that was visible. Since then
+    (R9's follow-up), `DayTimeline` takes the Settings range too, so it
+    tells block changes from Settings changes: after a block change it
+    keeps drawing the hours it can't scroll by (`TimelineHold`) until they
+    scroll out of sight or the view goes away. A Settings change still
+    moves the grid, so ⌘, applies live.
 - **D5: Now outside the range.** Before, `TimelineScroller` passed the now
   minute to the content only when it fell inside the hours. Once the range
   ended at 17:00, the evening turned past open blocks back into "upcoming",
