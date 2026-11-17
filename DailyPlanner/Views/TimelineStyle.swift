@@ -162,8 +162,9 @@ enum TimelineStyle {
     /// lift's movement threshold, so a Mac drag starts moving at once.
     static let macDragThreshold: CGFloat = BlockLift<Int>.moveThreshold
     /// Room kept above and below a block a key steps near the visible
-    /// area's edge, so the scroll follows it before it touches the edge.
-    static let keyStepRevealMargin: CGFloat = 24
+    /// area's edge, so the scroll follows it before it touches the edge,
+    /// and around a block a menu action placed out of sight.
+    static let revealMargin: CGFloat = 24
     /// Touch: the bottom 12 pt resize a block, on blocks at least 30 pt
     /// tall; shorter ones only move. Mac: the bottom 6 pt, at most a third
     /// of the block. Fixed points, not scaled with Dynamic Type.
