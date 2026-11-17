@@ -30,6 +30,8 @@ enum SampleBlocks {
             context.insert(DayReview(day: day(-daysAgo)))
         }
         _ = plan("Today: write the report", on: 0, start: 10 * 60, minutes: 60)
+        // Right after it, so at 11:10 a missed block sits on a current one.
+        _ = plan("Today: answer email", on: 0, start: 11 * 60, minutes: 30)
         _ = plan("Today: buy stamps", on: 0, start: nil, minutes: 15)
         _ = plan("Tomorrow: dentist", on: 1, start: 9 * 60, minutes: 45)
         _ = plan("Tomorrow: call the bank", on: 1, start: nil, minutes: 15)

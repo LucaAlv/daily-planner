@@ -13,14 +13,20 @@ struct DailyPlannerApp: App {
 
     init() {
         let schema = Schema([Todo.self, ChecklistItem.self, Block.self, DayReview.self])
+        #if os(macOS)
+        // The Mac app is unsandboxed, so the default URLs are in the shared
+        // ~/Library/Application Support that other apps use too: the store's
+        // would be its default.store, and TipKit's its own.
+        let directory = URL.applicationSupportDirectory
+            .appending(path: "de.lucaveh.DailyPlanner", directoryHint: .isDirectory)
+        let tipsDirectory: URL? = directory.appending(path: "Tips", directoryHint: .isDirectory)
+        #else
+        let tipsDirectory: URL? = nil
+        #endif
         // Local-only until the Apple Developer account exists; then switch to
         // `.automatic` and add the iCloud/CloudKit entitlements.
         do {
             #if os(macOS)
-            // The Mac app is unsandboxed, so the default URL is the shared
-            // ~/Library/Application Support/default.store that other apps use too.
-            let directory = URL.applicationSupportDirectory
-                .appending(path: "de.lucaveh.DailyPlanner", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let config = ModelConfiguration(
                 schema: schema,
@@ -91,6 +97,9 @@ struct DailyPlannerApp: App {
             _calendarEvents = State(initialValue: CalendarEventStore(fixedEvents: SampleEvents.events(now: .now)))
         }
         #endif
+        // After the DEBUG arguments: `-resetTips` and `-showAllTips` (see
+        // `TipsSetup`) must run before it.
+        TipsSetup.configure(datastoreDirectory: tipsDirectory)
     }
 
     var body: some Scene {

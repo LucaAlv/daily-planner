@@ -94,6 +94,13 @@ extension Block {
         return startMinute <= nowMinute && nowMinute < endMinute
     }
 
+    /// The missed block Today's move-and-resize tip points at: the first in
+    /// `blocks`, which come in the timeline's order (`timeline(on:from:)`).
+    /// Nil when none is missed, which keeps the tip away (`BlockMoveTip`).
+    static func firstMissed(in blocks: [Block], nowMinute: Int?) -> Block? {
+        blocks.first { $0.isPast(nowMinute: nowMinute) }
+    }
+
     /// Marks the block done. The todo counts as completed once any of its
     /// blocks is done, so an earlier completion date is kept.
     func markDone(at date: Date) {

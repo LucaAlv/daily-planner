@@ -22,12 +22,21 @@ struct BlockEditing {
         }
     }
 
+    /// Every move and resize, by drag, key or VoiceOver, on either tab, comes
+    /// through here, so the move-and-resize tip retires here.
     func move(_ block: Block, to start: Int) -> Bool {
-        commit("move", block, animation: TimelineStyle.dropAnimation) { block.move(toStartMinute: start) }.changed
+        rescheduled(commit("move", block, animation: TimelineStyle.dropAnimation) { block.move(toStartMinute: start) })
     }
 
     func resize(_ block: Block, to minutes: Int) -> Bool {
-        commit("resize", block, animation: TimelineStyle.dropAnimation) { block.resize(toMinutes: minutes) }.changed
+        rescheduled(commit("resize", block, animation: TimelineStyle.dropAnimation) { block.resize(toMinutes: minutes) })
+    }
+
+    /// Whether a move or resize changed the block. An unsaved change counts:
+    /// the user still did it.
+    private func rescheduled(_ result: EditResult) -> Bool {
+        if result.changed { BlockMoveTip.blockRescheduled() }
+        return result.changed
     }
 
     /// Takes an open timed block off the timeline into the Anytime strip

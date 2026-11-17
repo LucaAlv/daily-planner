@@ -490,6 +490,8 @@ private struct TimelineContent: View {
     @State private var isAutoScrolling = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Where `BlockMoveTip` points; only Today sets it.
+    @Environment(\.blockMoveTipAnchor) private var moveTipAnchor
     /// The block with keyboard focus, for `BlockKeyCommand`.
     @FocusState private var focusedBlock: ObjectIdentifier?
     #if os(macOS)
@@ -567,6 +569,17 @@ private struct TimelineContent: View {
                             opens: opensEvents
                         )
                             .offset(x: placement.frame.minX, y: placement.frame.minY)
+                    }
+
+                    if let anchor = placements.first(where: { $0.block.id == moveTipAnchor.blockID }) {
+                        BlockMoveTipLayer(
+                            blockFrame: anchor.frame,
+                            obstacles: placements.filter { $0.id != anchor.id }.map(\.frame) + eventPlacements.map(\.frame),
+                            contentHeight: geometry.contentHeight,
+                            minX: gutterWidth + TimelineStyle.gutterSpacing,
+                            width: TimelineStyle.contentWidth(proxy.size.width, gutterWidth: gutterWidth),
+                            isLifted: preview != nil
+                        )
                     }
 
                     if let preview, let ghost = ghost(for: preview, in: placements) {

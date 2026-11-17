@@ -8,6 +8,8 @@ struct TodayView: View {
     @Environment(CalendarEventStore.self) private var calendarEvents: CalendarEventStore?
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     @AppStorage(TimelineHours.startKey) private var startHour = TimelineHours.defaultStart
     @AppStorage(TimelineHours.endKey) private var endHour = TimelineHours.defaultEnd
     /// The task a tapped block opened, pushed on Today's stack.
@@ -85,14 +87,20 @@ struct TodayView: View {
             TimelineView(.everyMinute) { _ in
                 // `clock.currentDate`, not the context's date, so a fixed preview
                 // clock agrees with `clock.today`.
+                let nowMinute = TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today)
+                let missed = Block.firstMissed(in: blocks, nowMinute: nowMinute)
                 DayTimeline(
                     day: clock.today, hours: hours, settings: settings, blocks: blocks, events: dayEvents.timed,
-                    nowMinute: TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today),
+                    nowMinute: nowMinute,
                     onToggle: { editing.toggle($0, at: clock.currentDate) },
                     onMove: editing.move, onResize: editing.resize, onOpen: open,
                     anytimeMove: AnytimeMove(perform: moveToAnytime), opensEvents: true,
                     revealing: $revealedID
                 )
+                .environment(\.blockMoveTipAnchor, BlockMoveTipAnchor(blockID: showsMoveTip ? missed?.id : nil))
+                .onChange(of: missed != nil, initial: true) { _, hasMissed in
+                    BlockMoveTip.todayHasMissedBlock = hasMissed
+                }
             }
             .overlay {
                 // An all-day event doesn't plan the day, and a timed one outside
@@ -126,6 +134,11 @@ struct TodayView: View {
         .sheet(isPresented: $showsSettings) { SettingsSheet() }
         #endif
     }
+
+    /// The move-and-resize tip describes gestures; VoiceOver and Switch
+    /// Control users move and resize with the blocks' actions instead, and
+    /// the tip would only be one more stop in their way through the timeline.
+    private var showsMoveTip: Bool { !voiceOver && !switchControl }
 
     private func open(_ block: Block) {
         openedBlockID = block.id
