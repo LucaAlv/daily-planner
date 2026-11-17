@@ -233,6 +233,71 @@ extension Todo {
     }
 }
 
+// MARK: - Complete and delete
+
+extension Todo {
+    /// What `delete(today:now:in:)` did.
+    enum Deletion: Equatable {
+        /// Never planned: the todo and its checklist are gone from the store.
+        case deleted
+        /// It has blocks, so it was cancelled instead, as Review's Drop
+        /// cancels one, and past days keep their history.
+        case cancelled
+        /// Not in the backlog: nothing changed.
+        case refused
+    }
+
+    /// Completes a backlog task without a block: done outside the plan, so
+    /// there's no time to record and nothing to review. It leaves every list,
+    /// as a tick on Today makes it do. An open block on an earlier day (a
+    /// missed session not reviewed yet) stays open, so its day's review still
+    /// sees the miss and can record it as done after all (the completion date
+    /// set here is kept) or plan more work with Tomorrow, as on any completed
+    /// task (`Block.committed`).
+    ///
+    /// Returns false and changes nothing unless the todo is in the backlog
+    /// on `today` (`isPlannable`): one planned or closed meanwhile, in
+    /// another window or by a sync, keeps its state. Saves. On failure the
+    /// error is rethrown with the change still pending in memory, as
+    /// `Block.removeFromPlan` leaves its own. Never `rollback()`, which would
+    /// discard every other pending edit in the shared context.
+    @discardableResult
+    func complete(today: Date, now: Date, in context: ModelContext) throws -> Bool {
+        guard isPlannable(today: today) else { return false }
+        completedAt = now
+        try context.save()
+        return true
+    }
+
+    /// Takes a backlog task out of every list. A todo that was never planned
+    /// (no block at all: a typo, a duplicate) is deleted with its checklist.
+    /// One with blocks is cancelled instead, as Review's Drop does: deleting
+    /// it would take its blocks out of finished reviews and the 14-day
+    /// accuracy. Its open blocks, all on earlier days since it's in the
+    /// backlog, are closed as dropped with no actual time, so a cancelled
+    /// task never keeps an open block (`DayReview.finish`'s drops).
+    ///
+    /// Returns `.refused` and changes nothing unless the todo is in the
+    /// backlog on `today`. Saves, and fails as `complete(today:now:in:)` does.
+    @discardableResult
+    func delete(today: Date, now: Date, in context: ModelContext) throws -> Deletion {
+        guard isPlannable(today: today) else { return .refused }
+        let blocks = blocks ?? []
+        if blocks.isEmpty {
+            context.delete(self)
+            try context.save()
+            return .deleted
+        }
+        cancelledAt = now
+        for block in blocks where block.isOpen {
+            block.outcome = .dropped
+            block.actualMinutes = nil
+        }
+        try context.save()
+        return .cancelled
+    }
+}
+
 // MARK: - Checklist
 
 extension Todo {

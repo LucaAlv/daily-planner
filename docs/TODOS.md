@@ -25,7 +25,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Show an inline message when saving a captured task fails (currently silent, logged only)
 - [x] Tab in the quick-entry field steps the estimate through 15m · 30m · 1h · 2h · Custom and back to none (⇧Tab backwards). The caret stays in the field, so return saves with the chosen estimate; ↑/↓ step Custom by 15 minutes. Hardware keyboard only (`docs/plans/quick-entry-keyboard.md`)
 - [ ] A "Today" toggle in quick entry that captures straight onto today's Anytime strip, if planning anytime work from the Plan tab proves slow
-- [ ] Complete and delete a task from the backlog and the task detail: today only Review's Drop removes a task, so a typo or a duplicate has to be planned, missed and dropped (review-lifecycle review)
+- [x] Complete and delete a task from the backlog and the task detail: swipes on backlog rows (no full swipe), the Mac's context menu, and Mark as Complete / Delete Task in the detail, which asks before deleting. Complete closes the task without a block; a missed, unreviewed block stays for its review. Delete removes a never-planned task with its checklist, and cancels one with blocks as Drop does, so finished reviews keep their history (`Todo.complete`, `Todo.delete`)
 
 ## 2. Today (timeline)
 

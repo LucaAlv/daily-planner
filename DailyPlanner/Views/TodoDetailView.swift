@@ -12,6 +12,9 @@ struct TodoDetailView: View {
     /// Anytime" for touch, where a timeline block has no menu. Nil shows
     /// none, as from the Backlog.
     var blockAction: BlockAction?
+    /// Mark as Complete and Delete Task, for a task opened from the Backlog.
+    /// Shown only while the task is still in it.
+    var showsBacklogActions = false
 
     /// A button for one of the opening block's edits.
     struct BlockAction {
@@ -19,7 +22,9 @@ struct TodoDetailView: View {
         let perform: () -> Void
     }
 
+    @Environment(DayClock.self) private var clock
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
@@ -33,14 +38,16 @@ struct TodoDetailView: View {
     /// actions write, so a 750m todo stays 750m when opened.
     @State private var choice: EstimateChoice
     @FocusState private var focus: Field?
+    @State private var confirmingDelete = false
 
     private enum Field: Hashable {
         case title, newItem, notes
     }
 
-    init(todo: Todo, blockAction: BlockAction? = nil) {
+    init(todo: Todo, blockAction: BlockAction? = nil, showsBacklogActions: Bool = false) {
         self.todo = todo
         self.blockAction = blockAction
+        self.showsBacklogActions = showsBacklogActions
         _titleDraft = State(initialValue: todo.title)
         _notesDraft = State(initialValue: todo.notes)
         _choice = State(initialValue: EstimateChoice(minutes: todo.estimateMinutes))
@@ -84,6 +91,23 @@ struct TodoDetailView: View {
                     .lineLimit(DetailStyle.notesMinLines...)
                     .focused($focus, equals: .notes)
             }
+            if showsBacklogActions && todo.isPlannable(today: clock.today) {
+                Section {
+                    Button("Mark as Complete", systemImage: "checkmark.circle", action: complete)
+                    Button("Delete Task", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                        // Asked here, not on the Backlog's swipe: the detail
+                        // is where notes and a checklist were just in view.
+                        // On the button, so iOS 26's popover points at it.
+                        .confirmationDialog(
+                            "Delete \u{201C}\(todo.title)\u{201D}?", isPresented: $confirmingDelete,
+                            titleVisibility: .visible
+                        ) {
+                            Button("Delete Task", role: .destructive, action: delete)
+                        } message: {
+                            Text("Its notes and checklist go with it.")
+                        }
+                }
+            }
         }
         #if os(macOS)
         .listStyle(.inset)
@@ -117,6 +141,31 @@ struct TodoDetailView: View {
     }
 
     // MARK: Writes
+
+    /// See `Todo.complete`. Drafts are written first, so a renamed title is
+    /// kept. Goes back to the Backlog unless the task left it meanwhile and
+    /// nothing changed; a failed save is logged and leaves the change
+    /// pending, as the Backlog's swipe does.
+    private func complete() {
+        commitDrafts()
+        do {
+            guard try todo.complete(today: clock.today, now: clock.currentDate, in: modelContext) else { return }
+        } catch {
+            Self.logger.error("Completing a todo failed: \(error.localizedDescription, privacy: .public)")
+        }
+        dismiss()
+    }
+
+    /// See `Todo.delete`. A deleted todo still reads its last values and
+    /// ignores writes, so this view can close after it.
+    private func delete() {
+        do {
+            guard try todo.delete(today: clock.today, now: clock.currentDate, in: modelContext) != .refused else { return }
+        } catch {
+            Self.logger.error("Deleting a todo failed: \(error.localizedDescription, privacy: .public)")
+        }
+        dismiss()
+    }
 
     private func commitDrafts() {
         commitTitle()
@@ -234,6 +283,7 @@ private enum DetailStyle {
         todo.addChecklistItem(title: title, in: container.mainContext)
     }
     todo.sortedChecklist.first?.isDone = true
-    return NavigationStack { TodoDetailView(todo: todo) }
+    return NavigationStack { TodoDetailView(todo: todo, showsBacklogActions: true) }
+        .environment(DayClock())
         .modelContainer(container)
 }
