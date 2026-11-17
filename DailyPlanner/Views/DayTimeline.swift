@@ -377,6 +377,14 @@ private struct TimelineContent: View {
     @State private var isAutoScrolling = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The block with keyboard focus, for `BlockKeyCommand`.
+    @FocusState private var focusedBlock: ObjectIdentifier?
+    #if os(macOS)
+    /// Whether the window is key, which a held key's lift ends without.
+    @Environment(\.controlActiveState) private var controlActiveState
+    #else
+    @Environment(\.scenePhase) private var scenePhase
+    #endif
 
     /// A block with its frame in the "timeline" space.
     struct Placement: Identifiable {
@@ -500,6 +508,20 @@ private struct TimelineContent: View {
         .onChange(of: movableIDs) { _, ids in
             changeLift(animation: TimelineStyle.cancelAnimation) { $0.release(unlessAmong: ids) }
         }
+        // A held key's lift drops on key up, which never comes once focus
+        // or the window has gone elsewhere: drop it then instead.
+        .onChange(of: focusedBlock) { _, id in
+            if lift.isStepping, lift.liftedID != id { endSteps() }
+        }
+        #if os(macOS)
+        .onChange(of: controlActiveState) { _, state in
+            if state != .key { endSteps() }
+        }
+        #else
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { endSteps() }
+        }
+        #endif
         #if os(macOS)
         // Only clears: whether a drag drops is `onEnded`'s call, whichever
         // of the two runs first.
@@ -575,6 +597,12 @@ private struct TimelineContent: View {
             anytimeMove: anytimeMove.flatMap { $0.allows(block) ? $0 : nil },
             onOpen: openAction
         )
+        // Only a block that moves or opens takes focus: not tomorrow's done blocks.
+        .blockFocus(block.isReschedulable || openAction != nil)
+        .focused($focusedBlock, equals: ObjectIdentifier(block))
+        .onKeyPress(keys: [.upArrow, .downArrow, .return], phases: [.down, .repeat, .up]) { press in
+            handleKey(press, for: block, bounds: bounds, open: openAction)
+        }
         #if os(iOS)
         content
             .gesture(BlockHoldDrag(isEnabled: block.isReschedulable) { phase in
@@ -603,6 +631,102 @@ private struct TimelineContent: View {
             // After the resize overlay, so a click in its zone opens too.
             .openTap(openAction)
         #endif
+    }
+
+    /// A key press on the focused block (`BlockKeyCommand`). A single press
+    /// saves its step like a VoiceOver action; repeats step the drag preview
+    /// instead, saved once on key up through the same drop as a drag. While
+    /// a drag holds the lift, the keys do nothing. A step at a bound is
+    /// still handled, so the scroll view doesn't take the key and jump away
+    /// from the block.
+    private func handleKey(
+        _ press: KeyPress, for block: Block, bounds: Range<Int>, open: (() -> Void)?
+    ) -> KeyPress.Result {
+        let id = ObjectIdentifier(block)
+        let key: BlockKeyCommand.Key
+        switch press.key {
+        case .upArrow: key = .up
+        case .downArrow: key = .down
+        case .return: key = .return
+        default: return .ignored
+        }
+        // Whatever the modifiers by now: ⌥ may come up before the arrow.
+        if press.phase == .up {
+            guard key != .return, lift.isStepping, lift.liftedID == id else { return .ignored }
+            endSteps()
+            return .handled
+        }
+        guard let command = BlockKeyCommand(key: key, modifiers: .init(press.modifiers)) else { return .ignored }
+        if lift.liftedID != nil, !lift.isStepping { return .handled }
+        guard let step = command.step else {
+            guard let open else { return .ignored }
+            // A held return opens once.
+            if press.phase == .down { open() }
+            return .handled
+        }
+        let kind: Lift.Kind = step.isResize ? .resize : .move
+        // Another block's steps, or this one's of the other kind (⇧ pressed
+        // or let go mid-hold), drop first.
+        if lift.isStepping, lift.liftedID != id || lift.preview?.kind != kind { endSteps() }
+        // After that drop, which may have just moved this block.
+        guard block.isReschedulable, let start = block.startMinute else { return .ignored }
+        if press.phase == .down, !lift.isStepping {
+            guard let change = command.change(start: start, minutes: block.plannedMinutes, bounds: bounds)
+            else { return .handled }
+            droppedID = nil
+            let saved = switch change {
+            case .move(let newStart): onMove(block, newStart)
+            case .resize(let newMinutes): onResize(block, newMinutes)
+            }
+            if saved {
+                announce(change.announcement(start: start, minutes: block.plannedMinutes))
+                reveal(start: block.startMinute ?? start, minutes: block.plannedMinutes, kind: kind)
+            }
+            return .handled
+        }
+        if lift.liftedID == nil {
+            droppedID = nil
+            // A drag's leftovers mustn't steer this lift.
+            tracker.start = nil
+            tracker.edge = nil
+        }
+        changeLift(animation: lift.liftedID == nil && !reduceMotion ? TimelineStyle.liftAnimation : nil) {
+            _ = $0.step(id: id, kind: kind, by: step.direction, start: start, minutes: block.plannedMinutes, bounds: bounds)
+        }
+        if let preview { reveal(start: preview.startMinute, minutes: preview.minutes, kind: kind) }
+        return .handled
+    }
+
+    /// Drops a held key's lift, saving it like a drag's drop and reading
+    /// out where the block ended up. Does nothing for a drag's lift.
+    private func endSteps() {
+        guard lift.isStepping, let id = lift.liftedID else { return }
+        var new = lift
+        let drop = new.endSteps(id: id)
+        withAnimation(drop == nil ? TimelineStyle.cancelAnimation : TimelineStyle.ghostFadeAnimation) { lift = new }
+        guard let drop, commit(drop),
+              let block = blocks.first(where: { ObjectIdentifier($0) == id }), let start = block.startMinute
+        else { return }
+        let change: BlockKeyCommand.Change = drop.kind == .move ? .move(to: drop.value) : .resize(to: drop.value)
+        announce(change.announcement(start: start, minutes: block.plannedMinutes))
+    }
+
+    /// Scrolls just enough to show a block stepped by a key at `start` of
+    /// `minutes`: all of it for a move, its end for a resize.
+    private func reveal(start: Int, minutes: Int, kind: Lift.Kind) {
+        let end = BlockLength.end(start: start, minutes: minutes)
+        let bottom = contentY(geometry.y(forMinute: end))
+        let top = kind == .move ? contentY(geometry.y(forMinute: start)) : bottom
+        if let y = BlockKeyCommand.scrollOffset(
+            revealing: top...bottom, from: scrollOffset.y, visibleHeight: viewport.visibleHeight,
+            maxOffset: viewport.maxY, margin: TimelineStyle.keyStepRevealMargin
+        ) {
+            onAutoScroll(y)
+        }
+    }
+
+    private func announce(_ message: String) {
+        AccessibilityNotification.Announcement(message).post()
     }
 
     /// Opens a block's task, unless a block is lifted: a second finger
@@ -1139,6 +1263,19 @@ private extension View {
         }
     }
 
+    /// Keyboard focus for a timeline block. On the Mac only Tab, with
+    /// Keyboard Navigation on, focuses it (`.activate`, like a button), so a
+    /// click or drag leaves no ring; the ring follows the rounded corners.
+    @ViewBuilder
+    func blockFocus(_ isFocusable: Bool) -> some View {
+        #if os(macOS)
+        focusable(isFocusable, interactions: .activate)
+            .contentShape(.focusEffect, TimelineStyle.shape)
+        #else
+        focusable(isFocusable)
+        #endif
+    }
+
     /// A tap that runs `action`; nil adds no tap at all.
     @ViewBuilder
     func openTap(_ action: (() -> Void)?) -> some View {
@@ -1266,4 +1403,16 @@ private struct HourGrid: View {
         pending: (TimelineDrop.Ghost(title: "Renew passport", minutes: 45), 10 * 60 + 15),
         perform: { _ in }
     ))
+}
+
+private extension BlockKeyCommand.Modifiers {
+    /// The four that choose a command; caps lock, and the function and
+    /// numeric-pad flags the Mac sets on arrow keys, don't count.
+    init(_ modifiers: EventModifiers) {
+        self = []
+        if modifiers.contains(.option) { insert(.option) }
+        if modifiers.contains(.shift) { insert(.shift) }
+        if modifiers.contains(.command) { insert(.command) }
+        if modifiers.contains(.control) { insert(.control) }
+    }
 }

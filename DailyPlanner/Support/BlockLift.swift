@@ -10,6 +10,9 @@ import Foundation
 ///   finger's jitter) shows no jump and drops nothing.
 /// - The preview is snapped and clamped by `BlockDrag` inside the drawn hour
 ///   range, and a drop is reported only when it changes the block.
+/// - A held key (`BlockKeyCommand`) lifts a block too, stepping its preview
+///   one grid line per repeat (`step`) and dropping on key up (`endSteps`).
+///   Drag events leave such a lift alone, and steps leave a drag's alone.
 nonisolated struct BlockLift<ID: Hashable>: Equatable {
     enum Kind: Equatable {
         case move
@@ -47,6 +50,8 @@ nonisolated struct BlockLift<ID: Hashable>: Equatable {
     private var originStart = 0
     private var originMinutes = 0
     private var hasMoved = false
+    /// The lift follows a held key's steps rather than a drag.
+    private(set) var isStepping = false
 
     init() {}
 
@@ -59,13 +64,46 @@ nonisolated struct BlockLift<ID: Hashable>: Equatable {
         originStart = start
         originMinutes = minutes
         hasMoved = false
+        isStepping = false
         preview = Preview(id: id, kind: kind, startMinute: start, minutes: minutes, isAtLimit: false)
         return true
     }
 
+    /// One step of a held key on `id`: lifts it at its stored times if
+    /// nothing is lifted, then moves the preview's start (`.move`) or end
+    /// one grid line by `direction`, as `BlockDrag.steppedStart` and
+    /// `steppedMinutes` do. At a bound the preview stays and `isAtLimit` is
+    /// set. Returns false, changing nothing, while a drag holds the lift,
+    /// or another block's steps or this block's of the other kind.
+    mutating func step(id: ID, kind: Kind, by direction: Int, start: Int, minutes: Int, bounds: Range<Int>) -> Bool {
+        if preview == nil {
+            _ = begin(id: id, kind: kind, start: start, minutes: minutes)
+            isStepping = true
+        }
+        guard isStepping, let preview, preview.id == id, preview.kind == kind else { return false }
+        let start = preview.startMinute, minutes = preview.minutes
+        switch kind {
+        case .move:
+            let new = BlockDrag.steppedStart(start: start, minutes: minutes, by: direction, bounds: bounds)
+            self.preview = Preview(id: id, kind: kind, startMinute: new, minutes: minutes, isAtLimit: new == start)
+        case .resize:
+            let new = BlockDrag.steppedMinutes(start: start, minutes: minutes, by: direction, bounds: bounds)
+            self.preview = Preview(id: id, kind: kind, startMinute: start, minutes: new, isAtLimit: new == minutes)
+        }
+        return true
+    }
+
+    /// Ends a held key's lift on `id`. Returns the drop when the steps
+    /// changed the block; nil, changing nothing, for a drag's lift.
+    mutating func endSteps(id: ID) -> Drop? {
+        guard isStepping, let preview, preview.id == id else { return nil }
+        self.preview = nil
+        return Self.drop(preview, originStart: originStart, originMinutes: originMinutes)
+    }
+
     /// Follows a drag of `translation` points from where the lift began.
     mutating func update(id: ID, translation: CGFloat, geometry: TimelineGeometry) {
-        guard let preview, preview.id == id else { return }
+        guard let preview, preview.id == id, !isStepping else { return }
         if abs(translation) >= Self.moveThreshold { hasMoved = true }
         guard hasMoved else { return }
         self.preview = target(id: id, kind: preview.kind, translation: translation, geometry: geometry)
@@ -74,21 +112,21 @@ nonisolated struct BlockLift<ID: Hashable>: Equatable {
     /// Ends the lift. Returns the drop when the drag moved and the result
     /// differs from the stored times; a cancelled or in-place drag returns nil.
     mutating func end(id: ID, translation: CGFloat, geometry: TimelineGeometry) -> Drop? {
-        guard preview?.id == id else { return nil }
+        guard preview?.id == id, !isStepping else { return nil }
         update(id: id, translation: translation, geometry: geometry)
         defer { preview = nil }
         guard hasMoved, let preview else { return nil }
         return Self.drop(preview, originStart: originStart, originMinutes: originMinutes)
     }
 
-    /// Drops the lift without a drop, if `id` is the lifted block.
+    /// Drops a drag's lift without a drop, if `id` is the lifted block.
     mutating func cancel(id: ID) {
-        if preview?.id == id { preview = nil }
+        if preview?.id == id, !isStepping { preview = nil }
     }
 
-    /// Drops the lift whatever is lifted.
+    /// Drops a drag's lift whatever is lifted; a held key's stays.
     mutating func cancel() {
-        preview = nil
+        if !isStepping { preview = nil }
     }
 
     /// Drops the lift when its block is no longer among `ids`, e.g. it left

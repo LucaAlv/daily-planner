@@ -245,41 +245,39 @@ struct BlockContent: View {
         .accessibilitySortPriority(Double(24 * 60 - (block.startMinute ?? 0)))
     }
 
-    /// VoiceOver can't drag, so each 15-minute step is an action. Steps that
-    /// would change nothing (at a bound, or at the minimum length) are left out.
+    /// VoiceOver can't drag, so each 15-minute step is an action, the same
+    /// step as the keyboard's (`BlockKeyCommand`). Steps that would change
+    /// nothing (at a bound, or at the minimum length) are left out.
     @ViewBuilder
     private var rescheduleActions: some View {
         if let reschedule, let startMinute = block.startMinute {
-            let minutes = block.plannedMinutes
             let step = TimeGrid.step
-            let earlier = BlockDrag.steppedStart(start: startMinute, minutes: minutes, by: -1, bounds: reschedule.bounds)
-            let later = BlockDrag.steppedStart(start: startMinute, minutes: minutes, by: 1, bounds: reschedule.bounds)
-            let longer = BlockDrag.steppedMinutes(start: startMinute, minutes: minutes, by: 1, bounds: reschedule.bounds)
-            let shorter = BlockDrag.steppedMinutes(start: startMinute, minutes: minutes, by: -1, bounds: reschedule.bounds)
-            if earlier != startMinute {
-                Button("Move \(step) minutes earlier") { move(to: earlier, with: reschedule) }
-            }
-            if later != startMinute {
-                Button("Move \(step) minutes later") { move(to: later, with: reschedule) }
-            }
-            if longer != minutes {
-                Button("Make \(step) minutes longer") { resize(to: longer, from: startMinute, with: reschedule) }
-            }
-            if shorter != minutes {
-                Button("Make \(step) minutes shorter") { resize(to: shorter, from: startMinute, with: reschedule) }
+            ForEach(Self.stepActions(step: step), id: \.name) { action in
+                if let change = action.command.change(
+                    start: startMinute, minutes: block.plannedMinutes, bounds: reschedule.bounds
+                ) {
+                    Button(action.name) { apply(change, from: startMinute, with: reschedule) }
+                }
             }
         }
     }
 
-    private func move(to newStart: Int, with reschedule: Reschedule) {
-        guard reschedule.onMove(newStart) else { return }
-        let newEnd = BlockLength.end(start: newStart, minutes: block.plannedMinutes)
-        announce("Moved to \(TimelineHours.label(forMinute: newStart)) to \(TimelineHours.label(forMinute: newEnd))")
+    private static func stepActions(step: Int) -> [(name: String, command: BlockKeyCommand)] {
+        [
+            ("Move \(step) minutes earlier", .move(by: -1)),
+            ("Move \(step) minutes later", .move(by: 1)),
+            ("Make \(step) minutes longer", .resize(by: 1)),
+            ("Make \(step) minutes shorter", .resize(by: -1)),
+        ]
     }
 
-    private func resize(to newMinutes: Int, from startMinute: Int, with reschedule: Reschedule) {
-        guard reschedule.onResize(newMinutes) else { return }
-        announce("Ends at \(TimelineHours.label(forMinute: startMinute + newMinutes))")
+    private func apply(_ change: BlockKeyCommand.Change, from startMinute: Int, with reschedule: Reschedule) {
+        let minutes = block.plannedMinutes
+        let saved = switch change {
+        case .move(let newStart): reschedule.onMove(newStart)
+        case .resize(let newMinutes): reschedule.onResize(newMinutes)
+        }
+        if saved { announce(change.announcement(start: startMinute, minutes: minutes)) }
     }
 
     private func remove(with removal: BlockRemoval) {
