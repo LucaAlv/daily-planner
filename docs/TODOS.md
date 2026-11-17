@@ -42,7 +42,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Tick a block's checkbox to mark it done
 - [x] Drag a block to move it (snaps to 15 minutes)
 - [x] Drag a block's bottom edge to change its length
-- [ ] R9: keep the grid still when a drop or removal shrinks the range widened around an early block while the removed hours are on screen. `TimelineScroller.keepTopTime` covers Settings changes and hours already scrolled off, but can't scroll above the top: keep drawing the old start until those hours scroll away or the view reappears (only for block changes, not Settings changes, so ⌘, still applies live)
+- [x] R9: keep the grid still when a drop or removal shrinks the range widened around an early block while the removed hours are on screen. `keepTopTime` can't scroll above the top, so the timeline keeps drawing the hours it can't scroll by (`TimelineHold`) and lets them go once they're out of sight and scrolling stops, or when the view reappears. Only for block changes: a Settings change still applies at once, so ⌘, stays live. A backlog task dragged over the held hours lands at the range's start, where its ghost shows it. Checked on the iOS simulator; not yet on the Mac
 - [x] Auto-scroll the timeline while dragging a block near the top or bottom edge. Not checked yet: the Mac's bottom edge, a resize near an edge, and a physical iPhone
 - [ ] One-time TipKit hint: "Hold a block to move it. Drag its bottom edge to change its length." anchored to the first missed block
 - [ ] Calendar-style selection handles (44 pt grabber that can extend past the edge) for resizing short blocks on touch
