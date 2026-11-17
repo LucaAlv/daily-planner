@@ -76,6 +76,17 @@ struct DailyPlannerApp: App {
                 DayClock.shifted(.now, days: offsetDays, minutes: offsetMinutes, calendar: .current)
             }))
         }
+        // `-sampleBlocks N`: on a store without blocks, N reviewed days of
+        // history and open blocks today and tomorrow, by the clock above.
+        if ProcessInfo.processInfo.arguments.contains(SampleBlocks.launchArgument) {
+            let now = DayClock.shifted(.now, days: offsetDays, minutes: offsetMinutes, calendar: .current)
+            let days = UserDefaults.standard.integer(forKey: String(SampleBlocks.launchArgument.dropFirst()))
+            do {
+                try SampleBlocks.insert(historyDays: days, now: now, into: container.mainContext)
+            } catch {
+                print("Inserting sample blocks failed: \(error)")
+            }
+        }
         if ProcessInfo.processInfo.arguments.contains(SampleEvents.launchArgument) {
             _calendarEvents = State(initialValue: CalendarEventStore(fixedEvents: SampleEvents.events(now: .now)))
         }

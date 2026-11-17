@@ -94,7 +94,9 @@ struct RootView: View {
 
     /// The morning gate: selects the Plan tab and nothing more. Fetched here
     /// rather than through `@Query`, which would redraw every tab on every
-    /// block change, and only when the gate hasn't fired today.
+    /// block change, and only when the gate hasn't fired today. Every review,
+    /// but only the past blocks that can make a day unreviewed
+    /// (`Block.reviewCandidates`), not all of history.
     private func openPlanIfGateIsDue() {
         if openedForNewTask {
             openedForNewTask = false
@@ -102,8 +104,10 @@ struct RootView: View {
         }
         let lastGateDay = morningGateDay == 0 ? nil : Date(timeIntervalSinceReferenceDate: morningGateDay)
         if let lastGateDay, Calendar.current.isDate(lastGateDay, inSameDayAs: clock.today) { return }
-        guard let blocks = try? modelContext.fetch(FetchDescriptor<Block>()),
-              let reviews = try? modelContext.fetch(FetchDescriptor<DayReview>()),
+        guard let reviews = try? modelContext.fetch(FetchDescriptor<DayReview>()),
+              let blocks = try? Block.reviewCandidates(before: clock.today, reviews: reviews).flatMap({
+                  try modelContext.fetch(FetchDescriptor(predicate: $0))
+              }),
               DayReview.gateIsDue(blocks: blocks, reviews: reviews, today: clock.today, lastGateDay: lastGateDay)
         else { return }
         selection = .plan

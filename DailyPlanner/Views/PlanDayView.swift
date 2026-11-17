@@ -57,9 +57,11 @@ struct PlanDayView: View {
     #endif
     @AppStorage(TimelineHours.startKey) private var startHour = TimelineHours.defaultStart
     @AppStorage(TimelineHours.endKey) private var endHour = TimelineHours.defaultEnd
-    // All blocks, filtered in Swift: a dated predicate would freeze at init
-    // and miss midnight.
-    @Query private var allBlocks: [Block]
+    /// The planned day's blocks only. `day` comes from `PlanView`, which
+    /// derives it from `DayClock`, so a new day means a new init and a new
+    /// predicate.
+    @Query private var dayBlocks: [Block]
+    // Every open todo: the backlog is all of them, whatever their age.
     @Query(Todo.openDescriptor) private var openTodos: [Todo]
 
     /// The task being dragged. A cancelled drag reports nothing, so it stays
@@ -83,6 +85,11 @@ struct PlanDayView: View {
     #endif
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Plan")
+
+    init(day: Date) {
+        self.day = day
+        _dayBlocks = Query(filter: Block.onDay(day))
+    }
 
     private var editing: BlockEditing {
         BlockEditing(context: modelContext, reduceMotion: reduceMotion, logger: Self.logger)
@@ -245,7 +252,7 @@ struct PlanDayView: View {
 
     private var strip: some View {
         AnytimeStrip(
-            blocks: Block.anytime(on: day, from: allBlocks, openFirst: true),
+            blocks: Block.anytime(on: day, from: dayBlocks, openFirst: true),
             emptyHint: backlog.isEmpty ? "None" : "Drag a task here to do it anytime",
             emptyAccessibilityHint: backlog.isEmpty ? nil : "Use a backlog task's Add to \(dayName) (Anytime) action",
             landing: landingID,
@@ -277,7 +284,7 @@ struct PlanDayView: View {
     /// midnight (D4).
     private func timelineStart(for block: Block) -> Int? {
         guard !clockIsBehind(on: day) else { return nil }
-        let blocks = Block.timeline(on: day, from: allBlocks)
+        let blocks = Block.timeline(on: day, from: dayBlocks)
         return BlockDrag.appendedStartIfFits(
             after: blocks.compactMap(\.minuteSpan), avoiding: busySpans(on: day), minutes: block.plannedMinutes,
             hours: drawnHours(blocks), earliest: earliestStart(on: day)
@@ -308,18 +315,18 @@ struct PlanDayView: View {
     private func capacity(nowMinute: Int?, busy: [Range<Int>]) -> DayCapacity {
         if let nowMinute {
             return DayCapacity(
-                planned: Block.remaining(on: day, nowMinute: nowMinute, from: allBlocks), hours: settings,
+                planned: Block.remaining(on: day, nowMinute: nowMinute, from: dayBlocks), hours: settings,
                 busy: busy, from: nowMinute
             )
         }
-        let committed = Block.committed(on: day, from: allBlocks)
+        let committed = Block.committed(on: day, from: dayBlocks)
         return DayCapacity(planned: committed.map(\.plannedMinutes), hours: settings, busy: busy)
     }
 
     // The bar is a sibling above the timeline rather than a safe-area inset on
     // it: the large title went blank behind an inset on the scroll view.
     private var timeline: some View {
-        let blocks = Block.timeline(on: day, from: allBlocks)
+        let blocks = Block.timeline(on: day, from: dayBlocks)
         return ticking {
             let nowMinute = nowMinute
             DayTimeline(
@@ -354,7 +361,7 @@ struct PlanDayView: View {
             // days have some): it moves into the blocks column beside the
             // lane. Hidden while an estimate prompt waits, since the waiting
             // ghost sits in that column.
-            if pendingDrop == nil, Block.committed(on: day, from: allBlocks).isEmpty {
+            if pendingDrop == nil, Block.committed(on: day, from: dayBlocks).isEmpty {
                 EmptyPlanMessage(isToday: isToday, lane: EventLane(events: dayEvents.timed, hours: drawnHours(blocks)))
             }
         }
@@ -480,7 +487,7 @@ struct PlanDayView: View {
     /// block and past busy events. On today, never before the first grid line
     /// after now (D7), as the drop delegate's hover ghost places it.
     private func startMinute(atMinute minute: Double?, on day: Date, minutes: Int) -> Int {
-        let blocks = Block.timeline(on: day, from: allBlocks)
+        let blocks = Block.timeline(on: day, from: blocks(on: day))
         let hours = drawnHours(blocks), earliest = earliestStart(on: day)
         if let minute {
             return BlockDrag.placedStart(atMinute: minute, minutes: minutes, hours: hours, earliest: earliest)
@@ -491,6 +498,19 @@ struct PlanDayView: View {
             after: blocks.compactMap(\.minuteSpan), avoiding: busySpans(on: day), minutes: minutes, hours: hours,
             earliest: earliest
         )
+    }
+
+    /// `day`'s blocks: the query's on the shown day, else fetched, for a
+    /// pending drop made before the view moved to another day (an activation
+    /// behind the estimate prompt can switch P).
+    private func blocks(on day: Date) -> [Block] {
+        if day == self.day { return dayBlocks }
+        do {
+            return try modelContext.fetch(FetchDescriptor(predicate: Block.onDay(day)))
+        } catch {
+            Self.logger.error("Fetching the drop day's blocks failed: \(error, privacy: .public)")
+            return []
+        }
     }
 
     /// The busy events of `day`, which every placement without a drag steps over.
