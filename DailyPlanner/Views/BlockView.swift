@@ -52,12 +52,14 @@ struct BlockFill: View {
     let state: BlockState
     /// A lifted block's fill is a little stronger.
     var isLifted = false
+    /// The selected block on touch: the lifted fill and an accent outline.
+    var isSelected = false
 
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         TimelineStyle.shape
-            .fill(TimelineStyle.fill(state, in: colorScheme, isLifted: isLifted))
+            .fill(TimelineStyle.fill(state, in: colorScheme, isLifted: isLifted || isSelected))
             // The tint is translucent; the opaque base keeps the hour lines
             // from showing through and striking out the text.
             .background(.background, in: TimelineStyle.shape)
@@ -65,6 +67,11 @@ struct BlockFill: View {
                 Rectangle()
                     .fill(TimelineStyle.bar(state))
                     .frame(width: TimelineStyle.barWidth)
+            }
+            .overlay {
+                if isSelected {
+                    TimelineStyle.shape.strokeBorder(.tint, lineWidth: TimelineStyle.selectionStrokeWidth)
+                }
             }
             .clipShape(TimelineStyle.shape)
     }

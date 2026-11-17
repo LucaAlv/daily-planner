@@ -166,8 +166,9 @@ enum TimelineStyle {
     /// and around a block a menu action placed out of sight.
     static let revealMargin: CGFloat = 24
     /// Touch: the bottom 12 pt resize a block, on blocks at least 30 pt
-    /// tall; shorter ones only move. Mac: the bottom 6 pt, at most a third
-    /// of the block. Fixed points, not scaled with Dynamic Type.
+    /// tall; a hold on a shorter one moves it, and its selection grabber
+    /// resizes it (`resizeHandleSide`). Mac: the bottom 6 pt, at most a
+    /// third of the block. Fixed points, not scaled with Dynamic Type.
     static func resizeZoneHeight(blockHeight: CGFloat) -> CGFloat {
         #if os(iOS)
         blockHeight >= 30 ? 12 : 0
@@ -197,7 +198,22 @@ enum TimelineStyle {
     /// Dark mode only: the shadow alone barely shows on black.
     static let liftStroke = Color.white.opacity(0.12)
     static let liftStrokeWidth: CGFloat = 0.5
-    /// The resize cue, centred just above the ghost's bottom edge.
+    /// Plan's drawer handle.
     static let grabberSize = CGSize(width: 24, height: 3)
-    static let grabberInset: CGFloat = 3
+    /// The resize cue, an accent capsule centred on the bottom edge of the
+    /// ghost and of a selected block, so on a 15-minute block it doesn't
+    /// cross the title. A ring of the background colour sets it off from
+    /// the block and whatever lies below.
+    static let resizeGrabberSize = CGSize(width: 24, height: 5)
+    static let resizeGrabberRingWidth: CGFloat = 1.5
+    /// The resize grabber's height with its ring.
+    static var resizeGrabberOuterHeight: CGFloat { resizeGrabberSize.height + 2 * resizeGrabberRingWidth }
+
+    // MARK: Selection (touch)
+
+    /// The side of a selected block's grabber target, centred on its bottom
+    /// edge and reaching past it (`ResizeHandle`).
+    static let resizeHandleSide: CGFloat = 44
+    /// The outline that marks the selected block.
+    static let selectionStrokeWidth: CGFloat = 1.5
 }
