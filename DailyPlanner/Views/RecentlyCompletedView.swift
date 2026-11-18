@@ -148,7 +148,9 @@ struct RecentlyCompletedEntry: ViewModifier {
                     #endif
             }
             // A reminder tap switches to Plan, which would open behind the
-            // sheet; it holds no unsaved input, so it closes, as Settings does.
+            // sheet, so it closes, as Settings does. Reopen and the list save
+            // at once; only an unsent Add Item draft in a pushed task detail
+            // is lost, as when the sheet is swiped away.
             .onChange(of: reminder?.tapCount) { isPresented = false }
     }
 }

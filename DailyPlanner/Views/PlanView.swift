@@ -68,9 +68,10 @@ struct PlanView: View {
     /// written: the days stay unreviewed, and a relaunch shows review again.
     /// (`@SceneStorage` would carry it over a relaunch.)
     @State private var skippedAt: Date?
-    /// The shown day's review choices, kept here so they survive "Skip to Plan"
-    /// and "Review (n)": the review view itself leaves the hierarchy while
-    /// skipped (a hidden one kept the large title blank).
+    /// Each unreviewed day's review choices, kept here so they survive "Skip
+    /// to Plan", "Review (n)" and an older day reviewed in between: the review
+    /// view itself leaves the hierarchy while skipped (a hidden one kept the
+    /// large title blank).
     @State private var sessions = ReviewSessions()
     #if os(iOS)
     @State private var showsSettings = false
