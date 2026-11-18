@@ -13,6 +13,12 @@ enum BacklogStyle {
     /// Subtle by size rather than contrast; `.tertiary` is too faint to see.
     static let markerFont = Font.caption
 
+    // MARK: Recently Completed
+
+    /// The Mac's sheet, which otherwise opens at its content's minimum.
+    static let completedSheetMinWidth: CGFloat = 380
+    static let completedSheetMinHeight: CGFloat = 420
+
     // MARK: Quick entry
 
     /// Between the chip row and the field.

@@ -9,6 +9,10 @@ struct BacklogView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(Todo.openDescriptor) private var openTodos: [Todo]
+    /// The newest completed task, for the Recently Completed button: shown
+    /// only while it was completed within the window.
+    @Query(Todo.latestCompletedDescriptor) private var latestCompleted: [Todo]
+    @State private var showingCompleted = false
 
     /// Set by ⌘N; the quick-entry field takes focus and clears it.
     @Binding var focusQuickEntry: Bool
@@ -83,6 +87,21 @@ struct BacklogView: View {
         }
         .navigationTitle("Backlog")
         .navigationDestination(for: Todo.self) { TodoDetailView(todo: $0, showsBacklogActions: true) }
+        // A sheet with its own stack: this stack's path holds only todos,
+        // and ⌘N clears it (reopen-completed E7).
+        .toolbar {
+            if latestCompleted.first?.isRecentlyCompleted(today: clock.today) == true {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Recently Completed", systemImage: "checkmark.circle") { showingCompleted = true }
+                }
+            }
+        }
+        .sheet(isPresented: $showingCompleted) {
+            NavigationStack { RecentlyCompletedView(today: clock.today) }
+                #if os(macOS)
+                .frame(minWidth: BacklogStyle.completedSheetMinWidth, minHeight: BacklogStyle.completedSheetMinHeight)
+                #endif
+        }
     }
 
     /// See `Todo.complete`, which saves; a failed save is logged and the

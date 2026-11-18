@@ -12,8 +12,9 @@ struct TodoDetailView: View {
     /// Anytime" for touch, where a timeline block has no menu. Nil shows
     /// none, as from the Backlog.
     var blockAction: BlockAction?
-    /// Mark as Complete and Delete Task, for a task opened from the Backlog.
-    /// Shown only while the task is still in it.
+    /// Mark as Complete and Delete Task, for a task opened from the Backlog,
+    /// shown only while the task is still in it; Reopen Task instead while
+    /// it's completed (Recently Completed).
     var showsBacklogActions = false
 
     /// A button for one of the opening block's edits.
@@ -39,6 +40,8 @@ struct TodoDetailView: View {
     @State private var choice: EstimateChoice
     @FocusState private var focus: Field?
     @State private var confirmingDelete = false
+    /// Where Reopen Task sent the task (`ReopenNote`), while this view shows.
+    @State private var reopenNote: String?
 
     private enum Field: Hashable {
         case title, newItem, notes
@@ -107,6 +110,13 @@ struct TodoDetailView: View {
                             Text("Its notes and checklist go with it.")
                         }
                 }
+            } else if showsBacklogActions && todo.isReopenable {
+                Section {
+                    Button("Reopen Task", systemImage: "arrow.uturn.backward.circle", action: reopen)
+                }
+            }
+            if let reopenNote {
+                Section { ReopenNoteRow(note: reopenNote) }
             }
         }
         #if os(macOS)
@@ -154,6 +164,21 @@ struct TodoDetailView: View {
             Self.logger.error("Completing a todo failed: \(error.localizedDescription, privacy: .public)")
         }
         dismiss()
+    }
+
+    /// See `Todo.reopen`. Stays on the task and says where it went; the
+    /// section above then offers what fits it now. A failed save is logged
+    /// and leaves the change pending, as `complete` does.
+    private func reopen() {
+        commitDrafts()
+        do {
+            guard let reopening = try todo.reopen(today: clock.today, in: modelContext) else { return }
+            let line = ReopenNote.reopened(title: todo.title, reopening: reopening, today: clock.today)
+            withAnimation { reopenNote = line }
+            ReopenNote.announce(line)
+        } catch {
+            Self.logger.error("Reopening a todo failed: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// See `Todo.delete`. A deleted todo still reads its last values and
