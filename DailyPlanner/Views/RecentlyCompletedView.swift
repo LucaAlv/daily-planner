@@ -102,6 +102,8 @@ struct RecentlyCompletedEntry: ViewModifier {
     @Query private var completedTodos: [Todo]
     @Query private var doneBlocks: [Block]
     @State private var isPresented = false
+    /// Nil in previews without one. Only `tapCount` is read.
+    @Environment(EveningReminder.self) private var reminder: EveningReminder?
     private let today: Date
 
     init(today: Date) {
@@ -128,6 +130,9 @@ struct RecentlyCompletedEntry: ViewModifier {
                     .frame(minWidth: BacklogStyle.completedSheetMinWidth, minHeight: BacklogStyle.completedSheetMinHeight)
                     #endif
             }
+            // A reminder tap switches to Plan, which would open behind the
+            // sheet; it holds no unsaved input, so it closes, as Settings does.
+            .onChange(of: reminder?.tapCount) { isPresented = false }
     }
 }
 
