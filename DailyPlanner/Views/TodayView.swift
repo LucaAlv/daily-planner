@@ -185,16 +185,16 @@ struct TodayView: View {
 /// stay visible behind it.
 private struct EmptyDayMessage: View {
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: Spacing.xs) {
             Text("Nothing scheduled today")
-                .font(.subheadline)
+                .font(TypeScale.subhead)
                 .foregroundStyle(.secondary)
             Text("Plan your day from the Plan tab.")
-                .font(.footnote)
+                .font(TypeScale.footnote)
                 .foregroundStyle(.tertiary)
         }
         .multilineTextAlignment(.center)
-        .padding()
+        .padding(Spacing.l)
         .allowsHitTesting(false)
     }
 }

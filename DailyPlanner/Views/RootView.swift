@@ -19,7 +19,7 @@ struct RootView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
 
-    @State private var selection: Section = .today
+    @State private var selection: Section = Self.launchSection
     /// The Plan tab's day, P, with the standard day and evening start last
     /// applied to it. Replaced on the first activation; assigned only from
     /// `PlanActivation`, here and in `EveningSessionHandling`.
@@ -35,6 +35,19 @@ struct RootView: View {
     @State private var focusQuickEntry = false
     /// This view's window, which File > New Task posts to.
     @State private var host = HostWindow()
+
+    /// Today, or in Debug builds the tab `-openTab backlog|today|plan` names.
+    private static var launchSection: Section {
+        #if DEBUG
+        switch UserDefaults.standard.string(forKey: "openTab") {
+        case "backlog": return .backlog
+        case "plan": return .plan
+        default: return .today
+        }
+        #else
+        return .today
+        #endif
+    }
 
     var body: some View {
         TabView(selection: $selection) {

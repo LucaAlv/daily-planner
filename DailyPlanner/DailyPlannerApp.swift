@@ -92,6 +92,16 @@ struct DailyPlannerApp: App {
                 DayClock.shifted(.now, days: offsetDays, minutes: offsetMinutes, calendar: .current)
             }))
         }
+        // `-sampleBacklog N`: on a store without tasks, N backlog tasks with
+        // mixed estimates. Before the blocks, whose tasks would count.
+        if ProcessInfo.processInfo.arguments.contains(SampleBacklog.launchArgument) {
+            let count = UserDefaults.standard.integer(forKey: String(SampleBacklog.launchArgument.dropFirst()))
+            do {
+                try SampleBacklog.insert(count: count, into: container.mainContext)
+            } catch {
+                print("Inserting the sample backlog failed: \(error)")
+            }
+        }
         // `-sampleBlocks N`: on a store without blocks, N reviewed days of
         // history and open blocks today and tomorrow, by the clock above.
         if ProcessInfo.processInfo.arguments.contains(SampleBlocks.launchArgument) {
@@ -115,6 +125,7 @@ struct DailyPlannerApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .tint(Palette.accent)
                 .environment(clock)
                 .environment(calendarEvents)
                 .environment(reminder)

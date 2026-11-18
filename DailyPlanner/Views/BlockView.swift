@@ -56,10 +56,11 @@ struct BlockFill: View {
     var isSelected = false
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         TimelineStyle.shape
-            .fill(TimelineStyle.fill(state, in: colorScheme, isLifted: isLifted || isSelected))
+            .fill(TimelineStyle.fill(state, in: colorScheme, contrast: contrast, isLifted: isLifted || isSelected))
             // The tint is translucent; the opaque base keeps the hour lines
             // from showing through and striking out the text.
             .background(.background, in: TimelineStyle.shape)
@@ -70,7 +71,9 @@ struct BlockFill: View {
             }
             .overlay {
                 if isSelected {
-                    TimelineStyle.shape.strokeBorder(.tint, lineWidth: TimelineStyle.selectionStrokeWidth)
+                    TimelineStyle.shape.strokeBorder(Palette.accent, lineWidth: TimelineStyle.selectionStrokeWidth)
+                } else if let outline = BlockLook.outline(state, contrast: contrast) {
+                    TimelineStyle.shape.strokeBorder(outline.style, lineWidth: outline.width)
                 }
             }
             .clipShape(TimelineStyle.shape)
@@ -174,7 +177,7 @@ struct BlockContent: View {
             if onToggle != nil {
                 Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
                     .font(isShort ? TimelineStyle.shortCheckboxFont : TimelineStyle.checkboxFont)
-                    .foregroundStyle(.tint)
+                    .foregroundStyle(BlockLook.checkbox(state))
                     .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
             }
             switch layout {

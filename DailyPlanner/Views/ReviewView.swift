@@ -297,6 +297,7 @@ struct ReviewView: View {
             Spacer(minLength: 0)
             Button(finishTitle, action: finish)
                 .buttonStyle(.borderedProminent)
+                .tint(Palette.accentFill)
                 #if os(iOS)
                 .controlSize(.large)
                 #endif
@@ -313,7 +314,7 @@ struct ReviewView: View {
                 .layoutPriority(1)
                 .accessibilityValue(remaining > 0 ? "\(remaining) left" : digest?.spoken ?? "")
         }
-        .padding()
+        .padding(Spacing.l)
         .background(.bar)
     }
 }
@@ -729,7 +730,7 @@ private struct CustomTimeEditor: View {
     var body: some View {
         VStack(spacing: ReviewStyle.customPadding) {
             Text("Actual time")
-                .font(.headline)
+                .font(TypeScale.heading)
             Stepper(value: $minutes, in: ReviewChoice.actualMinutesRange, step: ReviewStyle.customStep) {
                 Text(Estimate.short(minutes: minutes))
                     .font(ReviewStyle.customValueFont)
@@ -744,6 +745,7 @@ private struct CustomTimeEditor: View {
                 Spacer()
                 Button("Done") { onDone(minutes) }
                     .buttonStyle(.borderedProminent)
+                    .tint(Palette.accentFill)
                     .keyboardShortcut(.defaultAction)
             }
         }

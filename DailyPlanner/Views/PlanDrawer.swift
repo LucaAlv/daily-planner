@@ -70,7 +70,7 @@ struct PlanDrawer<Content: View>: View {
                 .fill(.secondary)
                 .frame(width: TimelineStyle.grabberSize.width, height: TimelineStyle.grabberSize.height)
             Text(title)
-                .font(.headline)
+                .font(TypeScale.heading)
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity)

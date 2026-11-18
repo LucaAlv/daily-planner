@@ -160,6 +160,8 @@ recorded in DESIGN.md and applied across all views (Phase 2).
   - **Accent hue:** decided in Phase 2 from in-app previews in light and
     dark. It must hold 4.5:1 for text on its fills and work under
     Increased Contrast.
+    Decided 2026-11-18: **indigo** (`#5452D1` light, `#767BFD` dark),
+    picked by the owner from four candidates (teal, cobalt, indigo, violet).
   - **Review layout:** decided in the evening session.
   - **First-run orientation format:** decided in the onboarding session.
     It must be skippable and never block capture.
@@ -169,7 +171,7 @@ recorded in DESIGN.md and applied across all views (Phase 2).
 
 1. **Direction and brief** (done): this file, and the brand commitment in
    `PRODUCT.md`.
-2. **Design system** (one session, one PR):
+2. **Design system** (one session, one PR; done 2026-11-18, see `DESIGN.md`):
    - Pick the accent from previews.
    - Fold the `TimelineStyle`, `BacklogStyle`, `PlanStyle` and
      `ReviewStyle` values into tokens.

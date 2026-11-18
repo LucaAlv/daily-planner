@@ -731,7 +731,7 @@ private struct EmptyPlanContent: View {
     }
 
     private var message: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: Spacing.xs) {
             Text(isToday ? "Nothing planned for today" : "Nothing planned for tomorrow")
                 .font(PlanStyle.emptyTitleFont)
                 .foregroundStyle(.secondary)
@@ -740,7 +740,7 @@ private struct EmptyPlanContent: View {
                 .foregroundStyle(.tertiary)
         }
         .multilineTextAlignment(.center)
-        .padding()
+        .padding(Spacing.l)
         .allowsHitTesting(false)
     }
 }

@@ -1,5 +1,9 @@
 # Plan: Create DESIGN.md and fold the style values into it
 
+> **Superseded, 2026-11-18:** done by Phase 2 of `docs/plans/design-pass.md`
+> without `/design-consultation`. See `DESIGN.md` and
+> `DailyPlanner/Views/Tokens.swift`. Kept as a record.
+
 Branch: `claude/foundation-todos-planning-b9cd42` · Base: `main` @ 28cfd1a
 
 > **Status, 2026-11-02:** `main` moved after this plan was written (block drag

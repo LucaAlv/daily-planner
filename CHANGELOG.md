@@ -23,6 +23,13 @@ and no account.
 - Plan today or tomorrow by dragging backlog tasks onto the timeline, with a capacity bar that counts calendar events.
 - On Plan, a tap opens a block's task; its detail removes the block from the plan or moves it between the timeline and Anytime.
 
+### Design
+- An indigo accent in place of system blue, with deeper fills under white text in dark mode and Increased Contrast variants.
+- One set of design tokens (colour, type scale, spacing, radius, motion) behind every screen, recorded in `DESIGN.md`.
+- Block states read without colour: current is outlined, missed is an empty outlined box, done is faint with a filled check.
+- Estimate chips are tinted capsules, so they read as buttons; a captured task lands in the list with a short animation.
+- Motion is shorter and settles without overshoot; Reduce Motion cross-fades.
+
 ### Settings
 - Timeline hour range, evening start, and an optional evening reminder with its weekdays.
 - Calendar access status and which calendars show.

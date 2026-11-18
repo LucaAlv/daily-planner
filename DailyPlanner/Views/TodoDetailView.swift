@@ -63,7 +63,7 @@ struct TodoDetailView: View {
         List {
             Section {
                 TextField("Title", text: $titleDraft)
-                    .font(.headline)
+                    .font(TypeScale.heading)
                     .focused($focus, equals: .title)
                     .submitLabel(.done)
                     .onSubmit(commitTitle)
@@ -180,7 +180,7 @@ struct TodoDetailView: View {
         do {
             guard let reopening = try todo.reopen(today: clock.today, in: modelContext) else { return }
             let line = ReopenNote.reopened(title: todo.title, reopening: reopening, today: clock.today)
-            withAnimation { reopenNote = line }
+            withAnimation(Motion.standard(reduceMotion: reduceMotion)) { reopenNote = line }
             ReopenNote.announce(line)
         } catch {
             Self.logger.error("Reopening a todo failed: \(error.localizedDescription, privacy: .public)")
