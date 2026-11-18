@@ -13,6 +13,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Remove the `-seedToday` debug seed, its anytime samples included, once Plan Tomorrow can create blocks. The event samples and `-seedEvents` stay, as `Support/SampleEvents.swift`: previews use them and nothing else can show events on a simulator
 - [x] Unify the 15-minute grid: block drag snapping and the estimate stepper share `TimeGrid.step`
 - [ ] Create DESIGN.md (run /design-consultation) once Backlog capture and Plan Tomorrow have UI; fold the `TimelineStyle` values into it
+- [x] Debug builds on the Mac use their own data folder (`de.lucaveh.DailyPlanner.debug`, store and Tips together), so development runs and launch arguments never touch the real planner data. A Debug run from Xcode now opens a separate, empty store; daily use on the Mac is a Release build. Release and iOS paths are unchanged
 
 ## 1. Backlog (capture)
 
