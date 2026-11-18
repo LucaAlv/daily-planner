@@ -27,9 +27,6 @@ struct RecentlyCompletedView: View {
     var body: some View {
         let todos = Todo.recentlyCompleted(todos: completedTodos, doneBlocks: doneBlocks, today: clock.today)
         List {
-            if let note {
-                Section { ReopenNoteRow(note: note) }
-            }
             Section {
                 ForEach(todos, id: \.id) { todo in
                     NavigationLink(value: todo) { CompletedRow(todo: todo, today: clock.today) }
@@ -52,11 +49,21 @@ struct RecentlyCompletedView: View {
         .listStyle(.inset)
         #endif
         .overlay {
-            if todos.isEmpty && note == nil {
+            if todos.isEmpty {
                 ContentUnavailableView(
                     "Nothing Completed Recently", systemImage: "checkmark.circle",
                     description: Text("Tasks completed in the last 14 days show here.")
                 )
+            }
+        }
+        // Below the list rather than in it, so it's in view however far the
+        // list is scrolled, as quick entry is on the Backlog.
+        .safeAreaInset(edge: .bottom) {
+            if let note {
+                ReopenNoteRow(note: note)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                    .background(.bar)
             }
         }
         .navigationTitle("Recently Completed")
