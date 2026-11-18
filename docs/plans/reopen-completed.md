@@ -31,6 +31,10 @@ of recently completed tasks on the Backlog tab, with Reopen.
   other outcomes (moved, backlog) and open blocks are left alone. Refuses
   (returns nil, changes nothing) unless the task is completed and not
   cancelled (`isReopenable`).
+  The trade-off: a session that really was done loses its confirmed time
+  too, since only done blocks carry one. Reopen returns those times (all
+  but the latest tick's) and the line names them, so the user can enter
+  them again in the day's re-review.
 - **E2: A reopened block on a past day returns its day to Review by the
   existing rule.** It's open, so `Block.isUndecided`, so
   `DayReview.unreviewedDays` lists the day again, and `Block.reviewCandidates`

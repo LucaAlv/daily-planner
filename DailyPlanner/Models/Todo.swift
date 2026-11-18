@@ -310,6 +310,17 @@ extension Todo {
         /// The first day from today on with an open block of the task
         /// afterwards; nil when it's back in the backlog.
         let plannedDay: Date?
+        /// Confirmed actual times Reopen cleared from done blocks other than
+        /// the most recently ticked one (presumably the mistaken tick), by
+        /// day: real sessions whose time the user may want to enter again.
+        var clearedTimes: [ClearedTime] = []
+    }
+
+    /// A confirmed actual time Reopen cleared (`Reopening.clearedTimes`).
+    nonisolated struct ClearedTime: Equatable, Sendable {
+        /// Start of the block's day.
+        let day: Date
+        let minutes: Int
     }
 
     /// Completed and not cancelled: what Reopen undoes.
@@ -321,7 +332,10 @@ extension Todo {
     /// task. Every one, because `Block.reopen` keeps the task completed while
     /// another block is done, so a leftover would make a later untick leave
     /// it completed. Blocks with other outcomes, and blocks a review Done
-    /// deleted when it finished the task (D16), stay as they are.
+    /// deleted when it finished the task (D16), stay as they are. The cost:
+    /// a session that really was done loses its confirmed time too, since
+    /// only done blocks carry one; `Reopening.clearedTimes` names those, so
+    /// the line can say so.
     ///
     /// A reopened block before today is open, so undecided, and its day is
     /// back in Review, where it gets an outcome like any missed block. One on
@@ -335,6 +349,13 @@ extension Todo {
         let calendar = Calendar.current
         let start = calendar.startOfDay(for: today)
         let done = (blocks ?? []).filter { $0.outcome == .done }
+        let latest = done.max { ($0.completedAt ?? .distantPast) < ($1.completedAt ?? .distantPast) }
+        let clearedTimes = done
+            .filter { $0 !== latest }
+            .compactMap { block in
+                block.actualMinutes.map { ClearedTime(day: calendar.startOfDay(for: block.day), minutes: $0) }
+            }
+            .sorted { $0.day < $1.day }
         for block in done { block.reopen() }
         completedAt = nil
         let reviewDays = Set(done.map { calendar.startOfDay(for: $0.day) }.filter { $0 < start }).sorted()
@@ -344,7 +365,7 @@ extension Todo {
             .filter { $0 >= start }
             .min()
         try context.save()
-        return Reopening(reviewDays: reviewDays, plannedDay: plannedDay)
+        return Reopening(reviewDays: reviewDays, plannedDay: plannedDay, clearedTimes: clearedTimes)
     }
 
     /// The first moment of the Recently Completed window: the start of the

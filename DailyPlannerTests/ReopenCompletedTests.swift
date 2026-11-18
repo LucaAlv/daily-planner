@@ -119,8 +119,24 @@ struct ReopenCompletedTests {
 
         #expect(reopening?.reviewDays == [startOfDay(-3), startOfDay(-1)])
         #expect(first.isOpen && second.isOpen)
+        #expect(reopening?.clearedTimes == [Todo.ClearedTime(day: startOfDay(-3), minutes: 40)])
         #expect(todo.completedAt == nil)
         #expect(try unreviewedDays() == [startOfDay(-3), startOfDay(-1)])
+    }
+
+    /// Tuesday's session was really done, with 45 minutes confirmed;
+    /// Wednesday's tick was the mistake. Both reopen (only done blocks carry
+    /// a time), and Tuesday's time is reported so it can be entered again.
+    /// The latest tick's own time isn't: that block wasn't done.
+    @Test func reopenReportsTheConfirmedTimesItClearsFromOtherBlocks() throws {
+        let todo = store.todo()
+        let real = doneBlock(todo, day: -3, actual: 45)
+        let mistake = doneBlock(todo, day: -2, actual: 30)
+        let reopening = try todo.reopen(today: today, in: store.context)
+
+        #expect(reopening?.clearedTimes == [Todo.ClearedTime(day: startOfDay(-3), minutes: 45)])
+        #expect(real.isOpen && real.actualMinutes == nil)
+        #expect(mistake.isOpen && mistake.actualMinutes == nil)
     }
 
     /// D16 deleted the later block when the review Done finished the task;
@@ -299,5 +315,26 @@ struct ReopenCompletedTests {
                 == "Call the bank is open again, planned for Tuesday. Thursday and Saturday are back in Review, on the Plan tab."
         )
         #expect(note([-9]).hasSuffix(" Friday, March 20 is back in Review, on the Plan tab."))
+    }
+
+    @Test func noteNamesTheConfirmedTimesItCleared() {
+        func note(_ cleared: [(day: Int, minutes: Int)]) -> String {
+            ReopenNote.reopened(
+                title: "Call the bank",
+                reopening: Todo.Reopening(
+                    reviewDays: [startOfDay(-1)], plannedDay: nil,
+                    clearedTimes: cleared.map { Todo.ClearedTime(day: startOfDay($0.day), minutes: $0.minutes) }
+                ),
+                today: today, locale: us
+            )
+        }
+        #expect(!note([]).contains("Cleared"))
+        #expect(
+            note([(-3, 45)])
+                == "Call the bank is back in the backlog. Saturday is back in Review, on the Plan tab. Cleared the confirmed time of Thursday (45 minutes)."
+        )
+        #expect(note([(-3, 45), (-2, 90)]).hasSuffix(
+            " Cleared the confirmed times of Thursday (45 minutes) and Friday (1 hour 30 minutes)."
+        ))
     }
 }

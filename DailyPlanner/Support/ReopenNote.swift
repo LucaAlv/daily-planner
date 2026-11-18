@@ -5,7 +5,8 @@ import Foundation
 /// Review. Strings only, so the hostless tests cover them.
 nonisolated enum ReopenNote {
     /// "Call the bank is back in the backlog. Monday is back in Review, on
-    /// the Plan tab."
+    /// the Plan tab.", then "Cleared the confirmed time of Sunday (45
+    /// minutes)." when a real session lost its time.
     static func reopened(
         title: String, reopening: Todo.Reopening, today: Date,
         calendar: Calendar = .current, locale: Locale = .current
@@ -21,15 +22,23 @@ nonisolated enum ReopenNote {
                 "is open again, planned for \(dayText(day, today: start, calendar: calendar, locale: locale))."
             }
         }
-        let line = "\(title) \(place)"
-        guard !reopening.reviewDays.isEmpty else { return line }
-        let days = reopening.reviewDays.map { dayText($0, today: start, calendar: calendar, locale: locale) }
-        let verb = days.count == 1 ? "is" : "are"
-        return line + " \(days.formatted(.list(type: .and).locale(locale))) \(verb) back in Review, on the Plan tab."
+        var line = "\(title) \(place)"
+        if !reopening.reviewDays.isEmpty {
+            let days = reopening.reviewDays.map { dayText($0, today: start, calendar: calendar, locale: locale) }
+            let verb = days.count == 1 ? "is" : "are"
+            line += " \(days.formatted(.list(type: .and).locale(locale))) \(verb) back in Review, on the Plan tab."
+        }
+        if !reopening.clearedTimes.isEmpty {
+            let times = reopening.clearedTimes.map {
+                "\(dayText($0.day, today: start, calendar: calendar, locale: locale)) (\(Estimate.spoken(minutes: $0.minutes)))"
+            }
+            let noun = times.count == 1 ? "time" : "times"
+            line += " Cleared the confirmed \(noun) of \(times.formatted(.list(type: .and).locale(locale)))."
+        }
+        return line
     }
 
-    /// The weekday within a week of today, else the weekday and date, as
-    /// Review names days.
+    /// The weekday within a week of today, else the weekday and the date.
     private static func dayText(_ day: Date, today: Date, calendar: Calendar, locale: Locale) -> String {
         var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).weekday(.wide)
         let days = calendar.dateComponents([.day], from: today, to: day).day ?? 0
