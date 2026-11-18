@@ -53,7 +53,9 @@ around one habit: **review today and plan tomorrow, every evening.**
 - Interactions:
   - tick a block's checkbox to mark it done
   - drag a block to move it (snaps to 15 minutes)
-  - drag a block's bottom edge to change its length
+  - drag a block's bottom edge to change its length. On touch, a block stays
+    selected after a hold, like an event in Calendar, and a grabber on its
+    bottom edge changes its length, however short the block
   - tap a block to open the task and its checklist
   - tap a calendar event to see its details (read-only)
 - Past blocks that aren't done get a muted, highlighted style.

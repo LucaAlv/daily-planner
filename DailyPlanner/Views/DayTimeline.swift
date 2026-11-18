@@ -476,6 +476,14 @@ private struct TimelineContent: View {
     /// True while the Mac's drag runs. A `@GestureState`, so it also resets
     /// when the drag is cancelled, which `onEnded` doesn't report.
     @GestureState private var isMacDragging = false
+    #else
+    /// The block that shows its resize grabber, like a selected event in
+    /// Calendar: the last one a hold lifted, kept after the drop. A block
+    /// too short for the 12 pt resize zone is held, let go and then resized
+    /// by its grabber. A tap anywhere on the timeline clears it, and so does
+    /// the block leaving the movable blocks (ticked, removed, a new day).
+    /// The Mac's pointer has resize zones on every block, so it has none.
+    @State private var selectedID: ObjectIdentifier?
     #endif
     /// The block just dropped: it lands at its new frame without animating,
     /// while the other blocks' columns settle around it.
@@ -529,8 +537,19 @@ private struct TimelineContent: View {
                 let placements = placements(in: areas.blocks)
                 let eventPlacements = eventPlacements(in: lane, area: areas.lane)
                 ZStack(alignment: .topLeading) {
+                    #if os(iOS)
+                    // Lets a tap on the empty grid reach the tap that clears
+                    // the selection; only there while something's selected.
+                    if selectedID != nil {
+                        Color.clear
+                            .frame(width: proxy.size.width, height: proxy.size.height)
+                            .contentShape(Rectangle())
+                            .accessibilityHidden(true)
+                    }
+                    #endif
+
                     ForEach(placements) { placement in
-                        BlockFill(state: placement.state)
+                        BlockFill(state: placement.state, isSelected: isSelected(placement.block))
                             .frame(width: placement.frame.width, height: placement.frame.height)
                             .opacity(fillOpacity(placement.block))
                             .offset(x: placement.frame.minX, y: placement.frame.minY)
@@ -582,6 +601,14 @@ private struct TimelineContent: View {
                         )
                     }
 
+                    #if os(iOS)
+                    // Above the blocks, events and tip, which its target can
+                    // reach over below the selected block.
+                    if let selected = placements.first(where: { isSelected($0.block) }), selected.block.isReschedulable {
+                        resizeHandle(for: selected)
+                    }
+                    #endif
+
                     if let preview, let ghost = ghost(for: preview, in: placements) {
                         BlockGhost(
                             block: ghost.block, kind: preview.kind, state: ghost.state,
@@ -612,6 +639,12 @@ private struct TimelineContent: View {
                             .transition(.opacity)
                     }
                 }
+                #if os(iOS)
+                // Any tap on the timeline ends the selection: on the empty
+                // grid, an event, or a block, which still ticks or opens. A
+                // press on the grabber turns this tap down (`BlockHoldDrag`).
+                .simultaneousGesture(TapGesture().onEnded { select(nil) }, isEnabled: selectedID != nil)
+                #endif
             }
         }
         .background {
@@ -633,6 +666,9 @@ private struct TimelineContent: View {
         // unscrollable and turn every other hold down.
         .onChange(of: movableIDs) { _, ids in
             changeLift(animation: TimelineStyle.cancelAnimation) { $0.release(unlessAmong: ids) }
+            #if os(iOS)
+            if let selectedID, !ids.contains(selectedID) { select(nil) }
+            #endif
         }
         // A held key's lift drops on key up, which never comes once focus
         // or the window has gone elsewhere: drop it then instead.
@@ -908,23 +944,31 @@ private struct TimelineContent: View {
 
     /// One drag event on a placed block. At `.began`, returns whether the
     /// block lifts: one lifts at a time, so a hold that begins while another
-    /// is lifted is turned down.
+    /// is lifted is turned down. `kind` fixes the drag's kind, for the
+    /// grabber; nil picks it from where the press began. On touch, a block
+    /// that lifts becomes the selected one.
     @discardableResult
-    private func handle(_ phase: DragPhase, for placement: Placement) -> Bool {
+    private func handle(_ phase: DragPhase, for placement: Placement, kind fixedKind: Lift.Kind? = nil) -> Bool {
         let block = placement.block
         let id = ObjectIdentifier(block)
         switch phase {
         case .began(let location):
             guard let start = block.startMinute else { return false }
             var new = lift
-            guard new.begin(id: id, kind: kind(at: location, in: placement), start: start, minutes: block.plannedMinutes)
+            let kind = fixedKind ?? kind(at: location, in: placement)
+            guard new.begin(id: id, kind: kind, start: start, minutes: block.plannedMinutes)
             else { return false }
             droppedID = nil
             tracker.start = (id, contentY(location.y))
             tracker.edge = EdgeAutoScroll(
                 pointerY: contentY(location.y) - scrollOffset.y, visibleHeight: viewport.visibleHeight
             )
-            withAnimation(reduceMotion ? nil : TimelineStyle.liftAnimation) { lift = new }
+            withAnimation(reduceMotion ? nil : TimelineStyle.liftAnimation) {
+                lift = new
+                #if os(iOS)
+                selectedID = id
+                #endif
+            }
         case .changed(let y):
             guard lift.liftedID == id, let travel = travel(to: y, for: id) else { break }
             changeLift { $0.update(id: id, translation: travel, geometry: placementGeometry) }
@@ -1074,6 +1118,46 @@ private struct TimelineContent: View {
         preview?.id == ObjectIdentifier(block)
     }
 
+    /// Whether `block` is the selected one; never on the Mac.
+    private func isSelected(_ block: Block) -> Bool {
+        #if os(iOS)
+        selectedID == ObjectIdentifier(block)
+        #else
+        false
+        #endif
+    }
+
+    #if os(iOS)
+    private func select(_ id: ObjectIdentifier?) {
+        guard id != selectedID else { return }
+        withAnimation(reduceMotion ? nil : TimelineStyle.liftAnimation) { selectedID = id }
+    }
+
+    /// The selected block's grabber, where the ghost draws its own, on a
+    /// target that reaches past the bottom edge (`ResizeHandle`). A drag on
+    /// it resizes without the hold. It stays put while its block is lifted,
+    /// so its gesture keeps running, and hides behind the ghost's grabber.
+    private func resizeHandle(for placement: Placement) -> some View {
+        let frame = placement.frame
+        let target = ResizeHandle.hitRect(blockFrame: frame, side: TimelineStyle.resizeHandleSide)
+        let grabberTop = frame.maxY - TimelineStyle.resizeGrabberOuterHeight / 2 - target.minY
+        return Color.clear
+            .frame(width: target.width, height: target.height)
+            .overlay(alignment: .top) {
+                ResizeGrabber()
+                    .offset(y: grabberTop)
+                    .opacity(isDragged(placement.block) ? 0 : 1)
+            }
+            .contentShape(Rectangle())
+            .gesture(BlockHoldDrag(isEnabled: true, holdDuration: 0, liftDistance: Lift.moveThreshold) { phase in
+                handle(phase, for: placement, kind: .resize)
+            })
+            .offset(x: target.minX, y: target.minY)
+            .transition(.opacity)
+            .accessibilityHidden(true)
+    }
+    #endif
+
     /// The width right of the gutter, split between blocks and the lane.
     private func areas(of lane: EventLane, width: CGFloat) -> (blocks: EventLane.Area, lane: EventLane.Area?) {
         lane.areas(width: TimelineStyle.contentWidth(width, gutterWidth: gutterWidth), gap: TimelineStyle.eventLaneGap)
@@ -1197,8 +1281,18 @@ private enum DragPhase {
 /// fails the long press and the scroll view takes the swipe.
 ///
 /// Reports the drop (`.ended`) apart from a cancel or failure (`.cancelled`).
+///
+/// A selected block's grabber uses it with no hold: the press is
+/// recognised at touch-down, so the scroll view never takes the swipe, and
+/// the lift waits until the finger has moved `liftDistance` points, so a
+/// tap on the grabber lifts nothing.
 private struct BlockHoldDrag: UIGestureRecognizerRepresentable {
     var isEnabled: Bool
+    /// How long a press holds before it's recognised.
+    var holdDuration: TimeInterval = TimelineStyle.holdDuration
+    /// How far the finger moves after recognition before `.began` is
+    /// reported, from where it touched down; 0 reports it at recognition.
+    var liftDistance: CGFloat = 0
     /// At `.began`, returns whether this hold may lift its block; one turned
     /// down gets no further calls until it ends.
     let onPhase: (DragPhase) -> Bool
@@ -1206,6 +1300,9 @@ private struct BlockHoldDrag: UIGestureRecognizerRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         /// Whether `onPhase` accepted the hold at recognition.
         var isLifting = false
+        /// Where a recognised press touched down, while it waits for
+        /// `liftDistance` before reporting `.began`.
+        var pressStart: CGPoint?
 
         /// SwiftUI's own recognizers on the block, the checkbox `Button`
         /// among them, wait for the hold to fail. Otherwise the checkbox
@@ -1227,13 +1324,14 @@ private struct BlockHoldDrag: UIGestureRecognizerRepresentable {
 
     func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
         let recognizer = UILongPressGestureRecognizer()
-        recognizer.minimumPressDuration = TimelineStyle.holdDuration
+        recognizer.minimumPressDuration = holdDuration
         recognizer.delegate = context.coordinator
         return recognizer
     }
 
     func updateUIGestureRecognizer(_ recognizer: UILongPressGestureRecognizer, context: Context) {
         recognizer.isEnabled = isEnabled
+        recognizer.minimumPressDuration = holdDuration
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
@@ -1241,15 +1339,26 @@ private struct BlockHoldDrag: UIGestureRecognizerRepresentable {
         let coordinator = context.coordinator
         switch recognizer.state {
         case .began:
-            coordinator.isLifting = onPhase(.began(location))
+            if liftDistance > 0 {
+                coordinator.pressStart = location
+            } else {
+                coordinator.isLifting = onPhase(.began(location))
+            }
         case .changed:
+            // Cleared before asking, so a press turned down isn't asked again.
+            if let start = coordinator.pressStart, abs(location.y - start.y) >= liftDistance {
+                coordinator.pressStart = nil
+                coordinator.isLifting = onPhase(.began(start))
+            }
             if coordinator.isLifting { _ = onPhase(.changed(location.y)) }
         case .ended:
             if coordinator.isLifting { _ = onPhase(.ended(location.y)) }
             coordinator.isLifting = false
+            coordinator.pressStart = nil
         default:
             if coordinator.isLifting { _ = onPhase(.cancelled) }
             coordinator.isLifting = false
+            coordinator.pressStart = nil
         }
     }
 }
@@ -1286,10 +1395,8 @@ private struct BlockGhost: View {
         .frame(width: size.width, height: size.height)
         .overlay(alignment: .bottom) {
             if kind == .resize {
-                Capsule()
-                    .fill(.secondary)
-                    .frame(width: TimelineStyle.grabberSize.width, height: TimelineStyle.grabberSize.height)
-                    .padding(.bottom, TimelineStyle.grabberInset)
+                ResizeGrabber()
+                    .alignmentGuide(.bottom) { $0[VerticalAlignment.center] }
             }
         }
         .overlay {
@@ -1306,6 +1413,20 @@ private struct BlockGhost: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// The resize cue, centred on the bottom edge of a resizing ghost and of the
+/// selected block, in the same place so a drag from the selected block's
+/// grabber doesn't jump.
+private struct ResizeGrabber: View {
+    var body: some View {
+        Capsule()
+            .fill(.tint)
+            .frame(width: TimelineStyle.resizeGrabberSize.width, height: TimelineStyle.resizeGrabberSize.height)
+            .padding(TimelineStyle.resizeGrabberRingWidth)
+            .background(.background, in: Capsule())
+            .allowsHitTesting(false)
     }
 }
 
