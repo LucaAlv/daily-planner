@@ -298,6 +298,93 @@ extension Todo {
     }
 }
 
+// MARK: - Reopen
+
+extension Todo {
+    /// Where a reopened task went (`reopen(today:in:)`), for the line that
+    /// says so (`ReopenNote`).
+    nonisolated struct Reopening: Equatable, Sendable {
+        /// Days before today with a block Reopen opened again, oldest first:
+        /// each is back in Review (`DayReview.unreviewedDays`).
+        let reviewDays: [Date]
+        /// The first day from today on with an open block of the task
+        /// afterwards; nil when it's back in the backlog.
+        let plannedDay: Date?
+    }
+
+    /// Completed and not cancelled: what Reopen undoes.
+    var isReopenable: Bool { completedAt != nil && cancelledAt == nil }
+
+    /// The inverse of completing (a tick, Review's Done or the Backlog's
+    /// Complete). Every done block is reopened as an untick on Today reopens
+    /// one (`Block.reopen`: no outcome, tick time or actual time), then the
+    /// task. Every one, because `Block.reopen` keeps the task completed while
+    /// another block is done, so a leftover would make a later untick leave
+    /// it completed. Blocks with other outcomes, and blocks a review Done
+    /// deleted when it finished the task (D16), stay as they are.
+    ///
+    /// A reopened block before today is open, so undecided, and its day is
+    /// back in Review, where it gets an outcome like any missed block. One on
+    /// today is open on Today again.
+    ///
+    /// Returns nil and changes nothing unless `isReopenable`. Saves, and
+    /// fails as `complete(today:now:in:)` does: the change stays pending.
+    @discardableResult
+    func reopen(today: Date, in context: ModelContext) throws -> Reopening? {
+        guard isReopenable else { return nil }
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: today)
+        let done = (blocks ?? []).filter { $0.outcome == .done }
+        for block in done { block.reopen() }
+        completedAt = nil
+        let reviewDays = Set(done.map { calendar.startOfDay(for: $0.day) }.filter { $0 < start }).sorted()
+        let plannedDay = (blocks ?? [])
+            .filter(\.isOpen)
+            .map { calendar.startOfDay(for: $0.day) }
+            .filter { $0 >= start }
+            .min()
+        try context.save()
+        return Reopening(reviewDays: reviewDays, plannedDay: plannedDay)
+    }
+
+    /// The first moment of the Recently Completed window: the start of the
+    /// day 13 days before `today`, so 14 days with today, as the accuracy
+    /// figure's (`EstimateAccuracy.windowDays`).
+    static func recentlyCompletedStart(today: Date, calendar: Calendar = .current) -> Date {
+        let start = calendar.startOfDay(for: today)
+        return calendar.date(byAdding: .day, value: -(EstimateAccuracy.windowDays - 1), to: start) ?? start
+    }
+
+    /// Reopenable and completed within the window.
+    func isRecentlyCompleted(today: Date, calendar: Calendar = .current) -> Bool {
+        guard isReopenable, let completedAt else { return false }
+        return completedAt >= Self.recentlyCompletedStart(today: today, calendar: calendar)
+    }
+
+    /// Recently Completed: tasks `isRecentlyCompleted` keeps, newest first.
+    /// The window bounds the fetch, as `BlockScope` bounds block fetches.
+    static func recentlyCompletedDescriptor(today: Date, calendar: Calendar = .current) -> FetchDescriptor<Todo> {
+        let start = recentlyCompletedStart(today: today, calendar: calendar)
+        let none = Date.distantPast
+        return FetchDescriptor(
+            predicate: #Predicate { $0.cancelledAt == nil && ($0.completedAt ?? none) >= start },
+            sortBy: [SortDescriptor(\.completedAt, order: .reverse), SortDescriptor(\.createdAt, order: .reverse)]
+        )
+    }
+
+    /// The newest reopenable task, for an `@Query` that needs no day: the
+    /// Backlog shows its Recently Completed button when this one
+    /// `isRecentlyCompleted`.
+    static var latestCompletedDescriptor: FetchDescriptor<Todo> {
+        var descriptor = FetchDescriptor<Todo>(
+            predicate: #Predicate { $0.completedAt != nil && $0.cancelledAt == nil },
+            sortBy: [SortDescriptor(\.completedAt, order: .reverse)]
+        )
+        descriptor.fetchLimit = 1
+        return descriptor
+    }
+}
+
 // MARK: - Checklist
 
 extension Todo {
