@@ -239,8 +239,12 @@ struct BlockContent: View {
         .accessibilityOpen(onOpen)
         #if os(macOS)
         // Not on iOS, where a long press would compete with the 0.3 s hold
-        // that lifts the block; VoiceOver has the same action there.
+        // that lifts the block; VoiceOver has the same action there. Open is
+        // for a block too narrow to tap past its checkbox (under 64 pt).
         .contextMenu {
+            if let onOpen {
+                Button("Open", action: onOpen)
+            }
             if let anytimeMove {
                 Button("Move to Anytime") { moveToAnytime(with: anytimeMove) }
             }
