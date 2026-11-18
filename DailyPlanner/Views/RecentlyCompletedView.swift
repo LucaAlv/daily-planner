@@ -90,8 +90,18 @@ private struct CompletedRow: View {
     let todo: Todo
     let today: Date
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// The date goes under the title at accessibility sizes, where beside it
+    /// it would squeeze the title to a few letters.
+    private var layout: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: BacklogStyle.rowSpacing))
+    }
+
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: BacklogStyle.rowSpacing) {
+        layout {
             Text(todo.title)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)

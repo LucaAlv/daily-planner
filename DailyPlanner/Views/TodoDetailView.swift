@@ -94,6 +94,11 @@ struct TodoDetailView: View {
                     .lineLimit(DetailStyle.notesMinLines...)
                     .focused($focus, equals: .notes)
             }
+            // Above the actions, where Reopen Task was tapped, so it's in
+            // view on a phone.
+            if let reopenNote {
+                Section { ReopenNoteRow(note: reopenNote) }
+            }
             if showsBacklogActions && todo.isPlannable(today: clock.today) {
                 Section {
                     Button("Mark as Complete", systemImage: "checkmark.circle", action: complete)
@@ -114,9 +119,6 @@ struct TodoDetailView: View {
                 Section {
                     Button("Reopen Task", systemImage: "arrow.uturn.backward.circle", action: reopen)
                 }
-            }
-            if let reopenNote {
-                Section { ReopenNoteRow(note: reopenNote) }
             }
         }
         #if os(macOS)
