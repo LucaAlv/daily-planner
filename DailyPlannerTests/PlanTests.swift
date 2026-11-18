@@ -456,6 +456,8 @@ struct PlanTests {
             #expect(!block.isRemovableFromPlan(today: today, now: store.now))
             #expect(try !block.removeFromPlan(today: today, now: store.now, in: store.context))
         }
+        // Mid-minute: still the same minute, so still not started.
+        #expect(atNow.isRemovableFromPlan(today: today, now: store.now.addingTimeInterval(59)))
         for block in [later, atNow, anytime] {
             #expect(block.isRemovableFromPlan(today: today, now: store.now))
             #expect(try block.removeFromPlan(today: today, now: store.now, in: store.context))
