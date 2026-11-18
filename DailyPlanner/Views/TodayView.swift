@@ -112,7 +112,7 @@ struct TodayView: View {
         }
         // Keyed by the todo, so a second open never reuses the first's drafts.
         .navigationDestination(item: $openedTodo) { todo in
-            TodoDetailView(todo: todo, blockAction: detailAction(in: dayBlocks)).id(todo.persistentModelID)
+            TodoDetailView(todo: todo, blockActions: detailAction(in: dayBlocks).map { [$0] } ?? []).id(todo.persistentModelID)
         }
         // Closed at midnight: it was opened from a block that's now
         // yesterday's, which Today no longer shows or acts on.
