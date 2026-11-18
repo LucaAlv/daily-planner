@@ -108,23 +108,45 @@ of recently completed tasks on the Backlog tab, with Reopen.
   the day.
 - One done block on today: open on Today, no review day, planned today.
 - Completed from the backlog with no block: back in the backlog.
-- Two done blocks: both reopened, task open.
+- Two done blocks: both reopened, task open, the other one's confirmed time
+  reported as cleared (and the latest tick's not).
 - A later block deleted by D16: not brought back; moved and backlog blocks
   keep their outcome.
 - An open later block (`Block.committed`): Reopening names its day.
 - Refuses an open task and a cancelled one.
 - Failed save: change pending, another todo's unsaved tick survives.
-- Re-finishing the day keeps one `DayReview`.
-- The descriptor: window edge (13 days back in, 14 out), cancelled out, open
-  out, newest first.
-- `ReopenNote`: backlog, today, a later day, one and two review days.
+- Re-finishing: the reopened row has no choice; Backlog finishes onto the
+  same `DayReview`; Done ticks it again, completes the task, and D16 deletes
+  its later block.
+- The list: window edge (13 days back in, 14 out), cancelled and open out,
+  newest first; a task first completed 16 days back and ticked again two
+  days ago is listed by that tick; a task found by both fetches once.
+- `ReopenNote`: backlog, today, a later day, one and two review days, one
+  and two cleared times, a cleared time on today.
+- Not covered: Plan's per-day review sessions (`ReviewSessions` is private
+  to `PlanView`, outside the hostless bundle).
 
-## Hand checks (iOS simulator, debug launch arguments)
+## Hand checks (iPhone 17e simulator, debug launch arguments)
 
-- Complete a task from the Backlog; the button appears; reopen it from the
-  list; it's back in the backlog.
-- Tick a block, move the clock a day on, finish that day's review; reopen the
-  task; it's in the backlog and the day shows in Review with the block under
-  Not done; finish that review again.
-- The button is hidden when nothing was completed in 14 days.
-- Dynamic Type at a large size, and dark mode, once.
+On the build after the second review round (aec1734):
+- A 14-row list (`-sampleBlocks 13`): a row far down reopened; the line
+  shows in the bar below the list, in view.
+- The last remaining row reopened: the empty state and the bar together.
+- Accessibility text size (AX3): rows stack; a row reopened after
+  scrolling; the line is the list's first section and scrolls into view.
+- Tonight's review at 19:00 with unsaved choices (a confirmed time,
+  Backlog, Drop); a task done on an already-reviewed past day reopened; that
+  day shown first; finished; tonight's review back with all three choices.
+- The evening reminder (`-eveningReminderTest`) tapped with the sheet open:
+  the sheet closes and Plan shows.
+
+On earlier builds of this branch:
+- Complete from the task detail, reopen from the list: back in the backlog.
+- Tick a block, move the clock a day on (`-clockOffsetDays 1`), finish that
+  day's review, reopen from the detail: back in the backlog, the day in
+  Review with the block under Not done; finished again.
+- The button hidden when the list is empty; dark mode.
+
+Not checked by hand: the Mac (context menu, Esc, the sheet's size), iPad,
+VoiceOver, AX5 on an iPhone SE width, and dark mode or the detail's Reopen
+Task on the latest build.
