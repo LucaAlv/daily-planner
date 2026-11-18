@@ -69,8 +69,8 @@ struct PlanDayView: View {
     @State private var dragged: TimelineDrop.Ghost?
     @State private var pendingDrop: PendingDrop?
     /// A backlog drag is over the timeline, so its ghost draws where the
-    /// empty-day hint would. Follows the timeline's hover, which clears when
-    /// the drag leaves, drops or is cancelled over it.
+    /// empty-day hint would. Set by the timeline's hover (`dropUpdated`,
+    /// `dropExited`) and cleared by `handleDrop`, once the drop has landed.
     @State private var dragOverTimeline = false
     /// The block that just landed in the strip, which scrolls to it.
     @State private var landingID: UUID?
@@ -402,6 +402,7 @@ struct PlanDayView: View {
     /// why, and cleans up like any other.
     private func handleDrop(_ landing: Landing, placement: Placement?) {
         dragged = nil
+        dragOverTimeline = false
         let route = PlanDrop.route(landing, shown: day, backlogIDs: Set(backlog.map(\.id)), accepts: [.task])
         guard case .plan(let todoID) = route, let placement,
               let todo = backlog.first(where: { $0.id == todoID })

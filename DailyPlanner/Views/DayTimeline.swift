@@ -94,9 +94,10 @@ struct TimelineDrop {
     var earliestStart: Int? = nil
     /// What the grid takes: Plan's takes backlog tasks.
     var accepts: Set<PlanDragKind> = [.task]
-    /// Told when a task starts or stops hovering over the grid, the same
-    /// moments its ghost appears and goes, so Plan can hide its empty-day
-    /// hint under the ghost.
+    /// Told when a task starts hovering over the grid (its ghost appears) and
+    /// when it leaves or the drop is refused. Not told on an accepted drop:
+    /// the drop's own handler says when it has landed, so Plan's empty-day
+    /// hint doesn't flash back while the payload loads.
     var onHover: (Bool) -> Void = { _ in }
     /// A drop's payload (nil when it didn't decode), its unsnapped minute and
     /// the day shown when it happened, captured before the payload decodes.
@@ -718,7 +719,6 @@ private struct TimelineContent: View {
                 verticalInset: verticalInset, hoverStart: $hoverStart
             )
         })
-        .onChange(of: hoverStart != nil) { _, isHovering in drop?.onHover(isHovering) }
         .onDisappear { if hoverStart != nil { drop?.onHover(false) } }
     }
 
@@ -1249,11 +1249,13 @@ private struct TimelineDropDelegate: DropDelegate {
             atMinute: minute(of: info), minutes: hover.drawingMinutes,
             bounds: BlockDrag.placementBounds(hours: placementHours, earliest: drop.earliestStart)
         )
+        drop.onHover(true)
         return DropProposal(operation: .copy)
     }
 
     func dropExited(info: DropInfo) {
         hoverStart = nil
+        drop.onHover(false)
     }
 
     /// Returns before the payload decodes, so the minute and the day are
@@ -1261,7 +1263,10 @@ private struct TimelineDropDelegate: DropDelegate {
     func performDrop(info: DropInfo) -> Bool {
         let minute = minute(of: info)
         hoverStart = nil
-        guard accepts, let provider = info.itemProviders(for: [.planDragItem]).first else { return false }
+        guard accepts, let provider = info.itemProviders(for: [.planDragItem]).first else {
+            drop.onHover(false)
+            return false
+        }
         PlanDrop.load(provider, minute: minute, day: day, perform: drop.perform)
         return true
     }
