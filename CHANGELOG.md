@@ -9,6 +9,7 @@ and no account.
 - Quick entry with duration buttons (15m, 30m, 1h, 2h, custom); Tab steps the estimate on a hardware keyboard.
 - Task detail with notes and a checklist you can reorder; drag to reorder the backlog.
 - Complete or delete a task from the list or its detail.
+- Recently Completed: reopen a task completed in the last 14 days; a block ticked by mistake goes back into its day's review.
 
 ### Today
 - Timeline with a now-line, blocks sized to their length, and overlaps side by side.
@@ -20,6 +21,7 @@ and no account.
 - Review every unreviewed day: confirm actual time on done blocks, pick Tomorrow, Backlog or Drop for the rest, with a day summary and estimate accuracy.
 - A morning gate reviews skipped days before Today.
 - Plan today or tomorrow by dragging backlog tasks onto the timeline, with a capacity bar that counts calendar events.
+- On Plan, a tap opens a block's task; its detail removes the block from the plan or moves it between the timeline and Anytime.
 
 ### Settings
 - Timeline hour range, evening start, and an optional evening reminder with its weekdays.

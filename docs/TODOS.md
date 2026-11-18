@@ -145,7 +145,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 
 ## Release 0.1.0
 
-- [ ] App icon: `Assets.xcassets/AppIcon.appiconset` has slots but no image files, so the app shows the default icon. Needs artwork (1024 px for iOS, 512 and 1024 px for the Mac slots), then the filenames in `Contents.json`
+- [ ] App icon: replace the placeholder with real artwork (1024 px for iOS, 512 and 1024 px for the Mac slots in `Assets.xcassets/AppIcon.appiconset`). The placeholder is generated: white timeline bars and a red now-line on blue; the Mac versions carry their own rounded shape and shadow. Not looked at in a Dock yet
 - [ ] Signing: set a Personal Team in Xcode for device builds, and do not commit a team ID. Free provisioning expires after 7 days on iOS: run again from Xcode to re-sign in place, and never delete the app, since it holds the only copy of the data
 - [ ] Backup before the first install: quit the app and copy the Mac store folder (the `.store` file with its `-wal` and `-shm` files); confirm a device backup exists
 - [ ] Tag the release commit `v0.1.0`, so a `VersionedSchema` V1 can be rebuilt exactly from it when the first non-additive model change comes. Until then SwiftData's automatic lightweight migration covers additive changes
@@ -163,3 +163,6 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] CI that runs the macOS test guard from `.gstack/pregate.json`
 - [ ] A String Catalog, if the app is ever localised
 - [ ] Evening reminder weekday buttons are 30 pt circles, under the 44 pt touch target
+- [ ] A Debug-only bundle ID, so Debug and Release stop sharing UserDefaults (settings, the morning-gate day) and scheduled reminders on the Mac; today only the store and tips are separate. It makes a Debug build a second app on a device, with its own data and its own calendar permission
+- [ ] Two compiler warnings left: `PlanBacklogList.swift:34` (the drag closure captures a `Todo`, which isn't `Sendable`) and `PlanTests.swift:244` (an unused `#require` result)
+- [ ] Cosmetic: on an empty day an hour gridline runs through the hint text ("Drag a backlog task here…"), on Today and Plan
