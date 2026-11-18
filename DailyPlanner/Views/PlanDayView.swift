@@ -68,6 +68,10 @@ struct PlanDayView: View {
     /// until the next drag or drop; nothing but the hover ghost reads it.
     @State private var dragged: TimelineDrop.Ghost?
     @State private var pendingDrop: PendingDrop?
+    /// A backlog drag is over the timeline, so its ghost draws where the
+    /// empty-day hint would. Follows the timeline's hover, which clears when
+    /// the drag leaves, drops or is cancelled over it.
+    @State private var dragOverTimeline = false
     /// The block that just landed in the strip, which scrolls to it.
     @State private var landingID: UUID?
     /// The block an action just placed on the timeline (Add to …, Move to
@@ -355,6 +359,7 @@ struct PlanDayView: View {
                         }
                     },
                     earliestStart: nowMinute.map(BlockDrag.firstLine(atOrAfter:)),
+                    onHover: { dragOverTimeline = $0 },
                     perform: { handleDrop($0, placement: $0.minute.map(Placement.at)) }
                 ),
                 onBlockDrag: blockDragChanged,
@@ -367,8 +372,9 @@ struct PlanDayView: View {
             // planned, as the capacity bar says. Events don't hide it (most
             // days have some): it moves into the blocks column beside the
             // lane. Hidden while an estimate prompt waits, since the waiting
-            // ghost sits in that column.
-            if pendingDrop == nil, Block.committed(on: day, from: dayBlocks).isEmpty {
+            // ghost sits in that column, and while a drag hovers, for the same
+            // reason.
+            if pendingDrop == nil, !dragOverTimeline, Block.committed(on: day, from: dayBlocks).isEmpty {
                 EmptyPlanMessage(isToday: isToday, lane: EventLane(events: dayEvents.timed, hours: drawnHours(blocks)))
             }
         }

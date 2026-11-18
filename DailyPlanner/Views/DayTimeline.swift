@@ -94,6 +94,10 @@ struct TimelineDrop {
     var earliestStart: Int? = nil
     /// What the grid takes: Plan's takes backlog tasks.
     var accepts: Set<PlanDragKind> = [.task]
+    /// Told when a task starts or stops hovering over the grid, the same
+    /// moments its ghost appears and goes, so Plan can hide its empty-day
+    /// hint under the ghost.
+    var onHover: (Bool) -> Void = { _ in }
     /// A drop's payload (nil when it didn't decode), its unsnapped minute and
     /// the day shown when it happened, captured before the payload decodes.
     /// Main-actor isolated, which makes it Sendable, so the payload's
@@ -714,6 +718,8 @@ private struct TimelineContent: View {
                 verticalInset: verticalInset, hoverStart: $hoverStart
             )
         })
+        .onChange(of: hoverStart != nil) { _, isHovering in drop?.onHover(isHovering) }
+        .onDisappear { if hoverStart != nil { drop?.onHover(false) } }
     }
 
     /// The bounds a lift moves and resizes in: `placementHours` at the drawn
