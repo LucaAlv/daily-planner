@@ -109,7 +109,8 @@ extension Block {
 
     /// Whether `removeFromPlan` would take this block off: open, and on a day
     /// after `today`, or on today while `now` is too, and anytime or starting
-    /// after `now`'s minute. With `today` stale after midnight, yesterday's
+    /// at or after `now`'s minute: a block that starts this minute hasn't
+    /// started yet. With `today` stale after midnight, yesterday's
     /// anytime block stays put, so it still reaches the review.
     func isRemovableFromPlan(today: Date, now: Date) -> Bool {
         let calendar = Calendar.current
@@ -121,7 +122,7 @@ extension Block {
               let nowMinute = TimelineGeometry.minuteIfToday(now: now, today: today, calendar: calendar)
         else { return false }
         guard let startMinute else { return true }
-        return startMinute > nowMinute
+        return startMinute >= nowMinute
     }
 
     /// The planned minutes still ahead on today, for the capacity bar: each
