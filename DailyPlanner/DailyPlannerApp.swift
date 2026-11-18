@@ -17,8 +17,18 @@ struct DailyPlannerApp: App {
         // The Mac app is unsandboxed, so the default URLs are in the shared
         // ~/Library/Application Support that other apps use too: the store's
         // would be its default.store, and TipKit's its own.
+        //
+        // Debug builds get their own folder (the store and the Tips folder
+        // beside it move together): Debug runs, launch arguments like
+        // `-clockOffsetDays` and `-sampleBlocks`, and parallel built copies
+        // would otherwise write real Moved/DayReview rows into the owner's data.
+        #if DEBUG
+        let folderName = "de.lucaveh.DailyPlanner.debug"
+        #else
+        let folderName = "de.lucaveh.DailyPlanner"
+        #endif
         let directory = URL.applicationSupportDirectory
-            .appending(path: "de.lucaveh.DailyPlanner", directoryHint: .isDirectory)
+            .appending(path: folderName, directoryHint: .isDirectory)
         let tipsDirectory: URL? = directory.appending(path: "Tips", directoryHint: .isDirectory)
         #else
         let tipsDirectory: URL? = nil
