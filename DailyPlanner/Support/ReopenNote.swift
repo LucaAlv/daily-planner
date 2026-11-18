@@ -30,7 +30,8 @@ nonisolated enum ReopenNote {
         }
         if !reopening.clearedTimes.isEmpty {
             let times = reopening.clearedTimes.map {
-                "\(dayText($0.day, today: start, calendar: calendar, locale: locale)) (\(Estimate.spoken(minutes: $0.minutes)))"
+                let day = $0.day == start ? "today" : dayText($0.day, today: start, calendar: calendar, locale: locale)
+                return "\(day) (\(Estimate.spoken(minutes: $0.minutes)))"
             }
             let noun = times.count == 1 ? "time" : "times"
             line += " Cleared the confirmed \(noun) of \(times.formatted(.list(type: .and).locale(locale)))."

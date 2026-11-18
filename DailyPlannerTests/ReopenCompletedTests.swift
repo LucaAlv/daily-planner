@@ -364,6 +364,7 @@ struct ReopenCompletedTests {
             note([(-3, 45)])
                 == "Call the bank is back in the backlog. Saturday is back in Review, on the Plan tab. Cleared the confirmed time of Thursday (45 minutes)."
         )
+        #expect(note([(0, 45)]).hasSuffix(" Cleared the confirmed time of today (45 minutes)."))
         #expect(note([(-3, 45), (-2, 90)]).hasSuffix(
             " Cleared the confirmed times of Thursday (45 minutes) and Friday (1 hour 30 minutes)."
         ))
