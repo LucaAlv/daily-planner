@@ -55,6 +55,8 @@ struct PlanDayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Nil in previews without one. Only `tapCount` is read.
     @Environment(EveningReminder.self) private var reminder: EveningReminder?
+    /// Nil in previews without one.
+    @Environment(PlanDetailGate.self) private var detailGate: PlanDetailGate?
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
@@ -153,7 +155,8 @@ struct PlanDayView: View {
             // The detail is closed when what it was opened for goes (D3): the
             // shown day changes, or the day rolls over (a tomorrow that is now
             // today keeps its `day`, but Remove no longer means the same),
-            // the block leaves the day, or the evening reminder is tapped.
+            // the block leaves the day, the evening reminder is tapped, or
+            // Review takes over (`PlanDetailGate`).
             .navigationDestination(item: $openedBlock) { block in detail(of: block) }
             .onChange(of: day) { openedBlock = nil }
             .onChange(of: clock.today) { openedBlock = nil }
@@ -328,7 +331,9 @@ struct PlanDayView: View {
         if let todo = block.todo {
             ticking {
                 // Keyed by the todo, so a second open never reuses the first's drafts.
-                TodoDetailView(todo: todo, blockActions: detailActions(for: block)).id(todo.persistentModelID)
+                PlanDetailHost(gate: detailGate) {
+                    TodoDetailView(todo: todo, blockActions: detailActions(for: block)).id(todo.persistentModelID)
+                }
             }
         }
     }
@@ -656,6 +661,28 @@ struct PlanDayView: View {
         detentBeforeDrag = nil
         withAnimation(PlanStyle.drawerAnimation(reduceMotion: reduceMotion)) { drawerDetent = detent }
         #endif
+    }
+}
+
+/// Told when Review takes over the Plan tab, which removes `PlanDayView` and
+/// its `navigationDestination` from under a pushed task detail: the stack
+/// keeps the detail, so it closes itself on this (`PlanDetailHost`).
+@Observable
+final class PlanDetailGate {
+    private(set) var closings = 0
+
+    func closeDetails() { closings += 1 }
+}
+
+/// Wraps Plan's pushed task detail so it can close itself (`PlanDetailGate`).
+private struct PlanDetailHost<Content: View>: View {
+    let gate: PlanDetailGate?
+    @ViewBuilder let content: Content
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        content.onChange(of: gate?.closings) { dismiss() }
     }
 }
 
