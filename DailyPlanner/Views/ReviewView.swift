@@ -302,9 +302,14 @@ struct ReviewView: View {
                 #endif
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(remaining > 0)
-                // Never truncated, but wraps rather than running off a narrow
-                // screen at accessibility sizes ("Finish Wednesday").
+                // Never truncated: on iOS it wraps rather than running off a
+                // narrow screen at accessibility sizes ("Finish Wednesday"); a
+                // macOS button doesn't wrap, so it takes its full width instead.
+                #if os(macOS)
+                .fixedSize()
+                #else
                 .fixedSize(horizontal: false, vertical: true)
+                #endif
                 .layoutPriority(1)
                 .accessibilityValue(remaining > 0 ? "\(remaining) left" : digest?.spoken ?? "")
         }
