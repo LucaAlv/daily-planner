@@ -11,6 +11,7 @@ struct RecentlyCompletedView: View {
     @Environment(DayClock.self) private var clock
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Query private var completedTodos: [Todo]
     @Query private var doneBlocks: [Block]
 
@@ -26,44 +27,56 @@ struct RecentlyCompletedView: View {
 
     var body: some View {
         let todos = Todo.recentlyCompleted(todos: completedTodos, doneBlocks: doneBlocks, today: clock.today)
-        List {
-            Section {
-                ForEach(todos, id: \.id) { todo in
-                    NavigationLink(value: todo) { CompletedRow(todo: todo, today: clock.today) }
-                        // No full swipe, as on the Backlog: VoiceOver lists it as an action.
-                        .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                            Button("Reopen", systemImage: "arrow.uturn.backward") { reopen(todo) }
-                                .tint(.blue)
-                        }
-                        #if os(macOS)
-                        .contextMenu {
-                            Button("Reopen", systemImage: "arrow.uturn.backward") { reopen(todo) }
-                        }
-                        #endif
+        // At accessibility sizes the line can be taller than a bar can hold,
+        // so it's the list's first section there, scrolled to when it changes.
+        let noteInList = dynamicTypeSize.isAccessibilitySize
+        ScrollViewReader { proxy in
+            List {
+                if noteInList, let note {
+                    Section { ReopenNoteRow(note: note).id(Self.noteID) }
                 }
-            } footer: {
-                if !todos.isEmpty { Text("Tasks completed in the last 14 days.") }
+                Section {
+                    ForEach(todos, id: \.id) { todo in
+                        NavigationLink(value: todo) { CompletedRow(todo: todo, today: clock.today) }
+                            // No full swipe, as on the Backlog: VoiceOver lists it as an action.
+                            .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                                Button("Reopen", systemImage: "arrow.uturn.backward") { reopen(todo) }
+                                    .tint(.blue)
+                            }
+                            #if os(macOS)
+                            .contextMenu {
+                                Button("Reopen", systemImage: "arrow.uturn.backward") { reopen(todo) }
+                            }
+                            #endif
+                    }
+                } footer: {
+                    if !todos.isEmpty { Text("Tasks completed in the last 14 days.") }
+                }
             }
-        }
-        #if os(macOS)
-        .listStyle(.inset)
-        #endif
-        .overlay {
-            if todos.isEmpty {
-                ContentUnavailableView(
-                    "Nothing Completed Recently", systemImage: "checkmark.circle",
-                    description: Text("Tasks completed in the last 14 days show here.")
-                )
+            #if os(macOS)
+            .listStyle(.inset)
+            #endif
+            .overlay {
+                if todos.isEmpty && !(noteInList && note != nil) {
+                    ContentUnavailableView(
+                        "Nothing Completed Recently", systemImage: "checkmark.circle",
+                        description: Text("Tasks completed in the last 14 days show here.")
+                    )
+                }
             }
-        }
-        // Below the list rather than in it, so it's in view however far the
-        // list is scrolled, as quick entry is on the Backlog.
-        .safeAreaInset(edge: .bottom) {
-            if let note {
-                ReopenNoteRow(note: note)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding()
-                    .background(.bar)
+            // Below the list rather than in it, so it's in view however far the
+            // list is scrolled, as quick entry is on the Backlog.
+            .safeAreaInset(edge: .bottom) {
+                if !noteInList, let note {
+                    ReopenNoteRow(note: note)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                        .background(.bar)
+                }
+            }
+            .onChange(of: note) {
+                guard noteInList, note != nil else { return }
+                withAnimation { proxy.scrollTo(Self.noteID, anchor: .top) }
             }
         }
         .navigationTitle("Recently Completed")
@@ -79,6 +92,8 @@ struct RecentlyCompletedView: View {
             }
         }
     }
+
+    private static let noteID = "reopen-note"
 
     /// See `Todo.reopen`, which saves; a failed save is logged and the change
     /// stays pending, as the Backlog's Complete does, so the row leaves
