@@ -17,7 +17,7 @@ as they are (none), and so does everything a hold or a long press does.
 
 - A checkbox on Plan, or a tick from the detail: Plan is still for planning (R10).
 - Opening a block under 64 pt wide by touch. A tap past the checkbox is all it gets,
-  and tomorrow's narrow blocks have none, so there they do open (line 50 stays unticked).
+  and Plan has none on either day, so there they do open (line 50 stays unticked).
 - Mac and iPad pointer extras beyond what Today's detail already has.
 
 ## Design decisions
@@ -42,15 +42,21 @@ as they are (none), and so does everything a hold or a long press does.
   `day`, but not what Remove means), the block leaves the day's blocks (removed, task
   deleted, carried), or an evening-reminder tap arrives (`reminder?.tapCount`, as
   `SettingsSheet` does). Review taking over removes `PlanDayView`, which should pop
-  the push with it; not reachable on the simulator (the debug clock posts no day
-  change), so unchecked.
+  the push with it, but it doesn't: the stack keeps the detail. Found on the
+  simulator (evening start passing under an open detail), fixed with a
+  `PlanDetailGate` that `PlanView` bumps when Review shows and the detail
+  closes itself on.
 - **D4: Remove, titled as the menu item.** "Remove from Today" or "Remove from
   Tomorrow" (the existing `BlockRemoval.title`), destructive, offered while the block is
   open and `removal.allows` it. The detail redraws every minute on today (`ticking`),
-  so a block that starts while it's open loses the action. The tap re-checks `allows`,
-  closes the detail, then calls the same `removal.perform` as the menu and
-  VoiceOver, with "<title> removed" and the unsaved note via `EditResult.announcement`.
-  It's posted with `announceEdit`, since the pop moves focus.
+  so a block that starts while it's open loses the action. The tap re-checks `allows`
+  first: if the rule has refused the block meanwhile, the detail stays and says
+  so. Otherwise it closes the detail and calls the same `removal.perform` as the
+  menu and VoiceOver, with "<title> removed" and the unsaved note via
+  `EditResult.announcement`, posted with `announceEdit` since the pop moves focus.
+- **D4b: No open mid-drag.** `DayTimeline` refuses a tap while a block is lifted;
+  the strip's rows call `PlanDayView.open` directly, so it checks `isBlockLifted`
+  (set in `blockDragChanged`) too. Today's strip is left alone.
 - **D5: `TodoDetailView` takes a list of block actions.** `BlockAction` gains a `role`,
   and `blockAction` becomes `blockActions: [BlockAction]`, one section as now. Today
   passes zero or one, so its detail is unchanged.
@@ -69,7 +75,8 @@ as they are (none), and so does everything a hold or a long press does.
 
 | File | Change |
 | --- | --- |
-| `Views/PlanDayView.swift` | Opened block, `onOpen`/`open`, the destination, live actions, closing (D3) |
+| `Views/PlanDayView.swift` | Opened block, `onOpen`/`open`, the destination, live actions, closing (D3), `PlanDetailGate` |
+| `Views/PlanView.swift` | Bumps the gate when Review takes over (D3) |
 | `Views/TodoDetailView.swift` | `BlockAction.role`, `blockActions` (D5) |
 | `Views/TodayView.swift` | Passes `[action]` |
 | `Views/DayTimeline.swift`, `AnytimeStrip.swift`, `BlockView.swift` | Doc comments only (D8) |
