@@ -74,6 +74,8 @@ struct RecentlyCompletedView: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Done") { dismiss() }
+                    // Esc too: on the Mac it's the sheet's only way out.
+                    .keyboardShortcut(.cancelAction)
             }
         }
     }
