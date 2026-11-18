@@ -1,0 +1,101 @@
+{
+  "version": 2,
+  "skills": {
+    "app-store-review": {
+      "source": "dpearson2699/swift-ios-skills",
+      "commit": "8d90fd121a263355a4fb44fd082af1416a5c1c2a",
+      "sourceType": "github",
+      "skillPath": "skills/app-store-review/SKILL.md",
+      "computedHash": "6d5b9e775699db26d61b9122064774df666467d47d7c22c23ec5d6f98f985bc5",
+      "installMode": "copy"
+    },
+    "cloudkit": {
+      "source": "dpearson2699/swift-ios-skills",
+      "commit": "8d90fd121a263355a4fb44fd082af1416a5c1c2a",
+      "sourceType": "github",
+      "skillPath": "skills/cloudkit/SKILL.md",
+      "computedHash": "4746ef43716a339a796cd6e4a8595404f743ccb24d70b315bfc005816e106186",
+      "installMode": "copy"
+    },
+    "eventkit": {
+      "source": "dpearson2699/swift-ios-skills",
+      "commit": "8d90fd121a263355a4fb44fd082af1416a5c1c2a",
+      "sourceType": "github",
+      "skillPath": "skills/eventkit/SKILL.md",
+      "computedHash": "6923330cda6f0914db498707152fb571259bc24f1efd019f744023d088bb9c00",
+      "installMode": "copy"
+    },
+    "ios-accessibility": {
+      "source": "dpearson2699/swift-ios-skills",
+      "commit": "8d90fd121a263355a4fb44fd082af1416a5c1c2a",
+      "sourceType": "github",
+      "skillPath": "skills/ios-accessibility/SKILL.md",
+      "computedHash": "c0ad9cf30a5c82a159c195982a5d1c8e9b0a99902036f5c6445b371fb14123da",
+      "installMode": "copy"
+    },
+    "push-notifications": {
+      "source": "dpearson2699/swift-ios-skills",
+      "commit": "8d90fd121a263355a4fb44fd082af1416a5c1c2a",
+      "sourceType": "github",
+      "skillPath": "skills/push-notifications/SKILL.md",
+      "computedHash": "e74829ee032e01adda5d6eecbd6c84d8006c412e7b84b53b25ea33e2447b0a68",
+      "installMode": "copy"
+    },
+    "swift-concurrency": {
+      "source": "dpearson2699/swift-ios-skills",
+      "commit": "8d90fd121a263355a4fb44fd082af1416a5c1c2a",
+      "sourceType": "github",
+      "skillPath": "skills/swift-concurrency/SKILL.md",
+      "computedHash": "f7a24d1420279ed5f5a2d77496dd9667a3842d103a905e602e579c03abf16165",
+      "installMode": "copy"
+    },
+    "swift-testing": {
+      "source": "dpearson2699/swift-ios-skills",
+      "commit": "8d90fd121a263355a4fb44fd082af1416a5c1c2a",
+      "sourceType": "github",
+      "skillPath": "skills/swift-testing/SKILL.md",
+      "computedHash": "17021d8131e3092c0ce6006222f38ea50b1e7964da1774aa185a9c20e10e33ab",
+      "installMode": "copy"
+    },
+    "swiftdata": {
+      "source": "dpearson2699/swift-ios-skills",
+      "commit": "8d90fd121a263355a4fb44fd082af1416a5c1c2a",
+      "sourceType": "github",
+      "skillPath": "skills/swiftdata/SKILL.md",
+      "computedHash": "595ca83178796147d70db4cf2031a2346bded21085274c1d9384d0c90c7b5bcc",
+      "installMode": "copy"
+    },
+    "swiftui-gestures": {
+      "source": "dpearson2699/swift-ios-skills",
+      "commit": "8d90fd121a263355a4fb44fd082af1416a5c1c2a",
+      "sourceType": "github",
+      "skillPath": "skills/swiftui-gestures/SKILL.md",
+      "computedHash": "b11e7eae6f2a4a58be675197d81ff36d0574c02b3690efb2366033fc9dab5386",
+      "installMode": "copy"
+    },
+    "swiftui-liquid-glass": {
+      "source": "dpearson2699/swift-ios-skills",
+      "commit": "8d90fd121a263355a4fb44fd082af1416a5c1c2a",
+      "sourceType": "github",
+      "skillPath": "skills/swiftui-liquid-glass/SKILL.md",
+      "computedHash": "02ecdca7af5eb899efa3b49edbbe20a4bc1e5c2280e3811bd49de5716c343c63",
+      "installMode": "copy"
+    },
+    "swiftui-patterns": {
+      "source": "dpearson2699/swift-ios-skills",
+      "commit": "8d90fd121a263355a4fb44fd082af1416a5c1c2a",
+      "sourceType": "github",
+      "skillPath": "skills/swiftui-patterns/SKILL.md",
+      "computedHash": "90b414edf43989a9c00deded02454c7f851e6494b256ac927a9bf2609fc70d2d",
+      "installMode": "copy"
+    },
+    "tipkit": {
+      "source": "dpearson2699/swift-ios-skills",
+      "commit": "8d90fd121a263355a4fb44fd082af1416a5c1c2a",
+      "sourceType": "github",
+      "skillPath": "skills/tipkit/SKILL.md",
+      "computedHash": "606505453dc035e269ea5b806901671c2cd17fc664d0b569ff9bf66d048a665b",
+      "installMode": "copy"
+    }
+  }
+}
