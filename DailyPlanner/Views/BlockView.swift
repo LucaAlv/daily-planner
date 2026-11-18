@@ -78,7 +78,8 @@ struct BlockFill: View {
 }
 
 /// How a timeline takes an open block off its day, for the Mac's context menu
-/// and VoiceOver. Only tomorrow's timeline passes one; Today has none.
+/// and VoiceOver, and for the Remove button of the detail a tap on a Plan
+/// block opens. Only Plan passes one; Today has none.
 struct BlockRemoval {
     /// The menu item and action name, e.g. "Remove from Tomorrow".
     let title: String

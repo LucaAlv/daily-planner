@@ -26,17 +26,18 @@ struct DayTimeline: View {
     var events: [DayEvents.Timed] = []
     /// Wall-clock minute of now when showing today, else nil.
     var nowMinute: Int?
-    /// Ticks a block. Nil draws no checkboxes: Plan passes none for tomorrow,
-    /// where a tick would complete the task early.
+    /// Ticks a block. Nil draws no checkboxes: Plan passes none, where a tick
+    /// on tomorrow would complete the task early.
     var onToggle: ((Block) -> Void)?
     /// A drop's new start; returns whether it saved a change.
     var onMove: (Block, Int) -> Bool = { _, _ in false }
     /// A drop's new length; returns whether it saved a change.
     var onResize: (Block, Int) -> Bool = { _, _ in false }
-    /// Opens a block's task on a tap. Nil leaves the body untappable: Plan
-    /// passes none for tomorrow.
+    /// Opens a block's task on a tap. Nil leaves the body untappable. Both
+    /// tabs pass one, on either day.
     var onOpen: ((Block) -> Void)?
-    /// Offered on open blocks when set; Today doesn't pass one.
+    /// Offered on open blocks when set; Today doesn't pass one. On the Mac it's
+    /// the block's menu, on iOS a VoiceOver action; Plan's detail offers it too.
     var removal: BlockRemoval?
     /// "Move to Anytime", offered where it `allows`; both tabs pass one.
     var anytimeMove: AnytimeMove?

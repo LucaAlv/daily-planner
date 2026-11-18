@@ -7,14 +7,15 @@ import SwiftUI
 /// Dragging a task onto the timeline plans it, and onto the strip plans it
 /// for the day without a time, asking for an estimate if it has none. Blocks
 /// move and resize as on Today, and an open one that hasn't started (or an
-/// anytime one) can be taken off the plan again. The title and subtitle are
-/// `PlanView`'s.
+/// anytime one) can be taken off the plan again: on the Mac from its menu, on
+/// iPhone and iPad from the detail a tap opens (plan-open-block). The title
+/// and subtitle are `PlanView`'s.
 ///
 /// Both days show the day's calendar events, read-only (tap one for its
 /// details), and the capacity bar subtracts the busy ones. On today the
 /// timeline also shows the now-line and missed blocks, new blocks start no
-/// earlier than now, and the capacity bar counts what's left of the day. Still
-/// no checkboxes: Plan is for planning, Today is for doing.
+/// earlier than now, and the capacity bar counts what's left of the day. No
+/// checkboxes: Plan is for planning, Today is for doing.
 struct PlanDayView: View {
     /// The day planned: `clock.today` or `clock.tomorrow`.
     let day: Date
@@ -52,6 +53,8 @@ struct PlanDayView: View {
     @Environment(CalendarEventStore.self) private var calendarEvents: CalendarEventStore?
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Nil in previews without one. Only `tapCount` is read.
+    @Environment(EveningReminder.self) private var reminder: EveningReminder?
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
@@ -68,6 +71,9 @@ struct PlanDayView: View {
     /// until the next drag or drop; nothing but the hover ghost reads it.
     @State private var dragged: TimelineDrop.Ghost?
     @State private var pendingDrop: PendingDrop?
+    /// The block a tap opened, whose task is pushed on Plan's stack. The block
+    /// rather than the todo, so the detail can ask it what it may still do.
+    @State private var openedBlock: Block?
     /// A backlog drag is over the timeline, so its ghost draws where the
     /// empty-day hint would. Set by the timeline's hover (`dropUpdated`,
     /// `dropExited`) and cleared by `handleDrop`, once the drop has landed.
@@ -142,6 +148,17 @@ struct PlanDayView: View {
             .onChange(of: clock.today) { _, today in
                 if let drop = pendingDrop, drop.day < today { pendingDrop = nil }
             }
+            // The detail is closed when what it was opened for goes (D3): the
+            // shown day changes, or the day rolls over (a tomorrow that is now
+            // today keeps its `day`, but Remove no longer means the same),
+            // the block leaves the day, or the evening reminder is tapped.
+            .navigationDestination(item: $openedBlock) { block in detail(of: block) }
+            .onChange(of: day) { openedBlock = nil }
+            .onChange(of: clock.today) { openedBlock = nil }
+            .onChange(of: dayBlocks.map(\.id)) { _, ids in
+                if let openedBlock, !ids.contains(openedBlock.id) { self.openedBlock = nil }
+            }
+            .onChange(of: reminder?.tapCount) { openedBlock = nil }
             #if os(iOS)
             .sensoryFeedback(.impact(weight: .light), trigger: planned)
             #endif
@@ -249,8 +266,8 @@ struct PlanDayView: View {
     }
 
     /// Always shown, empty too, so what's above the timeline doesn't depend
-    /// on the day's anytime blocks (D2). Plan neither ticks nor opens rows.
-    /// Redrawn every minute on today, so Move to Timeline follows the clock.
+    /// on the day's anytime blocks (D2). Plan doesn't tick rows, but a tap opens
+    /// one. Redrawn every minute on today, so Move to Timeline follows the clock.
     private var anytimeStrip: some View {
         ticking { strip }
             .background(.bar)
@@ -264,6 +281,7 @@ struct PlanDayView: View {
             emptyAccessibilityHint: backlog.isEmpty ? nil : "Use a backlog task's Add to \(dayName) (Anytime) action",
             landing: landingID,
             actions: AnytimeStrip.Actions(
+                open: open,
                 removal: removal,
                 drop: AnytimeDrop(
                     hover: dragged,
@@ -274,18 +292,75 @@ struct PlanDayView: View {
                     day: day,
                     perform: { handleDrop($0, placement: .anytime(fromAction: false)) }
                 ),
-                moveToTimeline: MoveToTimeline(
-                    start: timelineStart(for:),
-                    perform: { block in
-                        guard let start = timelineStart(for: block) else { return nil }
-                        let result = editing.makeTimed(block, at: start)
-                        if result.changed { revealedID = block.id }
-                        return (start, result)
-                    },
-                    busy: dayEvents.busyTimed
-                )
+                moveToTimeline: moveToTimeline
             )
         )
+    }
+
+    private var moveToTimeline: MoveToTimeline {
+        MoveToTimeline(
+            start: timelineStart(for:),
+            perform: { block in
+                guard let start = timelineStart(for: block) else { return nil }
+                let result = editing.makeTimed(block, at: start)
+                if result.changed { revealedID = block.id }
+                return (start, result)
+            },
+            busy: dayEvents.busyTimed
+        )
+    }
+
+    // MARK: Opened task
+
+    private func open(_ block: Block) {
+        openedBlock = block
+    }
+
+    /// The task a tapped block opened. On today it redraws every minute, so
+    /// what the block may still do follows the clock.
+    @ViewBuilder
+    private func detail(of block: Block) -> some View {
+        if let todo = block.todo {
+            ticking {
+                // Keyed by the todo, so a second open never reuses the first's drafts.
+                TodoDetailView(todo: todo, blockActions: detailActions(for: block)).id(todo.persistentModelID)
+            }
+        }
+    }
+
+    /// What touch can't reach from the block itself (a long press lifts a
+    /// timeline block): Move to Anytime for an open timed block, Move to
+    /// Timeline for an open anytime one that fits, and Remove, each as the
+    /// block's menu and VoiceOver actions do (same edits, same announcements).
+    private func detailActions(for block: Block) -> [TodoDetailView.BlockAction] {
+        guard block.isOpen else { return [] }
+        var actions: [TodoDetailView.BlockAction] = []
+        let name = block.todo?.title ?? ""
+        if block.isReschedulable {
+            actions.append(TodoDetailView.BlockAction(title: "Move to Anytime") {
+                if let message = moveToAnytime(block).announcement("\(name) moved to anytime") { announceEdit(message) }
+            })
+        } else if moveToTimeline.start(block) != nil {
+            actions.append(TodoDetailView.BlockAction(title: "Move to Timeline") {
+                let move = moveToTimeline
+                guard let (start, result) = move.perform(block) else {
+                    return announceEdit("Doesn't fit before midnight")
+                }
+                let end = BlockLength.end(start: start, minutes: block.plannedMinutes)
+                let moved = "Moved to \(TimelineHours.label(forMinute: start)) to \(TimelineHours.label(forMinute: end))"
+                    + PlanAnnouncement.overlap(start: start, minutes: block.plannedMinutes, busy: move.busy)
+                if let message = result.announcement(moved) { announceEdit(message) }
+            })
+        }
+        if removal.allows(block) {
+            actions.append(TodoDetailView.BlockAction(title: removal.title, role: .destructive) {
+                openedBlock = nil
+                // Asks the rule again: the detail may have been open since
+                // before the block started, and `perform` refuses then.
+                if let message = removal.perform(block).announcement("\(name) removed") { announceEdit(message) }
+            })
+        }
+        return actions
     }
 
     /// Where Move to Timeline puts an anytime block: after the later of the
@@ -344,7 +419,7 @@ struct PlanDayView: View {
                 // today's work is ticked.
                 day: day, hours: drawnHours(blocks), settings: settings, blocks: blocks, events: dayEvents.timed,
                 nowMinute: nowMinute,
-                onMove: editing.move, onResize: editing.resize,
+                onMove: editing.move, onResize: editing.resize, onOpen: open,
                 removal: removal,
                 anytimeMove: AnytimeMove(perform: moveToAnytime),
                 drop: TimelineDrop(
