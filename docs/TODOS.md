@@ -12,7 +12,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [x] Views refresh derived state at midnight and on foreground (Backlog, Today, evening session)
 - [x] Remove the `-seedToday` debug seed, its anytime samples included, once Plan Tomorrow can create blocks. The event samples and `-seedEvents` stay, as `Support/SampleEvents.swift`: previews use them and nothing else can show events on a simulator
 - [x] Unify the 15-minute grid: block drag snapping and the estimate stepper share `TimeGrid.step`
-- [ ] Create DESIGN.md (run /design-consultation) once Backlog capture and Plan Tomorrow have UI; fold the `TimelineStyle` values into it
+- [ ] Create DESIGN.md and fold the `TimelineStyle`, `BacklogStyle`, `PlanStyle` and `ReviewStyle` values into tokens: Phase 2 of the design pass (`docs/plans/design-pass.md`)
 - [x] Debug builds on the Mac use their own data folder (`de.lucaveh.DailyPlanner.debug`, store and Tips together), so development runs and launch arguments never touch the real store or tips. Settings, the morning-gate day (UserDefaults) and scheduled reminders are still shared with Release, because both builds use one bundle ID; not separated yet. A Debug run from Xcode now opens a separate, empty store; daily use on the Mac is a Release build. Release and iOS paths are unchanged
 
 ## 1. Backlog (capture)
@@ -146,6 +146,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 
 ## Release 0.1.0
 
+- [ ] Design pass, release blocker: all four phases of `docs/plans/design-pass.md` (direction done; design system; evening session, timeline layout and first run; polish and re-critique at 32/40 or more with no P1 left)
 - [ ] App icon: replace the placeholder with real artwork (1024 px for iOS, 512 and 1024 px for the Mac slots in `Assets.xcassets/AppIcon.appiconset`). The placeholder is generated: white timeline bars and a red now-line on blue; the Mac versions carry their own rounded shape and shadow. Not looked at in a Dock yet
 - [ ] Signing: set a Personal Team in Xcode for device builds, and do not commit a team ID. Free provisioning expires after 7 days on iOS: run again from Xcode to re-sign in place, and never delete the app, since it holds the only copy of the data
 - [ ] Backup before the first install: quit the app and copy the Mac store folder (the `.store` file with its `-wal` and `-shm` files); confirm a device backup exists

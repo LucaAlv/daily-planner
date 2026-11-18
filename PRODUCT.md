@@ -54,7 +54,13 @@ Most task apps stop at the list and most calendars stop at the schedule. Daily P
 
 ## Brand Commitments
 
-None yet. The name "Daily Planner" and the current app icon (`DailyPlanner/Assets.xcassets/AppIcon.appiconset`) are both placeholders; future work must not treat either as brand. `AccentColor.colorset` is empty, so the accent is system blue by default, not by decision.
+**Visual world: Apple-native, at full craft** (chosen 2026-11-18 over three custom worlds; see `docs/plans/design-pass.md`). The app looks and behaves like a first-party Apple app on each OS: system navigation, controls, materials and SF Pro. It is not reskinned in a custom world. Its character is **crisp and precise**, carried by a chosen accent, a real type scale with tabular numerals, legible states and snappy motion, never by ornament.
+
+The craft bar is set per area by the apps this one combines: **Things 3 for the Backlog** (capture, list rhythm, completion), **Apple Calendar and Structured for the day view** (Today and Plan's timeline, blocks and events).
+
+Ruled out on purpose: gamification (streaks, confetti, scores, badges), custom navigation, controls or chrome a fluent Apple user would pause at, and decoration or colour that competes with tasks and times.
+
+The name "Daily Planner" and the current app icon (`DailyPlanner/Assets.xcassets/AppIcon.appiconset`) are both placeholders; future work must not treat either as brand. `AccentColor.colorset` is still empty, so the accent is system blue until the design pass picks one.
 
 Voice in the app and docs so far is plain and literal: short labels that name the action ("Add to Tomorrow", "Move to Anytime", "Skip to Plan").
 
