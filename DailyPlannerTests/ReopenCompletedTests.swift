@@ -69,6 +69,8 @@ struct ReopenCompletedTests {
         try todo.reopen(today: today, in: store.context)
 
         var draft = ReviewDraft(blocks: Block.review(on: store.day(-2), from: try store.fetch()))
+        // Reopened, so no confirmed time is prefilled and the row asks again.
+        #expect(draft.choice(for: block) == nil)
         draft.setChoice(.backlog, for: block)
         try DayReview.finish(
             day: store.day(-2), blocks: try store.fetch(), draft: draft,
@@ -79,6 +81,35 @@ struct ReopenCompletedTests {
         #expect(try store.fetch(FetchDescriptor<DayReview>()).count == 1)
         #expect(try unreviewedDays().isEmpty)
         #expect(try backlog().map(\.id) == [todo.id])
+    }
+
+    /// The tick was right after all: Done in the re-review ticks the block
+    /// again, completes the task, finishes onto the same review, and, as it
+    /// finishes the task, deletes its open later block (D16).
+    @Test func reopenedBlockMarkedDoneAgainCompletesTheTask() throws {
+        let todo = store.todo()
+        let block = doneBlock(todo, day: -2)
+        store.review(day: -2)
+        let later = store.block(todo, day: 1)
+        try store.context.save()
+        try todo.reopen(today: today, in: store.context)
+        #expect(later.isOpen)
+
+        var draft = ReviewDraft(blocks: Block.review(on: store.day(-2), from: try store.fetch()))
+        #expect(draft.choice(for: block) == nil)
+        draft.setChoice(.done(actualMinutes: 30), for: block)
+        try DayReview.finish(
+            day: store.day(-2), blocks: try store.fetch(), draft: draft,
+            targetDay: store.day(0), now: store.now, in: store.context
+        )
+
+        #expect(block.outcome == .done)
+        #expect(block.actualMinutes == 30)
+        #expect(todo.completedAt == store.now)
+        #expect(try store.fetch(FetchDescriptor<DayReview>()).count == 1)
+        #expect(try store.fetch(FetchDescriptor<Block>()).map(\.id) == [block.id])
+        #expect(todo.blocks?.count == 1)
+        #expect(try unreviewedDays().isEmpty)
     }
 
     @Test func reopenOnTodayLeavesTheBlockOpenOnToday() throws {
