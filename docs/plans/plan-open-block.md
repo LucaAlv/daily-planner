@@ -42,7 +42,8 @@ as they are (none), and so does everything a hold or a long press does.
   `day`, but not what Remove means), the block leaves the day's blocks (removed, task
   deleted, carried), or an evening-reminder tap arrives (`reminder?.tapCount`, as
   `SettingsSheet` does). Review taking over removes `PlanDayView`, which should pop
-  the push with it; checked by hand across midnight.
+  the push with it; not reachable on the simulator (the debug clock posts no day
+  change), so unchecked.
 - **D4: Remove, titled as the menu item.** "Remove from Today" or "Remove from
   Tomorrow" (the existing `BlockRemoval.title`), destructive, offered while the block is
   open and `removal.allows` it. The detail redraws every minute on today (`ticking`),
@@ -86,5 +87,4 @@ No model change: `Block.isRemovableFromPlan` is another branch's.
   the detail is open loses it. Today's Move to Anytime is unchanged.
 - Drop a task with no estimate with a detail open and just after closing one: the
   estimate prompt still appears.
-- Across midnight with a detail open (`-clockTime 23:58`): it closes.
 - Once at accessibility Dynamic Type, once in dark mode.
