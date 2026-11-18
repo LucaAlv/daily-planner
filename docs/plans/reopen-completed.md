@@ -129,7 +129,8 @@ of recently completed tasks on the Backlog tab, with Reopen.
 ## Hand checks (iPhone 17e simulator, debug launch arguments)
 
 On the build after the second review round (aec1734):
-- A 14-row list (`-sampleBlocks 13`): a row far down reopened; the line
+- A 14-row list (`-sampleBlocks 13`'s 13 done tasks and today's ticked
+  "buy stamps"): a row far down reopened; the line
   shows in the bar below the list, in view.
 - The last remaining row reopened: the empty state and the bar together.
 - Accessibility text size (AX3): rows stack; a row reopened after
