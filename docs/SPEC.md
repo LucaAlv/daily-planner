@@ -130,8 +130,8 @@ On the Mac in the Settings window (⌘,); on iPhone and iPad from a button on To
 
 ## Data model
 
-SwiftData, synced through CloudKit's private database. CloudKit imposes these
-rules from day one:
+SwiftData, local-only in v0.1.0 and planned to sync through CloudKit's private
+database. CloudKit imposes these rules from day one:
 - every attribute is optional or has a default
 - no `@Attribute(.unique)`
 - every relationship is optional
