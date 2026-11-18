@@ -1,0 +1,28 @@
+# Changelog
+
+## 0.1.0 (unreleased)
+
+The first release. The store is local-only on every device: there is no sync
+and no account.
+
+### Backlog
+- Quick entry with duration buttons (15m, 30m, 1h, 2h, custom); Tab steps the estimate on a hardware keyboard.
+- Task detail with notes and a checklist you can reorder; drag to reorder the backlog.
+- Complete or delete a task from the list or its detail.
+- Recently Completed: reopen a task completed in the last 14 days; a block ticked by mistake goes back into its day's review.
+
+### Today
+- Timeline with a now-line, blocks sized to their length, and overlaps side by side.
+- Tick, move, resize and open blocks; keyboard moves and resizes; auto-scroll at the edges; a Calendar-style grabber for short blocks on touch.
+- Anytime strip, Move to Anytime / Move to Timeline, and a one-time hint on moving blocks.
+- Apple Calendar events as read-only blocks.
+
+### Evening session (Review and Plan)
+- Review every unreviewed day: confirm actual time on done blocks, pick Tomorrow, Backlog or Drop for the rest, with a day summary and estimate accuracy.
+- A morning gate reviews skipped days before Today.
+- Plan today or tomorrow by dragging backlog tasks onto the timeline, with a capacity bar that counts calendar events.
+- On Plan, a tap opens a block's task; its detail removes the block from the plan or moves it between the timeline and Anytime.
+
+### Settings
+- Timeline hour range, evening start, and an optional evening reminder with its weekdays.
+- Calendar access status and which calendars show.

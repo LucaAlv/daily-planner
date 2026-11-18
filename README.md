@@ -1,0 +1,66 @@
+# Daily Planner
+
+A personal day planner for Mac, iPad and iPhone. It combines the fast capture
+of Things 3 with the time-based day view of Apple Calendar, and is built around
+one habit: review today and plan tomorrow, every evening.
+
+Built with SwiftUI and SwiftData. The store is local-only: there is no server,
+no account and no sync in v0.1.0.
+
+## Requirements
+
+- Xcode 27.2 (the version this was built with)
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen)
+- Deployment targets: macOS 15.0, iOS and iPadOS 26.0
+
+## Build
+
+```sh
+brew install xcodegen
+xcodegen generate
+open DailyPlanner.xcodeproj
+```
+
+`DailyPlanner.xcodeproj` is generated from `project.yml` and git-ignored. Run
+`xcodegen generate` again after cloning or after adding files.
+
+## Tests
+
+```sh
+# macOS
+xcodebuild test -scheme DailyPlanner -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO
+
+# iOS simulator
+xcodebuild test -scheme DailyPlanner -destination 'platform=iOS Simulator,name=iPhone 18 Pro' CODE_SIGNING_ALLOWED=NO
+```
+
+The test bundle is hostless: it compiles only `DailyPlanner/Models` and
+`DailyPlanner/Support`.
+
+## Where the data lives
+
+- iOS and iPadOS: the app's container. Deleting the app deletes the data.
+- Mac: `~/Library/Application Support/de.lucaveh.DailyPlanner/DailyPlanner.store`.
+  The Mac app is unsandboxed. Debug builds on the Mac use
+  `de.lucaveh.DailyPlanner.debug`.
+
+## Debug launch arguments
+
+Debug builds only; set them in the scheme or pass them after `--args`.
+
+- `-sampleBlocks N`: on a store without blocks, add N reviewed days of history and open blocks today and tomorrow.
+- `-seedEvents`: show sample calendar events without touching EventKit.
+- `-clockOffsetDays N`, `-clockOffsetMinutes M`: shift the app's clock.
+- `-clockTime HH:mm`: set the time of day at launch and let it run on.
+- `-eveningReminderTest N`: schedule one extra reminder N seconds after launch.
+- `-eveningReminderReset`: remove pending and delivered reminders at launch.
+- `-resetTips`: clear shown and closed tips.
+- `-showAllTips`: show every tip, whatever its rules.
+
+## Documentation
+
+- [docs/SPEC.md](docs/SPEC.md): what the app does and why
+- [docs/TODOS.md](docs/TODOS.md): one item per feature, ticked as it ships
+- [CONTEXT.md](CONTEXT.md): domain terms
+- [docs/plans/](docs/plans/): design notes per feature
+- [docs/adr/](docs/adr/): architecture decisions

@@ -131,7 +131,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 ## Device & input
 
 - [x] Keyboard shortcuts on Mac/iPad: ⌘N new task, return to save. Not checked yet: the iPad's hold-⌘ shortcut list (the simulator wouldn't show it) and a physical keyboard
-- [ ] App-wide undo (⌘Z, shake) through `ModelContext.undoManager` for ticks, moves and resizes
+- [ ] App-wide undo (⌘Z, shake) through `ModelContext.undoManager` for ticks, moves, resizes, Remove, plan drops and Backlog Complete/Delete, not review Finish. Deferred past 0.1.0: a tick toggles and a move can be dragged back. Pitfall: `DailyPlannerApp` attaches the container as an instance (`.modelContainer(container)`), which has no `isUndoEnabled`, so the undo manager must be set on the main context by hand
 - [ ] Re-check block drag versus scrolling, and dragging a task out of Plan Tomorrow's drawer (it passed on the simulator), on a physical iPhone
 - [x] ⌥↑/⌥↓ move and ⌥⇧↑/⌥⇧↓ resize the focused block via `.onKeyPress`, using `BlockDrag.stepped*`; return opens its task (`BlockKeyCommand`). Blocks that move or open take focus, on Today and Plan; on the Mac only through Tab with Keyboard Navigation on, so clicks leave no ring. A held key moves the drag ghost and saves once on key up; the timeline scrolls to keep the block in view. Not checked yet: the keys, focus and ring in the running Mac app, and an iPad with a hardware keyboard
 
@@ -143,3 +143,28 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] Decide how Finish treats a stored actual time outside today's range before the CloudKit switch: it writes the clamped value back (issue #11's repair), so an older build re-reviewing a day would cut down a time a newer build allows. Writing back only times the user changed keeps both builds' values
 - [ ] Sync the evening start before the CloudKit switch: it decides from when today can be reviewed, so devices must agree; the reminder toggle stays per device (`docs/plans/evening-reminder.md` D8)
 - [ ] Switch to CloudKit (`.automatic`) and add iCloud/CloudKit entitlements once the Apple Developer account exists
+
+## Release 0.1.0
+
+- [ ] App icon: replace the placeholder with real artwork (1024 px for iOS, 512 and 1024 px for the Mac slots in `Assets.xcassets/AppIcon.appiconset`). The placeholder is generated: white timeline bars and a red now-line on blue; the Mac versions carry their own rounded shape and shadow. Not looked at in a Dock yet
+- [ ] Signing: set a Personal Team in Xcode for device builds, and do not commit a team ID. Free provisioning expires after 7 days on iOS: run again from Xcode to re-sign in place, and never delete the app, since it holds the only copy of the data
+- [ ] Backup before the first install: quit the app and copy the Mac store folder (the `.store` file with its `-wal` and `-shm` files); confirm a device backup exists
+- [ ] Tag the release commit `v0.1.0`, so a `VersionedSchema` V1 can be rebuilt exactly from it when the first non-additive model change comes. Until then SwiftData's automatic lightweight migration covers additive changes
+- [ ] Mac app checks (Release build): first launch creates the store and a relaunch keeps the data; the calendar prompt, events greyed, Settings status and Open System Settings; the evening reminder's permission, delivery and the tap opening the evening session (also with no window open); ⌘N and ⌘,; block drag and resize near the edges auto-scroll; R9 keeps the grid still; Add to Today / Move to Timeline reveals an off-screen block; Tab to a block, then ⌥↑/⌥↓, ⌥⇧↑/⌥⇧↓ and return, with the focus ring only from the keyboard; the block hint shows once, with the Mac wording; the Finish bar in a narrow window; Recently Completed (the context menu's Reopen, Esc, the sheet's size); Plan's task detail (a click and the menu's Open, Remove and the moves in it)
+- [ ] Physical iPhone checks: hold-to-lift versus scrolling; dragging a task out of Plan's drawer; edge auto-scroll; short block select and grabber resize; Plan's inline title while scrolling and overscrolling Tomorrow; Open System Settings lands on the app's page; the calendar prompt and reminder delivery; day rollover and the morning gate after a skipped evening; a tap on a Plan block opens its task, and Remove there
+- [ ] iPad with a hardware keyboard: the hold-⌘ list shows ⌘N; Tab/⇧Tab and ↑/↓ in quick entry; block keys and focus; the hint; the selection grabber; all four orientations; Recently Completed and Plan's task detail in both layouts
+- [ ] VoiceOver (Mac and iPhone): the hint stays hidden; row and block actions (Add to …, Move to Anytime/Timeline, Remove, move and resize steps) work and announce; Reduce Motion jumps instead of gliding; narrow blocks open; large Dynamic Type on the Finish bar and quick entry; Reopen as a row action, and its line being read; opening a Plan block and the refused Remove's announcement
+- [ ] The two late additions together, on the release build (each was checked only on its own branch): with a task's detail open on Plan and tonight's review part way through, reopen a task done on an already-reviewed day, then go to Review. The detail closes, the older day is reviewed first, and tonight's choices are still there afterwards. Also: Plan's detail across midnight, and a second finger on an Anytime row while a block is lifted
+
+## After 0.1.0
+
+- [ ] Show an error screen instead of `fatalError` when the `ModelContainer` can't be created. Never offer reset or delete: today the app crash-loops but keeps the store
+- [ ] Add `PrivacyInfo.xcprivacy` (UserDefaults, reason CA92.1) before any App Store or TestFlight distribution
+- [ ] Turn on App Sandbox for the Mac before Mac App Store distribution
+- [ ] Tell the user when Complete, Delete, reorder or a checklist edit fails to save; today only quick entry and review Finish do, the others log
+- [ ] CI that runs the macOS test guard from `.gstack/pregate.json`
+- [ ] A String Catalog, if the app is ever localised
+- [ ] Evening reminder weekday buttons are 30 pt circles, under the 44 pt touch target
+- [ ] A Debug-only bundle ID, so Debug and Release stop sharing UserDefaults (settings, the morning-gate day) and scheduled reminders on the Mac; today only the store and tips are separate. It makes a Debug build a second app on a device, with its own data and its own calendar permission
+- [ ] Two compiler warnings left: `PlanBacklogList.swift:34` (the drag closure captures a `Todo`, which isn't `Sendable`) and `PlanTests.swift:244` (an unused `#require` result)
+- [ ] Cosmetic: on an empty day an hour gridline runs through the hint text ("Drag a backlog task here…"), on Today and Plan

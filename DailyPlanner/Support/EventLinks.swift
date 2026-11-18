@@ -6,9 +6,7 @@ import Foundation
 /// links open; anything else stays text.
 nonisolated enum EventLinks {
     /// Built once: the details view calls `attributed(_:)` from `body`.
-    /// `NSRegularExpression` and its subclasses are immutable and safe to
-    /// share between threads, which the compiler can't see.
-    nonisolated(unsafe) private static let detector = try? NSDataDetector(
+    private static let detector = try? NSDataDetector(
         types: NSTextCheckingResult.CheckingType.link.rawValue
     )
 
