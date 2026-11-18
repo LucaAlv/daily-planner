@@ -71,7 +71,8 @@ of recently completed tasks on the Backlog tab, with Reopen.
   Backlog's stack path is typed `[Todo]` (`RootView`) and ⌘N clears it.
   - Rejected: a collapsed section under the backlog rows. It fights the empty
     state overlay and the reorder, and grows the list quick entry sits under.
-  - Rows: title, and when it was completed (time for today, else the date).
+  - Rows: title, and when it was completed (time for today, else the date),
+    which goes under the title at accessibility text sizes.
     Reopen is a leading swipe (no full swipe, like the Backlog's, so VoiceOver
     lists it as an action) and the Mac's context menu. A row opens the task
     detail, which shows "Reopen Task" where "Mark as Complete" is for a
