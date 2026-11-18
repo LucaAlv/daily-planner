@@ -118,7 +118,7 @@ private struct AnytimeStripContent: View {
     var body: some View {
         HStack(alignment: .top, spacing: TimelineStyle.gutterSpacing) {
             Text("Anytime")
-                .font(.caption)
+                .font(TypeScale.label)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .frame(width: gutterWidth, height: rowHeight, alignment: .trailing)
@@ -334,7 +334,7 @@ private struct AnytimeRow: View {
             if onToggle != nil {
                 Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
                     .font(TimelineStyle.checkboxFont)
-                    .foregroundStyle(.tint)
+                    .foregroundStyle(BlockLook.checkbox(isDone ? .done : .upcoming))
                     .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
             }
             Text(title)

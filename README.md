@@ -49,6 +49,8 @@ The test bundle is hostless: it compiles only `DailyPlanner/Models` and
 Debug builds only; set them in the scheme or pass them after `--args`.
 
 - `-sampleBlocks N`: on a store without blocks, add N reviewed days of history and open blocks today and tomorrow.
+- `-sampleBacklog N`: on a store without tasks, add N backlog tasks with mixed estimates.
+- `-openTab backlog|today|plan`: open on that tab instead of Today.
 - `-seedEvents`: show sample calendar events without touching EventKit.
 - `-clockOffsetDays N`, `-clockOffsetMinutes M`: shift the app's clock.
 - `-clockTime HH:mm`: set the time of day at launch and let it run on.

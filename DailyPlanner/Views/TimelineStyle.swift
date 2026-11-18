@@ -1,27 +1,27 @@
 import SwiftUI
 
-/// The visual values of the day timeline's blocks and now-line, kept in one
-/// place until DESIGN.md exists (see docs/TODOS.md).
+/// The day timeline's component values: blocks, events, the Anytime strip,
+/// the now-line and dragging. Built from the tokens in `Tokens.swift`.
 enum TimelineStyle {
     // MARK: Block shape
 
-    static let cornerRadius: CGFloat = 5
+    static let cornerRadius = Radius.block
     /// Width of the coloured bar on a block's leading edge.
     static let barWidth: CGFloat = 3
-    static let horizontalPadding: CGFloat = 6
-    static let verticalPadding: CGFloat = 3
-    static let shortVerticalPadding: CGFloat = 1
+    static let horizontalPadding = Spacing.s
+    static let verticalPadding = Spacing.xs
+    static let shortVerticalPadding = Spacing.half
     /// Between side-by-side columns.
-    static let columnGap: CGFloat = 2
+    static let columnGap = Spacing.half
     /// The hour labels' column at the default text size; fits the widest
     /// en_US label ("10:00 AM"). Views scale it with `.caption`.
     static let gutterWidth: CGFloat = 58
     /// Before the gutter.
-    static let leadingInset: CGFloat = 8
+    static let leadingInset = Spacing.s
     /// Between the hour labels and the block area (the hour grid's spacing).
-    static let gutterSpacing: CGFloat = 8
-    static let trailingInset: CGFloat = 8
-    static let contentSpacing: CGFloat = 4
+    static let gutterSpacing = Spacing.s
+    static let trailingInset = Spacing.s
+    static let contentSpacing = Spacing.xs
 
     static var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -41,38 +41,30 @@ enum TimelineStyle {
     static let titleMinWidth: CGFloat = 64
     /// A narrow column's title (a clipped block title, a narrow event's) runs
     /// this close to the trailing edge.
-    static let narrowTitleTrailingPadding: CGFloat = 2
+    static let narrowTitleTrailingPadding = Spacing.half
     /// The checkbox's hit area: the block's leading 44 pt, full height.
     static let checkboxHitWidth: CGFloat = 44
 
-    static let titleFont = Font.subheadline.weight(.medium)
-    static let shortTitleFont = Font.caption2.weight(.medium)
-    static let timeFont = Font.caption2.monospacedDigit()
-    static let checkboxFont = Font.body
-    static let shortCheckboxFont = Font.footnote
+    static let titleFont = TypeScale.blockTitle
+    static let shortTitleFont = TypeScale.blockTitleCompact
+    static let timeFont = TypeScale.blockTime
+    static let checkboxFont = TypeScale.checkbox
+    static let shortCheckboxFont = TypeScale.checkboxCompact
+    /// The hour labels in the gutter.
+    static let hourLabelFont = TypeScale.time
 
     // MARK: States
 
-    /// Dark mode needs about twice the opacity: the same tint on black is
-    /// barely visible and done and missed blend together. A lifted block
-    /// adds a little on top.
-    static func fill(_ state: BlockState, in colorScheme: ColorScheme, isLifted: Bool = false) -> Color {
-        let dark = colorScheme == .dark
-        let lift = isLifted ? (dark ? 0.08 : 0.06) : 0
-        return switch state {
-        case .upcoming: .accentColor.opacity((dark ? 0.28 : 0.14) + lift)
-        case .current: .accentColor.opacity((dark ? 0.42 : 0.24) + lift)
-        case .missed: .secondary.opacity((dark ? 0.26 : 0.12) + lift)
-        case .done: .secondary.opacity((dark ? 0.14 : 0.08) + lift)
-        }
+    /// See `BlockLook`, shared with Review.
+    static func fill(
+        _ state: BlockState, in colorScheme: ColorScheme, contrast: ColorSchemeContrast = .standard,
+        isLifted: Bool = false
+    ) -> Color {
+        BlockLook.fill(state, in: colorScheme, contrast: contrast, isLifted: isLifted)
     }
 
     static func bar(_ state: BlockState) -> Color {
-        switch state {
-        case .upcoming, .current: .accentColor
-        case .missed: .orange.opacity(0.8)
-        case .done: .secondary.opacity(0.4)
-        }
+        BlockLook.bar(state)
     }
 
     /// The width right of the gutter that blocks and the event lane share,
@@ -86,7 +78,7 @@ enum TimelineStyle {
     // MARK: Calendar events
 
     /// Between the block area and the event lane.
-    static let eventLaneGap: CGFloat = 6
+    static let eventLaneGap = Spacing.s
     /// Narrower event columns show only the fill; scaled with `.caption2`.
     static let eventNarrowTitleMinWidth: CGFloat = 40
     static let eventNarrowTrailingPadding = narrowTitleTrailingPadding
@@ -113,9 +105,9 @@ enum TimelineStyle {
 
     /// One all-day row at the default text size; scaled with `.caption`.
     static let allDayRowHeight: CGFloat = 24
-    static let allDayRowSpacing: CGFloat = 2
-    static let allDayVerticalPadding: CGFloat = 4
-    static let allDayTitleFont = Font.caption.weight(.medium)
+    static let allDayRowSpacing = Spacing.half
+    static let allDayVerticalPadding = Spacing.xs
+    static let allDayTitleFont = TypeScale.label.weight(.medium)
     /// Rows shown before the row scrolls, and how many fit when it does: the
     /// half row shows there's more. Accessibility sizes get fewer, so the row
     /// leaves room for the grid.
@@ -133,7 +125,7 @@ enum TimelineStyle {
         32
         #endif
     }
-    static let anytimeVerticalPadding: CGFloat = 4
+    static let anytimeVerticalPadding = Spacing.xs
     /// Rows shown before the strip scrolls, and how many fit when it does: the
     /// half row shows there's more. Accessibility sizes get fewer, so the
     /// strip leaves room for the grid.
@@ -142,17 +134,17 @@ enum TimelineStyle {
 
     // MARK: Now-line
 
-    static let nowColor = Color.red
+    static let nowColor = Palette.now
     static let nowLineHeight: CGFloat = 1
-    static let nowLabelFont = Font.caption2.weight(.semibold).monospacedDigit()
+    static let nowLabelFont = TypeScale.nowTime
     /// Hour labels this close to now fade out so the time pill can sit there.
     static let nowLabelClearance = 10
 
     // MARK: Motion
 
-    static let tickAnimation = Animation.snappy(duration: 0.2)
+    static let tickAnimation = Motion.standard
     /// Reduce Motion: a plain cross-fade.
-    static let reducedTickAnimation = Animation.easeInOut(duration: 0.2)
+    static let reducedTickAnimation = Motion.fade
 
     // MARK: Dragging blocks
 
@@ -164,7 +156,7 @@ enum TimelineStyle {
     /// Room kept above and below a block a key steps near the visible
     /// area's edge, so the scroll follows it before it touches the edge,
     /// and around a block a menu action placed out of sight.
-    static let revealMargin: CGFloat = 24
+    static let revealMargin = Spacing.xl
     /// Touch: the bottom 12 pt resize a block, on blocks at least 30 pt
     /// tall; a hold on a shorter one moves it, and its selection grabber
     /// resizes it (`resizeHandleSide`). Mac: the bottom 6 pt, at most a
@@ -178,15 +170,15 @@ enum TimelineStyle {
     }
 
     /// The other blocks' columns settling after a drop.
-    static let dropAnimation = Animation.snappy(duration: 0.2)
+    static let dropAnimation = Motion.standard
     /// A cancelled or in-place drag fading back.
-    static let cancelAnimation = Animation.easeInOut(duration: 0.2)
+    static let cancelAnimation = Motion.fade
     /// The ghost's shadow fading out over the dropped block.
-    static let ghostFadeAnimation = Animation.easeOut(duration: 0.15)
+    static let ghostFadeAnimation = Motion.fadeOut
     /// The lift shadow fading in once the hold is recognised.
-    static let liftAnimation = Animation.snappy(duration: 0.15)
+    static let liftAnimation = Motion.lift
     /// Each 15-minute step of the ghost.
-    static let stepAnimation = Animation.snappy(duration: 0.12)
+    static let stepAnimation = Motion.step
 
     /// The block left behind during a move.
     static let originOpacity = 0.35

@@ -16,9 +16,9 @@ struct EstimatePrompt: View {
         VStack(alignment: .leading, spacing: PlanStyle.promptSpacing) {
             VStack(alignment: .leading, spacing: PlanStyle.promptTitleSpacing) {
                 Text("How long will this take?")
-                    .font(.headline)
+                    .font(TypeScale.heading)
                 Text(title)
-                    .font(.subheadline)
+                    .font(TypeScale.subhead)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
@@ -30,11 +30,12 @@ struct EstimatePrompt: View {
                 if let minutes = choice.customMinutes {
                     Button("Add") { onConfirm(minutes) }
                         .buttonStyle(.borderedProminent)
+                        .tint(Palette.accentFill)
                         .keyboardShortcut(.defaultAction)
                 }
             }
         }
-        .padding()
+        .padding(Spacing.l)
         .frame(maxWidth: .infinity, alignment: .leading)
         #if os(iOS)
         .presentationDetents([.height(PlanStyle.promptHeight), .medium])

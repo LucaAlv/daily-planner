@@ -12,6 +12,7 @@ struct RecentlyCompletedView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query private var completedTodos: [Todo]
     @Query private var doneBlocks: [Block]
 
@@ -44,7 +45,7 @@ struct RecentlyCompletedView: View {
                             // No full swipe, as on the Backlog: VoiceOver lists it as an action.
                             .swipeActions(edge: .leading, allowsFullSwipe: false) {
                                 Button("Reopen", systemImage: "arrow.uturn.backward") { reopen(todo) }
-                                    .tint(.blue)
+                                    .tint(Palette.accent)
                             }
                             #if os(macOS)
                             .contextMenu {
@@ -73,7 +74,7 @@ struct RecentlyCompletedView: View {
                 if !noteInList, let note {
                     ReopenNoteRow(note: note)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding()
+                        .padding(Spacing.l)
                         .background(.bar)
                 }
             }
@@ -104,10 +105,10 @@ struct RecentlyCompletedView: View {
     private func reopen(_ todo: Todo) {
         let title = todo.title
         do {
-            let result = try withAnimation { try todo.reopen(today: clock.today, in: modelContext) }
+            let result = try withAnimation(Motion.standard(reduceMotion: reduceMotion)) { try todo.reopen(today: clock.today, in: modelContext) }
             guard let reopening = result else { return }
             let line = ReopenNote.reopened(title: title, reopening: reopening, today: clock.today)
-            withAnimation { note = line }
+            withAnimation(Motion.standard(reduceMotion: reduceMotion)) { note = line }
             reopenCount += 1
             ReopenNote.announce(line)
         } catch {
@@ -181,7 +182,7 @@ private struct CompletedRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let completedAt = todo.latestCompletion {
                 Text(completedText(completedAt, spoken: false))
-                    .monospacedDigit()
+                    .font(TypeScale.duration)
                     .foregroundStyle(.secondary)
                     .fixedSize()
             }

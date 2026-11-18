@@ -142,15 +142,15 @@ private struct EveningSettingsSection: View {
             .accessibilityLabel("Evening session starts")
 
             Toggle(isOn: Binding(get: { status.toggleIsOn }, set: { reminder?.setOn($0) })) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Spacing.half) {
                     // The same words as the accessibility label, so Voice
                     // Control's "Tap Evening reminder" finds it.
                     Text("Evening reminder")
                     if let line = status.line {
                         // Static text, so nothing is announced as time passes.
                         Text(line)
-                            .font(.footnote)
-                            .foregroundStyle(status.lineIsError ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                            .font(TypeScale.footnote)
+                            .foregroundStyle(status.lineIsError ? AnyShapeStyle(Palette.error) : AnyShapeStyle(.secondary))
                     }
                 }
             }
@@ -210,6 +210,7 @@ private struct ReminderWeekdayPicker: View {
     let set: (_ weekday: Int, _ isOn: Bool) -> Void
 
     private let calendar = Calendar.current
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         #if os(macOS)
@@ -221,17 +222,17 @@ private struct ReminderWeekdayPicker: View {
     }
 
     private var buttons: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Spacing.xs) {
             ForEach(EveningReminderWeekdays.ordered(firstWeekday: calendar.firstWeekday), id: \.self) { weekday in
                 let isOn = weekdays.contains(weekday)
                 Button { set(weekday, !isOn) } label: {
                     Text(calendar.veryShortWeekdaySymbols[weekday - 1])
-                        .font(.footnote.weight(isOn ? .bold : .regular))
+                        .font(TypeScale.footnote.weight(isOn ? .bold : .regular))
                         .foregroundStyle(.primary)
                         .frame(width: 30, height: 30)
                         .background {
                             if isOn {
-                                Circle().fill(.tint.opacity(0.25))
+                                Circle().fill(Palette.accentWash(in: colorScheme))
                                 Circle().strokeBorder(.tint, lineWidth: 2)
                             } else {
                                 Circle().strokeBorder(.secondary.opacity(0.5), lineWidth: 1)

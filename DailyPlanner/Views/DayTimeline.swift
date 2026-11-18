@@ -136,7 +136,7 @@ private struct TimelineScroller: View {
     /// therefore `verticalInset + geometry.y(forMinute:)`.
     @ScaledMetric(relativeTo: .caption) private var verticalInset = 12
     /// Grows with the block text, so short blocks keep room for their title.
-    @ScaledMetric(relativeTo: .subheadline) private var pointsPerHour = 60
+    @ScaledMetric(relativeTo: .subheadline) private var pointsPerHour = Spacing.hour
 
     @State private var position = ScrollPosition(edge: .top)
     @State private var viewport = Viewport()
@@ -1494,7 +1494,7 @@ private struct DragPill: View {
     let gutterWidth: CGFloat
 
     var body: some View {
-        TimePill(minute: minute, color: .accentColor)
+        TimePill(minute: minute, color: Palette.accent)
             .frame(width: gutterWidth, alignment: .trailing)
             .alignmentGuide(VerticalAlignment.top) { $0[VerticalAlignment.center] }
             .allowsHitTesting(false)
@@ -1513,7 +1513,7 @@ private struct TimePill: View {
             .foregroundStyle(.white)
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, 4)
+            .padding(.horizontal, Spacing.xs)
             .padding(.vertical, 1)
             .background(color, in: Capsule())
     }
@@ -1624,8 +1624,7 @@ private struct HourGrid: View {
             ForEach(hours.hourMarks, id: \.self) { hour in
                 HStack(spacing: TimelineStyle.gutterSpacing) {
                     Text(TimelineHours.label(forHour: hour))
-                        .font(.caption)
-                        .monospacedDigit()
+                        .font(TimelineStyle.hourLabelFont)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .frame(width: gutterWidth, alignment: .trailing)

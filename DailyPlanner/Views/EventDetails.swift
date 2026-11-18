@@ -15,18 +15,19 @@ struct EventDetailsView: View {
     private static let notesMaxHeight: CGFloat = 240
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(event.title)
-                    .font(.headline)
+                    .font(TypeScale.heading)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(Self.when(event))
-                    .font(.subheadline)
+                    .font(TypeScale.subhead)
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
             .textSelection(.enabled)
 
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Spacing.s) {
                 Label {
                     Text(event.calendarTitle)
                 } icon: {
@@ -56,12 +57,12 @@ struct EventDetailsView: View {
                     }
                 }
             }
-            .font(.subheadline)
+            .font(TypeScale.subhead)
 
             if let notes = event.notes {
                 Divider()
                 let text = Text(EventLinks.attributed(notes))
-                    .font(.callout)
+                    .font(TypeScale.subhead)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -73,7 +74,7 @@ struct EventDetailsView: View {
                 .frame(maxHeight: Self.notesMaxHeight)
             }
         }
-        .padding()
+        .padding(Spacing.l)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

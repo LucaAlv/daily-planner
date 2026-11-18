@@ -38,7 +38,7 @@ struct BacklogView: View {
                     NavigationLink(value: todo) { BacklogRow(todo: todo) }
                         .swipeActions(edge: .leading, allowsFullSwipe: false) {
                             Button("Complete", systemImage: "checkmark") { complete(todo) }
-                                .tint(.green)
+                                .tint(Palette.accent)
                         }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button("Delete", systemImage: "trash", role: .destructive) { delete(todo) }
@@ -77,7 +77,9 @@ struct BacklogView: View {
             }
             .onChange(of: backlog.last?.id) { _, id in
                 guard let id, id == scrollTarget else { return }
-                withAnimation { proxy.scrollTo(id, anchor: .bottom) }
+                withAnimation(BacklogStyle.choiceAnimation(reduceMotion: reduceMotion)) {
+                    proxy.scrollTo(id, anchor: .bottom)
+                }
                 scrollTarget = nil
             }
         }
@@ -90,7 +92,7 @@ struct BacklogView: View {
     /// change stays pending, so the row leaves either way.
     private func complete(_ todo: Todo) {
         do {
-            _ = try withAnimation { try todo.complete(today: clock.today, now: clock.currentDate, in: modelContext) }
+            _ = try withAnimation(Motion.standard(reduceMotion: reduceMotion)) { try todo.complete(today: clock.today, now: clock.currentDate, in: modelContext) }
         } catch {
             Self.logger.error("Completing a todo failed: \(error.localizedDescription, privacy: .public)")
         }
@@ -99,7 +101,7 @@ struct BacklogView: View {
     /// See `Todo.delete`, which saves and fails as `complete` does.
     private func delete(_ todo: Todo) {
         do {
-            _ = try withAnimation { try todo.delete(today: clock.today, now: clock.currentDate, in: modelContext) }
+            _ = try withAnimation(Motion.standard(reduceMotion: reduceMotion)) { try todo.delete(today: clock.today, now: clock.currentDate, in: modelContext) }
         } catch {
             Self.logger.error("Deleting a todo failed: \(error.localizedDescription, privacy: .public)")
         }
@@ -109,10 +111,12 @@ struct BacklogView: View {
     /// task, false to end editing.
     private func submitDraft() -> Bool {
         let outcome: QuickEntryState.Outcome
+        let animation = BacklogStyle.choiceAnimation(reduceMotion: reduceMotion)
         do {
-            if let todo = try Todo.capture(
-                title: entry.title, estimateMinutes: entry.choice.minutes, in: modelContext
-            ) {
+            // Animated, so the new row lands in place instead of popping in.
+            if let todo = try withAnimation(animation, {
+                try Todo.capture(title: entry.title, estimateMinutes: entry.choice.minutes, in: modelContext)
+            }) {
                 scrollTarget = todo.id
                 outcome = .captured
             } else {
@@ -125,7 +129,7 @@ struct BacklogView: View {
             outcome = .failed
         }
         // Doesn't touch focus: only picker actions do (see `QuickEntryField`).
-        return withAnimation(BacklogStyle.choiceAnimation(reduceMotion: reduceMotion)) {
+        return withAnimation(animation) {
             entry.finish(outcome)
         }
     }
@@ -174,6 +178,7 @@ struct BacklogRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: BacklogStyle.rowSpacing) {
             Text(todo.title)
+                .font(BacklogStyle.titleFont)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
             trailing
@@ -187,7 +192,7 @@ struct BacklogRow: View {
     @ViewBuilder private var trailing: some View {
         if let minutes = todo.estimateMinutes {
             Text(Estimate.short(minutes: minutes))
-                .monospacedDigit()
+                .font(BacklogStyle.estimateFont)
                 .foregroundStyle(.secondary)
         } else {
             Image(systemName: "circle.dashed")
@@ -224,12 +229,12 @@ private struct QuickEntryField: View {
             if saveFailed {
                 Label(QuickEntryState.saveFailedMessage, systemImage: "exclamationmark.triangle.fill")
                     .font(BacklogStyle.saveErrorFont)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Palette.error)
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(.opacity)
             }
         }
-        .padding()
+        .padding(Spacing.l)
         .background(.bar)
         // `initial`, so a request made before the Backlog was first shown
         // still lands once the field exists.

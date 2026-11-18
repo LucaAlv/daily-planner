@@ -70,7 +70,7 @@ struct EstimatePicker: View {
         )
         return Stepper(value: value, in: Estimate.range, step: TimeGrid.step) {
             Text(Estimate.short(minutes: minutes))
-                .monospacedDigit()
+                .font(TypeScale.duration)
                 .frame(minWidth: stepperValueWidth, alignment: .trailing)
                 .contentTransition(.numericText())
         }

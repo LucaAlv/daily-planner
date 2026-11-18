@@ -142,7 +142,7 @@ private struct AllDayEventsContent: View {
     var body: some View {
         HStack(alignment: .top, spacing: TimelineStyle.gutterSpacing) {
             Text("All-day")
-                .font(.caption)
+                .font(TypeScale.label)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .frame(width: gutterWidth, height: rowHeight, alignment: .trailing)
