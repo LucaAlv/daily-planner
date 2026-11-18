@@ -8,10 +8,10 @@ struct TodoDetailView: View {
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "TodoDetail")
 
     let todo: Todo
-    /// An action on the block that opened this task, e.g. Today's "Move to
-    /// Anytime" for touch, where a timeline block has no menu. Nil shows
-    /// none, as from the Backlog.
-    var blockAction: BlockAction?
+    /// Actions on the block that opened this task, e.g. Today's "Move to
+    /// Anytime" and Plan's "Remove from Tomorrow" for touch, where a block has
+    /// no menu. Empty shows none, as from the Backlog.
+    var blockActions: [BlockAction] = []
     /// Mark as Complete and Delete Task, for a task opened from the Backlog.
     /// Shown only while the task is still in it.
     var showsBacklogActions = false
@@ -19,6 +19,8 @@ struct TodoDetailView: View {
     /// A button for one of the opening block's edits.
     struct BlockAction {
         let title: String
+        /// `.destructive` for a removal.
+        var role: ButtonRole?
         let perform: () -> Void
     }
 
@@ -44,9 +46,9 @@ struct TodoDetailView: View {
         case title, newItem, notes
     }
 
-    init(todo: Todo, blockAction: BlockAction? = nil, showsBacklogActions: Bool = false) {
+    init(todo: Todo, blockActions: [BlockAction] = [], showsBacklogActions: Bool = false) {
         self.todo = todo
-        self.blockAction = blockAction
+        self.blockActions = blockActions
         self.showsBacklogActions = showsBacklogActions
         _titleDraft = State(initialValue: todo.title)
         _notesDraft = State(initialValue: todo.notes)
@@ -66,9 +68,11 @@ struct TodoDetailView: View {
             Section("Estimate") {
                 EstimatePicker(choice: choice, onChange: setEstimate)
             }
-            if let blockAction {
+            if !blockActions.isEmpty {
                 Section {
-                    Button(blockAction.title, action: blockAction.perform)
+                    ForEach(blockActions, id: \.title) { action in
+                        Button(action.title, role: action.role, action: action.perform)
+                    }
                 }
             }
             Section("Checklist") {

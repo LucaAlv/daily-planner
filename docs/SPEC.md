@@ -102,6 +102,8 @@ even after **Skip to Plan**.
 - An Anytime strip sits above the timeline, also when empty: drag a task onto
   it to commit it to the day without a time. Open blocks can be removed from
   the plan: on today, timed blocks that haven't started and anytime blocks.
+- Tap a block or an Anytime row to open its task, as on Today. Its detail has
+  Remove from Today/Tomorrow, which takes the block off the plan.
 - **Capacity bar:** "6h 30m planned · 9h free". Free time is the visible hour
   range minus calendar events: timed events in the timeline count unless shown
   as Free, events in the all-day row don't, and overlapping events count once.

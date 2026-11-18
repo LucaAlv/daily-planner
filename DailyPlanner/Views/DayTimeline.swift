@@ -26,17 +26,18 @@ struct DayTimeline: View {
     var events: [DayEvents.Timed] = []
     /// Wall-clock minute of now when showing today, else nil.
     var nowMinute: Int?
-    /// Ticks a block. Nil draws no checkboxes: Plan passes none for tomorrow,
-    /// where a tick would complete the task early.
+    /// Ticks a block. Nil draws no checkboxes: Plan passes none, where a tick
+    /// on tomorrow would complete the task early.
     var onToggle: ((Block) -> Void)?
     /// A drop's new start; returns whether it saved a change.
     var onMove: (Block, Int) -> Bool = { _, _ in false }
     /// A drop's new length; returns whether it saved a change.
     var onResize: (Block, Int) -> Bool = { _, _ in false }
-    /// Opens a block's task on a tap. Nil leaves the body untappable: Plan
-    /// passes none for tomorrow.
+    /// Opens a block's task on a tap. Nil leaves the body untappable. Both
+    /// tabs pass one, on either day.
     var onOpen: ((Block) -> Void)?
-    /// Offered on open blocks when set; Today doesn't pass one.
+    /// Offered on open blocks when set; Today doesn't pass one. On the Mac it's
+    /// the block's menu, on iOS a VoiceOver action; Plan's detail offers it too.
     var removal: BlockRemoval?
     /// "Move to Anytime", offered where it `allows`; both tabs pass one.
     var anytimeMove: AnytimeMove?
@@ -94,6 +95,11 @@ struct TimelineDrop {
     var earliestStart: Int? = nil
     /// What the grid takes: Plan's takes backlog tasks.
     var accepts: Set<PlanDragKind> = [.task]
+    /// Told when a task starts hovering over the grid (its ghost appears) and
+    /// when it leaves or the drop is refused. Not told on an accepted drop:
+    /// the drop's own handler says when it has landed, so Plan's empty-day
+    /// hint doesn't flash back while the payload loads.
+    var onHover: (Bool) -> Void = { _ in }
     /// A drop's payload (nil when it didn't decode), its unsnapped minute and
     /// the day shown when it happened, captured before the payload decodes.
     /// Main-actor isolated, which makes it Sendable, so the payload's
@@ -250,6 +256,12 @@ private struct TimelineScroller: View {
         .onChange(of: isDragging) { _, dragging in
             onBlockDrag?(dragging)
             if !dragging { letGoOfHiddenHours() }
+        }
+        // The timeline can be thrown away mid-lift (Plan rebuilds it when the
+        // day flips between today and tomorrow, and on a layout change), which
+        // never reports the end of the lift; the owner would think it went on.
+        .onDisappear {
+            if isDragging { onBlockDrag?(false) }
         }
         .scrollPosition($position)
         .onScrollGeometryChange(for: Viewport.self) { scroll in
@@ -714,6 +726,7 @@ private struct TimelineContent: View {
                 verticalInset: verticalInset, hoverStart: $hoverStart
             )
         })
+        .onDisappear { if hoverStart != nil { drop?.onHover(false) } }
     }
 
     /// The bounds a lift moves and resizes in: `placementHours` at the drawn
@@ -767,7 +780,7 @@ private struct TimelineContent: View {
             anytimeMove: anytimeMove.flatMap { $0.allows(block) ? $0 : nil },
             onOpen: openAction
         )
-        // Only a block that moves or opens takes focus: not tomorrow's done blocks.
+        // Only a block that moves or opens takes focus: not a done block when `onOpen` is nil.
         .blockFocus(block.isReschedulable || openAction != nil)
         .focused($focusedBlock, equals: ObjectIdentifier(block))
         .onKeyPress(keys: [.upArrow, .downArrow, .return], phases: [.down, .repeat, .up]) { press in
@@ -1243,11 +1256,13 @@ private struct TimelineDropDelegate: DropDelegate {
             atMinute: minute(of: info), minutes: hover.drawingMinutes,
             bounds: BlockDrag.placementBounds(hours: placementHours, earliest: drop.earliestStart)
         )
+        drop.onHover(true)
         return DropProposal(operation: .copy)
     }
 
     func dropExited(info: DropInfo) {
         hoverStart = nil
+        drop.onHover(false)
     }
 
     /// Returns before the payload decodes, so the minute and the day are
@@ -1255,7 +1270,10 @@ private struct TimelineDropDelegate: DropDelegate {
     func performDrop(info: DropInfo) -> Bool {
         let minute = minute(of: info)
         hoverStart = nil
-        guard accepts, let provider = info.itemProviders(for: [.planDragItem]).first else { return false }
+        guard accepts, let provider = info.itemProviders(for: [.planDragItem]).first else {
+            drop.onHover(false)
+            return false
+        }
         PlanDrop.load(provider, minute: minute, day: day, perform: drop.perform)
         return true
     }
