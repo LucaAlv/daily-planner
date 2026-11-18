@@ -73,6 +73,8 @@ struct PlanView: View {
     /// view itself leaves the hierarchy while skipped (a hidden one kept the
     /// large title blank).
     @State private var sessions = ReviewSessions()
+    /// Closes a task detail pushed from the planned day when Review takes over.
+    @State private var detailGate = PlanDetailGate()
     #if os(iOS)
     @State private var showsSettings = false
     #endif
@@ -183,6 +185,12 @@ struct PlanView: View {
         // On the shown day rather than around Finish: `@Query` delivers the
         // saved changes later, outside any `withAnimation`.
         .onChange(of: PlanDay.clamped(planDay, today: clock.today)) { sessions.clearCarryChoices() }
+        // Review replaces the planned day, which a detail pushed from it
+        // doesn't notice (`PlanDetailGate`).
+        .onChange(of: showsReview) { _, reviewing in
+            if reviewing { detailGate.closeDetails() }
+        }
+        .environment(detailGate)
         .animation(ReviewStyle.dayAnimation, value: unreviewed.first)
         .animation(ReviewStyle.dayAnimation, value: showsReview)
         #if os(iOS)

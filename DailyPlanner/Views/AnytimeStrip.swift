@@ -25,7 +25,7 @@ struct AnytimeStrip: View {
     struct Actions {
         /// Ticks a row. Nil draws no checkbox (Plan, which doesn't tick).
         var toggle: ((Block) -> Void)?
-        /// Opens a row's task on a tap. Nil leaves rows untappable.
+        /// Opens a row's task on a tap. Nil leaves rows untappable; both tabs pass one.
         var open: ((Block) -> Void)?
         /// Offered on open rows: a VoiceOver action, and a context menu on
         /// every platform. On iOS that's a long-press menu, which timeline
