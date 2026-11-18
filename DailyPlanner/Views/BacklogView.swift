@@ -83,6 +83,7 @@ struct BacklogView: View {
         }
         .navigationTitle("Backlog")
         .navigationDestination(for: Todo.self) { TodoDetailView(todo: $0, showsBacklogActions: true) }
+        .modifier(RecentlyCompletedEntry(today: clock.today))
     }
 
     /// See `Todo.complete`, which saves; a failed save is logged and the

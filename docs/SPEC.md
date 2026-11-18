@@ -38,6 +38,10 @@ around one habit: **review today and plan tomorrow, every evening.**
   menu) or its detail view. Complete closes it without a block. Delete removes
   a task that was never planned; one with blocks is cancelled instead, as
   Review's Drop does, so past days keep their history.
+- **Recently Completed** lists the tasks completed in the last 14 days, from
+  a button that shows only when there are some. **Reopen** puts a task
+  back: a block ticked by mistake opens again, and its day returns to
+  Review for an outcome.
 
 ### 2. Today (timeline)
 - A vertical timeline, like Calendar's day view, with the hour range set in

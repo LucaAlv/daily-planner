@@ -1,25 +1,38 @@
 import SwiftData
 import SwiftUI
 
-/// Holds the shown day's `ReviewSession`, which `PlanView` keeps while review is
-/// skipped. A plain cache rather than state the views observe, since it's read
-/// while the body runs. `reset` after a finished day, so a day that needs review
-/// again (a block added afterwards) starts a new draft.
+/// Holds a `ReviewSession` per unreviewed day, which `PlanView` keeps while
+/// review is skipped. One per day, not one for the shown day: Reopen can make
+/// an older day unreviewed in the middle of tonight's review, and that day is
+/// then shown first; tonight's draft must still be there after it. Choices are
+/// tied to their blocks' state (`ReviewDraft`), so a draft that outlives a
+/// change is safe. A plain cache rather than state the views observe, since
+/// it's read while the body runs. `reset(_:)` after a finished day, so a day
+/// that needs review again (a block added afterwards) starts a new draft.
 private final class ReviewSessions {
-    private var current: (day: Date, session: ReviewSession)?
+    private var sessions: [Date: ReviewSession] = [:]
 
     func session(for day: Date, blocks: [Block]) -> ReviewSession {
-        if let current, current.day == day { return current.session }
+        if let session = sessions[day] { return session }
         let session = ReviewSession(blocks: blocks)
-        current = (day, session)
+        sessions[day] = session
         return session
     }
 
-    func reset() { current = nil }
+    func reset(_ day: Date) { sessions[day] = nil }
 
-    /// The planned day changed under the open review: its carry-over choices
-    /// would now land on another day than the label said, so they're cleared.
-    func clearCarryChoices() { current?.session.draft.clearCarryChoices() }
+    /// Drops the sessions of days not in `days` (finished elsewhere, say).
+    func keep(only days: [Date]) {
+        let kept = Set(days)
+        sessions = sessions.filter { kept.contains($0.key) }
+    }
+
+    /// The planned day changed under the open reviews: their carry-over
+    /// choices would now land on another day than the label said, so they're
+    /// cleared.
+    func clearCarryChoices() {
+        for session in sessions.values { session.draft.clearCarryChoices() }
+    }
 }
 
 /// The Plan tab, which plans one day, P: today or tomorrow (`planDay`, owned by
@@ -55,9 +68,10 @@ struct PlanView: View {
     /// written: the days stay unreviewed, and a relaunch shows review again.
     /// (`@SceneStorage` would carry it over a relaunch.)
     @State private var skippedAt: Date?
-    /// The shown day's review choices, kept here so they survive "Skip to Plan"
-    /// and "Review (n)": the review view itself leaves the hierarchy while
-    /// skipped (a hidden one kept the large title blank).
+    /// Each unreviewed day's review choices, kept here so they survive "Skip
+    /// to Plan", "Review (n)" and an older day reviewed in between: the review
+    /// view itself leaves the hierarchy while skipped (a hidden one kept the
+    /// large title blank).
     @State private var sessions = ReviewSessions()
     /// Closes a task detail pushed from the planned day when Review takes over.
     @State private var detailGate = PlanDetailGate()
@@ -97,6 +111,9 @@ struct PlanView: View {
         let unreviewed = step.unreviewed
         let reviewDay = step.reviewDay
         let showsReview = reviewDay != nil
+        // Today's too while it isn't listed: switching P to today hides
+        // tonight's review, and switching back must find its draft.
+        let _ = sessions.keep(only: unreviewed + [clock.today])
         // A real container (not Group), so the transition and animation apply
         // to the switch between steps and days rather than to each branch.
         ZStack {
@@ -117,7 +134,7 @@ struct PlanView: View {
                         session: sessions.session(for: reviewed, blocks: Block.review(on: reviewed, from: window)),
                         onFinished: {
                             finishedCount += 1
-                            sessions.reset()
+                            sessions.reset(reviewed)
                         }
                     )
                 }

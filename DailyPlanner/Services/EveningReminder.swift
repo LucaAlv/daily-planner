@@ -56,8 +56,8 @@ final class EveningReminder {
     private(set) var access: NotificationAccess = .checking
     private(set) var request: EveningReminderMachine.RequestState = .idle
     private(set) var schedule: EveningReminderMachine.ScheduleState = .ok
-    /// Goes up on every reminder tap; the iOS Settings sheet dismisses itself
-    /// when it changes.
+    /// Goes up on every reminder tap; the iOS Settings sheet and the
+    /// Backlog's Recently Completed sheet close when it changes.
     private(set) var tapCount = 0
     /// Goes up when a reminder arrives while Plan is up and is suppressed,
     /// so Plan redraws: the arrival is the evening start, and `DayClock`

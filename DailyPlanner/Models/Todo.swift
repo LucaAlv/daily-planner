@@ -298,6 +298,132 @@ extension Todo {
     }
 }
 
+// MARK: - Reopen
+
+extension Todo {
+    /// Where a reopened task went (`reopen(today:in:)`), for the line that
+    /// says so (`ReopenNote`).
+    nonisolated struct Reopening: Equatable, Sendable {
+        /// Days before today with a block Reopen opened again, oldest first:
+        /// each is back in Review (`DayReview.unreviewedDays`).
+        let reviewDays: [Date]
+        /// The first day from today on with an open block of the task
+        /// afterwards; nil when it's back in the backlog.
+        let plannedDay: Date?
+        /// Confirmed actual times Reopen cleared from done blocks other than
+        /// the most recently ticked one (presumably the mistaken tick), by
+        /// day: real sessions whose time the user may want to enter again.
+        var clearedTimes: [ClearedTime] = []
+    }
+
+    /// A confirmed actual time Reopen cleared (`Reopening.clearedTimes`).
+    nonisolated struct ClearedTime: Equatable, Sendable {
+        /// Start of the block's day.
+        let day: Date
+        let minutes: Int
+    }
+
+    /// Completed and not cancelled: what Reopen undoes.
+    var isReopenable: Bool { completedAt != nil && cancelledAt == nil }
+
+    /// The inverse of completing (a tick, Review's Done or the Backlog's
+    /// Complete). Every done block is reopened as an untick on Today reopens
+    /// one (`Block.reopen`: no outcome, tick time or actual time), then the
+    /// task. Every one, because `Block.reopen` keeps the task completed while
+    /// another block is done, so a leftover would make a later untick leave
+    /// it completed. Blocks with other outcomes, and blocks a review Done
+    /// deleted when it finished the task (D16), stay as they are. The cost:
+    /// a session that really was done loses its confirmed time too, since
+    /// only done blocks carry one; `Reopening.clearedTimes` names those, so
+    /// the line can say so.
+    ///
+    /// A reopened block before today is open, so undecided, and its day is
+    /// back in Review, where it gets an outcome like any missed block. One on
+    /// today is open on Today again.
+    ///
+    /// Returns nil and changes nothing unless `isReopenable`. Saves, and
+    /// fails as `complete(today:now:in:)` does: the change stays pending.
+    @discardableResult
+    func reopen(today: Date, in context: ModelContext) throws -> Reopening? {
+        guard isReopenable else { return nil }
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: today)
+        let done = (blocks ?? []).filter { $0.outcome == .done }
+        let latest = done.max { ($0.completedAt ?? .distantPast) < ($1.completedAt ?? .distantPast) }
+        let clearedTimes = done
+            .filter { $0 !== latest }
+            .compactMap { block in
+                block.actualMinutes.map { ClearedTime(day: calendar.startOfDay(for: block.day), minutes: $0) }
+            }
+            .sorted { $0.day < $1.day }
+        for block in done { block.reopen() }
+        completedAt = nil
+        let reviewDays = Set(done.map { calendar.startOfDay(for: $0.day) }.filter { $0 < start }).sorted()
+        let plannedDay = (blocks ?? [])
+            .filter(\.isOpen)
+            .map { calendar.startOfDay(for: $0.day) }
+            .filter { $0 >= start }
+            .min()
+        try context.save()
+        return Reopening(reviewDays: reviewDays, plannedDay: plannedDay, clearedTimes: clearedTimes)
+    }
+
+    /// The first moment of the Recently Completed window: the start of the
+    /// day 13 days before `today`, so 14 days with today, as the accuracy
+    /// figure's (`EstimateAccuracy.windowDays`).
+    static func recentlyCompletedStart(today: Date, calendar: Calendar = .current) -> Date {
+        let start = calendar.startOfDay(for: today)
+        return calendar.date(byAdding: .day, value: -(EstimateAccuracy.windowDays - 1), to: start) ?? start
+    }
+
+    /// When the task was last completed: its newest done block's tick (a
+    /// review Done counts as one), or `completedAt` when that's later, as for
+    /// a task completed without a block. Not `completedAt` alone: `markDone`
+    /// keeps the first completion, so a leftover block ticked by mistake weeks
+    /// after the first wouldn't count. Nil unless `isReopenable`.
+    var latestCompletion: Date? {
+        guard isReopenable else { return nil }
+        let ticks = (blocks ?? []).filter { $0.outcome == .done }.compactMap(\.completedAt)
+        return (ticks + [completedAt].compactMap(\.self)).max()
+    }
+
+    /// Reopenable, and last completed within the window.
+    func isRecentlyCompleted(today: Date, calendar: Calendar = .current) -> Bool {
+        guard let latestCompletion else { return false }
+        return latestCompletion >= Self.recentlyCompletedStart(today: today, calendar: calendar)
+    }
+
+    /// Tasks first completed within the window: one half of what Recently
+    /// Completed fetches (`recentlyCompleted(todos:doneBlocks:today:)`). The
+    /// window bounds the fetch, as `BlockScope` bounds block fetches.
+    static func recentlyCompletedDescriptor(today: Date, calendar: Calendar = .current) -> FetchDescriptor<Todo> {
+        let start = recentlyCompletedStart(today: today, calendar: calendar)
+        let none = Date.distantPast
+        return FetchDescriptor(predicate: #Predicate { $0.cancelledAt == nil && ($0.completedAt ?? none) >= start })
+    }
+
+    /// Done blocks ticked within the window: the other half, which finds a
+    /// task first completed earlier and ticked again since.
+    static func recentlyDoneBlocksDescriptor(today: Date, calendar: Calendar = .current) -> FetchDescriptor<Block> {
+        let start = recentlyCompletedStart(today: today, calendar: calendar)
+        let none = Date.distantPast
+        let done: String? = Block.Outcome.done.rawValue
+        return FetchDescriptor(predicate: #Predicate { $0.outcomeRaw == done && ($0.completedAt ?? none) >= start })
+    }
+
+    /// Recently Completed: the tasks of both fetches, each once, that
+    /// `isRecentlyCompleted`, last completed first.
+    static func recentlyCompleted(todos: [Todo], doneBlocks: [Block], today: Date) -> [Todo] {
+        var seen = Set<UUID>()
+        let candidates = (todos + doneBlocks.compactMap(\.todo)).filter { seen.insert($0.id).inserted }
+        return candidates
+            .filter { $0.isRecentlyCompleted(today: today) }
+            .map { (todo: $0, last: $0.latestCompletion ?? .distantPast) }
+            .sorted { ($0.last, $0.todo.createdAt, $0.todo.id) > ($1.last, $1.todo.createdAt, $1.todo.id) }
+            .map(\.todo)
+    }
+}
+
 // MARK: - Checklist
 
 extension Todo {
