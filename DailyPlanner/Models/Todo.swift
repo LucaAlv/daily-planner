@@ -355,33 +355,51 @@ extension Todo {
         return calendar.date(byAdding: .day, value: -(EstimateAccuracy.windowDays - 1), to: start) ?? start
     }
 
-    /// Reopenable and completed within the window.
-    func isRecentlyCompleted(today: Date, calendar: Calendar = .current) -> Bool {
-        guard isReopenable, let completedAt else { return false }
-        return completedAt >= Self.recentlyCompletedStart(today: today, calendar: calendar)
+    /// When the task was last completed: its newest done block's tick (a
+    /// review Done counts as one), or `completedAt` when that's later, as for
+    /// a task completed without a block. Not `completedAt` alone: `markDone`
+    /// keeps the first completion, so a leftover block ticked by mistake weeks
+    /// after the first wouldn't count. Nil unless `isReopenable`.
+    var latestCompletion: Date? {
+        guard isReopenable else { return nil }
+        let ticks = (blocks ?? []).filter { $0.outcome == .done }.compactMap(\.completedAt)
+        return (ticks + [completedAt].compactMap(\.self)).max()
     }
 
-    /// Recently Completed: tasks `isRecentlyCompleted` keeps, newest first.
-    /// The window bounds the fetch, as `BlockScope` bounds block fetches.
+    /// Reopenable, and last completed within the window.
+    func isRecentlyCompleted(today: Date, calendar: Calendar = .current) -> Bool {
+        guard let latestCompletion else { return false }
+        return latestCompletion >= Self.recentlyCompletedStart(today: today, calendar: calendar)
+    }
+
+    /// Tasks first completed within the window: one half of what Recently
+    /// Completed fetches (`recentlyCompleted(todos:doneBlocks:today:)`). The
+    /// window bounds the fetch, as `BlockScope` bounds block fetches.
     static func recentlyCompletedDescriptor(today: Date, calendar: Calendar = .current) -> FetchDescriptor<Todo> {
         let start = recentlyCompletedStart(today: today, calendar: calendar)
         let none = Date.distantPast
-        return FetchDescriptor(
-            predicate: #Predicate { $0.cancelledAt == nil && ($0.completedAt ?? none) >= start },
-            sortBy: [SortDescriptor(\.completedAt, order: .reverse), SortDescriptor(\.createdAt, order: .reverse)]
-        )
+        return FetchDescriptor(predicate: #Predicate { $0.cancelledAt == nil && ($0.completedAt ?? none) >= start })
     }
 
-    /// The newest reopenable task, for an `@Query` that needs no day: the
-    /// Backlog shows its Recently Completed button when this one
-    /// `isRecentlyCompleted`.
-    static var latestCompletedDescriptor: FetchDescriptor<Todo> {
-        var descriptor = FetchDescriptor<Todo>(
-            predicate: #Predicate { $0.completedAt != nil && $0.cancelledAt == nil },
-            sortBy: [SortDescriptor(\.completedAt, order: .reverse)]
-        )
-        descriptor.fetchLimit = 1
-        return descriptor
+    /// Done blocks ticked within the window: the other half, which finds a
+    /// task first completed earlier and ticked again since.
+    static func recentlyDoneBlocksDescriptor(today: Date, calendar: Calendar = .current) -> FetchDescriptor<Block> {
+        let start = recentlyCompletedStart(today: today, calendar: calendar)
+        let none = Date.distantPast
+        let done: String? = Block.Outcome.done.rawValue
+        return FetchDescriptor(predicate: #Predicate { $0.outcomeRaw == done && ($0.completedAt ?? none) >= start })
+    }
+
+    /// Recently Completed: the tasks of both fetches, each once, that
+    /// `isRecentlyCompleted`, last completed first.
+    static func recentlyCompleted(todos: [Todo], doneBlocks: [Block], today: Date) -> [Todo] {
+        var seen = Set<UUID>()
+        let candidates = (todos + doneBlocks.compactMap(\.todo)).filter { seen.insert($0.id).inserted }
+        return candidates
+            .filter { $0.isRecentlyCompleted(today: today) }
+            .map { (todo: $0, last: $0.latestCompletion ?? .distantPast) }
+            .sorted { ($0.last, $0.todo.createdAt, $0.todo.id) > ($1.last, $1.todo.createdAt, $1.todo.id) }
+            .map(\.todo)
     }
 }
 

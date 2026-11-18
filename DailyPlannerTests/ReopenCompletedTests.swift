@@ -210,6 +210,15 @@ struct ReopenCompletedTests {
 
     // MARK: the list
 
+    /// Both fetches, put together as the list does.
+    func recentlyCompleted() throws -> [Todo] {
+        Todo.recentlyCompleted(
+            todos: try store.fetch(Todo.recentlyCompletedDescriptor(today: today)),
+            doneBlocks: try store.fetch(Todo.recentlyDoneBlocksDescriptor(today: today)),
+            today: today
+        )
+    }
+
     /// The accuracy figure's 14 days, today included: 13 days back is in.
     @Test func recentlyCompletedIsTheLast14DaysNewestFirstAndNotCancelled() throws {
         let edge = store.todo("13 days ago")
@@ -225,25 +234,42 @@ struct ReopenCompletedTests {
         dropped.cancelledAt = store.day(-1)
         store.todo("Open")
 
-        let titles = try store.fetch(Todo.recentlyCompletedDescriptor(today: today)).map(\.title)
-
-        #expect(titles == ["Today", "Last week", "13 days ago"])
+        #expect(try recentlyCompleted().map(\.title) == ["Today", "Last week", "13 days ago"])
         #expect(edge.isRecentlyCompleted(today: today))
         #expect(!old.isRecentlyCompleted(today: today))
         #expect(!dropped.isRecentlyCompleted(today: today))
     }
 
-    /// The Backlog's button reads the newest completed task, cancelled ones
-    /// left out.
-    @Test func latestCompletedIsTheNewestReopenableTask() throws {
-        let older = store.todo("Older")
-        older.completedAt = store.day(-2)
-        let dropped = store.todo("Dropped")
-        dropped.completedAt = store.day(-1)
-        dropped.cancelledAt = store.day(-1)
-        store.todo("Open")
+    /// `markDone` keeps the first completion, 16 days back; a leftover block
+    /// ticked by mistake two days ago, and reviewed, still lists the task,
+    /// by that tick.
+    @Test func recentlyCompletedFollowsTheLatestTick() throws {
+        let todo = store.todo("Ticked again")
+        doneBlock(todo, day: -16)
+        store.review(day: -16)
+        let leftover = doneBlock(todo, day: -2)
+        store.review(day: -2)
+        let between = store.todo("Completed five days ago")
+        between.completedAt = store.day(-5)
+        let stale = store.todo("Ticked long ago")
+        doneBlock(stale, day: -20)
 
-        #expect(try store.fetch(Todo.latestCompletedDescriptor).map(\.title) == ["Older"])
+        #expect(todo.completedAt == store.day(-16))
+        #expect(todo.latestCompletion == leftover.completedAt)
+        #expect(try recentlyCompleted().map(\.title) == ["Ticked again", "Completed five days ago"])
+        #expect(!stale.isRecentlyCompleted(today: today))
+    }
+
+    /// A task completed without a block goes by its own date, and one found
+    /// by both fetches is listed once.
+    @Test func recentlyCompletedListsEachTaskOnce() throws {
+        let both = store.todo("Ticked yesterday")
+        doneBlock(both, day: -1)
+        let backlog = store.todo("Completed from the backlog")
+        backlog.completedAt = store.day(-3)
+
+        #expect(try recentlyCompleted().map(\.title) == ["Ticked yesterday", "Completed from the backlog"])
+        #expect(backlog.latestCompletion == store.day(-3))
     }
 
     // MARK: the line

@@ -11,7 +11,8 @@ struct RecentlyCompletedView: View {
     @Environment(DayClock.self) private var clock
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
-    @Query private var todos: [Todo]
+    @Query private var completedTodos: [Todo]
+    @Query private var doneBlocks: [Block]
 
     /// Where the last reopened task went (`ReopenNote`), until the sheet closes.
     @State private var note: String?
@@ -19,10 +20,12 @@ struct RecentlyCompletedView: View {
     /// Built from `today` here, so the window follows midnight whenever the
     /// Backlog's body runs again (as `BlockQuery`).
     init(today: Date) {
-        _todos = Query(Todo.recentlyCompletedDescriptor(today: today))
+        _completedTodos = Query(Todo.recentlyCompletedDescriptor(today: today))
+        _doneBlocks = Query(Todo.recentlyDoneBlocksDescriptor(today: today))
     }
 
     var body: some View {
+        let todos = Todo.recentlyCompleted(todos: completedTodos, doneBlocks: doneBlocks, today: clock.today)
         List {
             if let note {
                 Section { ReopenNoteRow(note: note) }
@@ -85,6 +88,42 @@ struct RecentlyCompletedView: View {
     }
 }
 
+/// The Backlog's Recently Completed button, shown while the list has a row,
+/// and the sheet it opens. A modifier so it can hold the list's two windowed
+/// queries, built from `today`, without a query on the Backlog itself.
+struct RecentlyCompletedEntry: ViewModifier {
+    @Query private var completedTodos: [Todo]
+    @Query private var doneBlocks: [Block]
+    @State private var isPresented = false
+    private let today: Date
+
+    init(today: Date) {
+        self.today = today
+        _completedTodos = Query(Todo.recentlyCompletedDescriptor(today: today))
+        _doneBlocks = Query(Todo.recentlyDoneBlocksDescriptor(today: today))
+    }
+
+    func body(content: Content) -> some View {
+        let hasRows = !Todo.recentlyCompleted(todos: completedTodos, doneBlocks: doneBlocks, today: today).isEmpty
+        content
+            .toolbar {
+                if hasRows {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Recently Completed", systemImage: "checkmark.circle") { isPresented = true }
+                    }
+                }
+            }
+            // A sheet with its own stack: the Backlog's path holds only
+            // todos, and ⌘N clears it (reopen-completed E7).
+            .sheet(isPresented: $isPresented) {
+                NavigationStack { RecentlyCompletedView(today: today) }
+                    #if os(macOS)
+                    .frame(minWidth: BacklogStyle.completedSheetMinWidth, minHeight: BacklogStyle.completedSheetMinHeight)
+                    #endif
+            }
+    }
+}
+
 /// A completed task: its title, and when it was completed on the trailing edge.
 private struct CompletedRow: View {
     let todo: Todo
@@ -105,7 +144,7 @@ private struct CompletedRow: View {
             Text(todo.title)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let completedAt = todo.completedAt {
+            if let completedAt = todo.latestCompletion {
                 Text(completedText(completedAt, spoken: false))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
@@ -117,7 +156,7 @@ private struct CompletedRow: View {
     }
 
     private var accessibilityLabel: String {
-        guard let completedAt = todo.completedAt else { return todo.title }
+        guard let completedAt = todo.latestCompletion else { return todo.title }
         return "\(todo.title), completed \(completedText(completedAt, spoken: true))"
     }
 

@@ -56,18 +56,22 @@ of recently completed tasks on the Backlog tab, with Reopen.
   (Support, strings only, tested like `PlanAnnouncement`) turns it into one
   line, e.g. "Call the bank is back in the backlog. Monday is back in Review,
   on the Plan tab." The line shows in the UI and VoiceOver hears it.
-- **E6: The list: completed in the last 14 days, newest first.**
-  `Todo.recentlyCompletedDescriptor(today:)`: `completedAt` from the start of
-  the day 13 days before today (`EstimateAccuracy.windowDays`, today
-  included), not cancelled, sorted by `completedAt` descending. The window is
-  the bound, as `BlockScope` bounds block fetches by day. The list view takes
-  `today` in its init and builds its `@Query` there, so it follows midnight
-  like `BlockQuery`.
+- **E6: The list: last completed in the last 14 days, newest first.** By
+  the task's latest completion (`Todo.latestCompletion`): its newest done
+  block's tick, or `completedAt` for a task completed without a block. Not
+  `completedAt` alone, which `markDone` keeps at the first completion, so a
+  leftover block ticked by mistake weeks later wouldn't list the task. The
+  window starts at the start of the day 13 days before today
+  (`EstimateAccuracy.windowDays`, today included). Two bounded fetches,
+  tasks with `completedAt` and done blocks with a tick in the window, are
+  united by task (`recentlyCompleted(todos:doneBlocks:today:)`), cancelled
+  ones left out. The window is the bound, as `BlockScope` bounds block
+  fetches by day. Views build the queries from `today` in their init, so
+  they follow midnight like `BlockQuery`.
 - **E7: UI: a toolbar button on the Backlog that presents the list in a
   sheet.** Out of the way of capture, the same on iPhone, iPad and Mac.
-  Hidden when nothing was completed in the window: the Backlog keeps a static
-  `@Query` for the newest completed task (`fetchLimit` 1) and compares its
-  date with the window. A sheet with its own `NavigationStack`, because the
+  Hidden when the list would be empty: a modifier on the Backlog
+  (`RecentlyCompletedEntry`) holds the same two queries. A sheet with its own `NavigationStack`, because the
   Backlog's stack path is typed `[Todo]` (`RootView`) and ⌘N clears it.
   - Rejected: a collapsed section under the backlog rows. It fights the empty
     state overlay and the reorder, and grows the list quick entry sits under.
@@ -82,10 +86,13 @@ of recently completed tasks on the Backlog tab, with Reopen.
 ## Files
 
 - `Models/Todo.swift`: `isReopenable`, `Reopening`, `reopen(today:in:)`,
-  `recentlyCompletedDescriptor(today:)`, `latestCompletedDescriptor`.
+  `latestCompletion`, `isRecentlyCompleted(today:)`,
+  `recentlyCompletedStart(today:)`, `recentlyCompletedDescriptor(today:)`,
+  `recentlyDoneBlocksDescriptor(today:)`, `recentlyCompleted(todos:doneBlocks:today:)`.
 - `Support/ReopenNote.swift` (new): the line.
-- `Views/RecentlyCompletedView.swift` (new): the sheet's list.
-- `Views/BacklogView.swift`: toolbar button and sheet.
+- `Views/RecentlyCompletedView.swift` (new): the sheet's list, and
+  `RecentlyCompletedEntry`, the Backlog's button and sheet.
+- `Views/BacklogView.swift`: applies `RecentlyCompletedEntry`.
 - `Views/TodoDetailView.swift`: Reopen Task in the backlog actions section.
 - `Views/BacklogStyle.swift`: the sheet's minimum size on the Mac.
 - Docs: `docs/TODOS.md` (the item), `docs/SPEC.md` (Screens, Backlog).
