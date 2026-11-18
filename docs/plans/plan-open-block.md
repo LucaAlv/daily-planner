@@ -50,13 +50,17 @@ as they are (none), and so does everything a hold or a long press does.
   Tomorrow" (the existing `BlockRemoval.title`), destructive, offered while the block is
   open and `removal.allows` it. The detail redraws every minute on today (`ticking`),
   so a block that starts while it's open loses the action. The tap re-checks `allows`
-  first: if the rule has refused the block meanwhile, the detail stays and says
-  so. Otherwise it closes the detail and calls the same `removal.perform` as the
+  first: if the rule has refused the block meanwhile, the detail stays. VoiceOver
+  hears that it can't be removed; a sighted user sees the row go with the next
+  minute's redraw. Otherwise it closes the detail and calls the same `removal.perform` as the
   menu and VoiceOver, with "<title> removed" and the unsaved note via
   `EditResult.announcement`, posted with `announceEdit` since the pop moves focus.
 - **D4b: No open mid-drag.** `DayTimeline` refuses a tap while a block is lifted;
   the strip's rows call `PlanDayView.open` directly, so it checks `isBlockLifted`
-  (set in `blockDragChanged`) too. Today's strip is left alone.
+  (set in `blockDragChanged`) too. Today's strip is left alone. A timeline that
+  goes away mid-lift (Plan rebuilds it when the day flips between today and
+  tomorrow, or the layout changes) now reports the end of the lift from
+  `onDisappear`, so the flag can't stick.
 - **D5: `TodoDetailView` takes a list of block actions.** `BlockAction` gains a `role`,
   and `blockAction` becomes `blockActions: [BlockAction]`, one section as now. Today
   passes zero or one, so its detail is unchanged.

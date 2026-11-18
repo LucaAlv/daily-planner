@@ -257,6 +257,12 @@ private struct TimelineScroller: View {
             onBlockDrag?(dragging)
             if !dragging { letGoOfHiddenHours() }
         }
+        // The timeline can be thrown away mid-lift (Plan rebuilds it when the
+        // day flips between today and tomorrow, and on a layout change), which
+        // never reports the end of the lift; the owner would think it went on.
+        .onDisappear {
+            if isDragging { onBlockDrag?(false) }
+        }
         .scrollPosition($position)
         .onScrollGeometryChange(for: Viewport.self) { scroll in
             Viewport(

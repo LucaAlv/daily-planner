@@ -366,7 +366,8 @@ struct PlanDayView: View {
             actions.append(TodoDetailView.BlockAction(title: removal.title, role: .destructive) {
                 // Asks the rule again: the detail may have been open since
                 // before the block started. The detail stays then, with the
-                // block, and says so, rather than closing on nothing.
+                // block (VoiceOver says so; the row itself goes with the next
+                // minute's redraw), rather than closing on nothing.
                 guard removal.allows(block) else { return announceEdit("\(name) can't be removed any more") }
                 openedBlock = nil
                 if let message = removal.perform(block).announcement("\(name) removed") { announceEdit(message) }
