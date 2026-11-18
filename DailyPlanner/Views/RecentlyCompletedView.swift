@@ -17,6 +17,9 @@ struct RecentlyCompletedView: View {
 
     /// Where the last reopened task went (`ReopenNote`), until the sheet closes.
     @State private var note: String?
+    /// Goes up on every Reopen, so the line scrolls into view even when
+    /// its text is the same as the last one's.
+    @State private var reopenCount = 0
 
     /// Built from `today` here, so the window follows midnight whenever the
     /// Backlog's body runs again (as `BlockQuery`).
@@ -74,7 +77,7 @@ struct RecentlyCompletedView: View {
                         .background(.bar)
                 }
             }
-            .onChange(of: note) {
+            .onChange(of: reopenCount) {
                 guard noteInList, note != nil else { return }
                 withAnimation { proxy.scrollTo(Self.noteID, anchor: .top) }
             }
@@ -105,6 +108,7 @@ struct RecentlyCompletedView: View {
             guard let reopening = result else { return }
             let line = ReopenNote.reopened(title: title, reopening: reopening, today: clock.today)
             withAnimation { note = line }
+            reopenCount += 1
             ReopenNote.announce(line)
         } catch {
             Self.logger.error("Reopening a todo failed: \(error.localizedDescription, privacy: .public)")
