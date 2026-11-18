@@ -84,13 +84,13 @@ extension Block {
     /// there's no outcome to record, and an open todo returns to the backlog
     /// by derivation. A completed todo stays completed and so in no list: the
     /// block was a leftover session of a finished task (review-lifecycle D2).
-    /// For a block on a later day, a timed block on today that starts after
-    /// `now`'s minute, or an anytime block on today, which isn't missed until
+    /// For a block on a later day, a timed block on today that starts at or
+    /// after `now`'s minute, or an anytime block on today, which isn't missed until
     /// the day ends. One that has started, or was missed, goes through the
     /// review instead, so the miss counts.
     ///
     /// Returns false and changes nothing for a block that is closed, on an
-    /// earlier day, on today and started by `now`, or on today while `now`
+    /// earlier day, on today and started before `now`'s minute, or on today while `now`
     /// isn't (a clock not yet refreshed after midnight). Saves. On
     /// failure the error is rethrown with the removal still pending in
     /// memory, as Today and Backlog leave a failed save: the block is out of
@@ -109,7 +109,8 @@ extension Block {
 
     /// Whether `removeFromPlan` would take this block off: open, and on a day
     /// after `today`, or on today while `now` is too, and anytime or starting
-    /// after `now`'s minute. With `today` stale after midnight, yesterday's
+    /// at or after `now`'s minute: a block that starts this minute hasn't
+    /// started yet. With `today` stale after midnight, yesterday's
     /// anytime block stays put, so it still reaches the review.
     func isRemovableFromPlan(today: Date, now: Date) -> Bool {
         let calendar = Calendar.current
@@ -121,7 +122,7 @@ extension Block {
               let nowMinute = TimelineGeometry.minuteIfToday(now: now, today: today, calendar: calendar)
         else { return false }
         guard let startMinute else { return true }
-        return startMinute > nowMinute
+        return startMinute >= nowMinute
     }
 
     /// The planned minutes still ahead on today, for the capacity bar: each

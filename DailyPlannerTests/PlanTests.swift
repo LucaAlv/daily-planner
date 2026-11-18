@@ -446,21 +446,23 @@ struct PlanTests {
     /// `store.now` is noon on today.
     @Test func removeOnTodayTakesOnlyABlockThatHasntStarted() throws {
         let later = store.block(store.todo("Later"), day: 0, startMinute: 13 * 60)
-        let started = store.block(store.todo("Started"), day: 0, startMinute: 11 * 60 + 45)
+        let started = store.block(store.todo("Started"), day: 0, startMinute: 11 * 60 + 59)
         let atNow = store.block(store.todo("At now"), day: 0, startMinute: 12 * 60)
         let missed = store.block(store.todo("Missed"), day: 0, startMinute: 8 * 60)
         let anytime = store.block(store.todo("Anytime"), day: 0, startMinute: nil)
         let doneLater = store.block(store.todo("Done later"), day: 0, startMinute: 15 * 60, outcome: .done)
         let doneAnytime = store.block(store.todo("Done anytime"), day: 0, startMinute: nil, outcome: .done)
-        for block in [started, atNow, missed, doneLater, doneAnytime] {
+        for block in [started, missed, doneLater, doneAnytime] {
             #expect(!block.isRemovableFromPlan(today: today, now: store.now))
             #expect(try !block.removeFromPlan(today: today, now: store.now, in: store.context))
         }
-        for block in [later, anytime] {
+        // Mid-minute: still the same minute, so still not started.
+        #expect(atNow.isRemovableFromPlan(today: today, now: store.now.addingTimeInterval(59)))
+        for block in [later, atNow, anytime] {
             #expect(block.isRemovableFromPlan(today: today, now: store.now))
             #expect(try block.removeFromPlan(today: today, now: store.now, in: store.context))
         }
-        #expect(try store.fetch(FetchDescriptor<Block>()).count == 5)
+        #expect(try store.fetch(FetchDescriptor<Block>()).count == 4)
     }
 
     /// D5: an anytime block isn't missed until the day ends, so it can be
