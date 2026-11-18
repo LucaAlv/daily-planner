@@ -33,6 +33,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.lucaveh.DailyPlanner
         INFOPLIST_KEY_CFBundleDisplayName: Daily Planner
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: "Daily Planner shows your calendar events on the Today timeline so you can plan around them. It never changes your calendars."
         # The hardened runtime denies calendar access silently without this
         # entitlement; the setting injects it at signing.
