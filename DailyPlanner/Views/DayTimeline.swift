@@ -774,7 +774,7 @@ private struct TimelineContent: View {
             anytimeMove: anytimeMove.flatMap { $0.allows(block) ? $0 : nil },
             onOpen: openAction
         )
-        // Only a block that moves or opens takes focus: not tomorrow's done blocks.
+        // Only a block that moves or opens takes focus: not a done block when `onOpen` is nil.
         .blockFocus(block.isReschedulable || openAction != nil)
         .focused($focusedBlock, equals: ObjectIdentifier(block))
         .onKeyPress(keys: [.upArrow, .downArrow, .return], phases: [.down, .repeat, .up]) { press in

@@ -7,9 +7,9 @@ import SwiftUI
 /// Dragging a task onto the timeline plans it, and onto the strip plans it
 /// for the day without a time, asking for an estimate if it has none. Blocks
 /// move and resize as on Today, and an open one that hasn't started (or an
-/// anytime one) can be taken off the plan again: on the Mac from its menu, on
-/// iPhone and iPad from the detail a tap opens (plan-open-block). The title
-/// and subtitle are `PlanView`'s.
+/// anytime one) can be taken off the plan again: from its menu on the Mac, and
+/// from the detail a tap opens (plan-open-block). The title and subtitle are
+/// `PlanView`'s.
 ///
 /// Both days show the day's calendar events, read-only (tap one for its
 /// details), and the capacity bar subtracts the busy ones. On today the
@@ -74,6 +74,8 @@ struct PlanDayView: View {
     /// The block a tap opened, whose task is pushed on Plan's stack. The block
     /// rather than the todo, so the detail can ask it what it may still do.
     @State private var openedBlock: Block?
+    /// A timeline block is lifted (`blockDragChanged`), which `open` waits out.
+    @State private var isBlockLifted = false
     /// A backlog drag is over the timeline, so its ghost draws where the
     /// empty-day hint would. Set by the timeline's hover (`dropUpdated`,
     /// `dropExited`) and cleared by `handleDrop`, once the drop has landed.
@@ -312,7 +314,10 @@ struct PlanDayView: View {
 
     // MARK: Opened task
 
+    /// Not while a block is lifted, as the timeline's own tap: a second finger
+    /// on a strip row mustn't push the detail mid-drag.
     private func open(_ block: Block) {
+        guard !isBlockLifted else { return }
         openedBlock = block
     }
 
@@ -354,9 +359,11 @@ struct PlanDayView: View {
         }
         if removal.allows(block) {
             actions.append(TodoDetailView.BlockAction(title: removal.title, role: .destructive) {
-                openedBlock = nil
                 // Asks the rule again: the detail may have been open since
-                // before the block started, and `perform` refuses then.
+                // before the block started. The detail stays then, with the
+                // block, and says so, rather than closing on nothing.
+                guard removal.allows(block) else { return announceEdit("\(name) can't be removed any more") }
+                openedBlock = nil
                 if let message = removal.perform(block).announcement("\(name) removed") { announceEdit(message) }
             })
         }
@@ -633,6 +640,7 @@ struct PlanDayView: View {
     /// A lifted block's ghost and the bottom auto-scroll zone would be under
     /// the medium drawer, so it goes down for the drag and back after it.
     private func blockDragChanged(_ lifted: Bool) {
+        isBlockLifted = lifted
         guard lifted else { return restoreDrawer() }
         #if os(iOS)
         // Already down: a detent left by a backlog drag cancelled outside the
