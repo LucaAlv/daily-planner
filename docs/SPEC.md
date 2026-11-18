@@ -196,10 +196,15 @@ Derived state:
 ## Tech stack
 
 - **SwiftUI** multiplatform app with one target for iOS, iPadOS and macOS.
-- **SwiftData + CloudKit** (private database) for storage and sync. There is
-  no server and no account system.
+- **SwiftData** for storage. In v0.1.0 the store is local-only and nothing
+  syncs; CloudKit private-database sync is planned. There is no server and no
+  account system.
 - **EventKit** (read-only) for calendar events.
 - **UserNotifications** for the evening reminder.
+- **TipKit** for the one-time hint on moving and resizing blocks.
+- The Mac app is unsandboxed. Its store is
+  `~/Library/Application Support/de.lucaveh.DailyPlanner/DailyPlanner.store`;
+  Debug builds use `de.lucaveh.DailyPlanner.debug` in the same place.
 - Deployment targets:
   - **macOS 15**: the Mac runs 15.7, so APIs that need macOS 26 are off-limits
     unless the Mac is upgraded.
