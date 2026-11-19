@@ -22,7 +22,7 @@ struct ReviewSummarySection: View {
                 SummaryRow(line: SummaryText.accuracy(summary.accuracySample), isEmphasised: true)
             }
             if let shownWindow {
-                SummaryRow(line: SummaryText.window(shownWindow))
+                SummaryRow(line: SummaryText.window(shownWindow), isSentence: true)
             }
         } header: {
             Text("Summary")
@@ -37,18 +37,22 @@ struct ReviewSummarySection: View {
 }
 
 /// Label leading, value trailing, with an optional detail line under the
-/// value. At accessibility sizes the value moves under the label. One
+/// value. At accessibility sizes, and for a sentence, the value sits under
+/// the label. One
 /// VoiceOver element, read as the line's spoken form.
 private struct SummaryRow: View {
     let line: SummaryText.Line
     var isEmphasised = false
+    /// The value is a sentence, which reads under its label rather than
+    /// squeezed to its right.
+    var isSentence = false
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
-            if dynamicTypeSize.isAccessibilitySize {
+            if dynamicTypeSize.isAccessibilitySize || isSentence {
                 VStack(alignment: .leading, spacing: ReviewStyle.lineSpacing) {
                     label
                     value(alignment: .leading)

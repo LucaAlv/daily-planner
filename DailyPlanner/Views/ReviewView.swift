@@ -31,6 +31,8 @@ struct ReviewView: View {
     /// The choices so far. Owned by the caller, so they outlive this view
     /// while the evening session shows planning instead ("Skip to Plan").
     let session: ReviewSession
+    /// The step's title at the top of the list, where the bar can't show it.
+    let stepTitle: StepTitle?
     /// This day's reviews, for when an earlier Finish moved a block.
     @Query private var reviews: [DayReview]
     /// Kept while the alert dismisses, so its text doesn't change.
@@ -39,6 +41,9 @@ struct ReviewView: View {
     /// The row VoiceOver is on after Mark as Done or Mark as Not Done moves
     /// it to the other section.
     @AccessibilityFocusState private var focusedRow: UUID?
+    /// Set once "All to Tomorrow" has shown, so it stays for this day.
+    @State private var showsBatch = false
+    @State private var batchTaps = 0
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Review")
 
@@ -52,7 +57,8 @@ struct ReviewView: View {
 
     init(
         day: Date, blocks: [Block], targetDay: Date, carryTitle: String = "Tomorrow",
-        priorAccuracy: EstimateAccuracy.Sample, session: ReviewSession, onFinished: @escaping () -> Void
+        priorAccuracy: EstimateAccuracy.Sample, session: ReviewSession, stepTitle: StepTitle? = nil,
+        onFinished: @escaping () -> Void
     ) {
         self.day = day
         self.blocks = blocks
@@ -60,6 +66,7 @@ struct ReviewView: View {
         self.carryTitle = carryTitle
         self.priorAccuracy = priorAccuracy
         self.session = session
+        self.stepTitle = stepTitle
         self.onFinished = onFinished
         let calendar = Calendar.current
         let start = calendar.startOfDay(for: day)
@@ -114,30 +121,87 @@ struct ReviewView: View {
     private func list(nowMinute: Int?, summary: DaySummary, window: EstimateAccuracy.Window?) -> some View {
         let rows = blocks.map { row(for: $0, nowMinute: nowMinute) }
         let laterToday = rows.filter { if case .notDone(_, true) = $0.kind { true } else { false } }.count
-        return List {
-            section("Done", rows.filter { if case .done = $0.kind { true } else { false } })
-            section("Not done", rows.filter { if case .notDone = $0.kind { true } else { false } })
-            section("Already decided", rows.filter { if case .decided = $0.kind { true } else { false } })
-            if summary.plannedCount > 0 {
-                ReviewSummarySection(summary: summary, window: window, laterToday: laterToday)
+        let notDone = rows.filter { if case .notDone = $0.kind { true } else { false } }
+        let undecided = notDone.filter { if case .notDone(nil, _) = $0.kind { true } else { false } }
+        return ScrollViewReader { proxy in
+            List {
+                if let stepTitle { stepTitle.section }
+                section("Done", rows.filter { if case .done = $0.kind { true } else { false } }, proxy: proxy)
+                section("Not done", notDone, proxy: proxy) {
+                    batchButton(undecided: undecided.map(\.block), shown: notDone.count)
+                }
+                section(
+                    "Already decided", rows.filter { if case .decided = $0.kind { true } else { false } },
+                    proxy: proxy
+                )
+                if summary.plannedCount > 0 {
+                    ReviewSummarySection(summary: summary, window: window, laterToday: laterToday)
+                }
+            }
+            #if os(iOS)
+            .listStyle(.insetGrouped)
+            #else
+            .listStyle(.inset)
+            #endif
+            // The next row waiting for an outcome stays in view, so a long
+            // review never leaves one below the fold.
+            .onChange(of: undecided.first?.block.id) { old, next in
+                guard old != nil, let next else { return }
+                withAnimation(ReviewStyle.choiceAnimation(reduceMotion: reduceMotion)) { proxy.scrollTo(next) }
             }
         }
-        #if os(iOS)
-        .listStyle(.insetGrouped)
-        #else
-        .listStyle(.inset)
-        #endif
     }
 
     @ViewBuilder
-    private func section(_ title: String, _ rows: [ReviewRow.Model]) -> some View {
+    private func section(
+        _ title: String, _ rows: [ReviewRow.Model], proxy: ScrollViewProxy,
+        @ViewBuilder trailing: () -> some View = { EmptyView() }
+    ) -> some View {
         if !rows.isEmpty {
-            Section(title) {
+            Section {
                 ForEach(rows, id: \.block.id) { model in
                     ReviewRow(model: model) { perform($0, on: model.block) }
                         .accessibilityFocused($focusedRow, equals: model.block.id)
+                        .id(model.block.id)
+                }
+            } header: {
+                // Side by side, else the button under the title.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(title)
+                        Spacer(minLength: ReviewStyle.rowSpacing)
+                        trailing()
+                    }
+                    VStack(alignment: .leading, spacing: ReviewStyle.lineSpacing) {
+                        Text(title)
+                        trailing()
+                    }
                 }
             }
+        }
+    }
+
+    /// "All to Tomorrow": the carry outcome for every not-done row still
+    /// without one; rows with a choice keep it. Shown once two or more rows
+    /// are not done, and then kept (dimmed when nothing is left to set) so the
+    /// header doesn't jump under a finger.
+    @ViewBuilder
+    private func batchButton(undecided: [Block], shown: Int) -> some View {
+        if shown >= 2 || showsBatch {
+            Button("All to \(carryTitle)") {
+                withAnimation(ReviewStyle.choiceAnimation(reduceMotion: reduceMotion)) {
+                    for block in undecided { session.draft.setChoice(.tomorrow, for: block) }
+                }
+                batchTaps += 1
+            }
+            .font(ReviewStyle.batchFont)
+            .textCase(nil)
+            .buttonStyle(.borderless)
+            .disabled(undecided.isEmpty)
+            .onAppear { showsBatch = true }
+            #if os(iOS)
+            .sensoryFeedback(.selection, trigger: batchTaps)
+            #endif
         }
     }
 
@@ -450,7 +514,7 @@ private struct ReviewRow: View {
 
     /// At accessibility sizes the done controls and the decided caption move
     /// under the title, which would otherwise be squeezed to a few letters.
-    /// A not-done row's lone ⋯ menu is small enough to stay.
+    /// A not-done row has nothing trailing.
     private var keepsTrailingInline: Bool {
         if case .notDone = model.kind { return true }
         return !isLarge
@@ -462,20 +526,35 @@ private struct ReviewRow: View {
 
     // MARK: Content
 
-    private var glyph: some View {
-        Group {
-            switch model.kind {
-            case .done:
-                Image(systemName: ReviewStyle.doneGlyph).foregroundStyle(.tint)
-            case .notDone:
-                Image(systemName: ReviewStyle.notDoneGlyph).foregroundStyle(.tint)
-            case .decided(let outcome, _):
-                Image(systemName: decidedGlyph(outcome)).foregroundStyle(.secondary)
+    /// Done and not-done rows: the checkbox, which moves the row to the other
+    /// section, as a tick does on Today. Decided rows: their outcome's glyph.
+    @ViewBuilder private var glyph: some View {
+        switch model.kind {
+        case .done, .notDone:
+            Button {
+                onAction(.toggleMark)
+            } label: {
+                Image(systemName: isDone ? ReviewStyle.doneGlyph : ReviewStyle.notDoneGlyph)
+                    .font(TypeScale.checkbox)
+                    // A Color, not the hierarchical style, which a button tints.
+                    .foregroundStyle(isDone ? Color.secondary : Palette.accent)
+                    .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
+                    .frame(width: glyphWidth)
+                    // A 44 pt target without making the row taller.
+                    .padding(.vertical, ReviewStyle.checkboxSlop)
+                    .padding(.horizontal, ReviewStyle.checkboxSlop / 2)
+                    .contentShape(Rectangle())
+                    .padding(.vertical, -ReviewStyle.checkboxSlop)
+                    .padding(.horizontal, -ReviewStyle.checkboxSlop / 2)
             }
+            .buttonStyle(.borderless)
+            .accessibilityHidden(true)
+        case .decided(let outcome, _):
+            Image(systemName: decidedGlyph(outcome))
+                .foregroundStyle(.secondary)
+                .frame(width: glyphWidth)
+                .accessibilityHidden(true)
         }
-        .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
-        .frame(width: glyphWidth)
-        .accessibilityHidden(true)
     }
 
     /// Decided rows show their outcome where the time would be: the time no
@@ -489,7 +568,9 @@ private struct ReviewRow: View {
             .foregroundStyle(.secondary)
         if isDecided {
             titleText.frame(maxWidth: .infinity, alignment: .leading)
-        } else if isLarge {
+        } else if isLarge || isDone {
+            // A done row's time and controls would leave the title a few
+            // letters, so its time goes under the title.
             VStack(alignment: .leading, spacing: ReviewStyle.lineSpacing) {
                 titleText
                 timeText
@@ -507,7 +588,7 @@ private struct ReviewRow: View {
             confirmButton(minutes: minutes, isConfirmed: isConfirmed)
             adjustMenu(minutes: minutes)
         case .notDone:
-            moreMenu("Mark as Done", systemImage: ReviewStyle.doneGlyph)
+            EmptyView()
         case .decided(let outcome, let movedTo):
             Text(decidedText(outcome, movedTo: movedTo))
                 .font(ReviewStyle.hintFont)
@@ -551,20 +632,6 @@ private struct ReviewRow: View {
         .fixedSize()
     }
 
-    /// ⋯ with Mark as Done on not-done rows, a done block marked not done
-    /// included.
-    private func moreMenu(_ title: String, systemImage: String) -> some View {
-        Menu {
-            Button(title, systemImage: systemImage) { onAction(.toggleMark) }
-        } label: {
-            menuLabel("ellipsis.circle", accessibilityLabel: "More")
-        }
-        .menuStyle(.button)
-        .buttonStyle(.borderless)
-        .menuIndicator(.hidden)
-        .fixedSize()
-    }
-
     private func menuLabel(_ systemImage: String, accessibilityLabel: String) -> some View {
         Image(systemName: systemImage)
             .font(ReviewStyle.menuFont)
@@ -573,24 +640,25 @@ private struct ReviewRow: View {
             .accessibilityLabel(accessibilityLabel)
     }
 
-    /// Nothing selected until tapped. At accessibility sizes the segments
-    /// don't fit, so a menu takes their place.
+    /// Three chips, like the estimate chips: nothing selected until tapped,
+    /// the choice filled, and a second tap on it clears it again. At
+    /// accessibility sizes they stack.
     @ViewBuilder
     private func outcomePicker(_ outcome: Outcome?) -> some View {
-        let selection = Binding<Outcome?>(get: { outcome }, set: { onAction(.outcome($0)) })
-        if isLarge {
-            Picker("Outcome", selection: selection) {
-                Text("Choose").tag(Outcome?.none)
-                ForEach(Outcome.allCases, id: \.self) { Text(outcomeTitle($0)).tag(Optional($0)) }
+        let layout = isLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: ReviewStyle.outcomeSpacing))
+        layout {
+            ForEach(Outcome.allCases, id: \.self) { candidate in
+                let isSelected = candidate == outcome
+                Button(outcomeTitle(candidate)) { onAction(.outcome(isSelected ? nil : candidate)) }
+                    .buttonStyle(EstimateChipStyle(isSelected: isSelected))
+                    .fixedSize()
             }
-            .pickerStyle(.menu)
-        } else {
-            Picker("Outcome", selection: selection) {
-                ForEach(Outcome.allCases, id: \.self) { Text(outcomeTitle($0)).tag(Optional($0)) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
         }
+        #if os(iOS)
+        .sensoryFeedback(.selection, trigger: outcome)
+        #endif
     }
 
     // MARK: Text
@@ -602,6 +670,10 @@ private struct ReviewRow: View {
 
     private var isDecided: Bool {
         if case .decided = model.kind { true } else { false }
+    }
+
+    private var isDone: Bool {
+        if case .done = model.kind { true } else { false }
     }
 
     private var startLabel: String { TimelineHours.label(forMinute: block.startMinute ?? 0, locale: locale) }

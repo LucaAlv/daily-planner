@@ -35,6 +35,9 @@ struct RootView: View {
     @State private var focusQuickEntry = false
     /// This view's window, which File > New Task posts to.
     @State private var host = HostWindow()
+    /// Plan's badge and Today's evening cue (`EveningStatusReader`).
+    @State private var evening = EveningStatus()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Today, or in Debug builds the tab `-openTab backlog|today|plan` names.
     private static var launchSection: Section {
@@ -56,6 +59,13 @@ struct RootView: View {
             }
             Tab("Today", systemImage: "calendar.day.timeline.left", value: .today) {
                 NavigationStack { TodayView() }
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if evening.showsCue {
+                            EveningCue(status: evening) { selection = .plan }
+                                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                        }
+                    }
+                    .animation(Motion.settle(reduceMotion: reduceMotion), value: evening.showsCue)
             }
             Tab("Plan", systemImage: "moon.stars", value: .plan) {
                 // Before the first activation nothing is applied, so the stored start reads.
@@ -66,8 +76,12 @@ struct RootView: View {
                     )
                 }
             }
+            .badge(evening.badge)
         }
         .tabViewStyle(.sidebarAdaptable)
+        .background(
+            EveningStatusReader(planDay: plan.planDay, evening: plan.appliedEvening ?? .stored(), status: $evening)
+        )
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { activate() }
         }

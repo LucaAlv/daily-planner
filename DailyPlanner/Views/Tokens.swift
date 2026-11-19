@@ -108,6 +108,9 @@ enum BlockLook {
 /// they change.
 enum TypeScale {
     // Text
+    /// A screen's title in its content, where the bar can't show it (Review
+    /// and tomorrow's shape on iPad): the system large title.
+    static let largeTitle = Font.largeTitle.bold()
     /// Sheet and pane headings: an event's title, the estimate prompt, the
     /// drawer's header.
     static let heading = Font.headline

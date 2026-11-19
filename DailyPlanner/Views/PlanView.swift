@@ -75,6 +75,9 @@ struct PlanView: View {
     @State private var sessions = ReviewSessions()
     /// Closes a task detail pushed from the planned day when Review takes over.
     @State private var detailGate = PlanDetailGate()
+    /// The planned day whose shape shows after the evening's last Finish,
+    /// until "Plan Tomorrow". Nil otherwise; only shown while it is still P.
+    @State private var shapeDay: Date?
     #if os(iOS)
     @State private var showsSettings = false
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -112,6 +115,7 @@ struct PlanView: View {
         let unreviewed = step.unreviewed
         let reviewDay = step.reviewDay
         let showsReview = reviewDay != nil
+        let showsShape = !showsReview && shapeDay == plannedDay
         // Today's too while it isn't listed: switching P to today hides
         // tonight's review, and switching back must find its draft.
         let _ = sessions.keep(only: unreviewed + [clock.today])
@@ -133,35 +137,54 @@ struct PlanView: View {
                             endingOn: reviewed, days: EstimateAccuracy.windowDays, history: window
                         ),
                         session: sessions.session(for: reviewed, blocks: Block.review(on: reviewed, from: window)),
+                        stepTitle: titleInList ? StepTitle(title: "Review", subtitle: subtitle(for: reviewed, waiting: unreviewed.count)) : nil,
                         onFinished: {
                             finishedCount += 1
                             sessions.reset(reviewed)
+                            // The last day waiting: the session ends on the
+                            // planned day's shape rather than straight in planning.
+                            if unreviewed == [reviewed] { shapeDay = plannedDay }
                         }
                     )
                 }
                 // A fresh session for every day.
                 .id(reviewed)
-                .transition(ReviewStyle.dayTransition(reduceMotion: reduceMotion))
+                .transition(ReviewStyle.dayTransition)
             }
             if !showsReview {
-                PlanDayView(day: plannedDay, onPickDay: switchInPane ? { planDay = $0 } : nil)
-                    .transition(ReviewStyle.dayTransition(reduceMotion: reduceMotion))
+                if showsShape {
+                    TomorrowShapeView(
+                        day: plannedDay, dayName: step.isPlanningToday ? "Today" : "Tomorrow",
+                        stepTitle: titleInList ? StepTitle(
+                            title: step.isPlanningToday ? "Today" : "Tomorrow",
+                            subtitle: plannedDay.formatted(.dateTime.weekday(.wide).day().month(.wide))
+                        ) : nil,
+                        onPlan: { shapeDay = nil }
+                    )
+                    .transition(ReviewStyle.dayTransition)
+                } else {
+                    PlanDayView(day: plannedDay, onPickDay: switchInPane ? { planDay = $0 } : nil)
+                        .transition(ReviewStyle.dayTransition)
+                }
             }
         }
         // Here rather than on each branch, so the title changes value instead
         // of swapping views mid-transition.
-        .navigationTitle(reviewDay.map(dayName) ?? (step.isPlanningToday ? "Today" : "Tomorrow"))
+        .navigationTitle(showsReview ? "Review" : (step.isPlanningToday ? "Today" : "Tomorrow"))
         .navigationSubtitle(
             reviewDay.map { subtitle(for: $0, waiting: unreviewed.count) }
                 ?? plannedDay.formatted(.dateTime.weekday(.wide).day().month(.wide))
         )
         #if os(iOS)
         // The switch sits in the bar's centre, so the title stays inline; the
-        // bar never goes blank as the timeline scrolls.
+        // bar never goes blank as the timeline scrolls. On iPad the floating
+        // tab bar covers the bar's centre, title included, so Review and
+        // tomorrow's shape repeat theirs at the top of their list
+        // (`stepTitle`).
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
-            if !showsReview, !switchInPane {
+            if !showsReview, !showsShape, !switchInPane {
                 ToolbarItem(placement: .principal) { daySwitch(plannedDay) }
             }
             #if os(iOS)
@@ -176,7 +199,7 @@ struct PlanView: View {
                 ToolbarItem {
                     Button("Skip to Plan", systemImage: "forward.end") { skippedAt = clock.currentDate }
                 }
-            } else if !unreviewed.isEmpty {
+            } else if !unreviewed.isEmpty && !showsShape {
                 ToolbarItem { reviewButton(waiting: unreviewed.count) }
             }
         }
@@ -185,15 +208,21 @@ struct PlanView: View {
         #endif
         // On the shown day rather than around Finish: `@Query` delivers the
         // saved changes later, outside any `withAnimation`.
-        .onChange(of: PlanDay.clamped(planDay, today: clock.today)) { sessions.clearCarryChoices() }
+        .onChange(of: PlanDay.clamped(planDay, today: clock.today)) {
+            sessions.clearCarryChoices()
+            // The shape was of the day the session ended on; another day goes
+            // straight to planning.
+            shapeDay = nil
+        }
         // Review replaces the planned day, which a detail pushed from it
         // doesn't notice (`PlanDetailGate`).
         .onChange(of: showsReview) { _, reviewing in
             if reviewing { detailGate.closeDetails() }
         }
         .environment(detailGate)
-        .animation(ReviewStyle.dayAnimation, value: unreviewed.first)
-        .animation(ReviewStyle.dayAnimation, value: showsReview)
+        .animation(ReviewStyle.dayAnimation(reduceMotion: reduceMotion), value: unreviewed.first)
+        .animation(ReviewStyle.dayAnimation(reduceMotion: reduceMotion), value: showsReview)
+        .animation(ReviewStyle.dayAnimation(reduceMotion: reduceMotion), value: showsShape)
         #if os(iOS)
         .sensoryFeedback(.success, trigger: finishedCount)
         #endif
@@ -230,6 +259,10 @@ struct PlanView: View {
         #endif
     }
 
+    /// Whether the bar's title is hidden too, for the same reason, so a step
+    /// without the day switch shows it in its list.
+    private var titleInList: Bool { switchInPane }
+
     /// "Today", "Yesterday", else the weekday. From `clock.today` rather than
     /// `isDateInToday`, so a fixed preview clock agrees.
     private func dayName(_ day: Date) -> String {
@@ -238,9 +271,11 @@ struct PlanView: View {
         return day.formatted(.dateTime.weekday(.wide))
     }
 
-    /// "29 October", plus " · 1 of 3" when more days are waiting.
+    /// The day under review, under the "Review" title: "Today, 29 October",
+    /// "Yesterday, 28 October" or "Tuesday, 27 October", plus " · 1 of 3"
+    /// when more days are waiting.
     private func subtitle(for day: Date, waiting: Int) -> String {
-        let date = day.formatted(.dateTime.day().month(.wide))
+        let date = "\(dayName(day)), \(day.formatted(.dateTime.day().month(.wide)))"
         return waiting > 1 ? "\(date) · 1 of \(waiting)" : date
     }
 }

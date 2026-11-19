@@ -22,6 +22,9 @@ and no account.
 - A morning gate reviews skipped days before Today.
 - Plan today or tomorrow by dragging backlog tasks onto the timeline, with a capacity bar that counts calendar events.
 - On Plan, a tap opens a block's task; its detail removes the block from the plan or moves it between the timeline and Anytime.
+- An evening cue on Today from the evening start, and a badge on Plan while days wait for review.
+- Review rows: tick the circle to mark a block done or not done, as on Today; Tomorrow, Backlog and Drop as chips on blocks that weren't done, with All to Tomorrow.
+- After the evening's last Finish, tomorrow's shape: its free time against the calendar and the blocks already there, then Plan Tomorrow.
 
 ### Design
 - An indigo accent in place of system blue, with deeper fills under white text in dark mode and Increased Contrast variants.
