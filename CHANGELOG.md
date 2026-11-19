@@ -28,6 +28,10 @@ and no account.
 - One set of design tokens (colour, type scale, spacing, radius, motion) behind every screen, recorded in `DESIGN.md`.
 - Block states read without colour: current is outlined, missed is an empty outlined box, done is faint with a filled check.
 - Estimate chips are tinted capsules, so they read as buttons; a captured task lands in the list with a short animation.
+- Today's header is compact on iPhone: an inline title with the date under it, all-day events on one line with "+2" to show the rest, and a fade where the Anytime strip is cut off. The Settings button no longer covers the title on first launch.
+- On iPad, Plan's Today · Tomorrow switch sits centred over the timeline, and the backlog pane has a header and its own quick entry.
+- On Plan's Today, blocks and Anytime rows can be ticked, as on Today.
+- An event's details open at the height of what they show, and narrow event and block titles truncate instead of hyphenating.
 - Motion is shorter and settles without overshoot; Reduce Motion cross-fades.
 
 ### Settings

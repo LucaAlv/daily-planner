@@ -52,6 +52,7 @@ Debug builds only; set them in the scheme or pass them after `--args`.
 - `-sampleBacklog N`: on a store without tasks, add N backlog tasks with mixed estimates.
 - `-openTab backlog|today|plan`: open on that tab instead of Today.
 - `-seedEvents`: show sample calendar events without touching EventKit.
+- `-seedAllDayEvents N`: with `-seedEvents`, show N all-day events today (0 to 6) instead of three.
 - `-clockOffsetDays N`, `-clockOffsetMinutes M`: shift the app's clock.
 - `-clockTime HH:mm`: set the time of day at launch and let it run on.
 - `-eveningReminderTest N`: schedule one extra reminder N seconds after launch.

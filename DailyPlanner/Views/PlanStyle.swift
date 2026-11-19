@@ -34,6 +34,9 @@ enum PlanStyle {
 
     /// Scaled with the text.
     static let backlogWidth: CGFloat = 280
+    /// The backlog pane's header and the switch bar over the timeline beside
+    /// it, which line up across the divider; scaled with `.headline`.
+    static let paneHeaderHeight: CGFloat = 48
     static let dragPreviewWidth: CGFloat = 240
     static let dragPreviewPadding = Spacing.m
 

@@ -22,6 +22,7 @@ struct TodayView: View {
     @State private var revealedID: UUID?
     #if os(iOS)
     @State private var showsSettings = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Today")
@@ -49,9 +50,9 @@ struct TodayView: View {
         // layout would push the now-line down after the scroll to now.
         let dayEvents = DayEvents(events: calendarEvents?.events(on: clock.today) ?? [], on: clock.today)
         // A stack, not `.safeAreaInset`: over a scroll view that reaches the nav
-        // bar, iOS 26 draws the large title under the content, so the inset's bar
-        // blurs it, and the grid scrolls up between the title and the inset. Here
-        // the grid ends at the inset, at the price of a title that stays large.
+        // bar, iOS 26 draws the title under the content, so the inset's bar blurs
+        // it, and the grid scrolls up between the title and the inset. Here the
+        // grid ends at the inset.
         VStack(spacing: 0) {
             if !dayEvents.allDay.isEmpty || !anytime.isEmpty {
                 VStack(spacing: 0) {
@@ -121,8 +122,17 @@ struct TodayView: View {
         .task { await calendarEvents?.requestAccessIfNeeded() }
         .navigationTitle("Today")
         // The day comes only from `clock.today`, so it rolls over at midnight.
-        .navigationSubtitle(clock.today.formatted(date: .complete, time: .omitted))
+        // Weekday, day and month, as on Plan.
+        .navigationSubtitle(clock.today.formatted(.dateTime.weekday(.wide).day().month(.wide)))
         #if os(iOS)
+        // Inline on iPhone, with the date under it: the timeline is the
+        // screen, so the title doesn't take a row of its own. A large title
+        // also switched to inline and back as the rows above the grid came
+        // and went (the grid then reached the bar or not), and mid-switch it
+        // ran under the Settings button. iPad keeps the large title: its
+        // floating tab bar holds the bar's centre, where an inline title and
+        // the date would go unseen, and it has the height to spare.
+        .navigationBarTitleDisplayMode(sizeClass == .compact ? .inline : .automatic)
         // Here because the hour range is Today's; the Mac has a Settings window.
         // Leading, so the timeline's Now button can come and go without
         // moving it.
@@ -263,7 +273,8 @@ private struct TodayPreview: View {
     ]
 
     /// Anytime rows in backlog order, so they read top to bottom. The
-    /// strip stops at three rows, or two at accessibility sizes.
+    /// strip stops at three rows (two on iPhone), or fewer at accessibility
+    /// sizes.
     static let anytimeRows: [Sample] = [
         ("Buy stamps", nil, 15, nil),
         ("Read a chapter", nil, 30, .done),
@@ -414,7 +425,7 @@ private struct TodayPreview: View {
     })
 }
 
-/// More than the row shows: it stops at two and a half rows and scrolls.
+/// More than one line holds: the row shows "+n" and expands to all of them.
 #Preview("Many all-day events") {
     TodayPreview(hour: 14, minute: 10, blocks: TodayPreview.pastAndDone, events: { now in
         ["Founders' Day", "Team offsite", "Sam's visit", "Book fair"].map { SampleEvents.allDayEvent($0, on: now) }
@@ -435,7 +446,8 @@ private struct TodayPreview: View {
         .dynamicTypeSize(.accessibility1)
 }
 
-/// Stops at three and a half rows and scrolls; the grid still scrolls on its own.
+/// Stops at three and a half rows (two and a half on iPhone), fades the cut-off
+/// row and scrolls; the grid still scrolls on its own.
 #Preview("Anytime overflow") {
     TodayPreview(hour: 14, minute: 10, blocks: TodayPreview.pastAndDone + TodayPreview.anytimeOverflow)
 }
