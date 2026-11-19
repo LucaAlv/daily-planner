@@ -14,11 +14,19 @@ import SwiftUI
 /// Both days show the day's calendar events, read-only (tap one for its
 /// details), and the capacity bar subtracts the busy ones. On today the
 /// timeline also shows the now-line and missed blocks, new blocks start no
-/// earlier than now, and the capacity bar counts what's left of the day. No
-/// checkboxes: Plan is for planning, Today is for doing.
+/// earlier than now, the capacity bar counts what's left of the day, and
+/// blocks and Anytime rows have Today's checkboxes, so a block reads the same
+/// on both tabs. Tomorrow has none: ticking it would complete the task early.
+///
+/// On iPad and the Mac the backlog pane has its own header and quick entry,
+/// so a task can be captured while planning.
 struct PlanDayView: View {
     /// The day planned: `clock.today` or `clock.tomorrow`.
     let day: Date
+    /// Sets the planned day from the Today · Tomorrow switch, which the
+    /// timeline pane shows on iPad (`PlanView` keeps it in the bar elsewhere).
+    /// Nil shows no switch.
+    var onPickDay: ((Date) -> Void)?
 
     /// Where a task being planned goes.
     private enum Placement {
@@ -93,6 +101,7 @@ struct PlanDayView: View {
     /// sheet cuts an announcement off. Nil unless an add went through it.
     @State private var pendingAnnouncement: String?
     @ScaledMetric private var backlogWidth = PlanStyle.backlogWidth
+    @ScaledMetric(relativeTo: .headline) private var paneHeaderHeight = PlanStyle.paneHeaderHeight
     #if os(iOS)
     @State private var drawerDetent = PlanDrawerDetent.medium
     /// Where a drag's collapse found the drawer, to go back after the drop.
@@ -103,9 +112,16 @@ struct PlanDayView: View {
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Plan")
 
-    init(day: Date) {
+    init(day: Date, onPickDay: ((Date) -> Void)? = nil) {
         self.day = day
+        self.onPickDay = onPickDay
         _dayBlocks = Query(filter: Block.onDay(day))
+    }
+
+    /// Ticks a block on today; nil on tomorrow, which draws no checkboxes.
+    private var toggle: ((Block) -> Void)? {
+        guard isToday else { return nil }
+        return { editing.toggle($0, at: clock.currentDate) }
     }
 
     private var editing: BlockEditing {
@@ -165,6 +181,16 @@ struct PlanDayView: View {
             #endif
     }
 
+    /// Whether the backlog is the pane beside the timeline, with its own quick
+    /// entry, rather than the iPhone's drawer.
+    private var hasBacklogPane: Bool {
+        #if os(iOS)
+        sizeClass != .compact
+        #else
+        true
+        #endif
+    }
+
     /// The pane beside the timeline when there's room, a drawer over it when not.
     @ViewBuilder private var layout: some View {
         #if os(iOS)
@@ -205,10 +231,11 @@ struct PlanDayView: View {
 
     private var twoPanes: some View {
         HStack(spacing: 0) {
-            backlogList
+            BacklogPane(count: backlog.count) { backlogList }
                 .frame(width: backlogWidth)
             Divider()
             VStack(spacing: 0) {
+                daySwitchBar
                 allDayRow
                 capacityBar
                 anytimeStrip
@@ -217,9 +244,44 @@ struct PlanDayView: View {
         }
     }
 
+    /// The Today · Tomorrow switch centred over the timeline pane: on iPad the
+    /// floating tab bar holds the bar's centre, where the switch sat over
+    /// neither pane, and hides the title and date. The date comes here, on the
+    /// leading side, when there's room beside the centred switch.
+    @ViewBuilder private var daySwitchBar: some View {
+        if let onPickDay {
+            let picker = PlanDaySwitch(day: day, today: clock.today, tomorrow: clock.tomorrow, onPick: onPickDay)
+            ViewThatFits(in: .horizontal) {
+                centred(picker, date: .dateTime.weekday(.wide).day().month(.wide))
+                centred(picker, date: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
+                picker
+            }
+            .padding(.horizontal, Spacing.l)
+            .frame(maxWidth: .infinity, minHeight: paneHeaderHeight)
+            .background(.bar)
+        }
+    }
+
+    /// The date on the leading side and `picker` centred, by a hidden copy of
+    /// the date on the trailing side.
+    private func centred(_ picker: PlanDaySwitch, date style: Date.FormatStyle) -> some View {
+        let date = Text(day.formatted(style))
+            .font(TypeScale.subhead)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .fixedSize()
+        return HStack(spacing: 0) {
+            date
+            Spacer(minLength: Spacing.l)
+            picker
+            Spacer(minLength: Spacing.l)
+            date.hidden().accessibilityHidden(true)
+        }
+    }
+
     private var backlogList: some View {
         PlanBacklogList(
-            backlog: backlog, dayName: dayName, onDragStart: beginDrag,
+            backlog: backlog, dayName: dayName, capturesHere: hasBacklogPane, onDragStart: beginDrag,
             onAdd: { add($0, anytime: false) }, onAddAnytime: { add($0, anytime: true) }
         )
     }
@@ -267,8 +329,9 @@ struct PlanDayView: View {
     }
 
     /// Always shown, empty too, so what's above the timeline doesn't depend
-    /// on the day's anytime blocks (D2). Plan doesn't tick rows, but a tap opens
-    /// one. Redrawn every minute on today, so Move to Timeline follows the clock.
+    /// on the day's anytime blocks (D2). Rows tick on today, as on Today, and a
+    /// tap opens one. Redrawn every minute on today, so Move to Timeline follows
+    /// the clock.
     private var anytimeStrip: some View {
         ticking { strip }
             .background(.bar)
@@ -282,6 +345,7 @@ struct PlanDayView: View {
             emptyAccessibilityHint: backlog.isEmpty ? nil : "Use a backlog task's Add to \(dayName) (Anytime) action",
             landing: landingID,
             actions: AnytimeStrip.Actions(
+                toggle: toggle,
                 open: open,
                 removal: removal,
                 drop: AnytimeDrop(
@@ -423,11 +487,11 @@ struct PlanDayView: View {
         return ticking {
             let nowMinute = nowMinute
             DayTimeline(
-                // No `onToggle`, so no checkboxes: ticking tomorrow's block
-                // would complete the task early (R10), and Today is where
-                // today's work is ticked.
+                // Checkboxes on today only: ticking tomorrow's block would
+                // complete the task early (R10).
                 day: day, hours: drawnHours(blocks), settings: settings, blocks: blocks, events: dayEvents.timed,
                 nowMinute: nowMinute,
+                onToggle: toggle,
                 onMove: editing.move, onResize: editing.resize, onOpen: open,
                 removal: removal,
                 anytimeMove: AnytimeMove(perform: moveToAnytime),
@@ -680,6 +744,26 @@ private struct PlanDetailHost<Content: View>: View {
 
     var body: some View {
         content.onChange(of: gate?.closings) { dismiss() }
+    }
+}
+
+/// Today | Tomorrow, for the planning step. Picks a date, the clock's today
+/// or tomorrow. `PlanView` puts it in the bar's centre; on iPad the timeline
+/// pane shows it instead, since the floating tab bar holds that centre.
+struct PlanDaySwitch: View {
+    let day: Date
+    let today: Date
+    let tomorrow: Date
+    let onPick: (Date) -> Void
+
+    var body: some View {
+        Picker("Day", selection: Binding(get: { day }, set: { onPick($0) })) {
+            Text("Today").tag(today)
+            Text("Tomorrow").tag(tomorrow)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
     }
 }
 

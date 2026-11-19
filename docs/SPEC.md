@@ -102,8 +102,9 @@ even after **Skip to Plan**.
   (Settings, default 18:00), Tomorrow from it, or either by hand. Review covers
   the unreviewed past days, plus today when Tomorrow is chosen from the evening
   start (a day still under way isn't reviewed).
-- Two panes. The backlog sits on the left on Mac and iPad; on iPhone it's a
-  pull-up drawer. The chosen day's timeline fills the rest.
+- Two panes. The backlog sits on the left on Mac and iPad, with its own quick
+  entry below it; on iPhone it's a pull-up drawer. The chosen day's timeline
+  fills the rest.
 - The timeline shows the day's calendar events, read-only; tap one for its
   details. Events shown as Free are drawn lighter, with a dashed outline. On
   today, new blocks start no earlier than now, and the capacity bar counts from
@@ -115,6 +116,8 @@ even after **Skip to Plan**.
   the plan: on today, timed blocks that haven't started and anytime blocks.
 - Tap a block or an Anytime row to open its task, as on Today. Its detail has
   Remove from Today/Tomorrow, which takes the block off the plan.
+- On today, blocks and Anytime rows have Today's checkboxes. Tomorrow's have
+  none: ticking a block ahead would complete its task early.
 - **Capacity bar:** "6h 30m planned · 9h free". Free time is the visible hour
   range minus calendar events: timed events in the timeline count unless shown
   as Free, events in the all-day row don't, and overlapping events count once.

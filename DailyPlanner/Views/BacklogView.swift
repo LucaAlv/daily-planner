@@ -105,28 +105,9 @@ struct BacklogView: View {
     /// Captures the draft. Returns true to keep the field focused for the next
     /// task, false to end editing.
     private func submitDraft() -> Bool {
-        let outcome: QuickEntryState.Outcome
-        let animation = BacklogStyle.choiceAnimation(reduceMotion: reduceMotion)
-        do {
-            // Animated, so the new row lands in place instead of popping in.
-            if let todo = try withAnimation(animation, {
-                try Todo.capture(title: entry.title, estimateMinutes: entry.choice.minutes, in: modelContext)
-            }) {
-                scrollTarget = todo.id
-                outcome = .captured
-            } else {
-                outcome = .blank
-            }
-        } catch {
-            // `finish` keeps the draft and the estimate so nothing typed is lost.
-            Self.logger.error("Saving captured todo failed: \(error.localizedDescription, privacy: .public)")
-            announceSaveFailure()
-            outcome = .failed
-        }
-        // Doesn't touch focus: only picker actions do (see `QuickEntryField`).
-        return withAnimation(animation) {
-            entry.finish(outcome)
-        }
+        let result = QuickCapture.submit(&entry, in: modelContext, reduceMotion: reduceMotion, logger: Self.logger)
+        if let todo = result.captured { scrollTarget = todo.id }
+        return result.keepsFocus
     }
 
     /// `rendered` is the backlog this drop was made on, so a list that changed
@@ -154,10 +135,39 @@ struct BacklogView: View {
         }
     }
 
+}
+
+/// What a return in quick entry does, shared by the Backlog and Plan's backlog
+/// pane: captures the draft into the backlog, or keeps it on a failed save.
+enum QuickCapture {
+    /// Returns the captured todo, if any, and whether the field keeps focus.
+    static func submit(
+        _ entry: inout QuickEntryState, in context: ModelContext, reduceMotion: Bool, logger: Logger
+    ) -> (captured: Todo?, keepsFocus: Bool) {
+        let outcome: QuickEntryState.Outcome
+        let animation = BacklogStyle.choiceAnimation(reduceMotion: reduceMotion)
+        var captured: Todo?
+        do {
+            // Animated, so the new row lands in place instead of popping in.
+            captured = try withAnimation(animation) {
+                try Todo.capture(title: entry.title, estimateMinutes: entry.choice.minutes, in: context)
+            }
+            outcome = captured == nil ? .blank : .captured
+        } catch {
+            // `finish` keeps the draft and the estimate so nothing typed is lost.
+            logger.error("Saving captured todo failed: \(error.localizedDescription, privacy: .public)")
+            announceSaveFailure()
+            outcome = .failed
+        }
+        // Doesn't touch focus: only picker actions do (see `QuickEntryField`).
+        let keepsFocus = withAnimation(animation) { entry.finish(outcome) }
+        return (captured, keepsFocus)
+    }
+
     /// Posted here rather than from an `onChange` of `saveFailed`: a second
     /// failure in a row doesn't change the flag, so nothing would fire. High
     /// priority, so the focus changes around a return don't cut it off.
-    private func announceSaveFailure() {
+    private static func announceSaveFailure() {
         var message = AttributedString(QuickEntryState.saveFailedMessage)
         message.accessibilitySpeechAnnouncementPriority = .high
         AccessibilityNotification.Announcement(message).post()
@@ -203,9 +213,9 @@ struct BacklogRow: View {
     }
 }
 
-/// Always-visible quick entry, pinned below the backlog: the estimate chips
-/// above the field.
-private struct QuickEntryField: View {
+/// Always-visible quick entry, pinned below the backlog (and Plan's backlog
+/// pane): the estimate chips above the field.
+struct QuickEntryField: View {
     @Binding var text: String
     @Binding var choice: EstimateChoice
     /// Shows the save-failure message below the field.

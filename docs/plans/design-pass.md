@@ -172,6 +172,10 @@ recorded in DESIGN.md and applied across all views (Phase 2).
     Decided 2026-11-18: **indigo** (`#5452D1` light, `#767BFD` dark),
     picked by the owner from four candidates (teal, cobalt, indigo, violet).
   - **Review layout:** decided in the evening session.
+    Decided 2026-11-19: **a list**, with the next undecided row scrolled
+    into view after each choice, picked by the owner over one block at a
+    time from simulator screenshots of both
+    (`docs/design-pass/phase-3-evening/option-*.jpg`).
   - **First-run orientation format:** decided in the onboarding session.
     It must be skippable and never block capture.
     Decided 2026-11-19: **in Today's empty day**, picked by the owner from

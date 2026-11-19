@@ -403,8 +403,8 @@ struct DaySummaryTests {
         )
         let line = SummaryText.window(window)
         #expect(line.label == label)
-        #expect(line.visible == "1.3× on average")
-        #expect(line.spoken == "\(label), took 1.3 times the planned time on average")
+        #expect(line.visible == "Tasks took 1.3× the planned time")
+        #expect(line.spoken == "\(label), tasks took 1.3 times the planned time")
     }
 
     @Test func digestWaitsForEveryTime() {

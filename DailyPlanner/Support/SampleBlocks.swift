@@ -29,10 +29,14 @@ enum SampleBlocks {
             block.actualMinutes = 35
             context.insert(DayReview(day: day(-daysAgo)))
         }
+        // Ticked, so a review in the evening has a done row to confirm.
+        plan("Today: morning run", on: 0, start: 7 * 60, minutes: 45).markDone(at: day(0))
         _ = plan("Today: write the report", on: 0, start: 10 * 60, minutes: 60)
         // Right after it, so at 11:10 a missed block sits on a current one.
         _ = plan("Today: answer email", on: 0, start: 11 * 60, minutes: 30)
         _ = plan("Today: buy stamps", on: 0, start: nil, minutes: 15)
+        // Still ahead at the evening start: "Later today" in review.
+        _ = plan("Today: read before bed", on: 0, start: 22 * 60, minutes: 30)
         _ = plan("Tomorrow: dentist", on: 1, start: 9 * 60, minutes: 45)
         _ = plan("Tomorrow: call the bank", on: 1, start: nil, minutes: 15)
         try context.save()

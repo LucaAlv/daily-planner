@@ -25,15 +25,28 @@ struct BacklogEmptyState: View {
 }
 
 /// The Plan tab's backlog pane (or the iPhone's drawer) with nothing to drag
-/// onto the day: where the tasks come from, and a way there.
+/// onto the day: where the tasks come from, and a way there. On iPad and the
+/// Mac quick entry sits right below the pane (`BacklogPane`), so it points
+/// there; the iPhone's drawer has none and offers Add a Task, which opens the
+/// Backlog tab's field.
 struct PlanBacklogEmptyState: View {
+    var capturesHere = false
+
     var body: some View {
-        ContentUnavailableView {
-            Label("No Tasks to Plan", systemImage: "tray")
-        } description: {
-            Text("Tasks you capture in the Backlog show up here, ready to drag onto the day.")
-        } actions: {
-            NewTaskButton()
+        if capturesHere {
+            ContentUnavailableView {
+                Label("No Tasks to Plan", systemImage: "tray")
+            } description: {
+                Text("Type a task below and press return, then drag it onto the day.")
+            }
+        } else {
+            ContentUnavailableView {
+                Label("No Tasks to Plan", systemImage: "tray")
+            } description: {
+                Text("Tasks you capture in the Backlog show up here, ready to drag onto the day.")
+            } actions: {
+                NewTaskButton()
+            }
         }
     }
 }

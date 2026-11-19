@@ -22,6 +22,9 @@ and no account.
 - A morning gate reviews skipped days before Today.
 - Plan today or tomorrow by dragging backlog tasks onto the timeline, with a capacity bar that counts calendar events.
 - On Plan, a tap opens a block's task; its detail removes the block from the plan or moves it between the timeline and Anytime.
+- An evening cue on Today from the evening start, and a badge on Plan while days wait for review.
+- Review rows: tick the circle to mark a block done or not done, as on Today; Tomorrow, Backlog and Drop as chips on blocks that weren't done, with All to Tomorrow.
+- After the evening's last Finish, tomorrow's shape: its free time against the calendar and the blocks already there, then Plan Tomorrow.
 
 ### First run
 - Today's empty timeline shows how the app works (capture any time, plan in the evening, work from Today) until anything is planned, with Add a Task.
@@ -33,6 +36,10 @@ and no account.
 - One set of design tokens (colour, type scale, spacing, radius, motion) behind every screen, recorded in `DESIGN.md`.
 - Block states read without colour: current is outlined, missed is an empty outlined box, done is faint with a filled check.
 - Estimate chips are tinted capsules, so they read as buttons; a captured task lands in the list with a short animation.
+- Today's header is compact on iPhone: an inline title with the date under it, all-day events on one line with "+2" to show the rest, and a fade where the Anytime strip is cut off. The Settings button no longer covers the title on first launch.
+- On iPad, Plan's Today · Tomorrow switch sits centred over the timeline, and the backlog pane has a header and its own quick entry.
+- On Plan's Today, blocks and Anytime rows can be ticked, as on Today.
+- An event's details open at the height of what they show, and narrow event and block titles truncate instead of hyphenating.
 - Motion is shorter and settles without overshoot; Reduce Motion cross-fades.
 
 ### Settings

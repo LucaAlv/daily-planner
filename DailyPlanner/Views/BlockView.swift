@@ -195,10 +195,9 @@ struct BlockContent: View {
                     .clipped()
             case .full, .compact:
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(title)
+                    WordWrappedTitle(title: title, lineLimit: size.height >= fullContentMinHeight ? 2 : 1)
                         .font(isShort ? TimelineStyle.shortTitleFont : TimelineStyle.titleFont)
                         .foregroundStyle(isDone ? .secondary : .primary)
-                        .lineLimit(size.height >= fullContentMinHeight ? 2 : 1)
                     if layout == .full {
                         Text("\(start) – \(end)")
                             .font(TimelineStyle.timeFont)
