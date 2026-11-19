@@ -118,8 +118,6 @@ struct TodayView: View {
         // Closed at midnight: it was opened from a block that's now
         // yesterday's, which Today no longer shows or acts on.
         .onChange(of: clock.today) { openedTodo = nil }
-        // The timeline is on screen, the context the usage string describes.
-        .task { await calendarEvents?.requestAccessIfNeeded() }
         .navigationTitle("Today")
         // The day comes only from `clock.today`, so it rolls over at midnight.
         // Weekday, day and month, as on Plan.
@@ -188,24 +186,6 @@ struct TodayView: View {
             after: blocks.compactMap(\.minuteSpan), avoiding: events.busy, minutes: block.plannedMinutes,
             hours: hours, earliest: BlockDrag.firstLine(atOrAfter: nowMinute)
         )
-    }
-}
-
-/// Shown over the grid when today has no timed blocks. The grid and now-line
-/// stay visible behind it.
-private struct EmptyDayMessage: View {
-    var body: some View {
-        VStack(spacing: Spacing.xs) {
-            Text("Nothing scheduled today")
-                .font(TypeScale.subhead)
-                .foregroundStyle(.secondary)
-            Text("Plan your day from the Plan tab.")
-                .font(TypeScale.footnote)
-                .foregroundStyle(.tertiary)
-        }
-        .multilineTextAlignment(.center)
-        .padding(Spacing.l)
-        .allowsHitTesting(false)
     }
 }
 

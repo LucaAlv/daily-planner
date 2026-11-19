@@ -1,7 +1,9 @@
 import Foundation
 
 /// Whether the app may read calendar events. Anything but `.granted` shows the
-/// timeline without events and never prompts again on its own.
+/// timeline without events. The app never prompts on its own: the system
+/// prompt comes only from a "Show Calendar" button (Today's empty day, Plan's
+/// capacity bar) or Settings, where the reason for it is on screen.
 ///
 /// Foundation-only so the hostless tests cover it; `CalendarEventStore` maps
 /// `EKAuthorizationStatus` onto it.
@@ -20,6 +22,18 @@ nonisolated enum CalendarAccess: Equatable, Sendable {
             switch self {
             case .requestAccess: "Allow Access…"
             case .openSystemSettings: "Open System Settings"
+            }
+        }
+
+        /// The shorter title of the button beside a note in Today or Plan.
+        var inlineTitle: String {
+            switch self {
+            case .requestAccess: "Show Calendar"
+            #if os(macOS)
+            case .openSystemSettings: "Open System Settings"
+            #else
+            case .openSystemSettings: "Open Settings"
+            #endif
             }
         }
     }
@@ -53,13 +67,14 @@ nonisolated enum CalendarAccess: Equatable, Sendable {
 
     /// The capacity bar's note that free time ignores calendar events, since
     /// without full access the store returns none and the bar would read as if
-    /// the calendar were empty. Nil with full access. Says the way out unless
-    /// there is none (restricted).
+    /// the calendar were empty. Nil with full access. The way out is the
+    /// button beside it (`action`'s `inlineTitle`), unless there is none
+    /// (restricted), when the note says why.
     var capacityNote: String? {
         switch self {
         case .granted: nil
-        case .notDetermined, .unavailable(.denied), .unavailable(.writeOnly):
-            "Calendar events not counted. Allow access in Settings."
+        case .notDetermined: "Your calendar isn't shown or counted."
+        case .unavailable(.denied), .unavailable(.writeOnly): "Calendar access is off."
         case .unavailable(.restricted): "Calendar events not counted: calendar access is restricted."
         }
     }

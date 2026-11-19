@@ -26,6 +26,11 @@ and no account.
 - Review rows: tick the circle to mark a block done or not done, as on Today; Tomorrow, Backlog and Drop as chips on blocks that weren't done, with All to Tomorrow.
 - After the evening's last Finish, tomorrow's shape: its free time against the calendar and the blocks already there, then Plan Tomorrow.
 
+### First run
+- Today's empty timeline shows how the app works (capture any time, plan in the evening, work from Today) until anything is planned, with Add a Task.
+- Calendar access is asked for from a Show Calendar button on Today or Plan, not on launch; after a refusal Plan offers Open Settings.
+- Empty states that say what goes there: a first-use Backlog, a cleared Backlog, and Plan's backlog with nothing to plan.
+
 ### Design
 - An indigo accent in place of system blue, with deeper fills under white text in dark mode and Increased Contrast variants.
 - One set of design tokens (colour, type scale, spacing, radius, motion) behind every screen, recorded in `DESIGN.md`.

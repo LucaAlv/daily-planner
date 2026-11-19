@@ -159,10 +159,6 @@ struct PlanDayView: View {
                     onCancel: { pendingDrop = nil }
                 )
             }
-            // Plan counts events now, so a first launch that lands here asks
-            // for access here, not only on Today or in Settings. Does nothing
-            // once access is decided.
-            .task { await calendarEvents?.requestAccessIfNeeded() }
             // A prompt for a day that's now in the past can't land; one for
             // tomorrow at 23:59 is today's at 00:00, which can still be planned.
             .onChange(of: clock.today) { _, today in
@@ -527,7 +523,7 @@ struct PlanDayView: View {
             // ghost sits in that column, and while a drag hovers, for the same
             // reason.
             if pendingDrop == nil, !dragOverTimeline, Block.committed(on: day, from: dayBlocks).isEmpty {
-                EmptyPlanMessage(isToday: isToday, lane: EventLane(events: dayEvents.timed, hours: drawnHours(blocks)))
+                EmptyPlanMessage(isToday: isToday, backlogIsEmpty: backlog.isEmpty, lane: EventLane(events: dayEvents.timed, hours: drawnHours(blocks)))
             }
         }
     }
@@ -780,10 +776,12 @@ struct PlanDaySwitch: View {
 /// read the capped size to line up with the timeline's.
 private struct EmptyPlanMessage: View {
     let isToday: Bool
+    /// Nothing to drag yet: the hint says where tasks come from instead.
+    let backlogIsEmpty: Bool
     let lane: EventLane
 
     var body: some View {
-        EmptyPlanContent(isToday: isToday, lane: lane)
+        EmptyPlanContent(isToday: isToday, backlogIsEmpty: backlogIsEmpty, lane: lane)
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             // Over the timeline's grid and drop target, which must still get taps and drops.
             .allowsHitTesting(false)
@@ -792,6 +790,7 @@ private struct EmptyPlanMessage: View {
 
 private struct EmptyPlanContent: View {
     let isToday: Bool
+    let backlogIsEmpty: Bool
     let lane: EventLane
 
     @ScaledMetric(relativeTo: .caption) private var gutterWidth = TimelineStyle.gutterWidth
@@ -819,7 +818,7 @@ private struct EmptyPlanContent: View {
             Text(isToday ? "Nothing planned for today" : "Nothing planned for tomorrow")
                 .font(PlanStyle.emptyTitleFont)
                 .foregroundStyle(.secondary)
-            Text("Drag a backlog task here to give it a time.")
+            Text(backlogIsEmpty ? "Add tasks to the Backlog first." : "Drag a backlog task here to give it a time.")
                 .font(PlanStyle.emptyHintFont)
                 .foregroundStyle(.tertiary)
         }

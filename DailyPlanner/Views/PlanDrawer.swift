@@ -37,8 +37,10 @@ struct PlanDrawer<Content: View>: View {
         }
     }
 
+    /// Just "Backlog" when it's empty: the drawer rests at peek then, and
+    /// opening it shows where tasks come from.
     private var title: String {
-        "Backlog · \(taskCount) \(taskCount == 1 ? "task" : "tasks")"
+        taskCount == 0 ? "Backlog" : "Backlog · \(taskCount) \(taskCount == 1 ? "task" : "tasks")"
     }
 
     var body: some View {

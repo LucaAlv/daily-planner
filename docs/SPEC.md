@@ -64,6 +64,13 @@ around one habit: **review today and plan tomorrow, every evening.**
   - tap a calendar event to see its details (read-only)
 - Past blocks that aren't done get a muted, highlighted style.
 - **Calendar events** from Apple Calendar appear as read-only, greyed blocks.
+  The app never asks for calendar access on its own: the system prompt
+  follows a tap on Show Calendar (Today's empty day, Plan's capacity bar) or
+  Allow Access in Settings.
+- **Empty day:** until anything has been planned, Today's empty timeline shows
+  the rhythm in three steps (capture any time, plan in the evening, work from
+  Today) with Add a Task, which opens the Backlog's quick entry. After that it
+  is a short line pointing at the evening's planning.
 
 ### 3. Review + Plan Tomorrow (the evening session)
 One flow, two steps.
@@ -114,7 +121,9 @@ even after **Skip to Plan**.
 - **Capacity bar:** "6h 30m planned · 9h free". Free time is the visible hour
   range minus calendar events: timed events in the timeline count unless shown
   as Free, events in the all-day row don't, and overlapping events count once.
-  Without calendar access the bar says events aren't counted.
+  Without calendar access the bar says events aren't counted, with Show
+  Calendar (the system prompt) before access was asked for and Open Settings
+  after it was turned down.
 - Add to Today / Add to Tomorrow starts after the day's last block, and past
   any busy calendar event it would land on. VoiceOver hears where the task
   went.

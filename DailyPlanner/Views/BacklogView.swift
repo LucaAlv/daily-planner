@@ -62,12 +62,7 @@ struct BacklogView: View {
                 .onMove { moveTodos(from: $0, to: $1, in: backlog) }
             }
             .overlay {
-                if backlog.isEmpty {
-                    ContentUnavailableView(
-                        "Backlog Empty", systemImage: "tray",
-                        description: Text("Type a task below and press return.")
-                    )
-                }
+                if backlog.isEmpty { BacklogEmptyState() }
             }
             .safeAreaInset(edge: .bottom) {
                 QuickEntryField(

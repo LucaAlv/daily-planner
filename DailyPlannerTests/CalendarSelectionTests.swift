@@ -166,12 +166,22 @@ struct CalendarSelectionTests {
         #expect(CalendarAccess.unavailable(.restricted).action == nil)
     }
 
-    @Test func capacityNoteNamesTheCauseAndTheFix() {
+    @Test func capacityNoteNamesTheCause() {
         #expect(CalendarAccess.granted.capacityNote == nil)
-        let allow = "Calendar events not counted. Allow access in Settings."
-        #expect(CalendarAccess.notDetermined.capacityNote == allow)
-        #expect(CalendarAccess.unavailable(.denied).capacityNote == allow)
-        #expect(CalendarAccess.unavailable(.writeOnly).capacityNote == allow)
+        #expect(CalendarAccess.notDetermined.capacityNote == "Your calendar isn't shown or counted.")
+        let off = "Calendar access is off."
+        #expect(CalendarAccess.unavailable(.denied).capacityNote == off)
+        #expect(CalendarAccess.unavailable(.writeOnly).capacityNote == off)
         #expect(CalendarAccess.unavailable(.restricted).capacityNote == "Calendar events not counted: calendar access is restricted.")
+    }
+
+    /// The button beside the note: the prompt before asking, Settings after.
+    @Test func inlineActionTitles() {
+        #expect(CalendarAccess.Action.requestAccess.inlineTitle == "Show Calendar")
+        #if os(macOS)
+        #expect(CalendarAccess.Action.openSystemSettings.inlineTitle == "Open System Settings")
+        #else
+        #expect(CalendarAccess.Action.openSystemSettings.inlineTitle == "Open Settings")
+        #endif
     }
 }
