@@ -31,6 +31,8 @@ struct ReviewView: View {
     /// The choices so far. Owned by the caller, so they outlive this view
     /// while the evening session shows planning instead ("Skip to Plan").
     let session: ReviewSession
+    /// The step's title at the top of the list, where the bar can't show it.
+    let stepTitle: StepTitle?
     /// This day's reviews, for when an earlier Finish moved a block.
     @Query private var reviews: [DayReview]
     /// Kept while the alert dismisses, so its text doesn't change.
@@ -55,7 +57,8 @@ struct ReviewView: View {
 
     init(
         day: Date, blocks: [Block], targetDay: Date, carryTitle: String = "Tomorrow",
-        priorAccuracy: EstimateAccuracy.Sample, session: ReviewSession, onFinished: @escaping () -> Void
+        priorAccuracy: EstimateAccuracy.Sample, session: ReviewSession, stepTitle: StepTitle? = nil,
+        onFinished: @escaping () -> Void
     ) {
         self.day = day
         self.blocks = blocks
@@ -63,6 +66,7 @@ struct ReviewView: View {
         self.carryTitle = carryTitle
         self.priorAccuracy = priorAccuracy
         self.session = session
+        self.stepTitle = stepTitle
         self.onFinished = onFinished
         let calendar = Calendar.current
         let start = calendar.startOfDay(for: day)
@@ -121,6 +125,7 @@ struct ReviewView: View {
         let undecided = notDone.filter { if case .notDone(nil, _) = $0.kind { true } else { false } }
         return ScrollViewReader { proxy in
             List {
+                if let stepTitle { stepTitle.section }
                 section("Done", rows.filter { if case .done = $0.kind { true } else { false } }, proxy: proxy)
                 section("Not done", notDone, proxy: proxy) {
                     batchButton(undecided: undecided.map(\.block), shown: notDone.count)

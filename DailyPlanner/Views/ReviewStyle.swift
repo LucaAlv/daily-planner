@@ -118,6 +118,33 @@ enum ReviewStyle {
     }
 }
 
+/// A step's title and subtitle as the first, rowless section of its list:
+/// for iPad, where the floating tab bar covers the bar's title. Sized like
+/// the system large title, so it reads as the title, not as a header.
+struct StepTitle {
+    let title: String
+    let subtitle: String
+
+    var section: some View {
+        Section {
+        } header: {
+            VStack(alignment: .leading, spacing: Spacing.half) {
+                Text(title)
+                    .font(TypeScale.largeTitle)
+                    // Colors, not hierarchical styles, which a header dims.
+                    .foregroundStyle(Color.primary)
+                    .accessibilityAddTraits(.isHeader)
+                Text(subtitle)
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(Color.secondary)
+            }
+            .textCase(nil)
+            // From the header's inset back to the bar title's margin.
+            .padding(.leading, -(Spacing.l + Spacing.xs))
+        }
+    }
+}
+
 /// A done row's actual time: a tinted capsule like `.bordered` until
 /// confirmed, then filled like `.borderedProminent`. One style for both
 /// states, because swapping between the two system styles replaces the button

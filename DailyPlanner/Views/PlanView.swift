@@ -80,6 +80,7 @@ struct PlanView: View {
     @State private var shapeDay: Date?
     #if os(iOS)
     @State private var showsSettings = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
     init(planDay: Binding<Date>, evening: EveningTime, sessionOpenedAt: Date? = nil, skippedAt: Date? = nil) {
@@ -136,6 +137,7 @@ struct PlanView: View {
                             endingOn: reviewed, days: EstimateAccuracy.windowDays, history: window
                         ),
                         session: sessions.session(for: reviewed, blocks: Block.review(on: reviewed, from: window)),
+                        stepTitle: titleInList ? StepTitle(title: "Review", subtitle: subtitle(for: reviewed, waiting: unreviewed.count)) : nil,
                         onFinished: {
                             finishedCount += 1
                             sessions.reset(reviewed)
@@ -153,6 +155,10 @@ struct PlanView: View {
                 if showsShape {
                     TomorrowShapeView(
                         day: plannedDay, dayName: step.isPlanningToday ? "Today" : "Tomorrow",
+                        stepTitle: titleInList ? StepTitle(
+                            title: step.isPlanningToday ? "Today" : "Tomorrow",
+                            subtitle: plannedDay.formatted(.dateTime.weekday(.wide).day().month(.wide))
+                        ) : nil,
                         onPlan: { shapeDay = nil }
                     )
                     .transition(ReviewStyle.dayTransition)
@@ -171,7 +177,10 @@ struct PlanView: View {
         )
         #if os(iOS)
         // The switch sits in the bar's centre, so the title stays inline; the
-        // bar never goes blank as the timeline scrolls.
+        // bar never goes blank as the timeline scrolls. On iPad the floating
+        // tab bar covers the bar's centre, title included, so Review and
+        // tomorrow's shape repeat theirs at the top of their list
+        // (`stepTitle`).
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
@@ -244,6 +253,16 @@ struct PlanView: View {
         .pickerStyle(.segmented)
         .labelsHidden()
         .fixedSize()
+    }
+
+    /// Whether the bar's title is hidden, so a step without the day switch
+    /// shows it in its list: iPad at regular width, under the floating tab bar.
+    private var titleInList: Bool {
+        #if os(iOS)
+        sizeClass == .regular
+        #else
+        false
+        #endif
     }
 
     /// "Today", "Yesterday", else the weekday. From `clock.today` rather than

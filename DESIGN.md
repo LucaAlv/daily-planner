@@ -208,7 +208,7 @@ Measured contrast: white on the fill is 6.0:1 in light and 4.6:1 in dark (8.8:1 
 **Character:** One system family carries everything; hierarchy comes from size steps and weight, and every figure that measures time is tabular so columns line up and counters don't jiggle.
 
 ### Hierarchy
-- **Navigation titles**: the system large title on top-level screens, inline on detail screens.
+- **Navigation titles**: the system large title on top-level screens, inline on detail screens. On iPad, where the floating tab bar covers an inline title, Review and tomorrow's shape repeat theirs (Large Title, bold, over a Subhead subtitle) as the first section of their list (`TypeScale.largeTitle`, `StepTitle`).
 - **Heading** (Headline, 17pt semibold): sheet and pane headings, an event's title, the estimate prompt, the drawer header.
 - **Body** (Body, 17pt): backlog rows, Review rows, summary labels, settings.
 - **Subhead** (Subheadline, 15pt): a secondary line beside body, such as an event's time or an empty state's title.

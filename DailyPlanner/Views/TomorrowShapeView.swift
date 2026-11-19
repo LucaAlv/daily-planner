@@ -10,6 +10,8 @@ struct TomorrowShapeView: View {
     let day: Date
     /// "Tomorrow", or "Today" after a morning catch-up.
     let dayName: String
+    /// The step's title at the top of the list, where the bar can't show it.
+    let stepTitle: StepTitle?
     let onPlan: () -> Void
 
     @Environment(CalendarEventStore.self) private var calendarEvents: CalendarEventStore?
@@ -18,9 +20,10 @@ struct TomorrowShapeView: View {
     @AppStorage(TimelineHours.endKey) private var endHour = TimelineHours.defaultEnd
     @Query private var dayBlocks: [Block]
 
-    init(day: Date, dayName: String, onPlan: @escaping () -> Void) {
+    init(day: Date, dayName: String, stepTitle: StepTitle? = nil, onPlan: @escaping () -> Void) {
         self.day = day
         self.dayName = dayName
+        self.stepTitle = stepTitle
         self.onPlan = onPlan
         _dayBlocks = Query(filter: Block.onDay(day))
     }
@@ -31,6 +34,7 @@ struct TomorrowShapeView: View {
         let blocks = Block.committed(on: day, from: dayBlocks)
         let capacity = DayCapacity(planned: blocks.map(\.plannedMinutes), hours: hours, busy: events.busy)
         List {
+            if let stepTitle { stepTitle.section }
             Section {
                 overview(capacity: capacity, hours: hours, events: events, blocks: blocks)
             }
