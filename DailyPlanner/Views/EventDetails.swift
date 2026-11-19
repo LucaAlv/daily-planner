@@ -114,6 +114,12 @@ private struct EventOpening: ViewModifier {
     let event: CalendarEvent
 
     @State private var isPresented = false
+    #if os(iOS)
+    /// The details' height and the bar and safe area around them, measured,
+    /// so the sheet (and the iPad's popover) is as tall as what it shows.
+    @State private var contentHeight: CGFloat = 0
+    @State private var chromeHeight: CGFloat = 0
+    #endif
 
     func body(content: Content) -> some View {
         content
@@ -124,6 +130,13 @@ private struct EventOpening: ViewModifier {
             .accessibilityHint("Shows the event's details")
             .popover(isPresented: $isPresented, arrowEdge: arrowEdge) { details }
     }
+
+    #if os(iOS)
+    /// Nil until the details have been measured.
+    private var fittedHeight: CGFloat? {
+        contentHeight > 0 ? (contentHeight + chromeHeight).rounded(.up) : nil
+    }
+    #endif
 
     private var arrowEdge: Edge {
         #if os(macOS)
@@ -137,18 +150,28 @@ private struct EventOpening: ViewModifier {
     private var details: some View {
         #if os(iOS)
         NavigationStack {
-            ScrollView { EventDetailsView(event: event) }
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(role: .close) { isPresented = false }
-                    }
+            ScrollView {
+                EventDetailsView(event: event)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top + $0.safeAreaInsets.bottom } action: {
+                chromeHeight = $0
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) { isPresented = false }
                 }
-                .navigationBarTitleDisplayMode(.inline)
+            }
+            .navigationBarTitleDisplayMode(.inline)
         }
         // The popover's size on iPad.
-        .frame(idealWidth: 375, idealHeight: 420)
+        .frame(idealWidth: 375, idealHeight: fittedHeight ?? 420)
         .presentationCompactAdaptation(.sheet)
-        .presentationDetents([.medium, .large])
+        // As tall as the details: three lines don't get half the screen.
+        // Long notes scroll inside their own cap (`notesMaxHeight`), so the
+        // fitted height stays well short of the screen.
+        .presentationDetents(fittedHeight.map { [.height($0)] } ?? [.medium])
         #else
         EventDetailsView(event: event)
             .frame(width: 300)

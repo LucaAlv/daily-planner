@@ -163,7 +163,7 @@ struct PlanView: View {
                     )
                     .transition(ReviewStyle.dayTransition)
                 } else {
-                    PlanDayView(day: plannedDay)
+                    PlanDayView(day: plannedDay, onPickDay: switchInPane ? { planDay = $0 } : nil)
                         .transition(ReviewStyle.dayTransition)
                 }
             }
@@ -184,7 +184,7 @@ struct PlanView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
-            if !showsReview && !showsShape {
+            if !showsReview, !showsShape, !switchInPane {
                 ToolbarItem(placement: .principal) { daySwitch(plannedDay) }
             }
             #if os(iOS)
@@ -246,24 +246,22 @@ struct PlanView: View {
     /// Today | Tomorrow, for the planning step. Sets P to the clock's day, so
     /// the pick is a date.
     private func daySwitch(_ day: Date) -> some View {
-        Picker("Day", selection: Binding(get: { day }, set: { planDay = $0 })) {
-            Text("Today").tag(clock.today)
-            Text("Tomorrow").tag(clock.tomorrow)
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
+        PlanDaySwitch(day: day, today: clock.today, tomorrow: clock.tomorrow) { planDay = $0 }
     }
 
-    /// Whether the bar's title is hidden, so a step without the day switch
-    /// shows it in its list: iPad at regular width, under the floating tab bar.
-    private var titleInList: Bool {
+    /// On iPad the floating tab bar holds the bar's centre, so the switch moves
+    /// to the top of the timeline pane (`PlanDayView`).
+    private var switchInPane: Bool {
         #if os(iOS)
         sizeClass == .regular
         #else
         false
         #endif
     }
+
+    /// Whether the bar's title is hidden too, for the same reason, so a step
+    /// without the day switch shows it in its list.
+    private var titleInList: Bool { switchInPane }
 
     /// "Today", "Yesterday", else the weekday. From `clock.today` rather than
     /// `isDateInToday`, so a fixed preview clock agrees.

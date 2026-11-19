@@ -88,6 +88,9 @@ private struct AnytimeStripContent: View {
     @ScaledMetric(relativeTo: .subheadline) private var rowHeight = TimelineStyle.anytimeRowHeight
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
     /// A task hovering over the strip. Here, so hover doesn't redraw the parent.
     @State private var isTargeted = false
     @State private var scrolledID: UUID?
@@ -96,7 +99,14 @@ private struct AnytimeStripContent: View {
     @State private var rowWidth: CGFloat = 0
 
     private var visibleRows: (full: Int, capped: Double) {
-        dynamicTypeSize.isAccessibilitySize
+        #if os(iOS)
+        if sizeClass == .compact {
+            return dynamicTypeSize.isAccessibilitySize
+                ? TimelineStyle.anytimeVisibleRowsCompactAccessibility
+                : TimelineStyle.anytimeVisibleRowsCompact
+        }
+        #endif
+        return dynamicTypeSize.isAccessibilitySize
             ? TimelineStyle.anytimeVisibleRowsAccessibility
             : TimelineStyle.anytimeVisibleRows
     }
@@ -201,6 +211,8 @@ private struct AnytimeStripContent: View {
         .scrollBounceBehavior(.basedOnSize)
         .scrollPosition(id: $scrolledID, anchor: .center)
         .frame(height: height)
+        // The part row at the cap fades out, so it reads as "more below".
+        .scrollEdgeFade(length: rowHeight / 2)
     }
 }
 

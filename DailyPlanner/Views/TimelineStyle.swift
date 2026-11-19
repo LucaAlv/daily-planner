@@ -108,11 +108,19 @@ enum TimelineStyle {
     static let allDayRowSpacing = Spacing.half
     static let allDayVerticalPadding = Spacing.xs
     static let allDayTitleFont = TypeScale.label.weight(.medium)
-    /// Rows shown before the row scrolls, and how many fit when it does: the
-    /// half row shows there's more. Accessibility sizes get fewer, so the row
-    /// leaves room for the grid.
-    static let allDayVisibleRows = (full: 2, capped: 2.5)
-    static let allDayVisibleRowsAccessibility = (full: 1, capped: 1.5)
+    /// The narrowest an all-day event gets beside others on its line, at the
+    /// default text size; scaled with `.caption`. Fits a short title such as
+    /// "Founders' Day", so two share an iPhone's line.
+    static let allDayEventMinWidth: CGFloat = 112
+    /// The "+2" (or collapse) control at the end of the line; scaled with
+    /// `.caption`.
+    static let allDayMoreWidth: CGFloat = 36
+    static let allDayToggleFont = TypeScale.label.weight(.semibold)
+    /// Lines shown once the row is expanded before it scrolls, and how many
+    /// fit when it does: the part line shows there's more. Accessibility
+    /// sizes get fewer, so the row leaves room for the grid.
+    static let allDayVisibleLines = (full: 3, capped: 3.5)
+    static let allDayVisibleLinesAccessibility = (full: 2, capped: 2.5)
 
     // MARK: Anytime strip
 
@@ -131,6 +139,10 @@ enum TimelineStyle {
     /// strip leaves room for the grid.
     static let anytimeVisibleRows = (full: 3, capped: 3.5)
     static let anytimeVisibleRowsAccessibility = (full: 2, capped: 2.5)
+    /// The same on a compact width (iPhone), where the grid has the least
+    /// height to give.
+    static let anytimeVisibleRowsCompact = (full: 2, capped: 2.5)
+    static let anytimeVisibleRowsCompactAccessibility = (full: 1, capped: 1.5)
 
     // MARK: Now-line
 

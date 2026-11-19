@@ -233,7 +233,7 @@ Measured contrast: white on the fill is 6.0:1 in light and 4.6:1 in dark (8.8:1 
 
 The spacing unit is **4 pt**, tied to the timeline: a 15-minute slot is 4 units (16 pt) and an hour 16 units (64 pt) at the default text size, scaled with Subheadline. Paddings and gaps are multiples of the unit (4, 8, 12, 16, 24); only the dense insides of blocks, column gaps and stacked all-day rows use the half step (2 pt). The standard margin is 16 pt.
 
-Navigation is the system's: a tab bar on iPhone, a sidebar-adaptable tab view on iPad and Mac. Plan shows the backlog beside the timeline on wide layouts and in a pull-up drawer on iPhone. The timeline is a 58 pt hour gutter (scaled with Caption 1), an 8 pt gap, the block area, and an event lane at its trailing edge; overlapping blocks sit side by side in columns, never covering each other.
+Navigation is the system's: a tab bar on iPhone, a sidebar-adaptable tab view on iPad and Mac. Today's title is inline on iPhone, with the date under it, so the timeline starts high; iPad keeps the large title, since its floating tab bar holds the bar's centre. Plan shows the backlog beside the timeline on wide layouts (a pane with a "Backlog" header, the count and quick entry pinned below) and in a pull-up drawer on iPhone. On iPad the Today · Tomorrow switch sits centred at the top of the timeline pane, with the date on its leading side; elsewhere it is in the bar's centre. The timeline is a 58 pt hour gutter (scaled with Caption 1), an 8 pt gap, the block area, and an event lane at its trailing edge; overlapping blocks sit side by side in columns, never covering each other.
 
 Hit targets are 44 pt, with the dense timeline as a documented exception: a short block's checkbox is as tall as the block, and the Mac's resize zone is the bottom 6 pt.
 
@@ -261,6 +261,15 @@ The signature component: a task placed in time, which should read as clearly fin
 
 ### Calendar event
 Read-only and quieter than any block: grey fill (10%, 20% dark), 0.5 pt hairline, the calendar's colour on the bar, no checkbox. A Free event has half the fill and a dashed 1 pt outline.
+
+### All-day row
+One line above the timeline: events side by side at 112 pt or wider (scaled with Caption 1), and a "+2" control for the rest, which expands the row into a grid of every event and collapses it with a chevron. The control is accent text on the wash, as tall as an event (the dense timeline's exception to 44 pt), its hit area reaching into the row's padding. Expanded, the row scrolls past three lines.
+
+### Overflow
+A capped scroll area (the Anytime strip past its rows, an expanded all-day row, the estimate chips in a narrow pane) fades its content out over half a row at an edge with more beyond it, so a cut-off row reads as "more this way". An edge scrolled to the end stays crisp. The Anytime strip shows three and a half rows, two and a half on a compact width.
+
+### Narrow titles
+Block and event titles wrap only between words. When a word doesn't fit the column, the title keeps to one line and truncates ("Denti…") rather than hyphenating ("Den-tist").
 
 ### Now-line
 A 1 pt system-red line across the block area with a red capsule pill in the gutter, white tabular time. Hour labels within 10 minutes fade so the pill can sit there.

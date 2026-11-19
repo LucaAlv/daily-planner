@@ -6,6 +6,16 @@ import Foundation
 /// can create events on a simulator.
 enum SampleEvents {
     static let launchArgument = "-seedEvents"
+    /// `-seedAllDayEvents N`: N visible all-day events today (0 to 6) in place
+    /// of the usual three, to check the all-day row at its sizes.
+    static let allDayCountKey = "seedAllDayEvents"
+
+    /// Today's visible all-day events, in order; `-seedAllDayEvents` takes a
+    /// prefix.
+    private static let allDayTitles: [(title: String, calendar: CalendarInfo)] = [
+        ("Founders' Day", holidays), ("Team offsite", work), ("Sam's visit", home),
+        ("Book fair", work), ("Quarter close", work), ("School holidays", home),
+    ]
 
     typealias SampleCalendar = CalendarInfo
 
@@ -30,25 +40,24 @@ enum SampleEvents {
 
     /// Today's events, then tomorrow's (`tomorrowEvents`). The stub store
     /// returns all of them for every day, and `DayEvents` keeps the ones on it.
-    static func events(now: Date) -> [CalendarEvent] {
-        todayEvents(now: now) + tomorrowEvents(now: now)
+    static func events(now: Date, allDayCount: Int? = nil) -> [CalendarEvent] {
+        todayEvents(now: now, allDayCount: allDayCount) + tomorrowEvents(now: now)
     }
 
     /// A long event, one running now, two overlapping, a free one, and more
     /// all-day events than the row shows at once. Relative to `now`, slid late
     /// or early in the day so the timed ones stay on it.
-    static func todayEvents(now: Date) -> [CalendarEvent] {
+    static func todayEvents(now: Date, allDayCount: Int? = nil) -> [CalendarEvent] {
         let rounded = TimelineGeometry.minute(of: now) / 15 * 15
         let anchor = min(max(rounded, 4 * 60), 24 * 60 - 165)
-        return [
+        let count = min(max(allDayCount ?? 3, 0), allDayTitles.count)
+        let allDay = allDayTitles.prefix(count).map { allDayEvent($0.title, calendar: $0.calendar, on: now) }
+        return allDay + [
             event("Offsite prep", on: now, start: anchor - 270, minutes: 180),
             event("Standup", on: now, start: anchor - 30, minutes: 30),
             event("Dentist", calendar: home, on: now, start: anchor + 60, minutes: 60),
             designReview(on: now, start: anchor + 75),
             event("Lunch with Sam", calendar: home, on: now, start: anchor + 150, minutes: 60, availability: .free),
-            allDayEvent("Founders' Day", calendar: holidays, on: now),
-            allDayEvent("Team offsite", on: now),
-            allDayEvent("Sam's visit", calendar: home, on: now),
             allDayEvent("Sam's birthday", calendar: birthdays, on: now),
         ]
     }
