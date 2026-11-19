@@ -823,6 +823,10 @@ private struct EmptyPlanContent: View {
                 .foregroundStyle(.tertiary)
         }
         .multilineTextAlignment(.center)
+        // Over a patch of the canvas so hour lines don't run through the
+        // text, as on Today.
+        .padding(Spacing.s)
+        .background(RoundedRectangle(cornerRadius: Radius.panel).fill(.background))
         .padding(Spacing.l)
         .allowsHitTesting(false)
     }

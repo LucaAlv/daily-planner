@@ -338,12 +338,30 @@ struct ReviewView: View {
         day == clock.today ? "Finish Today" : "Finish \(day.formatted(.dateTime.weekday(.wide)))"
     }
 
+    /// On iOS, a quiet capsule while rows wait: iOS 26 draws a disabled
+    /// system button as faint glass, which faded into the bar in light mode,
+    /// so the evening's way out didn't read as a button. Not a mid-tap swap:
+    /// it turns prominent when another control is tapped.
+    @ViewBuilder private func finishButton(isEnabled: Bool) -> some View {
+        let button = Button(finishTitle, action: finish)
+        #if os(iOS)
+        if isEnabled {
+            button.buttonStyle(.borderedProminent)
+        } else {
+            button.buttonStyle(WaitingFinishButtonStyle())
+        }
+        #else
+        button.buttonStyle(.borderedProminent)
+        #endif
+    }
+
     /// "N left" while rows wait, then the day's digest in the same place.
     private func finishBar(remaining: Int, digest: SummaryText.Digest?) -> some View {
         HStack {
             Group {
                 if remaining > 0 {
-                    Text("\(remaining) left")
+                    // One line: at accessibility sizes the button wraps instead.
+                    Text("\(remaining) left").fixedSize()
                 } else if let digest {
                     // The full digest, else the short one, else nothing: the
                     // button never gives way.
@@ -359,8 +377,7 @@ struct ReviewView: View {
             // Read as the button's value instead.
             .accessibilityHidden(true)
             Spacer(minLength: 0)
-            Button(finishTitle, action: finish)
-                .buttonStyle(.borderedProminent)
+            finishButton(isEnabled: remaining == 0)
                 .tint(Palette.accentFill)
                 #if os(iOS)
                 .controlSize(.large)
@@ -962,5 +979,20 @@ private struct ReviewPreview: View {
 
 #Preview("Every done row marked") {
     ReviewPreview(daysAgo: 1, ReviewPreview.allMarked)
+}
+#endif
+
+#if os(iOS)
+/// Finish while rows still wait: secondary text on a grey capsule, the size of
+/// a large prominent button, so it reads as the way out that isn't open yet.
+private struct WaitingFinishButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(ReviewStyle.finishWaitingFont)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, ReviewStyle.finishWaitingHorizontalPadding)
+            .padding(.vertical, ReviewStyle.finishWaitingVerticalPadding)
+            .background(Capsule().fill(Palette.waitingFill))
+    }
 }
 #endif

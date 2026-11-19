@@ -54,8 +54,9 @@ struct TodayView: View {
         // it, and the grid scrolls up between the title and the inset. Here the
         // grid ends at the inset.
         VStack(spacing: 0) {
-            if !dayEvents.allDay.isEmpty || !anytime.isEmpty {
+            if pinsTitle || !dayEvents.allDay.isEmpty || !anytime.isEmpty {
                 VStack(spacing: 0) {
+                    if pinsTitle { pinnedTitle }
                     if !dayEvents.allDay.isEmpty { AllDayEventsRow(events: dayEvents.allDay, opensEvents: true) }
                     if !anytime.isEmpty {
                         // Every minute, so Move to Timeline follows the clock.
@@ -127,10 +128,12 @@ struct TodayView: View {
         // screen, so the title doesn't take a row of its own. A large title
         // also switched to inline and back as the rows above the grid came
         // and went (the grid then reached the bar or not), and mid-switch it
-        // ran under the Settings button. iPad keeps the large title: its
-        // floating tab bar holds the bar's centre, where an inline title and
-        // the date would go unseen, and it has the height to spare.
-        .navigationBarTitleDisplayMode(sizeClass == .compact ? .inline : .automatic)
+        // ran under the Settings button. On iPad the floating tab bar holds
+        // the bar's centre, where the inline title and date go unseen, so
+        // they're repeated above the grid (`pinnedTitle`), as Review does.
+        // Not the system large title: with no rows above the grid, the scroll
+        // to now collapsed it into the bar, taking the title out of sight.
+        .navigationBarTitleDisplayMode(.inline)
         // Here because the hour range is Today's; the Mac has a Settings window.
         // Leading, so the timeline's Now button can come and go without
         // moving it.
@@ -141,6 +144,30 @@ struct TodayView: View {
         }
         .sheet(isPresented: $showsSettings) { SettingsSheet() }
         #endif
+    }
+
+    /// iPad: the title and date as a row above the grid, which never
+    /// scrolls, since the bar's own title sits under the floating tab bar.
+    private var pinsTitle: Bool {
+        #if os(iOS)
+        sizeClass == .regular
+        #else
+        false
+        #endif
+    }
+
+    private var pinnedTitle: some View {
+        VStack(alignment: .leading, spacing: Spacing.half) {
+            Text("Today")
+                .font(TypeScale.largeTitle)
+                .accessibilityAddTraits(.isHeader)
+            Text(clock.today.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                .font(TypeScale.subhead)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Spacing.l)
+        .padding(.bottom, Spacing.s)
     }
 
     /// The move-and-resize tip describes gestures; VoiceOver and Switch

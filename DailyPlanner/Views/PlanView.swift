@@ -197,7 +197,9 @@ struct PlanView: View {
             #endif
             if showsReview {
                 ToolbarItem {
-                    Button("Skip to Plan", systemImage: "forward.end") { skippedAt = clock.currentDate }
+                    // Words, not a symbol: forward.end read as media
+                    // playback, not as leaving Review for planning.
+                    Button("Skip to Plan") { skippedAt = clock.currentDate }
                 }
             } else if !unreviewed.isEmpty && !showsShape {
                 ToolbarItem { reviewButton(waiting: unreviewed.count) }

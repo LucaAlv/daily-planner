@@ -140,7 +140,10 @@ struct RecentlyCompletedEntry: ViewModifier {
             .toolbar {
                 if hasRows {
                     ToolbarItem(placement: .primaryAction) {
-                        Button("Recently Completed", systemImage: "checkmark.circle") { isPresented = true }
+                        // Words, not checkmark.circle, which read as "done"
+                        // or "select" beside the large title.
+                        Button("Completed") { isPresented = true }
+                            .accessibilityLabel("Recently Completed")
                     }
                 }
             }

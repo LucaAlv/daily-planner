@@ -8,6 +8,7 @@ struct BacklogView: View {
     @Environment(DayClock.self) private var clock
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.undoManager) private var undoManager
     @Query(Todo.openDescriptor) private var openTodos: [Todo]
 
     /// Set by ⌘N; the quick-entry field takes focus and clears it.
@@ -26,8 +27,9 @@ struct BacklogView: View {
             // reorders, and a tap or click still opens the detail.
             // Complete and Delete are swipes (VoiceOver lists them as
             // actions) and, on the Mac, the context menu; iOS has no
-            // menu, since a long press is the reorder. No full swipe,
-            // and no confirmation: without undo, two deliberate steps.
+            // menu, since a long press is the reorder. No full swipe and
+            // no confirmation: two deliberate steps, and both can be undone
+            // (shake or ⌘Z, `BacklogUndo`).
             //
             // The List stays when the backlog is empty, with the empty
             // state over it: swapping it out while the keyboard is up
@@ -41,7 +43,10 @@ struct BacklogView: View {
                                 .tint(Palette.accent)
                         }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            // Red stated outright: the app-wide accent tint
+                            // otherwise turns the destructive swipe indigo.
                             Button("Delete", systemImage: "trash", role: .destructive) { delete(todo) }
+                                .tint(Palette.error)
                         }
                         #if os(macOS)
                         .contextMenu {
@@ -87,7 +92,10 @@ struct BacklogView: View {
     /// change stays pending, so the row leaves either way.
     private func complete(_ todo: Todo) {
         do {
-            _ = try withAnimation(Motion.standard(reduceMotion: reduceMotion)) { try todo.complete(today: clock.today, now: clock.currentDate, in: modelContext) }
+            let undo = try withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+                try todo.completeUndoably(today: clock.today, now: clock.currentDate, in: modelContext)
+            }
+            register(undo)
         } catch {
             Self.logger.error("Completing a todo failed: \(error.localizedDescription, privacy: .public)")
         }
@@ -96,10 +104,29 @@ struct BacklogView: View {
     /// See `Todo.delete`, which saves and fails as `complete` does.
     private func delete(_ todo: Todo) {
         do {
-            _ = try withAnimation(Motion.standard(reduceMotion: reduceMotion)) { try todo.delete(today: clock.today, now: clock.currentDate, in: modelContext) }
+            let undo = try withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+                try todo.deleteUndoably(today: clock.today, now: clock.currentDate, in: modelContext)
+            }
+            register(undo)
         } catch {
             Self.logger.error("Deleting a todo failed: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// Offers the action to the window's undo (shake on iOS, ⌘Z and the Edit
+    /// menu on the Mac). The row comes back where it was, with `Motion.standard`.
+    private func register(_ undo: BacklogUndo?) {
+        guard let undo, let undoManager else { return }
+        let context = modelContext
+        let animation = Motion.standard(reduceMotion: reduceMotion)
+        undoManager.registerUndo(withTarget: context) { context in
+            do {
+                try withAnimation(animation) { try undo.perform(in: context) }
+            } catch {
+                Self.logger.error("Undoing a backlog \(undo.actionName, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        undoManager.setActionName(undo.actionName)
     }
 
     /// Captures the draft. Returns true to keep the field focused for the next
@@ -179,16 +206,23 @@ struct BacklogRow: View {
     let todo: Todo
 
     @ScaledMetric private var trailingMinWidth = BacklogStyle.trailingMinWidth
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: BacklogStyle.rowSpacing) {
+        // At accessibility sizes the estimate goes under the title: beside it,
+        // it left the title a word or two ("Call the b…").
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: BacklogStyle.stackedSpacing))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: BacklogStyle.rowSpacing))
+        layout {
             Text(todo.title)
                 .font(BacklogStyle.titleFont)
-                .lineLimit(2)
+                .lineLimit(stacked ? BacklogStyle.stackedTitleLines : 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
             trailing
                 .fixedSize()
-                .frame(minWidth: trailingMinWidth, alignment: .trailing)
+                .frame(minWidth: stacked ? nil : trailingMinWidth, alignment: stacked ? .leading : .trailing)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)

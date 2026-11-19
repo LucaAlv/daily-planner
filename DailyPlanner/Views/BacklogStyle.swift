@@ -7,6 +7,10 @@ enum BacklogStyle {
 
     /// Between the title and the trailing estimate.
     static let rowSpacing = Spacing.m
+    /// Between the title and the estimate under it, at accessibility sizes.
+    static let stackedSpacing = Spacing.xs
+    /// Title lines at accessibility sizes, where a line holds a word or two.
+    static let stackedTitleLines = 4
     /// A minimum, so short estimates and markers line up; longer estimates
     /// widen their own row. `BacklogRow` scales it with Dynamic Type.
     static let trailingMinWidth: CGFloat = 52
