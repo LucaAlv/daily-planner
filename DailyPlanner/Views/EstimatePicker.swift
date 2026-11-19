@@ -44,6 +44,9 @@ struct EstimatePicker: View {
             // rising, so let the scroll view keep its trailing end in view.
             .defaultScrollAnchor(.trailing, for: .sizeChanges)
             .scrollIndicators(.hidden)
+            // A chip cut off by a narrow width (Plan's backlog pane, large
+            // text) fades, so the row reads as one that scrolls.
+            .scrollEdgeFade(.horizontal, length: Spacing.xl)
             .scrollDismissesKeyboard(.never)
             // Watches `choice` rather than scrolling from the taps, so a change
             // made elsewhere (quick entry's Tab) scrolls too.

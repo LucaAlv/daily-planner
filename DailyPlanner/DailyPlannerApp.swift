@@ -114,7 +114,10 @@ struct DailyPlannerApp: App {
             }
         }
         if ProcessInfo.processInfo.arguments.contains(SampleEvents.launchArgument) {
-            _calendarEvents = State(initialValue: CalendarEventStore(fixedEvents: SampleEvents.events(now: .now)))
+            let defaults = UserDefaults.standard
+            let allDay = defaults.object(forKey: SampleEvents.allDayCountKey) == nil
+                ? nil : defaults.integer(forKey: SampleEvents.allDayCountKey)
+            _calendarEvents = State(initialValue: CalendarEventStore(fixedEvents: SampleEvents.events(now: .now, allDayCount: allDay)))
         }
         #endif
         // After the DEBUG arguments: `-resetTips` and `-showAllTips` (see
