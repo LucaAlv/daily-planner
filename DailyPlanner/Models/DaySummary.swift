@@ -234,15 +234,16 @@ nonisolated enum SummaryText {
         )
     }
 
-    /// "Last 14 days: 1.3× on average", or the real span ("Last 3 days")
-    /// while the data covers fewer than 14 days.
+    /// "Last 14 days" over "Tasks took 1.3× the planned time", or the real
+    /// span ("Last 3 days") while the data covers fewer than 14 days. A
+    /// sentence rather than "1.3× on average", which read as a statistic.
     static func window(_ window: EstimateAccuracy.Window) -> Line {
         let span = min(window.daysCovered, EstimateAccuracy.windowDays)
         let label = "Last \(span) \(span == 1 ? "day" : "days")"
         return Line(
             label: label,
-            visible: "\(EstimateAccuracy.label(window.sample))× on average",
-            spoken: "\(label), took \(EstimateAccuracy.spokenLabel(window.sample)) times the planned time on average"
+            visible: "Tasks took \(EstimateAccuracy.label(window.sample))× the planned time",
+            spoken: "\(label), tasks took \(EstimateAccuracy.spokenLabel(window.sample)) times the planned time"
         )
     }
 

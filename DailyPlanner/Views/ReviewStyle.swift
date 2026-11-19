@@ -25,6 +25,13 @@ enum ReviewStyle {
     static let barWidth = TimelineStyle.barWidth
     static let timeFont = TypeScale.time
     static let hintFont = TypeScale.label
+    /// Added around the checkbox for its hit area (24 + 2 × 10 = 44 pt),
+    /// then taken back out of the layout, so the row doesn't grow.
+    static let checkboxSlop: CGFloat = 10
+    /// Between the outcome chips.
+    static let outcomeSpacing = Spacing.s
+    /// "All to Tomorrow" in the Not done header.
+    static let batchFont = TypeScale.subhead
 
     /// Not-done rows: amber like a missed block, or the accent for a block
     /// still to come today.
@@ -68,14 +75,42 @@ enum ReviewStyle {
     /// "N left" and the digest in the Finish bar.
     static let digestFont = TypeScale.durationFootnote
 
+    // MARK: Tomorrow's shape
+
+    /// The free-time figure that leads the screen.
+    static let shapeFigureFont = TypeScale.durationLarge
+    /// "4h 45m planned · 4h 15m left".
+    static let shapeDetailFont = TypeScale.durationCallout
+    static let shapeMarkFont = TypeScale.blockTime
+    /// Between the figures and the strip.
+    static let shapeSpacing = Spacing.m
+    /// One lane of the strip (calendar above, blocks below), scaled with
+    /// Caption.
+    static let shapeLaneHeight: CGFloat = 14
+    static let shapeDotSize: CGFloat = 8
+
+    /// The strip's empty track: the free time.
+    static func shapeTrack(in colorScheme: ColorScheme) -> Color {
+        .secondary.opacity(colorScheme == .dark ? 0.12 : 0.06)
+    }
+
+    /// An event in the strip: a step stronger than on the timeline, since the
+    /// lane is thin; a Free event at half that, as on the timeline.
+    static func shapeEventFill(isBusy: Bool, in colorScheme: ColorScheme) -> Color {
+        let busy = colorScheme == .dark ? 0.45 : 0.3
+        return .secondary.opacity(isBusy ? busy : busy / 2)
+    }
+
     // MARK: Motion
 
-    /// The next day sliding in after Finish; Reduce Motion cross-fades.
-    static let dayAnimation = Motion.settle
-
-    static func dayTransition(reduceMotion: Bool) -> AnyTransition {
-        reduceMotion ? .opacity : .push(from: .trailing)
+    /// The next step after Finish (another day, tomorrow's shape, planning)
+    /// and back. A cross-fade, always: a push slid two screens with
+    /// different backgrounds over each other.
+    static func dayAnimation(reduceMotion: Bool) -> Animation {
+        Motion.settle(reduceMotion: reduceMotion)
     }
+
+    static let dayTransition = AnyTransition.opacity
 
     /// Rows changing section and buttons changing style move like a tick.
     static func choiceAnimation(reduceMotion: Bool) -> Animation {

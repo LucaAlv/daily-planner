@@ -185,7 +185,7 @@ Measured contrast: white on the fill is 6.0:1 in light and 4.6:1 in dark (8.8:1 
 
 ### Neutral
 - **System labels** (`.primary`, `.secondary`, `.tertiary`): all text. Secondary for times, estimates and metadata; tertiary only for an empty state's hint under a secondary title.
-- **System surfaces** (`.background`, grouped backgrounds, `.bar`): canvas, lists and the bars behind quick entry and Review's footer.
+- **System surfaces** (`.background`, grouped backgrounds, `.bar`): canvas, lists and the bars behind quick entry, Review's footer, the evening cue and the Plan button after Review.
 - **Separators** (`.separator`): hour lines (one pixel) and list dividers.
 
 ### Semantic
@@ -274,6 +274,19 @@ Optional estimates in quick entry and task detail: 15m · 30m · 1h · 2h · Cus
 ### Actual-time button
 Review's done rows: accent text on the wash until confirmed, then white on `AccentFill` with a check. One style for both states, because swapping system button styles mid-tap leaves iOS 26's glass stuck.
 
+### Review rows
+A list, with the next undecided row scrolled into view after each choice (decided 2026-11-19 over one block at a time).
+- **Checkbox:** the leading circle is the done toggle, as on Today: accent circle while not done, filled grey check once done. Tapping moves the row between Done and Not done. A 44 pt target taken back out of the layout, so the row doesn't grow.
+- **Outcome chips:** Tomorrow · Backlog · Drop on not-done rows only, in the estimate chip's style (accent on the wash, white on `AccentFill` when chosen; a second tap clears). They stack at accessibility sizes.
+- **All to Tomorrow:** a borderless accent button in the Not done header, shown once two rows are not done and kept (dimmed) until Finish so the header doesn't jump. It sets only the rows without a choice.
+- **Done rows:** title with the time under it, then the actual-time button and the ± menu.
+
+### Evening cue
+Today's bar above the tab bar from the evening start while a day waits for review: a secondary `moon.stars`, "Evening session" (Heading) over what's next (Footnote, secondary), and a prominent Start that opens Plan. Glyph and detail drop at accessibility sizes. Plan's tab carries the system badge with the number of days waiting, all day.
+
+### Tomorrow's shape
+After the evening's last Finish, before planning: the free time as the lead figure (Duration large), planned and left (orange when over) under it, and the day as one strip over the timeline's hours. Calendar events sit in the top lane (grey at 30%, 45% dark; Free at half), timed blocks in the bottom lane (current-block fill with the accent bar), free time is the empty track (grey 6%, 12% dark), with hour marks under it. Then the planned blocks (carried ones marked "Carried over") and the calendar, and "Plan Tomorrow" on the bar.
+
 ### Buttons
 System styles throughout. Prominent buttons (Finish, Done, Add) are `.borderedProminent` with `.tint(Palette.accentFill)`; everything else is plain or bordered in the accent. Destructive actions use the system red role.
 
@@ -288,9 +301,9 @@ Short and settled, from critically damped springs with no overshoot (`Motion` in
 - **Step** (0.12 s): each 15-minute step of a drag.
 - **Lift** (0.15 s): a block lifting, its shadow settling.
 - **Standard** (0.2 s): a tick, a drop, a chip, a row landing, the capacity bar.
-- **Settle** (0.3 s): the drawer, the next day in Review.
+- **Settle** (0.3 s): the drawer; the evening session's steps (the next day in Review, tomorrow's shape, planning) cross-fade, never push, so two screens with different backgrounds don't slide over each other.
 - Scrolls to now and to a revealed block keep the system's default scroll animation; the scroll to a captured row moves with Standard, together with the row.
-- Under Reduce Motion each becomes a 0.2 s cross-fade (`Motion.fade`) or no animation; symbol replacements become opacity, the day push becomes a fade.
+- Under Reduce Motion each becomes a 0.2 s cross-fade (`Motion.fade`) or no animation; symbol replacements become opacity.
 
 ## Do's and Don'ts
 
