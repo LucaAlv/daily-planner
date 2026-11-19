@@ -310,34 +310,17 @@ private struct CalendarAccessSection<Rows: View>: View {
     let header: String
     @ViewBuilder var rows: Rows
 
-    @Environment(\.openURL) private var openURL
-
     var body: some View {
         Section {
             LabeledContent("Access", value: store.access.status)
             rows
             if let action = store.access.action {
-                Button(action.title) { perform(action) }
+                CalendarAccessButton(store: store, action: action, title: action.title)
             }
         } header: {
             Text(header)
         } footer: {
             if let explanation = store.access.explanation { Text(explanation) }
-        }
-    }
-
-    private func perform(_ action: CalendarAccess.Action) {
-        switch action {
-        case .requestAccess:
-            Task { await store.requestAccessIfNeeded() }
-        case .openSystemSettings:
-            #if os(iOS)
-            // The app's own page, with its Calendars row.
-            let url = URL(string: UIApplication.openSettingsURLString)
-            #else
-            let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")
-            #endif
-            if let url { openURL(url) }
         }
     }
 }

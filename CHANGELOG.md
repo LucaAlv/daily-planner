@@ -23,6 +23,11 @@ and no account.
 - Plan today or tomorrow by dragging backlog tasks onto the timeline, with a capacity bar that counts calendar events.
 - On Plan, a tap opens a block's task; its detail removes the block from the plan or moves it between the timeline and Anytime.
 
+### First run
+- Today's empty timeline shows how the app works (capture any time, plan in the evening, work from Today) until anything is planned, with Add a Task.
+- Calendar access is asked for from a Show Calendar button on Today or Plan, not on launch; after a refusal Plan offers Open Settings.
+- Empty states that say what goes there: a first-use Backlog, a cleared Backlog, and Plan's backlog with nothing to plan.
+
 ### Design
 - An indigo accent in place of system blue, with deeper fills under white text in dark mode and Increased Contrast variants.
 - One set of design tokens (colour, type scale, spacing, radius, motion) behind every screen, recorded in `DESIGN.md`.

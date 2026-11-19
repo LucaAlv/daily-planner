@@ -135,6 +135,11 @@ recorded in DESIGN.md and applied across all views (Phase 2).
 - **Orientation:** first-run orientation to the rhythm, with empty states
   that teach instead of the defaults ("Backlog Empty", "Nothing scheduled
   today", "Backlog · 0 tasks").
+- Done 2026-11-19 (first-run session): no prompt on launch; Show Calendar
+  on Today's empty day and beside Plan's capacity note (Open Settings after
+  a refusal). The rhythm sits in Today's empty day until anything is
+  planned; the Backlog has first-use and cleared states; Plan's backlog
+  pane says where tasks come from, with Add a Task.
 
 **Minor:**
 - **iPad Plan:** centre the Today/Tomorrow switch, which sits under the
@@ -147,7 +152,11 @@ recorded in DESIGN.md and applied across all views (Phase 2).
   so they read as labels rather than buttons.
 - **Toolbar icons:** Skip to Plan (forward.end) and Recently Completed
   (checkmark.circle) have no labels.
-- **Backlog:** Complete and Delete can't be undone.
+- **Backlog:** Complete and Delete can't be undone. Left open by the
+  first-run session: Complete is already reversible from Recently
+  Completed, and undoing Delete means restoring a deleted task with its
+  checklist, or a cancelled one with its blocks' outcomes, which is more
+  than an empty-state pass should carry.
 
 ### 7. Constraints and open decisions
 
@@ -165,6 +174,10 @@ recorded in DESIGN.md and applied across all views (Phase 2).
   - **Review layout:** decided in the evening session.
   - **First-run orientation format:** decided in the onboarding session.
     It must be skippable and never block capture.
+    Decided 2026-11-19: **in Today's empty day**, picked by the owner from
+    two simulator builds (a welcome sheet on first launch, or the rhythm
+    in Today's empty timeline). Nothing to dismiss, and nothing between
+    launch and capture.
 - **App icon:** stays a placeholder, tracked under Release 0.1.0.
 
 ## Phases

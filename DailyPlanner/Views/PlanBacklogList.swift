@@ -20,10 +20,7 @@ struct PlanBacklogList: View {
 
     var body: some View {
         if backlog.isEmpty {
-            ContentUnavailableView(
-                "Backlog Empty", systemImage: "tray",
-                description: Text("Capture tasks in the Backlog tab.")
-            )
+            PlanBacklogEmptyState()
         } else {
             List(backlog) { todo in
                 BacklogRow(todo: todo)

@@ -21,6 +21,12 @@ enum PlanStyle {
     /// "Calendar events not counted": quieter than the label, and never amber.
     static let capacityNoteFont = TypeScale.footnote
     static let capacityNoteColor = Color.secondary
+    /// Show Calendar or Open Settings beside the note: the note's size, in
+    /// the accent like any button.
+    static let capacityActionFont = TypeScale.footnote.weight(.medium)
+    /// How far its hit area reaches above and below the text: about a 44 pt
+    /// target on iOS at the default size.
+    static let capacityActionOutset = Spacing.m
 
     // MARK: Empty day
 
