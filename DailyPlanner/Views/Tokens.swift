@@ -44,6 +44,10 @@ enum Palette {
     /// Errors that need the user, such as a failed save.
     static let error = Color.red
 
+    /// A control that isn't open yet, such as Finish while Review's rows
+    /// wait: a system grey fill under secondary text, never the accent.
+    static let waitingFill = Color.secondary.opacity(0.14)
+
     /// The tinted background of an unselected chip or quiet control.
     static func accentWash(in colorScheme: ColorScheme) -> Color {
         accent.opacity(colorScheme == .dark ? 0.22 : 0.12)

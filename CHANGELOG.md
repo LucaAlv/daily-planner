@@ -8,7 +8,7 @@ and no account.
 ### Backlog
 - Quick entry with duration buttons (15m, 30m, 1h, 2h, custom); Tab steps the estimate on a hardware keyboard.
 - Task detail with notes and a checklist you can reorder; drag to reorder the backlog.
-- Complete or delete a task from the list or its detail.
+- Complete or delete a task from the list or its detail, and undo either (shake, or ⌘Z on the Mac).
 - Recently Completed: reopen a task completed in the last 14 days; a block ticked by mistake goes back into its day's review.
 
 ### Today
@@ -41,6 +41,10 @@ and no account.
 - On Plan's Today, blocks and Anytime rows can be ticked, as on Today.
 - An event's details open at the height of what they show, and narrow event and block titles truncate instead of hyphenating.
 - Motion is shorter and settles without overshoot; Reduce Motion cross-fades.
+- On iPad, Today's title and date stay above the grid, also on an empty day.
+- Review's Finish reads as a button while rows still wait; Skip to Plan and the Backlog's Completed are words rather than symbols.
+- At accessibility text sizes a backlog task's estimate goes under its title.
+- Plan's empty timeline message no longer has hour lines running through it, and Delete swipes are red again.
 
 ### Settings
 - Timeline hour range, evening start, and an optional evening reminder with its weekdays.

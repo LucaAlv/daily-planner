@@ -62,6 +62,13 @@ enum ReviewStyle {
     /// don't move as the value grows; `CustomTimeEditor` scales it.
     static let customValueWidth: CGFloat = 96
 
+    // MARK: Finish
+
+    /// Finish on iOS while rows wait, sized like a large prominent button.
+    static let finishWaitingFont = TypeScale.heading
+    static let finishWaitingHorizontalPadding = Spacing.l + Spacing.xs
+    static let finishWaitingVerticalPadding = Spacing.m + Spacing.half
+
     // MARK: Summary
 
     static let summaryLabelFont = TypeScale.body

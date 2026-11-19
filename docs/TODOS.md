@@ -148,7 +148,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 
 ## Release 0.1.0
 
-- [ ] Design pass, release blocker: all four phases of `docs/plans/design-pass.md` (direction done; design system; evening session, timeline layout and first run; polish and re-critique at 32/40 or more with no P1 left)
+- [x] Design pass, release blocker: all four phases of `docs/plans/design-pass.md`. Phase 4 (2026-11-19) polished the whole path on iPhone, iPad and Mac (light, dark, accessibility sizes) and re-ran the critique: 24/40 → 31 → **33/40**, no P1 or P2 left. Left as P3: undo has no on-screen affordance (shake or ⌘Z), Review's footer is tall at accessibility sizes, iPad Plan's short date format. Not checked: tomorrow's shape after Finish, Increased Contrast, undo invoked in the running app, a physical device
 - [ ] App icon: replace the placeholder with real artwork (1024 px for iOS, 512 and 1024 px for the Mac slots in `Assets.xcassets/AppIcon.appiconset`). The placeholder is generated: white timeline bars and a red now-line on blue; the Mac versions carry their own rounded shape and shadow. Not looked at in a Dock yet
 - [ ] Signing: set a Personal Team in Xcode for device builds, and do not commit a team ID. Free provisioning expires after 7 days on iOS: run again from Xcode to re-sign in place, and never delete the app, since it holds the only copy of the data
 - [ ] Backup before the first install: quit the app and copy the Mac store folder (the `.store` file with its `-wal` and `-shm` files); confirm a device backup exists
