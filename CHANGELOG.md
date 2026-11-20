@@ -7,6 +7,7 @@ and no account.
 
 ### Backlog
 - Quick entry with duration buttons (15m, 30m, 1h, 2h, custom); Tab steps the estimate on a hardware keyboard.
+- Tasks as cards with a circle to tick one off (tap again within a moment to take it back), and a count and estimated total under the title. On iPhone and iPad, quick entry is a floating glass card with a send button.
 - Task detail with notes and a checklist you can reorder; drag to reorder the backlog.
 - Complete or delete a task from the list or its detail, and undo either (shake, or ⌘Z on the Mac).
 - Recently Completed: reopen a task completed in the last 14 days; a block ticked by mistake goes back into its day's review.

@@ -86,9 +86,11 @@ struct BacklogPane<Content: View>: View {
                 // own top margin would leave a gap under it.
                 .contentMargins(.top, Spacing.m, for: .scrollContent)
                 .frame(maxHeight: .infinity)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
+                .quickEntryInset {
                     PlanQuickEntry()
+                        #if os(macOS)
                         .overlay(alignment: .top) { Divider() }
+                        #endif
                 }
         }
     }

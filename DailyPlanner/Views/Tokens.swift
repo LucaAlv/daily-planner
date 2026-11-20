@@ -154,6 +154,10 @@ enum TypeScale {
     // Glyphs
     static let checkbox = Font.body
     static let checkboxCompact = Font.footnote
+    /// A backlog row's circle, a step over its title as in Things.
+    static let checkboxLarge = Font.title3
+    /// A filled symbol that is a button on its own, such as quick entry's send.
+    static let glyphLarge = Font.title
 }
 
 // MARK: - Spacing
@@ -192,6 +196,8 @@ enum Radius {
     static let panel: CGFloat = 12
     /// The iPhone's backlog drawer.
     static let sheet: CGFloat = 16
+    /// Quick entry's glass card, close to iOS 26's grouped rows above it.
+    static let card: CGFloat = 26
 }
 
 // MARK: - Motion

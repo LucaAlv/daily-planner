@@ -90,6 +90,7 @@ rounded:
   block: "5pt"
   panel: "12pt"
   sheet: "16pt"
+  card: "26pt"
   capsule: "9999pt"
 spacing:
   half: "2pt"
@@ -216,14 +217,14 @@ Measured contrast: white on the fill is 6.0:1 in light and 4.6:1 in dark (8.8:1 
 - **Block title** (Subheadline, 15pt medium): a block's or Anytime row's title. **Compact** (Caption 2, 11pt medium) under 30 minutes or in a narrow column.
 - **Control** (Subheadline, 15pt medium, tabular): chips and the actual-time button.
 - **Footnote** (Footnote, 13pt): hints, notes and errors under a control.
-- **Label** (Caption 1, 12pt): "All-day", "Anytime", Review's hints, the no-estimate marker.
+- **Label** (Caption 1, 12pt): "All-day", "Anytime", Review's hints.
 
 ### Numbers
 - **Block time** (Caption 2, 11pt, tabular): a block's range.
 - **Time** (Caption 1, 12pt, tabular): hour labels and Review's ranges.
 - **Now time** (Caption 2, 11pt semibold, tabular): the now pill.
-- **Duration** (Body, tabular): backlog estimates, summary values, the Stepper value. **Emphasis** (semibold): the one figure a screen leads with, Review's accuracy.
-- **Duration subhead / footnote / large**: the capacity label, footer digests, an actual time being edited (Title 2).
+- **Duration** (Body, tabular): summary values, the Stepper value. **Emphasis** (semibold): the one figure a screen leads with, Review's accuracy.
+- **Duration subhead / footnote / large**: the capacity label, a backlog row's estimate and the Backlog's summary line, footer digests, an actual time being edited (Title 2).
 
 ### Named Rules
 **The Tabular Time Rule.** Every time and duration uses tabular numerals (`.monospacedDigit()`), wherever it appears.
@@ -247,7 +248,7 @@ Flat at rest. Depth comes from the system's own materials (Liquid Glass bars on 
 
 ## Shapes
 
-Small continuous corners on the timeline (5 pt), so a 15-minute block keeps its shape; capsules for chips, the actual-time button and the now pill; grouped panels at 12 pt and the drawer at 16 pt. A block has a 3 pt leading bar in its state colour, Calendar's convention, clipped by the block's corners.
+Small continuous corners on the timeline (5 pt), so a 15-minute block keeps its shape; capsules for chips, the actual-time button and the now pill; grouped panels at 12 pt, the drawer at 16 pt and quick entry's glass card at 26 pt, close to iOS 26's own grouped rows. A block has a 3 pt leading bar in its state colour, Calendar's convention, clipped by the block's corners.
 
 ## Components
 
@@ -302,7 +303,13 @@ After the evening's last Finish, before planning: the free time as the lead figu
 System styles throughout. Prominent buttons (Finish, Done, Add) are `.borderedProminent` with `.tint(Palette.accentFill)`; everything else is plain or bordered in the accent. Destructive actions use the system red role, with `.tint(Palette.error)` on swipe actions, which the app-wide accent tint would otherwise turn indigo. Toolbar actions whose symbol would need explaining are words: "Skip to Plan" in Review, "Completed" on the Backlog.
 
 ### Lists and quick entry
-System lists. A backlog row is the title (Body, up to two lines) and its estimate (Duration, secondary) or a dashed-circle marker, 12 pt apart; at accessibility sizes the estimate goes under the title, which takes up to four lines. Complete and Delete can be undone (shake on iOS, ⌘Z and the Edit menu on the Mac). Quick entry is pinned below the list on the system bar with 16 pt padding: chips above a rounded field. Return saves, the row lands with `Motion.standard`, the field clears and keeps the keyboard.
+The Backlog is a system list drawn as task cards (decided 2026-11-20, when the stock grouped list read as primitive). On iOS each row is its own rounded card, 8 pt apart, through the list's row spacing, so swipes and drag-reorder stay the system's; there are no dividers and no chevrons. The Mac keeps its plain list rows. Under the title, a secondary line gives the count and the estimated total ("9 tasks · 5h 15m estimated").
+
+A backlog row is a completion circle, the title (Body, up to two lines) and its estimate (Duration subhead, secondary) on the trailing edge; a task without an estimate shows nothing there. At accessibility sizes the estimate goes under the title, which takes up to four lines.
+- **Circle:** as on Today and in Review, accent while open (Title 3, a 44 pt target taken back out of the layout). A tap shows a filled grey check and a secondary title for 0.45 s, then the row leaves; a second tap in that time takes it back. Complete and Delete stay as swipes, and both can be undone (shake on iOS, ⌘Z and the Edit menu on the Mac). Plan's backlog rows have no circle: they are for dragging.
+- **Landing:** a captured row carries the accent wash for a second and fades with Linger, so the eye finds it at the far end of the list from the field.
+
+Quick entry is pinned below the list. On iOS the chips and the field share one Liquid Glass card (26 pt corners, 16 pt side margins) that floats above the tab bar while the list softens behind it: a `plus` glyph, the borderless field, and a send button (white arrow on `AccentFill`) that appears once something is typed and does what return does. This is the one place the app puts glass on its own control, by the owner's overrule of the no-custom-glass rule on 2026-11-20, after Messages' field. The Mac, with no glass on macOS 15, keeps a bordered field on the system bar with 16 pt padding. Return saves, the row lands with `Motion.standard`, the field clears and keeps the keyboard.
 
 ### Capacity bar
 A 6 pt capsule: secondary track at 20%, accent fill, orange past the free time, with a tabular label above. Without calendar access a footnote line follows, with its way out (Show Calendar or Open Settings) as a borderless accent button at its trailing edge, its hit area grown to 44 pt without moving the layout.
@@ -318,6 +325,7 @@ Short and settled, from critically damped springs with no overshoot (`Motion` in
 - **Step** (0.12 s): each 15-minute step of a drag.
 - **Lift** (0.15 s): a block lifting, its shadow settling.
 - **Standard** (0.2 s): a tick, a drop, a chip, a row landing, the capacity bar.
+- **Linger** (0.4 s ease-out): a landing tint fading, on the Anytime strip and on a captured backlog row.
 - **Settle** (0.3 s): the drawer; the evening session's steps (the next day in Review, tomorrow's shape, planning) cross-fade, never push, so two screens with different backgrounds don't slide over each other.
 - Scrolls to now and to a revealed block keep the system's default scroll animation; the scroll to a captured row moves with Standard, together with the row.
 - Under Reduce Motion each becomes a 0.2 s cross-fade (`Motion.fade`) or no animation; symbol replacements become opacity.
@@ -336,6 +344,6 @@ Short and settled, from critically damped springs with no overshoot (`Motion` in
 - **Don't** use the accent for decoration, headers or state other than upcoming and current.
 - **Don't** use springs with bounce (`.snappy`, `.bouncy`, `.spring` with bounce above 0).
 - **Don't** hard-code point sizes, hex colours or system colour names (`.blue`, `.green`) in views.
-- **Don't** add custom navigation, controls, chrome or glass the OS doesn't provide.
+- **Don't** add custom navigation, controls, chrome or glass the OS doesn't provide. One overrule: quick entry's glass card on iOS (see Lists and quick entry).
 - **Don't** add gamification: streaks, confetti, scores, badges.
 - **Don't** use red on the timeline for anything but now.
