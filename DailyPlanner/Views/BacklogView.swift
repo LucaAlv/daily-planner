@@ -19,6 +19,15 @@ struct BacklogView: View {
     @State private var entry = QuickEntryState()
     /// The todo just captured; scrolled to once `@Query` has rendered its row.
     @State private var scrollTarget: UUID?
+    /// The row tinted after its capture, so the eye finds it at the far end
+    /// of the list from the field.
+    @State private var highlighted: UUID?
+    /// Rows ticked a moment ago, each with the token of its pending
+    /// completion; a second tap in that moment takes the tick back.
+    @State private var completing: [UUID: UUID] = [:]
+    /// Counts taps on a circle, tick or take-back, for the haptic; a row
+    /// leaving after its hold plays none.
+    @State private var tickFeedback = 0
 
     var body: some View {
         let backlog = Todo.backlog(from: openTodos, today: clock.today)
@@ -36,8 +45,14 @@ struct BacklogView: View {
             // (the last row completed or deleted) lost the large title
             // and left quick entry under the keyboard.
             List {
-                ForEach(Array(backlog.enumerated()), id: \.element.id) { index, todo in
-                    NavigationLink(value: todo) { BacklogRow(todo: todo) }
+                Section {
+                    ForEach(Array(backlog.enumerated()), id: \.element.id) { index, todo in
+                        NavigationLink(value: todo) {
+                            BacklogRow(todo: todo, isCompleting: completing[todo.id] != nil) { tick(todo) }
+                        }
+                        // The card is the row; a chevron on every one is noise.
+                        .navigationLinkIndicatorVisibility(.hidden)
+                        .listRowBackground(BacklogRowBackground(isHighlighted: highlighted == todo.id))
                         .swipeActions(edge: .leading, allowsFullSwipe: false) {
                             Button("Complete", systemImage: "checkmark") { complete(todo) }
                                 .tint(Palette.accent)
@@ -63,13 +78,21 @@ struct BacklogView: View {
                                 Button("Move Down") { moveTodos(from: [index], to: index + 2, in: backlog) }
                             }
                         }
+                    }
+                    .onMove { moveTodos(from: $0, to: $1, in: backlog) }
+                } header: {
+                    if !backlog.isEmpty { BacklogSummary(backlog: backlog) }
                 }
-                .onMove { moveTodos(from: $0, to: $1, in: backlog) }
             }
+            #if os(iOS)
+            // Each task its own card: the system's grouped rows, set apart.
+            .listRowSpacing(BacklogStyle.cardSpacing)
+            .sensoryFeedback(.selection, trigger: tickFeedback)
+            #endif
             .overlay {
                 if backlog.isEmpty { BacklogEmptyState() }
             }
-            .safeAreaInset(edge: .bottom) {
+            .quickEntryInset {
                 QuickEntryField(
                     text: $entry.title, choice: $entry.choice, saveFailed: entry.saveFailed,
                     focusRequested: $focusQuickEntry, onReturn: submitDraft
@@ -82,15 +105,48 @@ struct BacklogView: View {
                 }
                 scrollTarget = nil
             }
+            .task(id: highlighted) {
+                guard highlighted != nil else { return }
+                // Cancelled by a newer capture: that row's tint is its own
+                // task's to clear.
+                do { try await Task.sleep(for: BacklogStyle.landingTintDuration) } catch { return }
+                highlighted = nil
+            }
         }
         .navigationTitle("Backlog")
         .navigationDestination(for: Todo.self) { TodoDetailView(todo: $0, showsBacklogActions: true) }
         .modifier(RecentlyCompletedEntry(today: clock.today))
     }
 
+    /// A tap on a row's circle: the tick shows for a moment, then the row
+    /// leaves as a swipe's Complete does. A second tap in that moment takes
+    /// it back, so a slip of the thumb costs nothing.
+    private func tick(_ todo: Todo) {
+        let id = todo.id
+        let animation = BacklogStyle.choiceAnimation(reduceMotion: reduceMotion)
+        tickFeedback += 1
+        if completing[id] != nil {
+            withAnimation(animation) { completing[id] = nil }
+            return
+        }
+        let token = UUID()
+        withAnimation(animation) { completing[id] = token }
+        Task {
+            try? await Task.sleep(for: BacklogStyle.tickHold)
+            // Still this tick: not taken back, and the row not completed or
+            // deleted by a swipe meanwhile (both clear it).
+            guard completing[id] == token else { return }
+            completing[id] = nil
+            // Deleted elsewhere during the hold (another window, a sync).
+            guard todo.modelContext != nil, !todo.isDeleted else { return }
+            complete(todo)
+        }
+    }
+
     /// See `Todo.complete`, which saves; a failed save is logged and the
     /// change stays pending, so the row leaves either way.
     private func complete(_ todo: Todo) {
+        completing[todo.id] = nil
         do {
             let undo = try withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
                 try todo.completeUndoably(today: clock.today, now: clock.currentDate, in: modelContext)
@@ -103,6 +159,7 @@ struct BacklogView: View {
 
     /// See `Todo.delete`, which saves and fails as `complete` does.
     private func delete(_ todo: Todo) {
+        completing[todo.id] = nil
         do {
             let undo = try withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
                 try todo.deleteUndoably(today: clock.today, now: clock.currentDate, in: modelContext)
@@ -133,7 +190,10 @@ struct BacklogView: View {
     /// task, false to end editing.
     private func submitDraft() -> Bool {
         let result = QuickCapture.submit(&entry, in: modelContext, reduceMotion: reduceMotion, logger: Self.logger)
-        if let todo = result.captured { scrollTarget = todo.id }
+        if let todo = result.captured {
+            scrollTarget = todo.id
+            highlighted = todo.id
+        }
         return result.keepsFocus
     }
 
@@ -201,12 +261,19 @@ enum QuickCapture {
     }
 }
 
-/// A backlog todo: its title, and its estimate or a marker on the trailing edge.
+/// A backlog todo: a circle to tick it off where the list allows that, its
+/// title, and its estimate on the trailing edge.
 struct BacklogRow: View {
     let todo: Todo
+    /// Ticked a moment ago and about to leave the list.
+    var isCompleting = false
+    /// Ticks the todo off. Nil leaves the circle out: Plan's rows are for
+    /// dragging onto the day.
+    var onComplete: (() -> Void)?
 
     @ScaledMetric private var trailingMinWidth = BacklogStyle.trailingMinWidth
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         // At accessibility sizes the estimate goes under the title: beside it,
@@ -215,30 +282,51 @@ struct BacklogRow: View {
         let layout = stacked
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: BacklogStyle.stackedSpacing))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: BacklogStyle.rowSpacing))
-        layout {
-            Text(todo.title)
-                .font(BacklogStyle.titleFont)
-                .lineLimit(stacked ? BacklogStyle.stackedTitleLines : 2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            trailing
-                .fixedSize()
-                .frame(minWidth: stacked ? nil : trailingMinWidth, alignment: stacked ? .leading : .trailing)
+        HStack(spacing: BacklogStyle.checkboxSpacing) {
+            if let onComplete { checkbox(onComplete) }
+            layout {
+                Text(todo.title)
+                    .font(BacklogStyle.titleFont)
+                    .foregroundStyle(isCompleting ? .secondary : .primary)
+                    .lineLimit(stacked ? BacklogStyle.stackedTitleLines : 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let minutes = todo.estimateMinutes {
+                    Text(Estimate.short(minutes: minutes))
+                        .font(BacklogStyle.estimateFont)
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                        .frame(minWidth: stacked ? nil : trailingMinWidth, alignment: stacked ? .leading : .trailing)
+                }
+            }
         }
+        // While ticked, a tap anywhere on the row takes the tick back. Left to
+        // the circle alone, a second tap reached the row's link instead and
+        // opened the task, which then completed under its own detail.
+        .overlay {
+            if isCompleting, let onComplete {
+                Color.clear.contentShape(Rectangle()).onTapGesture(perform: onComplete)
+            }
+        }
+        // One element: VoiceOver completes through the row's Complete action.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
     }
 
-    @ViewBuilder private var trailing: some View {
-        if let minutes = todo.estimateMinutes {
-            Text(Estimate.short(minutes: minutes))
-                .font(BacklogStyle.estimateFont)
-                .foregroundStyle(.secondary)
-        } else {
-            Image(systemName: "circle.dashed")
-                .font(BacklogStyle.markerFont)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
+    /// The circle, as on Today and in Review: accent while there's something
+    /// to do, a filled grey check once ticked. A 44 pt target taken back out
+    /// of the layout, so the row doesn't grow.
+    private func checkbox(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: isCompleting ? "checkmark.circle.fill" : "circle")
+                .font(BacklogStyle.checkboxFont)
+                .foregroundStyle(isCompleting ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.accent))
+                .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
+                .frame(width: BacklogStyle.checkboxHit, height: BacklogStyle.checkboxHit)
+                .contentShape(Rectangle())
         }
+        // Borderless, so the tap is the circle's and not the row's link.
+        .buttonStyle(.borderless)
+        .padding(-BacklogStyle.checkboxOutset)
     }
 
     private var accessibilityLabel: String {
@@ -247,8 +335,65 @@ struct BacklogRow: View {
     }
 }
 
+/// The line under the Backlog's title: how many tasks wait, and the time
+/// those with an estimate add up to.
+private struct BacklogSummary: View {
+    let backlog: [Todo]
+
+    var body: some View {
+        let minutes = backlog.compactMap(\.estimateMinutes).reduce(0, +)
+        let tasks = "\(backlog.count) \(backlog.count == 1 ? "task" : "tasks")"
+        Text(minutes > 0 ? "\(tasks) · \(Estimate.short(minutes: minutes)) estimated" : tasks)
+            .font(BacklogStyle.summaryFont)
+            // The colour itself: `.secondary` inside a header is a step of
+            // the header's own grey, and too faint to read.
+            .foregroundStyle(Color.secondary)
+            .textCase(nil)
+            // Under the title, not indented with the cards' text.
+            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: Spacing.s, trailing: 0))
+            .accessibilityLabel(minutes > 0 ? "\(tasks), \(Estimate.spoken(minutes: minutes)) estimated" : tasks)
+    }
+}
+
+/// A row's card: the system's grouped cell, washed with the accent for a
+/// moment after its capture.
+private struct BacklogRowBackground: View {
+    var isHighlighted: Bool
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        // The wash stays in the tree and fades here: the list swaps a row's
+        // background without animating it, whatever the transaction says.
+        let wash = Palette.accentWash(in: colorScheme).opacity(isHighlighted ? 1 : 0)
+        Group {
+            #if os(iOS)
+            Color(uiColor: .secondarySystemGroupedBackground).overlay(wash)
+            #else
+            RoundedRectangle(cornerRadius: Radius.block, style: .continuous).fill(wash)
+            #endif
+        }
+        .animation(reduceMotion ? nil : BacklogStyle.landingFade, value: isHighlighted)
+    }
+}
+
+extension View {
+    /// Pins quick entry below a backlog list. On iOS it is a bar, so the list
+    /// blurs out softly behind the glass field instead of running under it.
+    func quickEntryInset(@ViewBuilder _ content: () -> some View) -> some View {
+        #if os(iOS)
+        safeAreaBar(edge: .bottom, spacing: 0, content: content)
+        #else
+        safeAreaInset(edge: .bottom, spacing: 0, content: content)
+        #endif
+    }
+}
+
 /// Always-visible quick entry, pinned below the backlog (and Plan's backlog
-/// pane): the estimate chips above the field.
+/// pane): the estimate chips above the field. On iOS the two share one glass
+/// card that floats over the list, like Messages' field; the Mac, which has
+/// no glass on macOS 15, keeps its bordered field on the bar.
 struct QuickEntryField: View {
     @Binding var text: String
     @Binding var choice: EstimateChoice
@@ -273,8 +418,16 @@ struct QuickEntryField: View {
                     .transition(.opacity)
             }
         }
+        #if os(iOS)
+        .padding(.horizontal, BacklogStyle.entryCardPadding)
+        .padding(.vertical, BacklogStyle.entryCardVerticalPadding)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .padding(.horizontal, Spacing.l)
+        .padding(.bottom, Spacing.s)
+        #else
         .padding(Spacing.l)
         .background(.bar)
+        #endif
         // `initial`, so a request made before the Backlog was first shown
         // still lands once the field exists.
         .onChange(of: focusRequested, initial: true) { _, requested in
@@ -308,12 +461,42 @@ struct QuickEntryField: View {
 
     #if os(iOS)
     @State private var focusRequest = 0
+    /// Each new value submits the field as a return does.
+    @State private var submitRequest = 0
 
     private var field: some View {
-        KeyboardKeepingTextField(
-            placeholder: "New task", text: $text, focusRequest: focusRequest,
-            canHandle: { choice.pressing($0) != nil }, onKey: { _ = handleKey($0) }, onReturn: onReturn
-        )
+        let canSend = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return HStack(spacing: Spacing.s) {
+            Image(systemName: "plus")
+                .font(BacklogStyle.entryGlyphFont)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            KeyboardKeepingTextField(
+                placeholder: "New task", text: $text, focusRequest: focusRequest, submitRequest: submitRequest,
+                canHandle: { choice.pressing($0) != nil }, onKey: { _ = handleKey($0) }, onReturn: onReturn
+            )
+            if canSend {
+                // What return does, for a thumb that's nearer the field; it
+                // goes through the field, so the text is synced the same way.
+                Button { submitRequest += 1 } label: {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(BacklogStyle.sendFont)
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(Palette.onAccent, Palette.accentFill)
+                        .frame(width: BacklogStyle.chipHitHeight, height: BacklogStyle.chipHitHeight)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(-BacklogStyle.sendOutset)
+                .accessibilityLabel("Add Task")
+                .transition(.opacity.combined(with: .scale(scale: 0.8)))
+            }
+        }
+        .frame(minHeight: BacklogStyle.entryFieldHeight)
+        .animation(BacklogStyle.choiceAnimation(reduceMotion: reduceMotion), value: canSend)
+        // The whole line is the field, not just its text.
+        .contentShape(Rectangle())
+        .onTapGesture(perform: requestFocus)
     }
 
     private func requestFocus() {
@@ -426,6 +609,8 @@ private struct KeyboardKeepingTextField: UIViewRepresentable {
     @Binding var text: String
     /// Each new value focuses the field and raises the keyboard.
     var focusRequest: Int
+    /// Each new value submits the field as a return does (the send button).
+    var submitRequest: Int
     /// Whether a hardware key changes the estimate right now. Reads the live
     /// choice, which can be ahead of the last `updateUIView`.
     var canHandle: (EstimateKey) -> Bool
@@ -436,7 +621,7 @@ private struct KeyboardKeepingTextField: UIViewRepresentable {
 
     func makeUIView(context: Context) -> EstimateKeyTextField {
         let field = EstimateKeyTextField()
-        field.borderStyle = .roundedRect
+        field.borderStyle = .none
         field.font = .preferredFont(forTextStyle: .body)
         field.adjustsFontForContentSizeCategory = true
         field.returnKeyType = .done
@@ -456,6 +641,12 @@ private struct KeyboardKeepingTextField: UIViewRepresentable {
             // Deferred: becoming first responder during a SwiftUI update is unreliable.
             DispatchQueue.main.async { field.becomeFirstResponder() }
         }
+        if submitRequest != context.coordinator.lastSubmitRequest {
+            context.coordinator.lastSubmitRequest = submitRequest
+            // Deferred: a submit writes the binding, which a SwiftUI update can't.
+            let coordinator = context.coordinator
+            DispatchQueue.main.async { coordinator.submit(field) }
+        }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView field: EstimateKeyTextField, context: Context) -> CGSize? {
@@ -469,10 +660,12 @@ private struct KeyboardKeepingTextField: UIViewRepresentable {
         var parent: KeyboardKeepingTextField
         /// Starts at the initial request, so the field doesn't take focus on appear.
         var lastFocusRequest: Int
+        var lastSubmitRequest: Int
 
         init(parent: KeyboardKeepingTextField) {
             self.parent = parent
             lastFocusRequest = parent.focusRequest
+            lastSubmitRequest = parent.submitRequest
         }
 
         @objc func textChanged(_ field: UITextField) {
@@ -480,6 +673,15 @@ private struct KeyboardKeepingTextField: UIViewRepresentable {
         }
 
         func textFieldShouldReturn(_ field: UITextField) -> Bool {
+            submit(field)
+            return false
+        }
+
+        /// A return, or a tap on the send button.
+        func submit(_ field: UITextField) {
+            // The send button can be tapped while an input method composes;
+            // a return has committed that already.
+            field.unmarkText()
             // Return can commit an autocorrection without an editing-changed
             // event, so capture what the field shows, not the last synced text.
             parent.text = field.text ?? ""
@@ -488,7 +690,6 @@ private struct KeyboardKeepingTextField: UIViewRepresentable {
             // rather than waiting for `updateUIView`, so the next keystroke
             // can't land in the old text.
             field.text = parent.text
-            return false
         }
     }
 }

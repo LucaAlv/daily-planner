@@ -15,9 +15,30 @@ enum BacklogStyle {
     /// widen their own row. `BacklogRow` scales it with Dynamic Type.
     static let trailingMinWidth: CGFloat = 52
     static let titleFont = TypeScale.body
-    static let estimateFont = TypeScale.duration
-    /// Subtle by size rather than contrast; `.tertiary` is too faint to see.
-    static let markerFont = TypeScale.label
+    /// A step under the title, so the card reads title first.
+    static let estimateFont = TypeScale.durationCallout
+    /// Between a row's cards on iOS.
+    static let cardSpacing = Spacing.s
+    /// "9 tasks · 5h 15m estimated" under the title.
+    static let summaryFont = TypeScale.durationCallout
+
+    // MARK: Checkbox
+
+    static let checkboxFont = TypeScale.checkboxLarge
+    static let checkboxSpacing = Spacing.m
+    /// The tap target, and how much of it is taken back out of the layout so
+    /// the row keeps its height and the circle its place.
+    static let checkboxHit: CGFloat = 44
+    static let checkboxOutset = Spacing.s + Spacing.half
+    /// How long a tick shows before the row leaves; a second tap undoes it.
+    static let tickHold: Duration = .milliseconds(450)
+
+    // MARK: Landing
+
+    /// How long a captured row keeps its tint.
+    static let landingTintDuration: Duration = .seconds(1)
+    /// The tint's fade; Reduce Motion drops it.
+    static let landingFade = Motion.linger
 
     // MARK: Recently Completed
 
@@ -27,8 +48,13 @@ enum BacklogStyle {
 
     // MARK: Quick entry
 
-    /// Between the chip row and the field.
+    /// Between the chip row and the field. On iOS both are 44 pt targets
+    /// already, so they sit flush inside the card.
+    #if os(iOS)
+    static let entrySpacing: CGFloat = 0
+    #else
     static let entrySpacing = Spacing.s
+    #endif
     static let chipSpacing = Spacing.s
     static let chipFont = TypeScale.control
     static let chipHorizontalPadding = Spacing.m
@@ -39,6 +65,15 @@ enum BacklogStyle {
     /// Fits "10h 45m" at the default text size, so the Stepper's buttons don't
     /// move as the value grows; `EstimatePicker` scales it with Dynamic Type.
     static let stepperValueWidth: CGFloat = 64
+    /// Inside the glass card on iOS: around the chips and the field.
+    static let entryCardPadding = Spacing.m
+    static let entryCardVerticalPadding = Spacing.xs
+    /// The field's line: a full tap target.
+    static let entryFieldHeight: CGFloat = 44
+    static let entryGlyphFont = TypeScale.body.weight(.medium)
+    static let sendFont = TypeScale.glyphLarge
+    /// The send button's target reaches into the card's padding.
+    static let sendOutset = Spacing.s
     /// The save-failure message under the field.
     static let saveErrorFont = TypeScale.footnote
 
