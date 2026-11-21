@@ -163,7 +163,9 @@ for. Second in the navigation, after the Backlog.
   stands ("Tomorrow, 14:00", "Backlog"), its done tasks, and notes. Add Task
   captures a task straight into the goal; Add from Backlog ticks existing
   ones in, the parent goal's tasks first. A swipe (the Mac's context menu)
-  removes a task from the goal.
+  removes a task from the goal. A task opened from here has the Backlog's
+  actions in its detail, while they apply: Mark as Complete and Delete Task
+  for one still in the backlog, Reopen Task for a done one.
 - **Closing a goal** (the ⋯ menu). A closed goal holds only finished tasks, so
   its open tasks, and the open goals under it, move:
   - **Mark as Achieved:** to the goal it's part of, or to no goal.
@@ -173,6 +175,9 @@ for. Second in the navigation, after the Backlog.
   - **Back to "…":** to the goal it's part of.
   - **Drop Goal:** to no goal. The tasks stay open: dropping a goal never
     cancels a task.
+  A finished task opened again later (Reopen Task, an unticked block, an
+  undone Complete) follows the same trail: it leaves the closed goal for the
+  one that holds its unfinished work now, or for no goal.
   Reopen Goal undoes a close picked by mistake, except Continue. Delete Goal
   shows only while nothing was achieved under it (no finished task, no goal
   under it); such a goal's tasks stay, without a goal.
@@ -276,9 +281,12 @@ PeriodPlan                            // a week or month whose goals were set (o
 level up. Moving a goal's dates forward would erase what its first week
 achieved. See `docs/adr/0002-continued-goals.md`.
 
-A goal's period is found from `periodStart` (the week or month holding its
-noon), not compared as a date, so a planning day or time zone changed since
-doesn't orphan it. `PeriodPlan` isn't written yet: the weekly session will
+`periodStart` holds a date, not an instant: noon UTC on the period's first
+day, read back as the start of that date wherever the device is now
+(`PeriodDay`). A start kept as local midnight would land on the day before
+after a move far enough west. A goal's period is then the week or month
+holding that date, not a date compared for equality, so a changed planning
+day doesn't orphan it either. `PeriodPlan` isn't written yet: the weekly session will
 use it as Plan uses `DayReview`.
 
 **Why Block is a separate entity:** if a task's schedule were stored as fields

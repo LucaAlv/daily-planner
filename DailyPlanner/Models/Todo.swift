@@ -415,6 +415,8 @@ extension Todo {
             .sorted { $0.day < $1.day }
         for block in done { block.reopen() }
         completedAt = nil
+        // Its goal may have closed while it counted as done.
+        leaveClosedGoal()
         let reviewDays = Set(done.map { calendar.startOfDay(for: $0.day) }.filter { $0 < start }).sorted()
         let plannedDay = (blocks ?? [])
             .filter(\.isOpen)

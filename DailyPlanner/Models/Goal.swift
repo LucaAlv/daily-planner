@@ -16,8 +16,9 @@ final class Goal {
     var notes: String = ""
     /// Raw `Horizon`. A literal, as the model macro wants for a default.
     var horizonRaw: String = "week"
-    /// The first day of the goal's week or month; nil for a project. Read
-    /// through `period`, which finds the period holding it, so a planning day
+    /// The first day of the goal's week or month, as a `PeriodDay` (the date
+    /// itself, apart from any time zone); nil for a project. Read through
+    /// `period`, which finds the period holding that date, so a planning day
     /// or time zone changed since doesn't orphan the goal.
     var periodStart: Date?
     var sortIndex: Double = 0
@@ -37,10 +38,14 @@ final class Goal {
     @Relationship(deleteRule: .nullify, inverse: \Todo.goal)
     var todos: [Todo]? = []
 
-    init(title: String, horizon: Horizon, periodStart: Date?, sortIndex: Double = 0) {
+    /// `periodStart` is the start of the period's first day in `calendar`.
+    init(
+        title: String, horizon: Horizon, periodStart: Date?, sortIndex: Double = 0, calendar: Calendar = .current
+    ) {
         self.title = title
         horizonRaw = horizon.rawValue
-        self.periodStart = horizon == .project ? nil : periodStart
+        self.periodStart = horizon == .project
+            ? nil : periodStart.map { PeriodDay.stored($0, calendar: calendar) }
         self.sortIndex = sortIndex
     }
 
@@ -83,12 +88,13 @@ extension Goal {
     }
 
     /// The goal week or month this goal belongs to; nil for a project. Found
-    /// from noon of `periodStart`, so a start stored as midnight in another
-    /// time zone still lands on its own day.
+    /// from the date `periodStart` holds, read in `calendar`'s time zone, so a
+    /// goal set for Monday 16 November is that Monday's wherever the device
+    /// has gone since.
     func period(planningDay: PlanningDay, calendar: Calendar = .current) -> Range<Date>? {
         guard let periodStart else { return nil }
-        let anchor = periodStart.addingTimeInterval(12 * 60 * 60)
-        return GoalPeriod.period(of: horizon, containing: anchor, planningDay: planningDay, calendar: calendar)
+        let day = PeriodDay.local(periodStart, calendar: calendar)
+        return GoalPeriod.period(of: horizon, containing: day, planningDay: planningDay, calendar: calendar)
     }
 
     /// Nil for a project.
@@ -182,7 +188,7 @@ extension Goal {
     @discardableResult
     static func create(
         title rawTitle: String, horizon: Horizon, periodStart: Date?, parent: Goal? = nil,
-        in context: ModelContext
+        calendar: Calendar = .current, in context: ModelContext
     ) throws -> Goal? {
         let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return nil }
@@ -191,7 +197,9 @@ extension Goal {
         highest.fetchLimit = 1
         let sortIndex = try context.fetch(highest).first.map { $0.sortIndex + 1 } ?? 0
 
-        let goal = Goal(title: title, horizon: horizon, periodStart: periodStart, sortIndex: sortIndex)
+        let goal = Goal(
+            title: title, horizon: horizon, periodStart: periodStart, sortIndex: sortIndex, calendar: calendar
+        )
         context.insert(goal)
         if let parent, goal.accepts(parent: parent) { goal.parent = parent }
         do {
@@ -268,7 +276,8 @@ extension Goal {
     /// change still pending in memory, as `Todo.complete` leaves its own.
     @discardableResult
     func close(
-        _ outcome: Outcome, continuingAt nextStart: Date? = nil, now: Date, in context: ModelContext
+        _ outcome: Outcome, continuingAt nextStart: Date? = nil, now: Date, calendar: Calendar = .current,
+        in context: ModelContext
     ) throws -> Closing {
         guard isOpen else { return .refused }
         var successor: Goal?
@@ -283,7 +292,9 @@ extension Goal {
             destination = nil
         case .continued:
             guard horizon != .project, let nextStart else { return .refused }
-            let next = Goal(title: title, horizon: horizon, periodStart: nextStart, sortIndex: sortIndex)
+            let next = Goal(
+                title: title, horizon: horizon, periodStart: nextStart, sortIndex: sortIndex, calendar: calendar
+            )
             next.notes = notes
             next.continuesID = id
             context.insert(next)
@@ -297,6 +308,40 @@ extension Goal {
         closedAt = now
         try context.save()
         return successor.map(Closing.continued) ?? .closed
+    }
+
+    /// The open goal that holds this goal's unfinished work now: itself while
+    /// open; else where its open tasks went when it closed, followed until an
+    /// open goal is reached. That's the goal that continued it, or its parent
+    /// (achieved, sent back, or a continuation no longer in the store). Nil
+    /// for none: it was dropped, the trail ends at a goal without a parent,
+    /// or it loops.
+    var heir: Goal? {
+        var seen: Set<UUID> = []
+        var current = self
+        while !current.isOpen {
+            guard seen.insert(current.id).inserted else { return nil }
+            let next: Goal? = switch current.outcome {
+            case .continued: current.continuation ?? current.parent
+            case .achieved, .returned: current.parent
+            // An outcome this build doesn't know moves nothing.
+            case .dropped, nil: nil
+            }
+            guard let next else { return nil }
+            current = next
+        }
+        return current
+    }
+
+    /// The goal that continues this one: the one whose `continuesID` names
+    /// it. Fetched, since the link is an id and not a relationship; nil for a
+    /// goal outside a context.
+    private var continuation: Goal? {
+        guard let modelContext else { return nil }
+        let own: UUID? = id
+        var descriptor = FetchDescriptor<Goal>(predicate: #Predicate { $0.continuesID == own })
+        descriptor.fetchLimit = 1
+        return try? modelContext.fetch(descriptor).first
     }
 
     /// Whether Reopen applies: closed, and not continued, since the goal
@@ -411,6 +456,15 @@ extension Todo {
             .min { ($0.day, $0.startMinute ?? -1) < ($1.day, $1.startMinute ?? -1) }
         guard let next else { return .backlog }
         return .planned(day: calendar.startOfDay(for: next.day), startMinute: next.startMinute)
+    }
+
+    /// For a task that is open again (reopened, a block unticked, a Complete
+    /// undone): a closed goal holds only finished tasks, so the task moves to
+    /// the goal that holds that goal's unfinished work now (`Goal.heir`), or
+    /// to no goal. An open task on an open goal stays. Doesn't save.
+    func leaveClosedGoal() {
+        guard isOpen, let goal, !goal.isOpen else { return }
+        self.goal = goal.heir
     }
 
     /// Attaches the task to `new`, or to no goal with nil. Returns whether

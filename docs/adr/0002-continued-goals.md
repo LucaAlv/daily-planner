@@ -13,6 +13,7 @@ This is the reasoning behind `Block`, one level up: a task's placements are sepa
 ## Consequences
 
 - Closing a goal moves its open tasks and open sub-goals, whatever the outcome: a closed goal holds only finished tasks. Achieved and Back send them to the parent, Continue to the new goal, Drop to no goal. Dropping never cancels a task.
+- The rule holds later too: a finished task that is opened again leaves its closed goal for the open goal that holds that goal's unfinished work now (`Goal.heir`: the continuation, or the parent, followed until one is open), or for no goal.
 - A continued goal can't be reopened: the goal that took over is the open one.
 - A goal with a finished task or a sub-goal is dropped rather than deleted, as a planned task is cancelled rather than deleted.
 - `continuesID` is a plain id, not a second relationship from `Goal` to `Goal` beside `parent`.

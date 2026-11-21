@@ -35,6 +35,7 @@ nonisolated enum BacklogUndo {
         switch self {
         case .complete(let todo):
             todo.completedAt = nil
+            todo.leaveClosedGoal()
         case .cancel(let todo, let reopened):
             todo.cancelledAt = nil
             for item in reopened where item.block.outcome == .dropped {

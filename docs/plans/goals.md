@@ -23,6 +23,10 @@ What PR 1 changed against this plan:
 - **The planning day is read from `UserDefaults`** and is Sunday until PR 3
   adds the setting.
 - **`-sampleGoals`** (Debug) fills a store without goals, for the simulator.
+- **After review:** a task opened from a goal has the Backlog's actions in
+  its detail; a finished task opened again leaves a goal that closed
+  meanwhile (`Todo.leaveClosedGoal`, `Goal.heir`); period starts are
+  time-zone-proof (`PeriodDay`). 919 tests.
 - **Found on iPad:** on the iPad mini in portrait the floating tab bar
   doesn't fit five tabs, and Settings sits behind its scroll chevron (R2).
 
@@ -129,8 +133,11 @@ PeriodPlan                          // "this week (or month) had its session"
   needs to read it.
 - `PeriodPlan` mirrors `DayReview`: a row per planned week or month, in the
   store so it syncs later. A setting in `UserDefaults` would not.
-- Periods are compared by the interval that contains them, never by equal
-  dates, so a time zone or locale change can't orphan a goal.
+- `periodStart` is a date, not an instant (`PeriodDay`: noon UTC on the day,
+  read back as that date's start in the current time zone), and a goal's
+  period is the week or month that holds it, never an equal date. So a time
+  zone, locale or planning-day change can't orphan a goal. (Review of PR 1:
+  a noon-of-local-midnight anchor still failed 14 hours west.)
 
 ## PR 1: goals, the Goals tab, and attaching tasks
 

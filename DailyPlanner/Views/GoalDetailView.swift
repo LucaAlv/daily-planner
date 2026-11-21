@@ -463,7 +463,7 @@ struct GoalBacklogPicker: View {
     let goal = try! container.mainContext.fetch(FetchDescriptor<Goal>()).first { $0.horizon == .week && $0.parent != nil }!
     NavigationStack {
         GoalDetailView(goal: goal)
-            .navigationDestination(for: Todo.self) { TodoDetailView(todo: $0) }
+            .navigationDestination(for: Todo.self) { TodoDetailView(todo: $0, showsBacklogActions: true) }
     }
     .environment(DayClock())
     .modelContainer(container)
@@ -475,7 +475,7 @@ struct GoalBacklogPicker: View {
     NavigationStack {
         GoalDetailView(goal: goal)
             .navigationDestination(for: Goal.self) { GoalDetailView(goal: $0) }
-            .navigationDestination(for: Todo.self) { TodoDetailView(todo: $0) }
+            .navigationDestination(for: Todo.self) { TodoDetailView(todo: $0, showsBacklogActions: true) }
     }
     .environment(DayClock())
     .modelContainer(container)

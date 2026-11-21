@@ -138,11 +138,31 @@ struct GoalTests {
         #expect(try goal("October", .month, start: day(10, 1)).timing(today: today, planningDay: planningDay) == .past)
     }
 
-    @Test func aStartStoredAFewHoursOffStillFindsItsWeek() throws {
-        // Midnight in a time zone some hours east or west of this one.
-        for hours in [-9.0, 9.0] {
-            let shifted = try goal(start: thisWeek.addingTimeInterval(hours * 3600))
-            #expect(shifted.period(planningDay: planningDay)?.lowerBound == thisWeek)
+    @Test func aGoalKeepsItsDatesAcrossTimeZones() throws {
+        func calendar(_ zone: String) -> Calendar {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: zone)!
+            return calendar
+        }
+        func monday(in calendar: Calendar) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 11, day: 16))!
+        }
+        // 14 hours west, 23 hours east, and the far ends of the map.
+        for (from, to) in [("Asia/Tokyo", "America/New_York"), ("Pacific/Honolulu", "Pacific/Auckland"),
+                           ("Pacific/Kiritimati", "Pacific/Pago_Pago"), ("Pacific/Pago_Pago", "Pacific/Kiritimati")] {
+            let origin = calendar(from)
+            let here = calendar(to)
+            let week = Goal(title: "Week", horizon: .week, periodStart: monday(in: origin), calendar: origin)
+            // Still Monday 16 to Sunday 22 November, in the new place's days.
+            let range = try #require(week.period(planningDay: planningDay, calendar: here))
+            #expect(range.lowerBound == monday(in: here), "\(from) to \(to)")
+            #expect(here.component(.day, from: range.lowerBound) == 16)
+
+            let november = origin.date(from: DateComponents(year: 2026, month: 11, day: 1))!
+            let month = Goal(title: "Month", horizon: .month, periodStart: november, calendar: origin)
+            let monthRange = try #require(month.period(planningDay: planningDay, calendar: here))
+            #expect(here.component(.month, from: monthRange.lowerBound) == 11, "\(from) to \(to)")
+            #expect(here.component(.day, from: monthRange.lowerBound) == 1)
         }
     }
 
@@ -260,7 +280,7 @@ struct GoalTests {
         #expect(next.title == "Flight-ready")
         #expect(next.notes == "Why it matters")
         #expect(next.horizon == .week)
-        #expect(next.periodStart == nextWeek)
+        #expect(next.period(planningDay: planningDay)?.lowerBound == nextWeek)
         #expect(next.parent === month)
         #expect(next.continuesID == week.id)
         #expect(next.isOpen)
@@ -350,6 +370,101 @@ struct GoalTests {
         #expect(continued.outcome == .continued)
 
         #expect(try !goal("Open").reopen(in: context))
+    }
+
+    // MARK: A task opened again
+
+    @Test func aReopenedTaskLeavesAnAchievedGoalForItsParent() throws {
+        let month = try goal("Month", .month)
+        let week = try goal("Week", .week, parent: month)
+        let task = todo(in: week, done: true)
+        try week.close(.achieved, now: store.now, in: context)
+        #expect(task.goal === week)
+
+        try #require(try task.reopen(today: today, in: context))
+        #expect(task.isOpen)
+        #expect(task.goal === month)
+        // The closed week holds only finished tasks again.
+        #expect(week.progress == GoalProgress())
+    }
+
+    @Test func aReopenedTaskFollowsAContinuedGoalToTheOpenOne() throws {
+        let first = try goal("Flight-ready")
+        let task = todo(in: first, done: true)
+        guard case let .continued(second) = try first.close(
+            .continued, continuingAt: nextWeek, now: store.now, in: context
+        ), case let .continued(third) = try second.close(
+            .continued, continuingAt: day(11, 30), now: store.now, in: context
+        ) else {
+            Issue.record("Expected two continued goals")
+            return
+        }
+        #expect(first.heir === third)
+
+        try #require(try task.reopen(today: today, in: context))
+        // Not the goal that continued it first, which is closed too.
+        #expect(task.goal === third)
+    }
+
+    @Test func aReopenedTaskOfADroppedGoalHasNoGoal() throws {
+        let month = try goal("Month", .month)
+        let week = try goal("Week", .week, parent: month)
+        let task = todo(in: week, done: true)
+        try week.close(.dropped, now: store.now, in: context)
+        try #require(try task.reopen(today: today, in: context))
+        #expect(task.goal == nil)
+    }
+
+    @Test func aReopenedTaskStaysOnAnOpenGoal() throws {
+        let week = try goal()
+        let task = todo(in: week, done: true)
+        try #require(try task.reopen(today: today, in: context))
+        #expect(task.goal === week)
+    }
+
+    @Test func untickingABlockMovesTheTaskOffAClosedGoal() throws {
+        let month = try goal("Month", .month)
+        let week = try goal("Week", .week, parent: month)
+        let task = todo(in: week)
+        let block = Block(todo: task, day: today, startMinute: 9 * 60, plannedMinutes: 30)
+        let second = Block(todo: task, day: today, startMinute: 11 * 60, plannedMinutes: 30)
+        context.insert(block)
+        context.insert(second)
+        block.markDone(at: store.now)
+        second.markDone(at: store.now)
+        try week.close(.returned, now: store.now, in: context)
+        #expect(task.goal === week)
+
+        // Still done through its other block: it stays the week's.
+        block.reopen()
+        #expect(task.goal === week)
+        // Open again: back to the month, where the week's open tasks went.
+        second.reopen()
+        #expect(task.isOpen)
+        #expect(task.goal === month)
+    }
+
+    @Test func undoingACompleteMovesTheTaskOffAClosedGoal() throws {
+        let week = try goal()
+        let task = todo(in: week, done: true)
+        try week.close(.achieved, now: store.now, in: context)
+        try BacklogUndo.complete(task).perform(in: context)
+        #expect(task.isOpen)
+        #expect(task.goal == nil)
+    }
+
+    @Test func theHeirOfAnOpenGoalIsItself() throws {
+        let week = try goal()
+        #expect(week.heir === week)
+        // Achieved under a parent that closed too: the trail goes on up.
+        let project = try goal("Project", .project)
+        let month = try goal("Month", .month, parent: project)
+        let inner = try goal("Inner", .week, parent: month)
+        try inner.close(.achieved, now: store.now, in: context)
+        try month.close(.achieved, now: store.now, in: context)
+        #expect(inner.heir === project)
+        try project.close(.achieved, now: store.now, in: context)
+        #expect(inner.heir == nil)
     }
 
     // MARK: Delete

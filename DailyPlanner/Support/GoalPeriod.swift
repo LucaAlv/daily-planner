@@ -49,6 +49,39 @@ nonisolated struct PlanningDay: Equatable, Sendable {
     var firstWeekday: Int { weekday % 7 + 1 }
 }
 
+/// A calendar day kept apart from any time zone: how a goal's period start is
+/// stored. A start kept as local midnight is an instant, and it lands on the
+/// day before once the device moves far enough west (Monday 00:00 in Tokyo
+/// is Sunday 10:00 in New York). So the date itself is stored, as noon UTC on
+/// that Gregorian date, and read back as the start of the same date wherever
+/// the device is now.
+nonisolated enum PeriodDay {
+    private static let utc: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar
+    }()
+
+    private static func gregorian(in timeZone: TimeZone) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return calendar
+    }
+
+    /// The stored form of the date `day` falls on in `calendar`'s time zone.
+    static func stored(_ day: Date, calendar: Calendar = .current) -> Date {
+        let parts = gregorian(in: calendar.timeZone).dateComponents([.year, .month, .day], from: day)
+        return utc.date(from: DateComponents(year: parts.year, month: parts.month, day: parts.day, hour: 12)) ?? day
+    }
+
+    /// The start of a stored date in `calendar`'s time zone.
+    static func local(_ stored: Date, calendar: Calendar = .current) -> Date {
+        let parts = utc.dateComponents([.year, .month, .day], from: stored)
+        return gregorian(in: calendar.timeZone)
+            .date(from: DateComponents(year: parts.year, month: parts.month, day: parts.day)) ?? stored
+    }
+}
+
 /// Goal weeks and months as half-open day ranges: which one holds a day, the
 /// one after it, and which month a week counts towards. Pure.
 nonisolated enum GoalPeriod {

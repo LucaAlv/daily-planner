@@ -45,7 +45,12 @@ struct GoalsView: View {
             }
         }
         .navigationDestination(for: Goal.self) { GoalDetailView(goal: $0).id($0.persistentModelID) }
-        .navigationDestination(for: Todo.self) { TodoDetailView(todo: $0).id($0.persistentModelID) }
+        // With the Backlog's actions, which the detail shows only while they
+        // apply: a task captured into a goal can be completed or deleted from
+        // here, and a done one reopened.
+        .navigationDestination(for: Todo.self) {
+            TodoDetailView(todo: $0, showsBacklogActions: true).id($0.persistentModelID)
+        }
         .sheet(isPresented: $addingGoal) { GoalEditor() }
     }
 

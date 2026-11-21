@@ -104,6 +104,34 @@ struct GoalPeriodTests {
         #expect(GoalPeriod.month(ofWeek: week(day(6, 29)), calendar: calendar) == day(7, 1)..<day(8, 1))
     }
 
+    // MARK: Stored days
+
+    @Test func aStoredDayIsItsDateWhateverTheTimeZone() {
+        func calendar(_ zone: String) -> Calendar {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: zone)!
+            return calendar
+        }
+        let tokyo = calendar("Asia/Tokyo")
+        let newYork = calendar("America/New_York")
+        let monday = tokyo.date(from: DateComponents(year: 2026, month: 11, day: 16))!
+        let stored = PeriodDay.stored(monday, calendar: tokyo)
+
+        // Noon UTC on 16 November, from any time of that day in Tokyo.
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = .gmt
+        #expect(utc.dateComponents([.year, .month, .day, .hour], from: stored)
+            == DateComponents(year: 2026, month: 11, day: 16, hour: 12))
+        #expect(PeriodDay.stored(monday.addingTimeInterval(23 * 3600), calendar: tokyo) == stored)
+
+        // Read back as the start of 16 November where the device is now. The
+        // instant Tokyo's Monday began is still Sunday in New York.
+        #expect(PeriodDay.local(stored, calendar: tokyo) == monday)
+        let inNewYork = PeriodDay.local(stored, calendar: newYork)
+        #expect(inNewYork == newYork.date(from: DateComponents(year: 2026, month: 11, day: 16))!)
+        #expect(newYork.component(.day, from: monday) == 15)
+    }
+
     // MARK: Horizons
 
     @Test func aLongerHorizonOutranksAShorterOne() {
