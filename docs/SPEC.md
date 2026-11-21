@@ -60,6 +60,13 @@ around one habit: **review today and plan tomorrow, every evening.**
   (15m · 30m · 1h · 2h · custom, 30m to start); Add saves the task with its
   block, never through the backlog. On the Mac, double-click empty space.
   VoiceOver has a New Task action, which places it after the day's last block.
+- **Backlog bubble:** a tray button at the top right grows a glass bubble out
+  of itself, about a third of the screen tall, over the all-day row and the
+  Anytime strip. Drag a task out of it and the bubble gets out of the way: an
+  empty Anytime strip appears to drop on, and the grid takes it at a time, as
+  on Plan (with the estimate prompt for a task without one). Tap outside or
+  the button to close it. Rows keep Add to … and Add to … (Anytime) for
+  VoiceOver and the Mac's menu. Drops land on today and later days.
 - **Anytime strip** above the timeline, for tasks committed to today without a
   specific time. Move to Timeline gives a block a time, and Move to Anytime
   takes it away; so does dragging a block up off the top of the timeline onto

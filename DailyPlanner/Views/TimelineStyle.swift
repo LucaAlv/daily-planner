@@ -3,6 +3,12 @@ import SwiftUI
 /// The day timeline's component values: blocks, events, the Anytime strip,
 /// the now-line and dragging. Built from the tokens in `Tokens.swift`.
 enum TimelineStyle {
+    /// The backlog bubble on Timeline: about a third of the area under the
+    /// bar, never shorter than a few rows, and no wider than a phone on iPad.
+    static let bubbleHeightFraction: CGFloat = 0.38
+    static let bubbleMinHeight: CGFloat = 240
+    static let bubbleMaxWidth: CGFloat = 420
+
     // MARK: Block shape
 
     static let cornerRadius = Radius.block
