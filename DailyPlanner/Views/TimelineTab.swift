@@ -57,7 +57,10 @@ struct TimelineTab: View {
 
     private var dayTitle: DayTitle { DayTitle(day: day(offset), today: clock.today) }
 
-    private var backlog: [Todo] { Todo.backlog(from: openTodos, today: clock.today) }
+    /// The bubble's rows: tasks the evening review marked for a day first.
+    private var backlog: [Todo] {
+        Todo.preferredFirst(Todo.backlog(from: openTodos, today: clock.today), today: clock.today)
+    }
 
     /// A task can be planned on the shown day: today or later
     /// (`Todo.plan`). A past day offers no backlog to drag or add from.
@@ -351,8 +354,8 @@ struct TimelineTab: View {
 
 /// Reports the end of a drag that began inside, where the system tells
 /// (iOS 27, macOS 26). Before that a cancelled drag clears at the next tap,
-/// page change or bubble tap.
-private struct DragEndReader: ViewModifier {
+/// page change or bubble tap. Plan's planning page uses it too.
+struct DragEndReader: ViewModifier {
     let onEnd: () -> Void
 
     func body(content: Content) -> some View {

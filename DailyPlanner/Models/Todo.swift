@@ -16,6 +16,11 @@ final class Todo {
     var completedAt: Date?
     /// Set when the todo is dropped during review.
     var cancelledAt: Date?
+    /// The start of the day the evening review's Tomorrow sent the task back
+    /// to the backlog for: planning that day lists it first. Only counts
+    /// while it's today or later and the task has no block on or after it
+    /// (`activePreferredDay`); planning it there clears it.
+    var preferredDay: Date?
 
     @Relationship(deleteRule: .cascade, inverse: \ChecklistItem.todo)
     var checklist: [ChecklistItem]? = []
@@ -71,6 +76,53 @@ extension Todo {
         todos
             .filter { $0.isPlannable(today: today) }
             .sorted(by: isInBacklogOrder)
+    }
+}
+
+// MARK: - Preferred day
+
+extension Todo {
+    /// `preferredDay` while it still counts: from `today` on, and before the
+    /// task got a block on or after it (any outcome: a block placed there,
+    /// even one since reviewed, answered the wish). Nil otherwise, so a task
+    /// never stays pinned to the top of the backlog.
+    func activePreferredDay(today: Date) -> Date? {
+        guard let preferredDay else { return nil }
+        let calendar = Calendar.current
+        let preferred = calendar.startOfDay(for: preferredDay)
+        guard preferred >= calendar.startOfDay(for: today) else { return nil }
+        let answered = (blocks ?? []).contains { calendar.startOfDay(for: $0.day) >= preferred }
+        return answered ? nil : preferred
+    }
+
+    /// The backlog with the tasks marked for a day first, by that day and
+    /// then in backlog order, then the rest in backlog order: the Timeline's
+    /// bubble. `backlog` is in backlog order (`backlog(from:today:)`).
+    static func preferredFirst(_ backlog: [Todo], today: Date) -> [Todo] {
+        let marked = backlog.compactMap { todo in todo.activePreferredDay(today: today).map { (todo, $0) } }
+        let ids = Set(marked.map(\.0.id))
+        // A stable sort by day keeps backlog order within a day.
+        let first = marked.enumerated()
+            .sorted { ($0.element.1, $0.offset) < ($1.element.1, $1.offset) }
+            .map(\.element.0)
+        return first + backlog.filter { !ids.contains($0.id) }
+    }
+
+    /// The planning page's two lists for `day`: the tasks marked for it (or
+    /// an earlier day still to come), then everything else, each in backlog
+    /// order. `backlog` is in backlog order.
+    static func planningSections(_ backlog: [Todo], for day: Date, today: Date) -> (marked: [Todo], other: [Todo]) {
+        let target = Calendar.current.startOfDay(for: day)
+        var marked: [Todo] = []
+        var other: [Todo] = []
+        for todo in backlog {
+            if let preferred = todo.activePreferredDay(today: today), preferred <= target {
+                marked.append(todo)
+            } else {
+                other.append(todo)
+            }
+        }
+        return (marked, other)
     }
 }
 

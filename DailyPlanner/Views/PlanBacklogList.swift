@@ -2,8 +2,9 @@ import os
 import SwiftData
 import SwiftUI
 
-/// The backlog on the Plan tab: rows to drag onto the planned day's timeline
-/// or its Anytime strip, in the Backlog tab's order. Reordering stays in that
+/// The backlog on the Plan tab's planning page and in the Timeline's bubble:
+/// rows to drag onto the day's timeline or its Anytime strip, in the Backlog
+/// tab's order, with the tasks marked for the day first. Reordering stays in that
 /// tab, and rows don't open the task, since that would push over the planning
 /// view. On iPad and the Mac, `BacklogPane` adds capture below it.
 struct PlanBacklogList: View {
@@ -26,37 +27,53 @@ struct PlanBacklogList: View {
     private var addTitle: String { "Add to \(dayName)" }
     private var addAnytimeTitle: String { "Add to \(dayName) (Anytime)" }
 
+    /// Tasks the evening review marked for this day, listed first under
+    /// `markedTitle`; `backlog` is then the rest.
+    var marked: [Todo] = []
+    var markedTitle = ""
+
     var body: some View {
-        if backlog.isEmpty {
+        if backlog.isEmpty, marked.isEmpty {
             PlanBacklogEmptyState(capturesHere: capturesHere)
         } else {
-            List(backlog) { todo in
-                BacklogRow(todo: todo)
-                    .contentShape(Rectangle())
-                    .onDrag {
-                        onDragStart(todo)
-                        let provider = NSItemProvider()
-                        provider.register(PlanDragItem(todoID: todo.id))
-                        return provider
-                    } preview: {
-                        BacklogRow(todo: todo)
-                            .frame(width: PlanStyle.dragPreviewWidth)
-                            .padding(PlanStyle.dragPreviewPadding)
-                            .background(.background, in: TimelineStyle.shape)
+            List {
+                if marked.isEmpty {
+                    ForEach(backlog, content: row)
+                } else {
+                    Section(markedTitle) { ForEach(marked, content: row) }
+                    if !backlog.isEmpty {
+                        Section("Everything Else") { ForEach(backlog, content: row) }
                     }
-                    .accessibilityAction(named: addTitle) { onAdd(todo) }
-                    .accessibilityAction(named: addAnytimeTitle) { onAddAnytime(todo) }
-                    #if os(macOS)
-                    // A long press is the drag on iOS.
-                    .contextMenu {
-                        Button(addTitle) { onAdd(todo) }
-                        Button(addAnytimeTitle) { onAddAnytime(todo) }
-                    }
-                    #endif
-                    .listRowBackground(inDrawer ? Color.clear : nil)
+                }
             }
             .drawerListStyle(inDrawer)
         }
+    }
+
+    private func row(_ todo: Todo) -> some View {
+        BacklogRow(todo: todo)
+            .contentShape(Rectangle())
+            .onDrag {
+                onDragStart(todo)
+                let provider = NSItemProvider()
+                provider.register(PlanDragItem(todoID: todo.id))
+                return provider
+            } preview: {
+                BacklogRow(todo: todo)
+                    .frame(width: PlanStyle.dragPreviewWidth)
+                    .padding(PlanStyle.dragPreviewPadding)
+                    .background(.background, in: TimelineStyle.shape)
+            }
+            .accessibilityAction(named: addTitle) { onAdd(todo) }
+            .accessibilityAction(named: addAnytimeTitle) { onAddAnytime(todo) }
+            #if os(macOS)
+            // A long press is the drag on iOS.
+            .contextMenu {
+                Button(addTitle) { onAdd(todo) }
+                Button(addAnytimeTitle) { onAddAnytime(todo) }
+            }
+            #endif
+            .listRowBackground(inDrawer ? Color.clear : nil)
     }
 }
 

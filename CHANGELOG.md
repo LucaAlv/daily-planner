@@ -23,15 +23,16 @@ and no account.
 - Anytime strip, Move to Anytime / Move to Timeline, and a one-time hint on moving blocks. A block dragged up off the top of the timeline onto the strip becomes an anytime task.
 - Apple Calendar events as read-only blocks.
 
-### Evening session (Review and Plan)
-- Review every unreviewed day: confirm actual time on done blocks, pick Tomorrow, Backlog or Drop for the rest, with a day summary and estimate accuracy.
-- A morning gate reviews skipped days before Today.
-- Plan today or tomorrow by dragging backlog tasks onto the timeline, with a capacity bar that counts calendar events. On today a task can be dropped in the past, to record something already done.
-- On iPhone, Plan's backlog drawer is a floating rounded panel the timeline scrolls under, it follows the finger without jumping, and the date has a row of its own under the Today · Tomorrow switch.
-- On Plan, a tap opens a block's task; its detail removes the block from the plan or moves it between the timeline and Anytime.
-- An evening cue on Today from the evening start, and a badge on Plan while days wait for review.
-- Review rows: tick the circle to mark a block done or not done, as on Today; Tomorrow, Backlog and Drop as chips on blocks that weren't done, with All to Tomorrow.
-- After the evening's last Finish, tomorrow's shape: its free time against the calendar and the blocks already there, then Plan Tomorrow.
+### Evening session (Plan)
+- Plan is a short questionnaire with Back and Next: an intro ("Let's review today and plan tomorrow"), the review, planning, and your plan for tomorrow. After a missed evening it reviews yesterday and plans today.
+- Review every unreviewed day in one list, with "5 of 7 done" per day: tick a forgotten task, send it to Tomorrow or the Backlog, or Drop it from its menu. Skip sends what's left to the backlog. No actual-time step: a done block's planned time counts.
+- Tomorrow sends a task back to the backlog marked for tomorrow: planning lists it first, under For Tomorrow, and so does the Timeline's backlog bubble.
+- Plan the day on the Timeline's own day view, with the capacity bar, the Anytime strip, hold to make a task, and the backlog as a drawer on iPhone and a pane on iPad and the Mac.
+- Your plan: the day as a timeline or a list on a large card that expands to nearly full screen. Done ends the session.
+- A morning gate opens Plan on the first launch of a day after a skipped evening.
+- A capacity bar that counts calendar events; on today a task can be dropped in the past, to record something already done.
+- A tap opens a block's task; its detail removes the block from the plan or moves it to Anytime.
+- An evening cue on Timeline from the evening start, and a badge on Plan while days wait for review.
 
 ### First run
 - Today's empty timeline shows how the app works (capture any time, plan in the evening, work from Today) until anything is planned, with Add a Task.

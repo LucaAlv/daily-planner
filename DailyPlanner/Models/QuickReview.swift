@@ -1,0 +1,251 @@
+import Foundation
+import Observation
+import SwiftData
+
+/// The evening questionnaire's review of one day (timeline-redesign D2): each
+/// of the day's todos is ticked, sent to Tomorrow, sent to the Backlog, or
+/// dropped. There's no actual-time step: a done block's planned time counts
+/// as its actual time. Held in memory until the page's Next or Skip, then
+/// turned into a `ReviewDraft` for `DayReview.finish`.
+///
+/// A done block counts as ticked until the row says otherwise. Each choice
+/// remembers the state its block was in when it was made (open, or done with
+/// a given tick), so a tick or untick on the Timeline meanwhile asks again,
+/// as `ReviewDraft` does.
+nonisolated struct QuickReview: Equatable, Sendable {
+    enum Choice: Equatable, Sendable {
+        case done, tomorrow, backlog, drop
+    }
+
+    private struct Basis: Equatable, Sendable {
+        let isOpen: Bool
+        let completedAt: Date?
+
+        init?(_ block: Block) {
+            guard !block.isReviewLocked else { return nil }
+            isOpen = block.isOpen
+            completedAt = block.completedAt
+        }
+    }
+
+    /// Nil `choice`: a done block unticked here, which now needs a choice.
+    private var entries: [UUID: (choice: Choice?, basis: Basis)] = [:]
+
+    init() {}
+
+    static func == (lhs: QuickReview, rhs: QuickReview) -> Bool {
+        lhs.entries.count == rhs.entries.count && lhs.entries.allSatisfy { id, entry in
+            rhs.entries[id].map { $0.choice == entry.choice && $0.basis == entry.basis } ?? false
+        }
+    }
+
+    /// The choice that applies to `block`: one made here while the block was
+    /// in its current state, else `.done` for a done block, else nil. Nil
+    /// for a locked block (moved, sent to the backlog or dropped earlier),
+    /// which takes no choice.
+    func choice(for block: Block) -> Choice? {
+        guard let basis = Basis(block) else { return nil }
+        if let entry = entries[block.id], entry.basis == basis { return entry.choice }
+        return block.outcome == .done ? .done : nil
+    }
+
+    /// Records `choice` against the block's current state; nil clears it,
+    /// which for a done block means it now asks for a choice. Locked blocks
+    /// take none.
+    mutating func setChoice(_ choice: Choice?, for block: Block) {
+        guard let basis = Basis(block) else { return }
+        if choice == nil, block.isOpen {
+            entries[block.id] = nil
+        } else {
+            entries[block.id] = (choice, basis)
+        }
+    }
+
+    /// The circle: ticks a row that isn't done, and unticks a done one, which
+    /// then asks for a choice.
+    mutating func toggleDone(_ block: Block) {
+        setChoice(choice(for: block) == .done ? nil : .done, for: block)
+    }
+
+    /// Whether a choice made here is held for the block, current or not.
+    func holdsChoice(for id: UUID) -> Bool { entries[id] != nil }
+
+    /// Ends the choice made here for the block: it was ticked or unticked
+    /// elsewhere (`EveningChoices`), or is gone.
+    mutating func forget(_ id: UUID) { entries[id] = nil }
+
+    /// How a day's review stands, for "5 of 7 done" and "2 left".
+    struct Tally: Equatable, Sendable {
+        /// Rows ticked, by choice or by an earlier tick.
+        var done = 0
+        /// Every row, locked ones included: a block moved by an earlier
+        /// review was still planned and not done.
+        var total = 0
+        /// Unlocked rows without a choice.
+        var left = 0
+    }
+
+    func tally(for blocks: [Block]) -> Tally {
+        var tally = Tally()
+        for block in blocks {
+            tally.total += 1
+            let choice = choice(for: block)
+            if choice == .done { tally.done += 1 }
+            if choice == nil, !block.isReviewLocked { tally.left += 1 }
+        }
+        return tally
+    }
+
+    /// The `ReviewDraft` that `DayReview.finish` applies: done rows with
+    /// their planned length as the actual time (a time confirmed earlier is
+    /// kept), the other choices as they are. A row without a choice gets
+    /// `fill` (Skip passes `.backlog`), or none, which leaves the draft
+    /// incomplete.
+    func draft(for blocks: [Block], filling fill: Choice? = nil) -> ReviewDraft {
+        var draft = ReviewDraft(blocks: [])
+        for block in blocks where !block.isReviewLocked {
+            guard let choice = choice(for: block) ?? fill else { continue }
+            let reviewChoice: ReviewChoice = switch choice {
+            case .done: .done(actualMinutes: ReviewChoice.clamped(block.actualMinutes ?? block.clampedPlannedMinutes))
+            case .tomorrow: .tomorrow
+            case .backlog: .backlog
+            case .drop: .drop
+            }
+            draft.setChoice(reviewChoice, for: block)
+        }
+        return draft
+    }
+}
+
+/// The evening questionnaire's choices, a `QuickReview` per unreviewed day,
+/// until Next or Skip applies them.
+///
+/// A choice is tied to the state its block was in, but a tick and an untick
+/// on the Timeline put an open block back as it was, and a Done chosen here
+/// would come back with it, completing the task despite the untick. So every
+/// block with a choice is watched, whether or not the questionnaire is on
+/// screen, and its first tick or untick elsewhere ends the choice. The row
+/// then asks again, as `ReviewSession` does for Mark as Done.
+@MainActor
+@Observable
+final class EveningChoices {
+    private(set) var reviews: [Date: QuickReview] = [:]
+
+    /// The watched blocks, each with its live watch's token. A watch fires
+    /// once, on the first change; a token no longer here makes it a no-op.
+    @ObservationIgnored private var watches: [UUID: Watch] = [:]
+
+    private struct Watch {
+        let day: Date
+        let block: Block
+        let token: UUID
+        /// The tick state the watch started from.
+        let isOpen: Bool
+        let completedAt: Date?
+    }
+
+    init() {}
+
+    func review(for day: Date) -> QuickReview { reviews[day] ?? QuickReview() }
+
+    /// Changes `day`'s review for `block`, watching the block while a choice
+    /// is held for it.
+    func update(_ day: Date, for block: Block, _ change: (inout QuickReview) -> Void) {
+        var review = review(for: day)
+        change(&review)
+        reviews[day] = review
+        if review.holdsChoice(for: block.id) { watch(block, on: day) } else { watches[block.id] = nil }
+    }
+
+    /// Lets go of a finished day's choices.
+    func clear(_ day: Date) {
+        reviews[day] = nil
+        watches = watches.filter { $0.value.day != day }
+    }
+
+    func removeAll() {
+        reviews = [:]
+        watches = [:]
+    }
+
+    /// Runs Finish with the watches paused: it ticks Done blocks itself, and
+    /// a failed save rolls them back, and neither is a tick elsewhere. The
+    /// blocks still holding a choice afterwards are watched afresh.
+    @discardableResult
+    func finishing<T>(_ apply: () throws -> T) rethrows -> T {
+        // By the stored id: a block deleted meanwhile mustn't be read.
+        let paused = watches.values.map { (id: $0.block.id, day: $0.day, block: $0.block) }
+        watches = [:]
+        defer {
+            for watched in paused where reviews[watched.day]?.holdsChoice(for: watched.id) == true {
+                watch(watched.block, on: watched.day)
+            }
+        }
+        return try apply()
+    }
+
+    private func watch(_ block: Block, on day: Date) {
+        let id = block.id
+        guard !Self.isGone(block) else { return forget(id, on: day) }
+        let token = UUID()
+        watches[id] = Watch(day: day, block: block, token: token, isOpen: block.isOpen, completedAt: block.completedAt)
+        withObservationTracking {
+            _ = block.outcomeRaw
+            _ = block.completedAt
+        } onChange: { [weak self] in
+            // `onChange` runs before the change lands, so look afterwards.
+            Task { @MainActor in self?.blockChanged(id, token: token) }
+        }
+    }
+
+    private func blockChanged(_ id: UUID, token: UUID) {
+        guard let watched = watches[id], watched.token == token else { return }
+        guard !Self.isGone(watched.block) else { return forget(id, on: watched.day) }
+        if watched.block.isOpen == watched.isOpen, watched.block.completedAt == watched.completedAt {
+            // Nothing that a choice depends on changed.
+            watch(watched.block, on: watched.day)
+            return
+        }
+        forget(id, on: watched.day)
+    }
+
+    private func forget(_ id: UUID, on day: Date) {
+        watches[id] = nil
+        reviews[day]?.forget(id)
+    }
+
+    /// Deleted meanwhile: Remove can take a block off its day while the
+    /// questionnaire lives on. Checked before any other read of a watched
+    /// block, which would trap.
+    private static func isGone(_ block: Block) -> Bool {
+        block.isDeleted || block.modelContext == nil
+    }
+}
+
+extension DayReview {
+    /// Finishes each of `days` in turn, oldest first, from the questionnaire's
+    /// choices: Tomorrow marks the task for `targetDay` (`CarryStyle
+    /// .preferredDay`). With `fill`, rows without a choice get it (Skip);
+    /// without, a day with a row left is skipped and stays unreviewed. Each
+    /// day saves on its own, so a failure leaves the days before it reviewed
+    /// and rethrows; `onFinish` hears of each day as it's saved, so a caller
+    /// knows them even then. Returns the days it finished.
+    @discardableResult
+    static func finishQuick(
+        days: [Date], reviews: [Date: QuickReview], filling fill: QuickReview.Choice? = nil, targetDay: Date,
+        now: Date, in context: ModelContext, onFinish: (Date) -> Void = { _ in }
+    ) throws -> [Date] {
+        var finished: [Date] = []
+        for day in days.sorted() {
+            let start = Calendar.current.startOfDay(for: day)
+            let fetched = try context.fetch(FetchDescriptor(predicate: Block.onDay(start)))
+            let blocks = Block.review(on: start, from: fetched)
+            let draft = (reviews[start] ?? QuickReview()).draft(for: blocks, filling: fill)
+            guard draft.isComplete(for: blocks) else { continue }
+            try finish(day: start, blocks: blocks, draft: draft, targetDay: targetDay, now: now, carry: .preferredDay, in: context)
+            finished.append(start)
+            onFinish(start)
+        }
+        return finished
+    }
+}
