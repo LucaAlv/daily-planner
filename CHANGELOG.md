@@ -13,7 +13,9 @@ and no account.
 - Pulling down on the list dismisses the keyboard gradually, with quick entry riding on top of it.
 - Recently Completed: reopen a task completed in the last 14 days; a block ticked by mistake goes back into its day's review.
 
-### Today
+### Timeline (was Today)
+- Any day, not only today: swipe between days as in Calendar, or tap the ‹ › beside the title; a Today button jumps back.
+- Settings is a tab of its own on iPhone and iPad, instead of a button on Today and Plan.
 - Timeline with a now-line, blocks sized to their length, and overlaps side by side.
 - Tick, move, resize and open blocks; keyboard moves and resizes; auto-scroll at the edges; a Calendar-style grabber for short blocks on touch.
 - Anytime strip, Move to Anytime / Move to Timeline, and a one-time hint on moving blocks. A block dragged up off the top of the timeline onto the strip becomes an anytime task.

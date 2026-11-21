@@ -47,8 +47,12 @@ struct DayTimeline: View {
     /// cancelled (false). Not for `drop`'s system drags. Plan lowers its
     /// drawer with it, so the lifted block stays in sight; Today doesn't pass one.
     var onBlockDrag: ((Bool) -> Void)?
-    /// Opens an event's details on a tap. Today and Plan pass true.
+    /// Opens an event's details on a tap. Timeline and Plan pass true.
     var opensEvents = false
+    /// Adds the Now button to the toolbar while now is out of sight. The
+    /// Timeline tab's pages beside the front one pass false, since a page
+    /// laid out off screen still adds its toolbar items.
+    var showsNowButton = true
     /// A block a menu action just placed (Add to …, Move to Timeline), by
     /// id. Once it's drawn, the timeline scrolls just enough to show it,
     /// and sets this back to nil.
@@ -59,7 +63,7 @@ struct DayTimeline: View {
             day: day, hours: hours, settings: settings, blocks: blocks, events: events, nowMinute: nowMinute,
             onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal,
             anytimeMove: anytimeMove, drop: drop, onBlockDrag: onBlockDrag, opensEvents: opensEvents,
-            revealing: revealing
+            showsNowButton: showsNowButton, revealing: revealing
         )
             // Everything inside scales with the labels, so it shares their cap;
             // otherwise the gutter would outgrow the capped labels.
@@ -124,6 +128,7 @@ private struct TimelineScroller: View {
     let drop: TimelineDrop?
     let onBlockDrag: ((Bool) -> Void)?
     let opensEvents: Bool
+    let showsNowButton: Bool
     @Binding var revealing: UUID?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -321,7 +326,7 @@ private struct TimelineScroller: View {
         }
         .onChange(of: day) { revealing = nil }
         .toolbar {
-            if visibleNowMinute != nil, !isNowVisible {
+            if showsNowButton, visibleNowMinute != nil, !isNowVisible {
                 ToolbarItem {
                     Button("Now", systemImage: "clock") {
                         withAnimation { scrollToNow() }

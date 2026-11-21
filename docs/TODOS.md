@@ -29,7 +29,14 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 - [ ] A "Today" toggle in quick entry that captures straight onto today's Anytime strip, if planning anytime work from the Plan tab proves slow
 - [x] Complete and delete a task from the backlog and the task detail: swipes on backlog rows (no full swipe), the Mac's context menu, and Mark as Complete / Delete Task in the detail, which asks before deleting. Complete closes the task without a block; a missed, unreviewed block stays for its review. Delete removes a never-planned task with its checklist, and cancels one with blocks as Drop does, so finished reviews keep their history (`Todo.complete`, `Todo.delete`)
 
-## 2. Today (timeline)
+## 2. Timeline (was Today)
+
+Redesign in `docs/plans/timeline-redesign.md`, one PR per piece:
+
+- [x] PR 1: the Today tab becomes Timeline and shows any day: swipe between days (a horizontal paging scroll view that a lifted block locks), ‹ › beside the title, a Today button off today, ⌘←/⌘→/⌘T on the Mac. Settings becomes a tab on iPhone and iPad; leaving it applies a new evening start. Checked on the iPhone 17e simulator (iOS 27.2): swipe, chevrons, Today, the Settings tab, and a held block not turning the page. Not checked yet: iPad, the Mac, VoiceOver. Past days draw open blocks as upcoming, not missed: `DayTimeline` only knows "missed" from today's now
+- [ ] PR 2: hold on empty timeline space to create a task there
+- [ ] PR 3: backlog bubble on Timeline, dismissed by dragging a task out of it
+- [ ] PR 4: the evening questionnaire on Plan
 
 - [x] Vertical timeline with the hour range from Settings (default 06:00–24:00)
 - [x] Red now-line that moves with the current time; scroll to it on open

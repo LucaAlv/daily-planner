@@ -6,14 +6,12 @@ import UIKit
 import AppKit
 #endif
 
-/// The app's settings: when the evening session starts, the hour range Today
-/// and Plan show, and which calendar events Today shows.
+/// The app's settings: when the evening session starts, the hour range Timeline
+/// and Plan show, and which calendar events Timeline shows.
 ///
 /// A window of its own on the Mac (Daily Planner › Settings…, ⌘,), with a
-/// General and a Calendars tab. On iPhone and iPad it opens as
-/// `SettingsSheet` from Today's toolbar, since the tab bar holds only
-/// Backlog, Today and Plan; there the calendars are a row that pushes their
-/// list, since the sheet opens at the medium detent.
+/// General and a Calendars tab. On iPhone and iPad it's the Settings tab;
+/// there the calendars are a row that pushes their list.
 struct SettingsView: View {
     /// Nil in previews without one; the calendar part then doesn't show.
     @Environment(CalendarEventStore.self) private var calendarEvents: CalendarEventStore?
@@ -173,7 +171,7 @@ private struct EveningSettingsSection: View {
         } header: {
             Text("Evening Session")
         } footer: {
-            Text("From this time, not before, Plan switches to Tomorrow and reviews today. Any time from \(TimelineHours.label(forMinute: EveningTime.range.lowerBound)) to \(TimelineHours.label(forMinute: EveningTime.range.upperBound)); a new time applies when you close Settings. Focus and notification settings can delay or hide the reminder.")
+            Text("From this time, not before, Plan switches to Tomorrow and reviews today. Any time from \(TimelineHours.label(forMinute: EveningTime.range.lowerBound)) to \(TimelineHours.label(forMinute: EveningTime.range.upperBound)); a new time applies when you leave Settings. Focus and notification settings can delay or hide the reminder.")
         }
     }
 
@@ -290,7 +288,7 @@ private struct TimelineSettingsSection: View {
         } header: {
             Text("Timeline")
         } footer: {
-            Text("The hours Today and Plan Tomorrow show, and the hours the capacity bar counts as free. A block outside them still shows: the timeline grows to fit it.")
+            Text("The hours Timeline and Plan show, and the hours the capacity bar counts as free. A block outside them still shows: the timeline grows to fit it.")
         }
     }
 
@@ -374,38 +372,11 @@ private struct CalendarToggleSections: View {
     }
 
     private var footer: some View {
-        Text("Daily Planner can't see which calendars you've hidden in the Calendar app. Calendars turned off here don't show on Today or Plan, and don't count against free time.")
+        Text("Daily Planner can't see which calendars you've hidden in the Calendar app. Calendars turned off here don't show on Timeline or Plan, and don't count against free time.")
     }
 }
 
-#if os(iOS)
-/// `SettingsView` in a sheet with a title and a close button.
-struct SettingsSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(EveningReminder.self) private var reminder: EveningReminder?
-
-    var body: some View {
-        NavigationStack {
-            SettingsView()
-                .navigationTitle("Settings")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(role: .close) { dismiss() }
-                    }
-                }
-        }
-        .presentationDetents([.medium, .large])
-        // On the outer stack, so it fires when the sheet goes, not when a
-        // pushed page does (the Calendars list).
-        .onDisappear { NotificationCenter.default.post(name: .settingsClosed, object: nil) }
-        // A reminder tap: the sheet holds no unsaved input, so it closes and
-        // the Plan tab is visible at once. On iPad every window's sheet
-        // closes, also in a window that didn't take the tap.
-        .onChange(of: reminder?.tapCount) { dismiss() }
-    }
-}
-#else
+#if os(macOS)
 /// Posts `.settingsClosed` when the window it sits in closes. The Mac's
 /// Settings window is hidden rather than torn down, so `onDisappear` may never
 /// fire there; `NSWindow.willCloseNotification` does, for the red button and
@@ -474,7 +445,7 @@ private struct SettingsPreview: View {
 
     var body: some View {
         #if os(iOS)
-        Color.clear.sheet(isPresented: .constant(true)) { SettingsSheet() }
+        NavigationStack { SettingsView().navigationTitle("Settings") }
             .defaultAppStorage(defaults)
             .environment(calendarEvents)
             .environment(reminder)

@@ -79,7 +79,6 @@ struct PlanView: View {
     /// until "Plan Tomorrow". Nil otherwise; only shown while it is still P.
     @State private var shapeDay: Date?
     #if os(iOS)
-    @State private var showsSettings = false
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
@@ -187,14 +186,6 @@ struct PlanView: View {
             if !showsReview, !showsShape, !switchInPane {
                 ToolbarItem(placement: .principal) { daySwitch(plannedDay) }
             }
-            #if os(iOS)
-            // The capacity bar's free time comes from the hour range; the Mac
-            // has a Settings window. Leading, as on Today, so the review
-            // buttons can come and go without moving it.
-            ToolbarItem(placement: .topBarLeading) {
-                Button("Settings", systemImage: "gearshape") { showsSettings = true }
-            }
-            #endif
             if showsReview {
                 ToolbarItem {
                     // Words, not a symbol: forward.end read as media
@@ -205,9 +196,6 @@ struct PlanView: View {
                 ToolbarItem { reviewButton(waiting: unreviewed.count) }
             }
         }
-        #if os(iOS)
-        .sheet(isPresented: $showsSettings) { SettingsSheet() }
-        #endif
         // On the shown day rather than around Finish: `@Query` delivers the
         // saved changes later, outside any `withAnimation`.
         .onChange(of: PlanDay.clamped(planDay, today: clock.today)) {
