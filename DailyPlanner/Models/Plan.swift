@@ -62,6 +62,48 @@ extension Todo {
     }
 }
 
+extension Todo {
+    /// A new task planned straight onto `day` at `startMinute` for `minutes`:
+    /// a hold on empty timeline space, which skips the backlog. Its estimate
+    /// is `minutes`. The task and its block are saved together, so a failed
+    /// save leaves neither behind.
+    ///
+    /// Returns nil and writes nothing for an empty title, a day before
+    /// `today` (`plan` refuses those too), a length that isn't positive, or a
+    /// block that wouldn't fit before midnight.
+    @discardableResult
+    static func createPlanned(
+        title rawTitle: String, on day: Date, startMinute: Int, minutes: Int, today: Date, in context: ModelContext
+    ) throws -> Block? {
+        let calendar = Calendar.current
+        let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let target = calendar.startOfDay(for: day)
+        guard !title.isEmpty, target >= calendar.startOfDay(for: today), minutes > 0,
+              startMinute >= 0, minutes <= 24 * 60 - startMinute
+        else { return nil }
+
+        // Ordered as a capture is, so the task sits last if it ever returns
+        // to the backlog (Review's Backlog, Remove from the plan).
+        var highestOpen = openDescriptor
+        highestOpen.sortBy = [SortDescriptor(\.backlogSortIndex, order: .reverse)]
+        highestOpen.fetchLimit = 1
+        let sortIndex = try context.fetch(highestOpen).first.map { $0.backlogSortIndex + 1 } ?? 0
+
+        let todo = Todo(title: title, estimateMinutes: minutes, backlogSortIndex: sortIndex)
+        context.insert(todo)
+        let block = Block(todo: todo, day: target, startMinute: startMinute, plannedMinutes: minutes)
+        context.insert(block)
+        do {
+            try context.save()
+        } catch {
+            context.delete(block)
+            context.delete(todo)
+            throw error
+        }
+        return block
+    }
+}
+
 extension Block {
     /// The blocks that count as committed work on `day`: those with a todo that
     /// are open or done, timed and anytime alike. Moved, backlog and dropped

@@ -34,7 +34,7 @@ One item per feature in [SPEC.md](SPEC.md). Tick items off as they ship.
 Redesign in `docs/plans/timeline-redesign.md`, one PR per piece:
 
 - [x] PR 1: the Today tab becomes Timeline and shows any day: swipe between days (a horizontal paging scroll view that a lifted block locks), ‹ › beside the title, a Today button off today, ⌘←/⌘→/⌘T on the Mac. Settings becomes a tab on iPhone and iPad; leaving it applies a new evening start. Checked on the iPhone 17e simulator (iOS 27.2): swipe, chevrons, Today, the Settings tab, and a held block not turning the page. Not checked yet: iPad, the Mac, VoiceOver. Past days draw open blocks as upcoming, not missed: `DayTimeline` only knows "missed" from today's now
-- [ ] PR 2: hold on empty timeline space to create a task there
+- [x] PR 2: hold on empty timeline space to create a task there: a "New Task" ghost under the finger that follows a drag, then a compact sheet with a title and the estimate chips (30m to start). Saves task and block in one save (`Todo.createPlanned`); today and later only, since a task can't be planned in the past. Mac: double-click. VoiceOver: a New Task action on the timeline. Checked on the iPhone 17e simulator: hold, drag, chips, Add on today, Cancel on tomorrow. Not checked: the Mac's double-click, VoiceOver. The sheet covers the ghost when the slot is low on screen; scrolling the slot into view above the sheet is open
 - [ ] PR 3: backlog bubble on Timeline, dismissed by dragging a task out of it
 - [ ] PR 4: the evening questionnaire on Plan
 
