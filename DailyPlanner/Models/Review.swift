@@ -510,8 +510,10 @@ extension DayReview {
     /// `carry` picks what Tomorrow does: `.block` plans the task on the
     /// target day as described above; `.preferredDay` (the evening
     /// questionnaire) sends it back to the backlog marked for that day
-    /// (`Todo.preferredDay`), where planning lists it first. Either way the
-    /// block is closed as moved, with `movedTo` the target.
+    /// (`Todo.preferredDay`), where planning lists it first, unless the task
+    /// is already planned on another day (`stays(on:)`, `moves(from:)`),
+    /// which goes as with `.block`. Either way the block is closed as moved,
+    /// with `movedTo` where the task now is.
     static func finish(
         day: Date, blocks: [Block], draft: ReviewDraft, targetDay: Date, now: Date, carry style: CarryStyle = .block,
         in context: ModelContext
@@ -560,10 +562,24 @@ extension DayReview {
                         carried: &carried, in: context
                     )
                 case .preferredDay:
-                    close(block, as: .moved)
-                    block.movedTo = target
+                    switch category {
+                    // Already planned on another day: Tomorrow does what it
+                    // does on the old review, staying on the earlier day or
+                    // moving the later block to the target. A mark there
+                    // would be answered at once and do nothing.
+                    case .stays(let day):
+                        carry(block, todo: todo, outcome: .stays(on: day), target: target, carried: &carried, in: context)
+                    case .moves(let day):
+                        carry(block, todo: todo, outcome: .moves(from: day), target: target, carried: &carried, in: context)
                     // A task this review finishes has nothing left to plan.
-                    if category != .wontCarry { todo.preferredDay = target }
+                    case .wontCarry:
+                        close(block, as: .moved)
+                        block.movedTo = target
+                    case .carry, nil:
+                        close(block, as: .moved)
+                        block.movedTo = target
+                        todo.preferredDay = target
+                    }
                 }
             case .backlog:
                 close(block, as: .backlog)

@@ -25,6 +25,8 @@ struct PlanningPage: View {
 
     /// The backlog task being dragged, for the day's timeline and strip.
     @State private var dragged: TimelineDrop.Ghost?
+    /// Which drag `dragged` belongs to, so a drag's delayed end only clears its own.
+    @State private var dragID = UUID()
     /// A row's Add to … action, for the day to carry out.
     @State private var addRequest: BacklogAdd?
     /// The block that last landed in the strip.
@@ -37,6 +39,9 @@ struct PlanningPage: View {
     @State private var drawerDetent = PlanDrawerDetent.medium
     /// Where a drag's collapse found the drawer, to go back after the drop.
     @State private var detentBeforeDrag: PlanDrawerDetent?
+    /// The estimate prompt is up: the drawer stays down until it closes, so
+    /// the waiting ghost stays in sight.
+    @State private var promptIsOpen = false
     @State private var paneHeight: CGFloat = 0
     @ScaledMetric(relativeTo: .headline) private var drawerPeekHeight = PlanStyle.drawerPeekHeight
     #endif
@@ -96,6 +101,7 @@ struct PlanningPage: View {
             day: day, isShown: true, landing: landingID, onLand: { landingID = $0 },
             onOpen: { if !blockLifted { onOpen($0) } }, onBlockLift: blockLiftChanged,
             dragged: dragged, addRequest: addRequest, onPlanned: endDrag,
+            onPromptChange: promptChanged,
             planning: DayPage.Planning(backlogIsEmpty: backlogIsEmpty)
         )
     }
@@ -113,8 +119,9 @@ struct PlanningPage: View {
 
     // MARK: Dragging
 
-    /// Idempotent: iPad reports a drag twice.
+    /// Idempotent but for its id: iPad reports a drag twice, both before it ends.
     private func beginDrag(_ todo: Todo) {
+        dragID = UUID()
         dragged = TimelineDrop.Ghost(title: todo.title, minutes: todo.estimateMinutes, kind: .task)
         lowerDrawer()
     }
@@ -128,9 +135,10 @@ struct PlanningPage: View {
 
     /// A drag ended, dropped or not; a drop's own handler runs a moment later.
     private func endDragAfterCancel() {
+        let ended = dragID
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(400))
-            if dragged != nil { endDrag() }
+            if dragged != nil, dragID == ended { endDrag() }
         }
     }
 
@@ -149,9 +157,16 @@ struct PlanningPage: View {
         #endif
     }
 
+    private func promptChanged(_ isOpen: Bool) {
+        #if os(iOS)
+        promptIsOpen = isOpen
+        if !isOpen { restoreDrawer() }
+        #endif
+    }
+
     private func restoreDrawer() {
         #if os(iOS)
-        guard let detent = detentBeforeDrag else { return }
+        guard !promptIsOpen, let detent = detentBeforeDrag else { return }
         detentBeforeDrag = nil
         withAnimation(PlanStyle.drawerAnimation(reduceMotion: reduceMotion)) { drawerDetent = detent }
         #endif

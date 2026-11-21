@@ -171,6 +171,7 @@ final class EveningChoices {
     /// Runs Finish with the watches paused: it ticks Done blocks itself, and
     /// a failed save rolls them back, and neither is a tick elsewhere. The
     /// blocks still holding a choice afterwards are watched afresh.
+    @discardableResult
     func finishing<T>(_ apply: () throws -> T) rethrows -> T {
         // By the stored id: a block deleted meanwhile mustn't be read.
         let paused = watches.values.map { (id: $0.block.id, day: $0.day, block: $0.block) }
@@ -227,11 +228,12 @@ extension DayReview {
     /// .preferredDay`). With `fill`, rows without a choice get it (Skip);
     /// without, a day with a row left is skipped and stays unreviewed. Each
     /// day saves on its own, so a failure leaves the days before it reviewed
-    /// and rethrows. Returns the days it finished.
+    /// and rethrows; `onFinish` hears of each day as it's saved, so a caller
+    /// knows them even then. Returns the days it finished.
     @discardableResult
     static func finishQuick(
         days: [Date], reviews: [Date: QuickReview], filling fill: QuickReview.Choice? = nil, targetDay: Date,
-        now: Date, in context: ModelContext
+        now: Date, in context: ModelContext, onFinish: (Date) -> Void = { _ in }
     ) throws -> [Date] {
         var finished: [Date] = []
         for day in days.sorted() {
@@ -242,6 +244,7 @@ extension DayReview {
             guard draft.isComplete(for: blocks) else { continue }
             try finish(day: start, blocks: blocks, draft: draft, targetDay: targetDay, now: now, carry: .preferredDay, in: context)
             finished.append(start)
+            onFinish(start)
         }
         return finished
     }

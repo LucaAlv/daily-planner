@@ -49,8 +49,15 @@ struct PlanView: View {
     @State private var reviewLeft: Int?
     /// The days this session reviewed, for the review page after Back.
     @State private var reviewedDays: [Date] = []
-    /// The P whose session ended with Done.
-    @State private var endedOn: Date?
+    /// The P whose session ended with Done, kept across launches so a
+    /// planned day doesn't offer its review again. 0 for none.
+    @AppStorage(PlanView.endedOnKey) private var endedOnTime: Double = 0
+    static let endedOnKey = "planSessionEndedOn"
+
+    private var endedOn: Date? {
+        get { endedOnTime == 0 ? nil : Date(timeIntervalSinceReferenceDate: endedOnTime) }
+        nonmutating set { endedOnTime = newValue?.timeIntervalSinceReferenceDate ?? 0 }
+    }
     @State private var saveFailed = false
     @State private var finishedCount = 0
     /// The block whose task is open, pushed on the tab's stack.
@@ -89,7 +96,7 @@ struct PlanView: View {
                 Group {
                     switch page {
                     case .intro:
-                        intro(words: words, candidates: candidates, plannedDay: plannedDay)
+                        intro(words: words, plannedDay: plannedDay)
                     case .review:
                         if step.unreviewed.isEmpty {
                             reviewed(words: words)
@@ -146,9 +153,8 @@ struct PlanView: View {
 
     // MARK: Pages
 
-    private func intro(words: EveningWords, candidates: [Block], plannedDay: Date) -> some View {
+    private func intro(words: EveningWords, plannedDay: Date) -> some View {
         let isEnded = endedOn == plannedDay
-        let waiting = words.reviewDays.reduce(0) { $0 + Block.review(on: $1, from: candidates).count }
         return VStack(spacing: Spacing.l) {
             Spacer(minLength: Spacing.xl)
             Image(systemName: isEnded ? "checkmark.circle" : "moon.stars")
@@ -159,7 +165,7 @@ struct PlanView: View {
                 .font(TypeScale.largeTitle)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
-            Text(introDetail(isEnded: isEnded, waiting: waiting, words: words))
+            introDetail(isEnded: isEnded, words: words)
                 .font(TypeScale.subhead)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -181,10 +187,21 @@ struct PlanView: View {
         .frame(maxWidth: PlanViewStyle.introMaxWidth)
     }
 
-    private func introDetail(isEnded: Bool, waiting: Int, words: EveningWords) -> String {
-        if isEnded { return "It's on the Timeline. Change it there any time." }
-        if words.reviewDays.isEmpty { return "Nothing is waiting for review." }
-        return "\(waiting) \(waiting == 1 ? "task" : "tasks") to review, then \(words.planName)'s plan."
+    @ViewBuilder
+    private func introDetail(isEnded: Bool, words: EveningWords) -> some View {
+        if isEnded {
+            Text("It's on the Timeline. Change it there any time.")
+        } else if let first = words.reviewDays.first, let last = words.reviewDays.last {
+            // The review page's own rows, from a query of the whole days:
+            // Plan's candidate fetch can leave out a done block with a
+            // confirmed time on a day that needs review again.
+            BlockQuery(Block.onDays(from: first, through: last)) { blocks in
+                let waiting = words.reviewDays.reduce(0) { $0 + Block.review(on: $1, from: blocks).count }
+                Text("\(waiting) \(waiting == 1 ? "task" : "tasks") to review, then \(words.planName)'s plan.")
+            }
+        } else {
+            Text("Nothing is waiting for review.")
+        }
     }
 
     /// The review page after Back, once this session reviewed every day.
@@ -263,16 +280,19 @@ struct PlanView: View {
     /// day's choices, oldest first, then plans.
     private func finishReview(step: PlanStep, filling fill: QuickReview.Choice?) {
         do {
-            let finished = try choices.finishing {
+            try choices.finishing {
                 try withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+                    // Day by day, so a day saved before a later one fails
+                    // still counts as reviewed here.
                     try DayReview.finishQuick(
                         days: step.unreviewed, reviews: choices.reviews, filling: fill, targetDay: step.plannedDay,
                         now: clock.currentDate, in: modelContext
-                    )
+                    ) { day in
+                        reviewedDays.append(day)
+                        choices.clear(day)
+                    }
                 }
             }
-            reviewedDays += finished
-            for day in finished { choices.clear(day) }
             go(to: .plan)
         } catch {
             Self.logger.error("Finishing the evening review failed: \(error, privacy: .public)")

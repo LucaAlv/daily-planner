@@ -40,6 +40,10 @@ struct DayPage: View {
     /// A drop or an add was handled, or did nothing: the pager lets go of
     /// `dragged` and `addRequest`.
     var onPlanned: () -> Void = {}
+    /// The estimate prompt opened (true) or closed (false), before `onPlanned`
+    /// when a drop or an add opens it: Plan keeps its drawer down meanwhile,
+    /// so the waiting ghost stays in sight.
+    var onPromptChange: (Bool) -> Void = { _ in }
     /// Set on Plan's planning page.
     var planning: Planning? = nil
 
@@ -231,7 +235,8 @@ struct DayPage: View {
                     onBlockDrag: onBlockLift,
                     opensEvents: true,
                     create: create,
-                    showsNowButton: isShown,
+                    // The Timeline's: Plan's planning page has neither.
+                    showsNowButton: isShown && planning == nil,
                     revealing: $revealedID
                 )
                 .environment(\.blockMoveTipAnchor, BlockMoveTipAnchor(blockID: showsMoveTip ? missed?.id : nil))
@@ -245,7 +250,7 @@ struct DayPage: View {
                     if let start { beginNewTask(at: start) } else { announceEdit("No room left before midnight") }
                 }
                 .onChange(of: isShown && missed != nil, initial: true) { _, hasMissed in
-                    if isShown, isToday { BlockMoveTip.todayHasMissedBlock = hasMissed }
+                    if isShown, isToday, planning == nil { BlockMoveTip.todayHasMissedBlock = hasMissed }
                 }
             }
             .overlay {
@@ -299,7 +304,7 @@ struct DayPage: View {
         }
         .onChange(of: addRequest) { _, request in
             guard let request, isShown else { return }
-            onPlanned()
+            defer { onPlanned() }
             guard let todo = currentBacklog().first(where: { $0.id == request.todoID }) else { return }
             schedule(todo, request.anytime ? .anytime(fromAction: true) : .append)
         }
@@ -394,7 +399,8 @@ struct DayPage: View {
     /// A drop on the timeline or the strip, once its payload decoded or
     /// failed to. One that can't plan anything is ignored with a debug line.
     private func handleDrop(_ landing: Landing, placement: Placement?) {
-        onPlanned()
+        // Last, so a prompt this opens is reported first.
+        defer { onPlanned() }
         dragOverTimeline = false
         let backlog = currentBacklog()
         let route = PlanDrop.route(landing, shown: day, backlogIDs: Set(backlog.map(\.id)), accepts: [.task])
@@ -415,6 +421,7 @@ struct DayPage: View {
             // A new prompt never posts an earlier one's announcement.
             pendingAnnouncement = nil
             pendingDrop = PendingDrop(todo: todo, placement: placement, day: day)
+            onPromptChange(true)
         }
     }
 
@@ -458,6 +465,7 @@ struct DayPage: View {
     /// An add that went through the estimate prompt is heard now, since a
     /// dismissing sheet would have cut it off.
     private func promptDismissed() {
+        onPromptChange(false)
         guard let text = pendingAnnouncement else { return }
         pendingAnnouncement = nil
         // High priority: the added task's bubble row disappears and takes
@@ -519,7 +527,7 @@ struct DayPage: View {
     /// Control users move and resize with the blocks' actions instead, and
     /// the tip would only be one more stop in their way through the timeline.
     /// Today's front page only: the tip points at today's first missed block.
-    private var showsMoveTip: Bool { isShown && isToday && !voiceOver && !switchControl }
+    private var showsMoveTip: Bool { isShown && isToday && planning == nil && !voiceOver && !switchControl }
 
     /// Sends an open timed block to the strip, which shows it landing.
     private func moveToAnytime(_ block: Block) -> EditResult {

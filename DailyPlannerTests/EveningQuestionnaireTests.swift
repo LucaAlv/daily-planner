@@ -247,6 +247,38 @@ struct EveningQuestionnaireTests {
         ).isEmpty)
     }
 
+    /// Planned later than the target already: Tomorrow brings that block to
+    /// the target, as the old review did, rather than a mark the later
+    /// block would answer at once.
+    @Test func tomorrowMovesALaterBlockToThePlannedDay() throws {
+        let todo = store.todo("Call the bank")
+        let block = store.block(todo, day: 0)
+        let later = store.block(todo, day: 3, startMinute: 14 * 60)
+        var review = QuickReview()
+        review.setChoice(.tomorrow, for: block)
+        try finish([0], [0: review])
+
+        #expect(block.outcome == .moved && block.movedTo == startOfDay(1))
+        #expect(later.day == startOfDay(1) && later.startMinute == 14 * 60 && later.isOpen)
+        #expect(todo.preferredDay == nil)
+    }
+
+    /// Planned before the target already: the task stays there, and the
+    /// block says so.
+    @Test func tomorrowLeavesAnEarlierBlockWhereItIs() throws {
+        let todo = store.todo("Call the bank")
+        let block = store.block(todo, day: -1)
+        let planned = store.block(todo, day: 0)
+        var review = QuickReview()
+        review.setChoice(.tomorrow, for: block)
+        try finish([-1], [-1: review])
+
+        #expect(block.outcome == .moved && block.movedTo == today)
+        #expect(planned.day == today && planned.isOpen)
+        #expect(todo.preferredDay == nil)
+        #expect(todo.blocks?.count == 2)
+    }
+
     @Test func finishRecordsEveryChoice() throws {
         let done = doneBlock(store.todo("Done"), day: 0, minutes: 40)
         let ticked = store.block(store.todo("Ticked"), day: 0, plannedMinutes: 20)
