@@ -41,13 +41,16 @@ struct RootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Timeline, or in Debug builds the tab `-openTab backlog|timeline|plan|settings`
-    /// names ("today" still opens Timeline).
+    /// names ("today" still opens Timeline). The Mac has no Settings tab, so
+    /// "settings" opens Timeline there.
     private static var launchSection: Section {
         #if DEBUG
         switch UserDefaults.standard.string(forKey: "openTab") {
         case "backlog": return .backlog
         case "plan": return .plan
+        #if os(iOS)
         case "settings": return .settings
+        #endif
         default: return .timeline
         }
         #else
