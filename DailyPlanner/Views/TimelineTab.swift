@@ -30,6 +30,9 @@ struct TimelineTab: View {
     @State private var dragged: TimelineDrop.Ghost?
     /// A bubble row's Add to … action, for the front page.
     @State private var addRequest: BacklogAdd?
+    /// Which drag `dragged` belongs to: a drag's delayed end only clears
+    /// its own drag, never one begun since.
+    @State private var dragID = UUID()
 
     /// The backlog bubble. While a task is dragged out of it, it's hidden but
     /// kept, so the drag's source stays in the hierarchy.
@@ -52,6 +55,10 @@ struct TimelineTab: View {
     private var dayTitle: DayTitle { DayTitle(day: day(offset), today: clock.today) }
 
     private var backlog: [Todo] { Todo.backlog(from: openTodos, today: clock.today) }
+
+    /// A task can be planned on the shown day: today or later
+    /// (`Todo.plan`). A past day offers no backlog to drag or add from.
+    private var plansShownDay: Bool { day(offset) >= clock.today }
 
     private var editing: BlockEditing {
         BlockEditing(context: modelContext, reduceMotion: reduceMotion, logger: Self.logger)
@@ -125,11 +132,19 @@ struct TimelineTab: View {
         .scrollPosition(id: $position)
         .scrollIndicators(.hidden)
         .scrollDisabled(blockLifted)
+        // Before iOS 27 and macOS 26 a cancelled drag never says it ended
+        // (`DragEndReader`), so the next tap lets go of one left over.
+        .simultaneousGesture(TapGesture().onEnded { endDrag() }, isEnabled: dragged != nil)
         // A page that went while a block was lifted can't say it was let go,
         // and a drag cancelled outside the timeline never says it ended.
         .onChange(of: offset) {
             blockLifted = false
             endDrag()
+            if !plansShownDay, bubble == .open { withAnimation(bubbleAnimation) { bubble = .closed } }
+        }
+        // Midnight can make the shown day a past one under an open bubble.
+        .onChange(of: plansShownDay) { _, plans in
+            if !plans, bubble == .open { withAnimation(bubbleAnimation) { bubble = .closed } }
         }
     }
 
@@ -141,7 +156,8 @@ struct TimelineTab: View {
             withAnimation(bubbleAnimation) { bubble = bubble == .open ? .closed : .open }
         }
         .accessibilityValue(bubble == .open ? "Open" : "")
-        .accessibilityHint("Shows tasks to drag onto the day")
+        .accessibilityHint(plansShownDay ? "Shows tasks to drag onto the day" : "Tasks are planned from today on")
+        .disabled(!plansShownDay && bubble != .open)
     }
 
     /// Grows from the button and shrinks back into it; a crossfade under
@@ -191,8 +207,10 @@ struct TimelineTab: View {
     }
 
     /// A row's drag began: the bubble gets out of the way, so the strip and
-    /// the grid under it can take the drop. Idempotent: iPad reports a drag twice.
+    /// the grid under it can take the drop. Idempotent but for its id: iPad
+    /// reports a drag twice, both before it ends.
     private func beginDrag(_ todo: Todo) {
+        dragID = UUID()
         dragged = TimelineDrop.Ghost(title: todo.title, minutes: todo.estimateMinutes, kind: .task)
         withAnimation(bubbleAnimation) { bubble = .hiddenForDrag }
     }
@@ -205,12 +223,13 @@ struct TimelineTab: View {
     }
 
     /// A drag ended, dropped or not. A drop's own handler runs after its
-    /// payload decodes, so this waits a moment and only clears a drag that
-    /// is still there.
+    /// payload decodes, so this waits a moment and only clears the drag that
+    /// ended if it's still there, not one begun meanwhile.
     private func endDragAfterCancel() {
+        let ended = dragID
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(400))
-            if dragged != nil { endDrag() }
+            if dragged != nil, dragID == ended { endDrag() }
         }
     }
 

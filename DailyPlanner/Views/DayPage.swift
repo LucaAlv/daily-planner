@@ -253,8 +253,13 @@ struct DayPage: View {
         }
         // A prompt for a day that's now in the past can't land; one for
         // tomorrow at 23:59 is today's at 00:00, which can still be planned.
+        // An add says it didn't happen once the prompt has closed.
         .onChange(of: clock.today) { _, today in
-            if let drop = pendingDrop, drop.day < today { pendingDrop = nil }
+            guard let drop = pendingDrop, drop.day < today else { return }
+            if drop.placement.isAction {
+                pendingAnnouncement = PlanAnnouncement.couldntAdd(title: drop.todo.title, stillInBacklog: true)
+            }
+            pendingDrop = nil
         }
         .onChange(of: addRequest) { _, request in
             guard let request, isShown else { return }
