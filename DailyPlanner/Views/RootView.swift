@@ -1,8 +1,8 @@
 import SwiftData
 import SwiftUI
 
-/// Tab bar on iPhone, sidebar on iPad and Mac: Backlog · Timeline · Plan, and
-/// on iPhone and iPad Settings (the Mac has its Settings window).
+/// Tab bar on iPhone, sidebar on iPad and Mac: Backlog · Goals · Timeline ·
+/// Plan, and on iPhone and iPad Settings (the Mac has its Settings window).
 ///
 /// Also owns the Plan tab's planned day and the morning gate, since only this
 /// view knows both the tab selection and the scene phase. Each activation
@@ -13,7 +13,7 @@ import SwiftUI
 /// reminder's tap and Settings closing do to the same state.
 struct RootView: View {
     enum Section: Hashable {
-        case backlog, timeline, plan, settings
+        case backlog, goals, timeline, plan, settings
     }
 
     @Environment(DayClock.self) private var clock
@@ -40,13 +40,14 @@ struct RootView: View {
     @State private var evening = EveningStatus()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Timeline, or in Debug builds the tab `-openTab backlog|timeline|plan|settings`
+    /// Timeline, or in Debug builds the tab `-openTab backlog|goals|timeline|plan|settings`
     /// names ("today" still opens Timeline). The Mac has no Settings tab, so
     /// "settings" opens Timeline there.
     private static var launchSection: Section {
         #if DEBUG
         switch UserDefaults.standard.string(forKey: "openTab") {
         case "backlog": return .backlog
+        case "goals": return .goals
         case "plan": return .plan
         #if os(iOS)
         case "settings": return .settings
@@ -62,6 +63,9 @@ struct RootView: View {
         TabView(selection: $selection) {
             Tab("Backlog", systemImage: "tray", value: .backlog) {
                 NavigationStack(path: $backlogPath) { BacklogView(focusQuickEntry: $focusQuickEntry) }
+            }
+            Tab("Goals", systemImage: "target", value: .goals) {
+                NavigationStack { GoalsView() }
             }
             Tab("Timeline", systemImage: "calendar.day.timeline.left", value: .timeline) {
                 NavigationStack { TimelineTab() }
@@ -168,5 +172,5 @@ struct RootView: View {
 #Preview {
     RootView()
         .environment(DayClock())
-        .modelContainer(for: [Todo.self, ChecklistItem.self, Block.self, DayReview.self], inMemory: true)
+        .modelContainer(for: AppSchema.models, inMemory: true)
 }

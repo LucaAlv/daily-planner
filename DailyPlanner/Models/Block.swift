@@ -111,7 +111,8 @@ extension Block {
 
     /// Undo of `markDone`, which also drops a confirmed actual time: only done
     /// blocks carry one, so a block ticked again is reviewed again. The todo
-    /// stays completed while another of its blocks is done.
+    /// stays completed while another of its blocks is done. One that opens
+    /// again leaves a goal closed meanwhile (`Todo.leaveClosedGoal`).
     func reopen() {
         outcome = nil
         completedAt = nil
@@ -119,6 +120,7 @@ extension Block {
         guard let todo else { return }
         if !(todo.blocks ?? []).contains(where: { $0 !== self && $0.outcome == .done }) {
             todo.completedAt = nil
+            todo.leaveClosedGoal()
         }
     }
 

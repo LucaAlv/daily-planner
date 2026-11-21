@@ -607,10 +607,7 @@ private struct TodayPreview: View {
         components.hour = hour
         components.minute = minute
         let now = Calendar.current.date(from: components)!
-        container = try! ModelContainer(
-            for: Todo.self, ChecklistItem.self, Block.self, DayReview.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-        )
+        container = try! AppSchema.inMemoryContainer()
         var todos: [Todo] = []
         for sample in blocks {
             let todo = Todo(title: sample.title)

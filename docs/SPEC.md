@@ -23,6 +23,7 @@ around one habit: **review today and plan tomorrow, every evening.**
 | **Task** | Something to do. It has a title, optional notes, an optional checklist and an optional duration estimate. |
 | **Backlog** | All open tasks with no upcoming block. This is the brain dump. |
 | **Block** | One placement of a task on a specific day: a start time and a planned duration, or "anytime" (no time). A task can have several blocks over its life (for example: planned Tuesday, missed, planned again Wednesday). |
+| **Goal** | An outcome to reach, holding the tasks that get it there. It has a horizon: a week, a month, or a project with no end date. Goals nest: a weekly goal can be part of a monthly goal or a project, a monthly goal part of a project. A task belongs to at most one goal. |
 | **Review** | The evening walkthrough of a finished day. Each block gets an outcome; a done block's planned time counts as its actual time. |
 
 ## Screens
@@ -32,7 +33,9 @@ around one habit: **review today and plan tomorrow, every evening.**
   the task is saved.
 - Optional duration buttons when adding a task: **15m · 30m · 1h · 2h · custom**.
 - Tasks open into a detail view with notes and a **checklist** (checkable items
-  that can be reordered).
+  that can be reordered). Its **Goal** row attaches the task to an open goal;
+  a row in the backlog shows its goal's name under the title. On the Mac a
+  row's context menu has Add to Goal too.
 - Manual drag-to-reorder. Tasks without an estimate show a subtle marker.
 - **Complete** or **delete** a task from the backlog (swipe, a full swipe to
   delete at once, the Mac's context menu) or its detail view. Complete closes it without a block. Delete removes
@@ -141,6 +144,49 @@ A task marked for a day stops being marked once it gets a block on or after
 that day, and once the day has passed. The Timeline's backlog bubble lists
 marked tasks first too.
 
+### 4. Goals
+The level above the day: what the week, the month and the longer projects are
+for. Second in the navigation, after the Backlog.
+
+- **The list:** This Week, This Month and Projects, each goal with its tasks
+  done out of all ("1 of 3") over a thin progress bar, and the goal it's part
+  of under its title. A goal's progress counts its own tasks and those of
+  every goal under it, so a month shows its weeks' work. Cancelled tasks
+  don't count. A goal closed this week or month stays in its section, with
+  how it ended. Goals left open past their week or month come first, under
+  Still Open; goals for a period still to come sit under Coming Up.
+- **New Goal** (the + button): a title, the horizon (Week · Month · Project),
+  this or the next week or month, and the goal it's part of. Only a goal of a
+  longer horizon can be chosen.
+- **A goal's detail:** title, progress and dates, Part of, the goals under it
+  (a month's or project's, with New Goal), its open tasks with where each
+  stands ("Tomorrow, 14:00", "Backlog"), its done tasks, and notes. Add Task
+  captures a task straight into the goal; Add from Backlog ticks existing
+  ones in, the parent goal's tasks first. A swipe (the Mac's context menu)
+  removes a task from the goal. A task opened from here has the Backlog's
+  actions in its detail, while they apply: Mark as Complete and Delete Task
+  for one still in the backlog, Reopen Task for a done one.
+- **Closing a goal** (the ⋯ menu). A closed goal holds only finished tasks, so
+  its open tasks, and the open goals under it, move:
+  - **Mark as Achieved:** to the goal it's part of, or to no goal.
+  - **Continue Next Week** (or Month): a new goal of the same title for the
+    next period takes them, and the old one keeps what it achieved. A goal
+    left open past its period continues in the current one. Not for projects.
+  - **Back to "…":** to the goal it's part of.
+  - **Drop Goal:** to no goal. The tasks stay open: dropping a goal never
+    cancels a task.
+  A finished task opened again later (Reopen Task, an unticked block, an
+  undone Complete) follows the same trail: it leaves the closed goal for the
+  one that holds its unfinished work now, or for no goal.
+  Reopen Goal undoes a close picked by mistake, except Continue. Delete Goal
+  shows only while nothing was achieved under it (no finished task, no goal
+  under it); such a goal's tasks stay, without a goal.
+- **The goal week** runs from the day after the planning day through the
+  planning day: Monday to Sunday while the planning day is Sunday, the
+  default. The weekly session that sets the week's goals on that day is
+  planned (`docs/plans/goals.md`); until then goals are made and closed by
+  hand.
+
 ### Settings
 On the Mac in the Settings window (⌘,); on iPhone and iPad in the Settings
 tab. A new evening start applies when you leave it.
@@ -156,7 +202,7 @@ tab. A new evening start applies when you leave it.
 
 | | iPhone | iPad / Mac |
 | --- | --- | --- |
-| Navigation | Tab bar: Backlog · Timeline · Plan · Settings | Sidebar: Backlog · Timeline · Plan (· Settings on iPad) |
+| Navigation | Tab bar: Backlog · Goals · Timeline · Plan · Settings | Sidebar: Backlog · Goals · Timeline · Plan (· Settings on iPad) |
 | Plan's planning page | Timeline with the backlog in a drawer | Backlog and timeline side by side |
 | Input | Touch drag & drop | Drag & drop, keyboard shortcuts (⌘N new task, return to save) |
 
@@ -183,6 +229,7 @@ Todo                                  // not "Task": clashes with Swift concurre
   completedAt: Date?                  // set when any block is marked done
   cancelledAt: Date?                  // "Drop" in review
   preferredDay: Date?                 // Review's Tomorrow: listed first when planning that day
+  goal: Goal?                         // the one goal it works towards
   checklist: [ChecklistItem]?         // cascade delete
   blocks: [Block]?                    // cascade delete
 
@@ -207,6 +254,40 @@ DayReview
   day: Date
   reviewedAt: Date
 ```
+
+```
+Goal
+  id: UUID
+  title: String = ""
+  notes: String = ""
+  horizonRaw: String = "week"         // week | month | project
+  periodStart: Date?                  // first day of its week or month; nil for a project
+  sortIndex: Double = 0
+  createdAt: Date
+  outcomeRaw: String?                 // nil (open) | achieved | continued | returned | dropped
+  closedAt: Date?
+  continuesID: UUID?                  // the goal this one continues
+  parent: Goal?                       // nullify
+  children: [Goal]?                   // inverse of parent
+  todos: [Todo]?                      // nullify
+
+PeriodPlan                            // a week or month whose goals were set (or skipped)
+  horizonRaw: String = "week"
+  periodStart: Date
+  plannedAt: Date
+```
+
+**Why a continued goal is a new goal:** the same reasoning as for Block, one
+level up. Moving a goal's dates forward would erase what its first week
+achieved. See `docs/adr/0002-continued-goals.md`.
+
+`periodStart` holds a date, not an instant: noon UTC on the period's first
+day, read back as the start of that date wherever the device is now
+(`PeriodDay`). A start kept as local midnight would land on the day before
+after a move far enough west. A goal's period is then the week or month
+holding that date, not a date compared for equality, so a changed planning
+day doesn't orphan it either. `PeriodPlan` isn't written yet: the weekly session will
+use it as Plan uses `DayReview`.
 
 **Why Block is a separate entity:** if a task's schedule were stored as fields
 on the task, rescheduling it during review would overwrite what had been
@@ -253,6 +334,6 @@ Derived state:
 
 ## Out of scope for v1
 
-Projects/areas, tags, deadlines, repeating tasks, importing from Things,
-widgets, Live Activities, a global Quick Entry hotkey on Mac, a dedicated
-statistics screen. Projects/areas come first if they turn out to be missed.
+Areas, tags, deadlines, repeating tasks, importing from Things, widgets, Live
+Activities, a global Quick Entry hotkey on Mac, a dedicated statistics screen.
+Projects are goals with no end date (§ 4), not a feature of their own.

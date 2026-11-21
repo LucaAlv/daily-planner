@@ -234,10 +234,7 @@ extension ReopenNote {
 // MARK: - Previews
 
 #Preview {
-    let container = try! ModelContainer(
-        for: Todo.self, ChecklistItem.self, Block.self, DayReview.self,
-        configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-    )
+    let container = try! AppSchema.inMemoryContainer()
     for (index, title) in ["Call the bank", "Renew passport", "Fix the bike light"].enumerated() {
         let todo = Todo(title: title)
         todo.completedAt = Calendar.current.date(byAdding: .day, value: -index * 2, to: .now)

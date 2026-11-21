@@ -416,10 +416,7 @@ private struct PlanPreview: View {
     init(hour: Int = 20, daysAgo: Int = 0) {
         let calendar = Calendar.current
         let now = calendar.date(from: DateComponents(year: 2026, month: 10, day: 30, hour: hour))!
-        container = try! ModelContainer(
-            for: Todo.self, ChecklistItem.self, Block.self, DayReview.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-        )
+        container = try! AppSchema.inMemoryContainer()
         let context = container.mainContext
         let day = calendar.date(byAdding: .day, value: -daysAgo, to: now)!
         for (index, sample) in [("Morning run", 7 * 60, true), ("Call the bank", 11 * 60, false),

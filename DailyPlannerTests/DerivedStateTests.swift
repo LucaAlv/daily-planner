@@ -11,10 +11,7 @@ struct Store {
     let now = Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: 12))!
 
     init() throws {
-        container = try ModelContainer(
-            for: Todo.self, ChecklistItem.self, Block.self, DayReview.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-        )
+        container = try AppSchema.inMemoryContainer()
         context = container.mainContext
     }
 
@@ -70,17 +67,13 @@ struct ReadOnlyStore {
         let url = directory.appendingPathComponent("test.store")
         try Self.seedStore(at: url, seed)
         container = try ModelContainer(
-            for: Todo.self, ChecklistItem.self, Block.self, DayReview.self,
-            configurations: ModelConfiguration(url: url, allowsSave: false)
+            for: AppSchema.schema, configurations: ModelConfiguration(url: url, allowsSave: false)
         )
         context = container.mainContext
     }
 
     private static func seedStore(at url: URL, _ seed: (ModelContext) throws -> Void) throws {
-        let writable = try ModelContainer(
-            for: Todo.self, ChecklistItem.self, Block.self, DayReview.self,
-            configurations: ModelConfiguration(url: url)
-        )
+        let writable = try ModelContainer(for: AppSchema.schema, configurations: ModelConfiguration(url: url))
         try seed(writable.mainContext)
         try writable.mainContext.save()
     }

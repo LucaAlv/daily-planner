@@ -299,6 +299,13 @@ Quick entry is pinned below the list. On iOS the chips and the field share one L
 ### Capacity bar
 A 6 pt capsule: secondary track at 20%, accent fill, orange past the free time, with a tabular label above. Without calendar access a footnote line follows, with its way out (Show Calendar or Open Settings) as a borderless accent button at its trailing edge, its hit area grown to 44 pt without moving the layout.
 
+### Goals
+The Goals tab is a system grouped list: Still Open, This Week, This Month, Coming Up and Projects, the current week's and month's dates at the trailing edge of their headings in tabular numerals.
+- **Goal row:** the title (Body, up to two lines) over a Footnote line in secondary (the goal it's part of, and its dates where the heading doesn't give them), the count ("1 of 3", Duration subhead, secondary) on the trailing edge, and the progress bar under both.
+- **Progress bar:** the capacity bar's 6 pt capsule and track, accent fill to the finished share, animated with Standard. The count beside it is the accessible form; the bar is hidden from VoiceOver.
+- **Closed goal:** a secondary title, the outcome's glyph and word in the Footnote line (Achieved, Continued, Sent back, Dropped) and a grey fill in place of the accent: a record, not something to act on. The glyph and word sit in a plain stack, since a `Label` in a list row opens a wide icon column.
+- **Goal detail:** a list like the task's: the title (Heading), a summary line ("1 of 3 tasks done" and the dates) over the bar, Part of as a menu, then Goals, Tasks, Done and Notes. A task row has its title and where it stands on the trailing edge (Duration subhead, secondary); a done one a grey filled check and a secondary title. Closing lives in the bar's ⋯ menu, which is left out when nothing applies.
+
 ### Empty states and first run
 Empty states say what goes here and how it gets there, in the plain voice, and never stand in for a missing feature.
 - **System lists** (Backlog, Plan's backlog pane) use `ContentUnavailableView` with the tray symbol. A first use explains capture ("Start Your Backlog"); a cleared list only says so ("Backlog Clear"). Plan's pane points at its own quick entry on iPad and the Mac; the iPhone's drawer, which has none, adds Add a Task, which opens the Backlog's quick entry as ⌘N does.

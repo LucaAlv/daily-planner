@@ -1,0 +1,483 @@
+import os
+import SwiftData
+import SwiftUI
+
+/// A goal: its title and progress, what it's part of, the goals under it, its
+/// tasks with where each stands, and notes. The ⋯ menu closes it: Achieved,
+/// Continue, Back to its parent or Drop.
+struct GoalDetailView: View {
+    private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Goals")
+
+    let goal: Goal
+
+    @Environment(DayClock.self) private var clock
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    /// For the Part of menu.
+    @Query private var goals: [Goal]
+    @AppStorage(PlanningDay.key) private var planningWeekday = PlanningDay.default.weekday
+
+    /// Drafts, written on return, focus loss, leaving the view or the scene
+    /// going inactive, as in the task's detail.
+    @State private var titleDraft: String
+    @State private var notesDraft: String
+    @State private var newTaskDraft = ""
+    @FocusState private var focus: Field?
+    @State private var addingFromBacklog = false
+    @State private var addingGoal = false
+    @State private var confirmingDelete = false
+
+    private enum Field: Hashable {
+        case title, newTask, notes
+    }
+
+    init(goal: Goal) {
+        self.goal = goal
+        _titleDraft = State(initialValue: goal.title)
+        _notesDraft = State(initialValue: goal.notes)
+    }
+
+    private var planningDay: PlanningDay { PlanningDay(weekday: planningWeekday) }
+
+    var body: some View {
+        let todos = goal.sortedTodos
+        // A List rather than a Form, as the task's detail is.
+        List {
+            Section {
+                TextField("Title", text: $titleDraft)
+                    .font(GoalStyle.headingFont)
+                    .focused($focus, equals: .title)
+                    .submitLabel(.done)
+                    .onSubmit(commitTitle)
+                summary
+            }
+            partOf
+            if goal.horizon != .week {
+                Section("Goals") {
+                    ForEach(goal.sortedChildren) { child in
+                        NavigationLink(value: child) { GoalRow(goal: child, period: periodLabel(of: child)) }
+                    }
+                    if goal.isOpen {
+                        Button("New Goal", systemImage: "plus") { addingGoal = true }
+                    }
+                }
+            }
+            if goal.isOpen || !todos.open.isEmpty {
+                Section("Tasks") {
+                    ForEach(todos.open) { todo in
+                        NavigationLink(value: todo) { GoalTaskRow(todo: todo, today: clock.today) }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button("Remove", systemImage: "minus.circle") { remove(todo) }
+                            }
+                            // The Mac has no swipe.
+                            .contextMenu {
+                                Button("Remove from Goal", systemImage: "minus.circle") { remove(todo) }
+                            }
+                            .accessibilityAction(named: "Remove from Goal") { remove(todo) }
+                    }
+                    if goal.isOpen {
+                        TextField("Add Task", text: $newTaskDraft)
+                            .focused($focus, equals: .newTask)
+                            .submitLabel(.done)
+                            .onSubmit(addTask)
+                        Button("Add from Backlog", systemImage: "tray") { addingFromBacklog = true }
+                    }
+                }
+            }
+            if !todos.done.isEmpty {
+                Section("Done") {
+                    ForEach(todos.done) { todo in
+                        NavigationLink(value: todo) { GoalTaskRow(todo: todo, today: clock.today) }
+                    }
+                }
+            }
+            Section("Notes") {
+                TextField("Notes", text: $notesDraft, axis: .vertical)
+                    .lineLimit(GoalStyle.notesMinLines...)
+                    .focused($focus, equals: .notes)
+            }
+        }
+        #if os(macOS)
+        .listStyle(.inset)
+        #endif
+        .navigationTitle(goal.horizon == .project ? "Project" : "Goal")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            // A continued goal with a record has nothing left to do to it.
+            if goal.isOpen || goal.isReopenable || !goal.hasRecord {
+                ToolbarItem(placement: .primaryAction) { actions }
+            }
+        }
+        .confirmationDialog(
+            "Delete \u{201C}\(goal.title)\u{201D}?", isPresented: $confirmingDelete, titleVisibility: .visible
+        ) {
+            Button("Delete Goal", role: .destructive, action: delete)
+        } message: {
+            Text("Its tasks stay, without a goal.")
+        }
+        .sheet(isPresented: $addingFromBacklog) { GoalBacklogPicker(goal: goal) }
+        .sheet(isPresented: $addingGoal) { GoalEditor(under: goal) }
+        .onChange(of: focus) { old, _ in
+            switch old {
+            case .title: commitTitle()
+            case .notes: commitNotes()
+            case .newTask, nil: break
+            }
+        }
+        .onChange(of: goal.title) { old, new in
+            if titleDraft == old { titleDraft = new }
+        }
+        .onChange(of: goal.notes) { old, new in
+            if notesDraft == old { notesDraft = new }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { commitDrafts() }
+        }
+        .onDisappear(perform: commitDrafts)
+    }
+
+    // MARK: Parts
+
+    /// "1 of 3 tasks done" beside the goal's dates, over the bar; and how it
+    /// ended, once closed.
+    private var summary: some View {
+        let progress = goal.progress
+        return VStack(alignment: .leading, spacing: Spacing.s) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(progress.spoken)
+                    Spacer(minLength: Spacing.m)
+                    Text(periodLine)
+                }
+                VStack(alignment: .leading, spacing: Spacing.half) {
+                    Text(progress.spoken)
+                    Text(periodLine)
+                }
+            }
+            .font(GoalStyle.summaryFont)
+            .foregroundStyle(.secondary)
+            GoalProgressBar(progress: progress, isClosed: !goal.isOpen)
+            if let outcome = goal.outcome {
+                GoalOutcomeLabel(outcome: outcome)
+                    .font(GoalStyle.captionFont)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, GoalStyle.rowVerticalPadding)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The goal it's part of: a menu while open and there's a choice, a plain
+    /// line once closed.
+    @ViewBuilder
+    private var partOf: some View {
+        let candidates = Goal.parentCandidates(for: goal.horizon, from: goals)
+        if goal.isOpen, !candidates.isEmpty || goal.parent != nil {
+            Section {
+                Picker("Part of", selection: parentSelection) {
+                    Text("None").tag(UUID?.none)
+                    // A parent that's no candidate any more (closed since)
+                    // still shows as chosen.
+                    if let parent = goal.parent, !candidates.contains(where: { $0 === parent }) {
+                        Text(parent.title).tag(UUID?.some(parent.id))
+                    }
+                    ForEach(candidates) { Text($0.title).tag(UUID?.some($0.id)) }
+                }
+            }
+        } else if let parent = goal.parent {
+            Section { LabeledContent("Part of", value: parent.title) }
+        }
+    }
+
+    private var parentSelection: Binding<UUID?> {
+        Binding {
+            goal.parent?.id
+        } set: { id in
+            guard id != goal.parent?.id else { return }
+            goal.setParent(goals.first { $0.id == id })
+            save("parent")
+        }
+    }
+
+    /// The ⋯ menu: the ways to close an open goal, Reopen for one closed by
+    /// mistake, and Delete while nothing was achieved under it.
+    private var actions: some View {
+        Menu("Goal Actions", systemImage: "ellipsis.circle") {
+            if goal.isOpen {
+                Button("Mark as Achieved", systemImage: "checkmark.circle") { close(.achieved) }
+                if let title = continueTitle {
+                    Button(title, systemImage: "arrow.right.circle") { close(.continued) }
+                }
+                if let parent = goal.parent {
+                    Button("Back to \u{201C}\(parent.title)\u{201D}", systemImage: "arrow.uturn.backward.circle") {
+                        close(.returned)
+                    }
+                }
+                Button("Drop Goal", systemImage: "xmark.circle") { close(.dropped) }
+            } else if goal.isReopenable {
+                Button("Reopen Goal", systemImage: "arrow.uturn.backward.circle", action: reopen)
+            }
+            if !goal.hasRecord {
+                Divider()
+                Button("Delete Goal", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+            }
+        }
+    }
+
+    // MARK: Words
+
+    /// "This week · 16 – 22 Nov", "November 2026", or "Project".
+    private var periodLine: String {
+        guard let label = periodLabel(of: goal) else { return "Project" }
+        return label
+    }
+
+    private func periodLabel(of goal: Goal) -> String? {
+        goal.period(planningDay: planningDay).map { GoalPeriod.label(for: $0, horizon: goal.horizon) }
+    }
+
+    /// "Continue Next Week", or "Continue This Week" for a goal left open
+    /// past its own; nil for a project.
+    private var continueTitle: String? {
+        guard let start = goal.continuationStart(today: clock.today, planningDay: planningDay),
+              let current = GoalPeriod.period(of: goal.horizon, containing: clock.today, planningDay: planningDay)
+        else { return nil }
+        return "Continue \(start == current.lowerBound ? "This" : "Next") \(goal.horizon.title)"
+    }
+
+    // MARK: Writes
+
+    private func close(_ outcome: Goal.Outcome) {
+        commitDrafts()
+        let nextStart = goal.continuationStart(today: clock.today, planningDay: planningDay)
+        do {
+            try withAnimation(GoalStyle.animation(reduceMotion: reduceMotion)) {
+                _ = try goal.close(outcome, continuingAt: nextStart, now: clock.currentDate, in: modelContext)
+            }
+        } catch {
+            Self.logger.error("Closing a goal failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private func reopen() {
+        do {
+            try withAnimation(GoalStyle.animation(reduceMotion: reduceMotion)) {
+                _ = try goal.reopen(in: modelContext)
+            }
+        } catch {
+            Self.logger.error("Reopening a goal failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// A deleted goal still reads its last values, so this view can close
+    /// after it.
+    private func delete() {
+        do {
+            guard try goal.delete(now: clock.currentDate, in: modelContext) == .deleted else { return }
+        } catch {
+            Self.logger.error("Deleting a goal failed: \(error.localizedDescription, privacy: .public)")
+        }
+        dismiss()
+    }
+
+    /// Keeps the field focused for the next task; return on a blank field
+    /// ends adding.
+    private func addTask() {
+        do {
+            let captured = try Todo.capture(title: newTaskDraft, goal: goal, in: modelContext)
+            newTaskDraft = ""
+            if captured != nil { focus = .newTask }
+        } catch {
+            // The typed title stays in the field.
+            Self.logger.error("Capturing a goal's task failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private func remove(_ todo: Todo) {
+        withAnimation(GoalStyle.animation(reduceMotion: reduceMotion)) { _ = todo.setGoal(nil) }
+        save("task removal")
+    }
+
+    private func commitDrafts() {
+        commitTitle()
+        commitNotes()
+    }
+
+    private func commitTitle() {
+        guard titleDraft != goal.title else { return }
+        goal.rename(to: titleDraft)
+        titleDraft = goal.title
+        save("title")
+    }
+
+    private func commitNotes() {
+        if goal.notes != notesDraft { goal.notes = notesDraft }
+        save("notes")
+    }
+
+    private func save(_ what: String) {
+        guard modelContext.hasChanges else { return }
+        do {
+            try modelContext.save()
+        } catch {
+            Self.logger.error("Saving a goal's \(what, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+}
+
+/// A goal's task: the title, and where it stands on the trailing edge
+/// ("Tomorrow, 14:00", "Backlog"). A finished one is a grey check and a
+/// secondary title.
+struct GoalTaskRow: View {
+    let todo: Todo
+    let today: Date
+
+    var body: some View {
+        let standing = todo.standing(today: today)
+        let isDone = standing == .done
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.m) {
+            if isDone {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            Text(todo.title)
+                .font(GoalStyle.titleFont)
+                .foregroundStyle(isDone ? .secondary : .primary)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let words = Self.words(for: standing, today: today) {
+                Text(words)
+                    .font(GoalStyle.standingFont)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(isDone ? "done" : "")
+    }
+
+    /// Nil for a finished task, whose check says it.
+    static func words(for standing: Todo.Standing, today: Date) -> String? {
+        switch standing {
+        case .done, .cancelled:
+            nil
+        case .backlog:
+            "Backlog"
+        case let .planned(day, startMinute):
+            "\(DayTitle(day: day, today: today).title), "
+                + (startMinute.map { TimelineHours.label(forMinute: $0) } ?? "Anytime")
+        }
+    }
+}
+
+/// Add from Backlog: the backlog's tasks to tick into a goal, its parent's
+/// tasks first, since a week's goal mostly takes from the month or project
+/// above it.
+struct GoalBacklogPicker: View {
+    private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Goals")
+
+    let goal: Goal
+
+    @Environment(DayClock.self) private var clock
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    @Query(Todo.openDescriptor) private var openTodos: [Todo]
+
+    @State private var selected: Set<UUID> = []
+
+    /// The backlog without the goal's own tasks, the parent's first.
+    private var candidates: [Todo] {
+        let backlog = Todo.backlog(from: openTodos, today: clock.today).filter { $0.goal !== goal }
+        guard let parent = goal.parent else { return backlog }
+        return backlog.filter { $0.goal === parent } + backlog.filter { $0.goal !== parent }
+    }
+
+    var body: some View {
+        let candidates = candidates
+        NavigationStack {
+            List(candidates) { todo in
+                let isOn = selected.contains(todo.id)
+                Button {
+                    if isOn { selected.remove(todo.id) } else { selected.insert(todo.id) }
+                } label: {
+                    HStack(spacing: Spacing.m) {
+                        Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                            .font(TypeScale.checkboxLarge)
+                            .foregroundStyle(isOn ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.secondary))
+                        BacklogRow(todo: todo)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+            .overlay {
+                if candidates.isEmpty {
+                    ContentUnavailableView(
+                        "Nothing to Add", systemImage: "tray",
+                        description: Text("Every task in the backlog is already part of this goal.")
+                    )
+                }
+            }
+            .navigationTitle("Add from Backlog")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", role: .cancel) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(selected.isEmpty ? "Add" : "Add \(selected.count)", action: add)
+                        .disabled(selected.isEmpty)
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: GoalStyle.sheetMinWidth, minHeight: GoalStyle.sheetMinHeight)
+        #endif
+    }
+
+    private func add() {
+        for todo in openTodos where selected.contains(todo.id) { todo.setGoal(goal) }
+        do {
+            try modelContext.save()
+        } catch {
+            Self.logger.error("Adding tasks to a goal failed: \(error.localizedDescription, privacy: .public)")
+        }
+        dismiss()
+    }
+}
+
+// MARK: - Previews
+
+#if DEBUG
+#Preview("Weekly goal") {
+    let container = SampleGoals.container()
+    let goal = try! container.mainContext.fetch(FetchDescriptor<Goal>()).first { $0.horizon == .week && $0.parent != nil }!
+    NavigationStack {
+        GoalDetailView(goal: goal)
+            .navigationDestination(for: Todo.self) { TodoDetailView(todo: $0, showsBacklogActions: true) }
+    }
+    .environment(DayClock())
+    .modelContainer(container)
+}
+
+#Preview("Project") {
+    let container = SampleGoals.container()
+    let goal = try! container.mainContext.fetch(FetchDescriptor<Goal>()).first { $0.horizon == .project }!
+    NavigationStack {
+        GoalDetailView(goal: goal)
+            .navigationDestination(for: Goal.self) { GoalDetailView(goal: $0) }
+            .navigationDestination(for: Todo.self) { TodoDetailView(todo: $0, showsBacklogActions: true) }
+    }
+    .environment(DayClock())
+    .modelContainer(container)
+}
+#endif

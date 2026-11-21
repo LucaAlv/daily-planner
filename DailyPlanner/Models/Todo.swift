@@ -21,6 +21,9 @@ final class Todo {
     /// while it's today or later and the task has no block on or after it
     /// (`activePreferredDay`); planning it there clears it.
     var preferredDay: Date?
+    /// The goal the task works towards: one, the most specific. Finished
+    /// tasks keep theirs, as the record of what the goal achieved.
+    var goal: Goal?
 
     @Relationship(deleteRule: .cascade, inverse: \ChecklistItem.todo)
     var checklist: [ChecklistItem]? = []
@@ -240,10 +243,11 @@ extension Todo {
     /// estimate is stored as none; larger ones aren't clamped, since the
     /// stepper's range is only a UI limit. If the save fails, the todo is
     /// removed from the context again and the error is rethrown, so the caller
-    /// can keep the typed text.
+    /// can keep the typed text. `goal`, when given, is the goal it was
+    /// captured into.
     @discardableResult
     static func capture(
-        title rawTitle: String, estimateMinutes: Int? = nil, in context: ModelContext
+        title rawTitle: String, estimateMinutes: Int? = nil, goal: Goal? = nil, in context: ModelContext
     ) throws -> Todo? {
         let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return nil }
@@ -256,6 +260,7 @@ extension Todo {
         let estimate = estimateMinutes.flatMap { $0 > 0 ? $0 : nil }
         let todo = Todo(title: title, estimateMinutes: estimate, backlogSortIndex: sortIndex)
         context.insert(todo)
+        todo.goal = goal
         do {
             try context.save()
         } catch {
@@ -410,6 +415,8 @@ extension Todo {
             .sorted { $0.day < $1.day }
         for block in done { block.reopen() }
         completedAt = nil
+        // Its goal may have closed while it counted as done.
+        leaveClosedGoal()
         let reviewDays = Set(done.map { calendar.startOfDay(for: $0.day) }.filter { $0 < start }).sorted()
         let plannedDay = (blocks ?? [])
             .filter(\.isOpen)

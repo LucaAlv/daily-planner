@@ -1,0 +1,165 @@
+import SwiftData
+import SwiftUI
+
+/// The Goals tab: this week's and this month's goals and the open projects,
+/// each with its progress. Goals whose period passed while they were open
+/// come first, since they wait to be closed; goals for a period still to come
+/// sit under Coming Up.
+struct GoalsView: View {
+    @Environment(DayClock.self) private var clock
+    // Every goal: there are a few dozen at most, and the sections and each
+    // row's rolled-up progress need the whole tree.
+    @Query private var goals: [Goal]
+    @AppStorage(PlanningDay.key) private var planningWeekday = PlanningDay.default.weekday
+
+    @State private var addingGoal = false
+
+    private var planningDay: PlanningDay { PlanningDay(weekday: planningWeekday) }
+
+    var body: some View {
+        let list = GoalList(goals: goals, today: clock.today, planningDay: planningDay)
+        List {
+            section("Still Open", list.overdue, showsPeriod: true)
+            section("This Week", list.thisWeek, detail: periodLabel(.week))
+            section("This Month", list.thisMonth, detail: periodLabel(.month))
+            section("Coming Up", list.upcoming, showsPeriod: true)
+            section("Projects", list.projects)
+        }
+        .overlay {
+            if list.isEmpty {
+                ContentUnavailableView {
+                    Label("Set a Goal", systemImage: "target")
+                } description: {
+                    Text("A goal holds the tasks that get you there. Set one for the week, the month or a whole project.")
+                } actions: {
+                    Button("New Goal") { addingGoal = true }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Palette.accentFill)
+                }
+            }
+        }
+        .navigationTitle("Goals")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("New Goal", systemImage: "plus") { addingGoal = true }
+            }
+        }
+        .navigationDestination(for: Goal.self) { GoalDetailView(goal: $0).id($0.persistentModelID) }
+        // With the Backlog's actions, which the detail shows only while they
+        // apply: a task captured into a goal can be completed or deleted from
+        // here, and a done one reopened.
+        .navigationDestination(for: Todo.self) {
+            TodoDetailView(todo: $0, showsBacklogActions: true).id($0.persistentModelID)
+        }
+        .sheet(isPresented: $addingGoal) { GoalEditor() }
+    }
+
+    @ViewBuilder
+    private func section(
+        _ title: String, _ goals: [Goal], detail: String? = nil, showsPeriod: Bool = false
+    ) -> some View {
+        if !goals.isEmpty {
+            Section {
+                ForEach(goals) { goal in
+                    NavigationLink(value: goal) {
+                        GoalRow(goal: goal, period: showsPeriod ? periodLabel(of: goal) : nil)
+                    }
+                }
+            } header: {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(title)
+                    Spacer(minLength: Spacing.s)
+                    if let detail {
+                        Text(detail)
+                            .monospacedDigit()
+                    }
+                }
+            }
+        }
+    }
+
+    /// The current period's dates, for its section's heading.
+    private func periodLabel(_ horizon: Horizon) -> String? {
+        GoalPeriod.period(of: horizon, containing: clock.today, planningDay: planningDay)
+            .map { GoalPeriod.label(for: $0, horizon: horizon) }
+    }
+
+    private func periodLabel(of goal: Goal) -> String? {
+        goal.period(planningDay: planningDay).map { GoalPeriod.label(for: $0, horizon: goal.horizon) }
+    }
+}
+
+/// A goal in a list: its title over what it's part of (or how it ended), the
+/// count of its tasks, and the progress bar under both.
+struct GoalRow: View {
+    let goal: Goal
+    /// The goal's own dates, where the section doesn't give them.
+    var period: String?
+
+    var body: some View {
+        let progress = goal.progress
+        VStack(alignment: .leading, spacing: GoalStyle.rowSpacing) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.m) {
+                VStack(alignment: .leading, spacing: GoalStyle.captionSpacing) {
+                    Text(goal.title)
+                        .font(GoalStyle.titleFont)
+                        .foregroundStyle(goal.isOpen ? .primary : .secondary)
+                        .lineLimit(2)
+                    caption
+                        .font(GoalStyle.captionFont)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(progress.label)
+                    .font(GoalStyle.countFont)
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+            GoalProgressBar(progress: progress, isClosed: !goal.isOpen)
+        }
+        .padding(.vertical, GoalStyle.rowVerticalPadding)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityLabel(progress))
+    }
+
+    /// The outcome once closed; before that the parent and the dates, as far
+    /// as there are any.
+    @ViewBuilder
+    private var caption: some View {
+        if let outcome = goal.outcome {
+            GoalOutcomeLabel(outcome: outcome)
+        } else if let line = captionLine {
+            Text(line)
+        }
+    }
+
+    private var captionLine: String? {
+        let parts = [goal.parent?.title, period].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private func accessibilityLabel(_ progress: GoalProgress) -> String {
+        var parts = [goal.title, progress.spoken]
+        if let outcome = goal.outcome { parts.append(outcome.title) }
+        if goal.isOpen, let parent = goal.parent { parts.append("part of \(parent.title)") }
+        if let period { parts.append(period) }
+        return parts.joined(separator: ", ")
+    }
+}
+
+// MARK: - Previews
+
+#if DEBUG
+#Preview("Goals") {
+    NavigationStack { GoalsView() }
+        .environment(DayClock())
+        .modelContainer(SampleGoals.container())
+}
+
+#Preview("No goals") {
+    NavigationStack { GoalsView() }
+        .environment(DayClock())
+        .modelContainer(try! AppSchema.inMemoryContainer())
+}
+#endif

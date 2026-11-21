@@ -30,6 +30,9 @@ struct TodoDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    /// For the Goal menu.
+    @Query private var goals: [Goal]
+    @AppStorage(PlanningDay.key) private var planningWeekday = PlanningDay.default.weekday
 
     /// Title and notes are drafts, written on return, focus loss, leaving the
     /// view or the scene going inactive, so nothing saves per keystroke and a
@@ -71,6 +74,7 @@ struct TodoDetailView: View {
             Section("Estimate") {
                 EstimatePicker(choice: choice, onChange: setEstimate)
             }
+            goalSection
             if !blockActions.isEmpty {
                 Section {
                     ForEach(blockActions, id: \.title) { action in
@@ -154,6 +158,53 @@ struct TodoDetailView: View {
             if phase != .active { commitDrafts() }
         }
         .onDisappear(perform: commitDrafts)
+    }
+
+    // MARK: Goal
+
+    /// The goal the task works towards: a menu of the open goals by horizon,
+    /// and None. Left out while there's no goal to pick.
+    @ViewBuilder
+    private var goalSection: some View {
+        let open = goals.filter(\.isOpen).sorted(by: Goal.isInOrder)
+        if !open.isEmpty || todo.goal != nil {
+            Section {
+                Picker("Goal", selection: goalSelection) {
+                    Text("None").tag(UUID?.none)
+                    // A goal closed since still shows as chosen.
+                    if let goal = todo.goal, !goal.isOpen {
+                        Text(goal.title).tag(UUID?.some(goal.id))
+                    }
+                    ForEach(Horizon.allCases, id: \.self) { horizon in
+                        let group = open.filter { $0.horizon == horizon }
+                        if !group.isEmpty {
+                            Section(horizon.title) {
+                                ForEach(group) { Text(goalTitle($0)).tag(UUID?.some($0.id)) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var goalSelection: Binding<UUID?> {
+        Binding {
+            todo.goal?.id
+        } set: { id in
+            guard todo.setGoal(goals.first { $0.id == id }) else { return }
+            save("goal")
+        }
+    }
+
+    /// The title, with the goal's dates when it isn't this week's or this
+    /// month's, so two weeks' goals of one name stay apart.
+    private func goalTitle(_ goal: Goal) -> String {
+        let planningDay = PlanningDay(weekday: planningWeekday)
+        guard goal.timing(today: clock.today, planningDay: planningDay) != .current,
+              let period = goal.period(planningDay: planningDay)
+        else { return goal.title }
+        return "\(goal.title) · \(GoalPeriod.label(for: period, horizon: goal.horizon))"
     }
 
     // MARK: Writes
@@ -303,10 +354,7 @@ private enum DetailStyle {
 // MARK: - Previews
 
 #Preview {
-    let container = try! ModelContainer(
-        for: Todo.self, ChecklistItem.self, Block.self, DayReview.self,
-        configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-    )
+    let container = try! AppSchema.inMemoryContainer()
     let todo = Todo(title: "Renew passport", estimateMinutes: 750)
     todo.notes = "Bring the old passport and two photos."
     container.mainContext.insert(todo)

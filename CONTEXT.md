@@ -23,3 +23,27 @@ _Avoid_: Default day, planned day
 **Marked for tomorrow**:
 A task Review sent back to the backlog for the planned day (`Todo.preferredDay`): planning that day lists it first, under "For Tomorrow" ("For Today" in the morning). It stops counting once the task gets a block on or after that day, or the day passes.
 _Avoid_: Carried over (that's the old Tomorrow, which planned a block straight away), pinned
+
+**Goal**:
+An outcome to reach, holding the tasks that get it there, with a horizon. Goals nest under goals of a longer horizon. A task has at most one goal, the most specific.
+_Avoid_: Objective, target, milestone
+
+**Horizon**:
+How far a goal looks: a week, a month, or a project.
+_Avoid_: Scope, timeframe, level
+
+**Project**:
+A goal with no end date. Not a separate kind of thing: weekly and monthly goals can be part of one.
+_Avoid_: Area (an area never ends and isn't a goal), epic
+
+**Planning day**:
+The weekday on which the week's goals are set, Sunday by default.
+_Avoid_: Weekly day, review day
+
+**Goal week**:
+The seven days from the day after the planning day through the planning day: Monday to Sunday by default. It follows the planning day, not the locale's first weekday.
+_Avoid_: Calendar week, week (alone, where the two could differ)
+
+**Continue**:
+Closing a goal that wasn't finished by making a new goal for the next week or month, which takes its open tasks. The old goal keeps its finished ones.
+_Avoid_: Carry over (retired with the old Tomorrow), roll over, extend
