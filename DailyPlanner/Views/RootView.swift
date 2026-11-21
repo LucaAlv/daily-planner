@@ -1,7 +1,8 @@
 import SwiftData
 import SwiftUI
 
-/// Tab bar on iPhone, sidebar on iPad and Mac.
+/// Tab bar on iPhone, sidebar on iPad and Mac: Backlog · Timeline · Plan, and
+/// on iPhone and iPad Settings (the Mac has its Settings window).
 ///
 /// Also owns the Plan tab's planned day and the morning gate, since only this
 /// view knows both the tab selection and the scene phase. Each activation
@@ -12,7 +13,7 @@ import SwiftUI
 /// reminder's tap and Settings closing do to the same state.
 struct RootView: View {
     enum Section: Hashable {
-        case backlog, today, plan
+        case backlog, timeline, plan, settings
     }
 
     @Environment(DayClock.self) private var clock
@@ -39,16 +40,21 @@ struct RootView: View {
     @State private var evening = EveningStatus()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Today, or in Debug builds the tab `-openTab backlog|today|plan` names.
+    /// Timeline, or in Debug builds the tab `-openTab backlog|timeline|plan|settings`
+    /// names ("today" still opens Timeline). The Mac has no Settings tab, so
+    /// "settings" opens Timeline there.
     private static var launchSection: Section {
         #if DEBUG
         switch UserDefaults.standard.string(forKey: "openTab") {
         case "backlog": return .backlog
         case "plan": return .plan
-        default: return .today
+        #if os(iOS)
+        case "settings": return .settings
+        #endif
+        default: return .timeline
         }
         #else
-        return .today
+        return .timeline
         #endif
     }
 
@@ -57,8 +63,8 @@ struct RootView: View {
             Tab("Backlog", systemImage: "tray", value: .backlog) {
                 NavigationStack(path: $backlogPath) { BacklogView(focusQuickEntry: $focusQuickEntry) }
             }
-            Tab("Today", systemImage: "calendar.day.timeline.left", value: .today) {
-                NavigationStack { TodayView() }
+            Tab("Timeline", systemImage: "calendar.day.timeline.left", value: .timeline) {
+                NavigationStack { TimelineTab() }
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         if evening.showsCue {
                             EveningCue(status: evening) { selection = .plan }
@@ -77,8 +83,18 @@ struct RootView: View {
                 }
             }
             .badge(evening.badge)
+            #if os(iOS)
+            Tab("Settings", systemImage: "gearshape", value: .settings) {
+                NavigationStack { SettingsView().navigationTitle("Settings") }
+            }
+            #endif
         }
         .tabViewStyle(.sidebarAdaptable)
+        // Leaving Settings is what closing its sheet was: a new evening start
+        // applies now (`EveningSessionHandling`).
+        .onChange(of: selection) { old, _ in
+            if old == .settings { NotificationCenter.default.post(name: .settingsClosed, object: nil) }
+        }
         .background(
             EveningStatusReader(planDay: plan.planDay, evening: plan.appliedEvening ?? .stored(), status: $evening)
         )

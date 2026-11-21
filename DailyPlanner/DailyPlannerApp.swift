@@ -148,7 +148,7 @@ struct DailyPlannerApp: App {
             }
         }
         #if os(macOS)
-        // iPhone and iPad open it from Today's toolbar instead.
+        // iPhone and iPad have a Settings tab instead.
         Settings {
             SettingsView()
                 .frame(width: 460)

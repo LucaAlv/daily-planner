@@ -30,7 +30,7 @@ struct RhythmSteps: View {
                 "From \(eveningStart), look back at today, then drag tasks onto tomorrow."
             )
             step(
-                "calendar.day.timeline.left", "Work from Today",
+                "calendar.day.timeline.left", "Work from the Timeline",
                 "Your plan beside your calendar. Tick blocks off as you finish them."
             )
         }

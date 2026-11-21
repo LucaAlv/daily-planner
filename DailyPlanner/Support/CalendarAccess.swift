@@ -58,8 +58,8 @@ nonisolated enum CalendarAccess: Equatable, Sendable {
     var explanation: String? {
         switch self {
         case .granted: nil
-        case .notDetermined: "Today and Plan show your events once you allow access."
-        case .unavailable(.denied): "Today and Plan show no calendar events. Turn on Full Access in System Settings."
+        case .notDetermined: "Timeline and Plan show your events once you allow access."
+        case .unavailable(.denied): "Timeline and Plan show no calendar events. Turn on Full Access in System Settings."
         case .unavailable(.writeOnly): "Daily Planner needs Full Access to read your events."
         case .unavailable(.restricted): "Screen Time or a device profile blocks calendar access."
         }

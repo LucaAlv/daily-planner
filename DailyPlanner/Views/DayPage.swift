@@ -2,7 +2,31 @@ import os
 import SwiftData
 import SwiftUI
 
-struct TodayView: View {
+/// One day on the Timeline tab: the all-day row and the Anytime strip over the
+/// day's timeline. `TimelineTab` pages through these; the page knows nothing
+/// of its neighbours.
+///
+/// What depends on the day:
+/// - **Today** has the now-line, the scroll to now, the Now button, the
+///   move-and-resize tip and the empty-day message.
+/// - **Today and past days** have checkboxes, so a forgotten tick can still
+///   be made. A later day has none: ticking ahead would complete the task
+///   early (as on Plan's tomorrow).
+/// - Every day can move and resize its blocks and send them to and from
+///   the strip.
+struct DayPage: View {
+    let day: Date
+    /// The page in front. A page beside it is laid out too, and only the
+    /// front one may add a toolbar item or report a missed block to the tip.
+    let isShown: Bool
+    /// The block Move to Anytime last sent to the strip, from any page or the
+    /// task detail; only the page whose strip holds it shows it landing.
+    let landing: UUID?
+    let onLand: (UUID) -> Void
+    let onOpen: (Block) -> Void
+    /// Whether a block is lifted, so the pager stops paging under it.
+    let onBlockLift: (Bool) -> Void
+
     @Environment(DayClock.self) private var clock
     // Optional: nil (previews, `RootView`'s preview) means no events and no prompt.
     @Environment(CalendarEventStore.self) private var calendarEvents: CalendarEventStore?
@@ -12,62 +36,60 @@ struct TodayView: View {
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     @AppStorage(TimelineHours.startKey) private var startHour = TimelineHours.defaultStart
     @AppStorage(TimelineHours.endKey) private var endHour = TimelineHours.defaultEnd
-    /// The task a tapped block opened, pushed on Today's stack.
-    @State private var openedTodo: Todo?
-    /// The block that opened it, for the detail's Move to Anytime.
-    @State private var openedBlockID: UUID?
-    /// The block that just landed in the strip, which scrolls to it.
-    @State private var landingID: UUID?
     /// A timeline block held over the strip, which lights for it.
     @State private var liftedOverStrip: TimelineDrop.Ghost?
     /// The block Move to Timeline just placed, which the timeline scrolls to.
+    /// Per page: the timeline lets go of an id its day doesn't hold.
     @State private var revealedID: UUID?
-    #if os(iOS)
-    @State private var showsSettings = false
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    #endif
 
-    private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Today")
+    private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Timeline")
 
     private var editing: BlockEditing {
         BlockEditing(context: modelContext, reduceMotion: reduceMotion, logger: Self.logger)
     }
 
+    private var isToday: Bool { day == clock.today }
+
+    /// Ticks on today and past days; nil on a later day, which draws no checkboxes.
+    private var toggle: ((Block) -> Void)? {
+        guard day <= clock.today else { return nil }
+        return { editing.toggle($0, at: clock.currentDate) }
+    }
+
     var body: some View {
-        // Today's blocks only, from a predicate rebuilt whenever `clock.today`
-        // changes, so it follows midnight.
-        BlockQuery(Block.onDay(clock.today)) { dayBlocks in
+        // The day's blocks only, from a predicate rebuilt whenever `day`
+        // changes; today's page gets a new day at midnight.
+        BlockQuery(Block.onDay(day)) { dayBlocks in
             content(dayBlocks)
         }
     }
 
     @ViewBuilder
     private func content(_ dayBlocks: [Block]) -> some View {
-        let blocks = Block.timeline(on: clock.today, from: dayBlocks)
-        let anytime = Block.anytime(on: clock.today, from: dayBlocks)
+        let blocks = Block.timeline(on: day, from: dayBlocks)
+        let anytime = Block.anytime(on: day, from: dayBlocks)
         // Widened so a block outside the Settings range is never hidden.
         let settings = TimelineHours(start: startHour, end: endHour)
         let hours = settings.widened(toFit: blocks.compactMap(\.minuteSpan))
         // Fetched here, not in `.task`: an all-day row arriving after the first
         // layout would push the now-line down after the scroll to now.
-        let dayEvents = DayEvents(events: calendarEvents?.events(on: clock.today) ?? [], on: clock.today)
+        let dayEvents = DayEvents(events: calendarEvents?.events(on: day) ?? [], on: day)
         // A stack, not `.safeAreaInset`: over a scroll view that reaches the nav
         // bar, iOS 26 draws the title under the content, so the inset's bar blurs
         // it, and the grid scrolls up between the title and the inset. Here the
         // grid ends at the inset.
         VStack(spacing: 0) {
-            if pinsTitle || !dayEvents.allDay.isEmpty || !anytime.isEmpty {
+            if !dayEvents.allDay.isEmpty || !anytime.isEmpty {
                 VStack(spacing: 0) {
-                    if pinsTitle { pinnedTitle }
                     if !dayEvents.allDay.isEmpty { AllDayEventsRow(events: dayEvents.allDay, opensEvents: true) }
                     if !anytime.isEmpty {
                         // Every minute, so Move to Timeline follows the clock.
                         TimelineView(.everyMinute) { _ in
                             AnytimeStrip(
-                                blocks: anytime, landing: landingID, lifted: liftedOverStrip,
+                                blocks: anytime, landing: landing, lifted: liftedOverStrip,
                                 actions: AnytimeStrip.Actions(
-                                    toggle: { editing.toggle($0, at: clock.currentDate) },
-                                    open: open,
+                                    toggle: toggle,
+                                    open: onOpen,
                                     moveToTimeline: MoveToTimeline(
                                         start: { timelineStart(for: $0, hours: hours, blocks: blocks, events: dayEvents) },
                                         perform: { block in
@@ -90,140 +112,76 @@ struct TodayView: View {
             }
             TimelineView(.everyMinute) { _ in
                 // `clock.currentDate`, not the context's date, so a fixed preview
-                // clock agrees with `clock.today`.
-                let nowMinute = TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today)
-                let missed = Block.firstMissed(in: blocks, nowMinute: nowMinute)
+                // clock agrees with `clock.today`. Nil on any other day.
+                let nowMinute = isToday
+                    ? TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today) : nil
+                let missed = isToday ? Block.firstMissed(in: blocks, nowMinute: nowMinute) : nil
                 DayTimeline(
-                    day: clock.today, hours: hours, settings: settings, blocks: blocks, events: dayEvents.timed,
+                    day: day, hours: hours, settings: settings, blocks: blocks, events: dayEvents.timed,
                     nowMinute: nowMinute,
-                    onToggle: { editing.toggle($0, at: clock.currentDate) },
-                    onMove: editing.move, onResize: editing.resize, onOpen: open,
+                    onToggle: toggle,
+                    onMove: editing.move, onResize: editing.resize, onOpen: onOpen,
                     // The strip takes a dragged block only while it shows;
                     // empty, it's hidden, and there's nothing to drop on.
                     anytimeMove: AnytimeMove(
                         perform: moveToAnytime, onHover: anytime.isEmpty ? nil : { liftedOverStrip = $0 }
                     ),
+                    onBlockDrag: onBlockLift,
                     opensEvents: true,
+                    showsNowButton: isShown,
                     revealing: $revealedID
                 )
                 .environment(\.blockMoveTipAnchor, BlockMoveTipAnchor(blockID: showsMoveTip ? missed?.id : nil))
-                .onChange(of: missed != nil, initial: true) { _, hasMissed in
-                    BlockMoveTip.todayHasMissedBlock = hasMissed
+                .onChange(of: isShown && missed != nil, initial: true) { _, hasMissed in
+                    if isShown, isToday { BlockMoveTip.todayHasMissedBlock = hasMissed }
                 }
             }
             .overlay {
                 // An all-day event doesn't plan the day, and a timed one outside
                 // the hour range draws nothing, so neither hides the hint.
-                if blocks.isEmpty, anytime.isEmpty, !EventLane(events: dayEvents.timed, hours: hours).isReserved {
+                if isToday, blocks.isEmpty, anytime.isEmpty,
+                   !EventLane(events: dayEvents.timed, hours: hours).isReserved {
                     EmptyDayMessage()
                 }
             }
-        }
-        // Keyed by the todo, so a second open never reuses the first's drafts.
-        .navigationDestination(item: $openedTodo) { todo in
-            TodoDetailView(todo: todo, blockActions: detailAction(in: dayBlocks).map { [$0] } ?? []).id(todo.persistentModelID)
         }
         // The timeline's `onHover` is nil once the strip is empty, so a block
         // held over the strip as its last row went can't report leaving it.
         .onChange(of: anytime.isEmpty) { _, isEmpty in
             if isEmpty { liftedOverStrip = nil }
         }
-        // Closed at midnight: it was opened from a block that's now
-        // yesterday's, which Today no longer shows or acts on.
-        .onChange(of: clock.today) { openedTodo = nil }
-        .navigationTitle("Today")
-        // The day comes only from `clock.today`, so it rolls over at midnight.
-        // Weekday, day and month, as on Plan.
-        .navigationSubtitle(clock.today.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-        #if os(iOS)
-        // Inline on iPhone, with the date under it: the timeline is the
-        // screen, so the title doesn't take a row of its own. A large title
-        // also switched to inline and back as the rows above the grid came
-        // and went (the grid then reached the bar or not), and mid-switch it
-        // ran under the Settings button. On iPad the floating tab bar holds
-        // the bar's centre, where the inline title and date go unseen, so
-        // they're repeated above the grid (`pinnedTitle`), as Review does.
-        // Not the system large title: with no rows above the grid, the scroll
-        // to now collapsed it into the bar, taking the title out of sight.
-        .navigationBarTitleDisplayMode(.inline)
-        // Here because the hour range is Today's; the Mac has a Settings window.
-        // Leading, so the timeline's Now button can come and go without
-        // moving it.
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button("Settings", systemImage: "gearshape") { showsSettings = true }
-            }
-        }
-        .sheet(isPresented: $showsSettings) { SettingsSheet() }
-        #endif
-    }
-
-    /// iPad: the title and date as a row above the grid, which never
-    /// scrolls, since the bar's own title sits under the floating tab bar.
-    private var pinsTitle: Bool {
-        #if os(iOS)
-        sizeClass == .regular
-        #else
-        false
-        #endif
-    }
-
-    private var pinnedTitle: some View {
-        VStack(alignment: .leading, spacing: Spacing.half) {
-            Text("Today")
-                .font(TypeScale.largeTitle)
-                .accessibilityAddTraits(.isHeader)
-            Text(clock.today.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-                .font(TypeScale.subhead)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Spacing.l)
-        .padding(.bottom, Spacing.s)
     }
 
     /// The move-and-resize tip describes gestures; VoiceOver and Switch
     /// Control users move and resize with the blocks' actions instead, and
     /// the tip would only be one more stop in their way through the timeline.
-    private var showsMoveTip: Bool { !voiceOver && !switchControl }
-
-    private func open(_ block: Block) {
-        openedBlockID = block.id
-        openedTodo = block.todo
-    }
-
-    /// "Move to Anytime" for the open timed block the detail was opened from:
-    /// on iPhone and iPad a timeline block has no menu, since its long press
-    /// lifts it. Gone once it's anytime; the detail stays open.
-    private func detailAction(in dayBlocks: [Block]) -> TodoDetailView.BlockAction? {
-        guard let block = dayBlocks.first(where: { $0.id == openedBlockID }), block.isReschedulable else { return nil }
-        return TodoDetailView.BlockAction(title: "Move to Anytime") {
-            let name = block.todo?.title ?? ""
-            if let message = moveToAnytime(block).announcement("\(name) moved to anytime") { announceEdit(message) }
-        }
-    }
+    /// Today's front page only: the tip points at today's first missed block.
+    private var showsMoveTip: Bool { isShown && isToday && !voiceOver && !switchControl }
 
     /// Sends an open timed block to the strip, which shows it landing.
     private func moveToAnytime(_ block: Block) -> EditResult {
-        guard TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today) != nil else {
+        guard !TimelineGeometry.clockIsBehind(day: day, today: clock.today, now: clock.currentDate) else {
             Self.logger.debug("Move to Anytime refused: the clock hasn't caught up with midnight")
             return .unchanged
         }
         let result = editing.makeAnytime(block)
-        if result.changed { landingID = block.id }
+        if result.changed { onLand(block.id) }
         return result
     }
 
-    /// Where Move to Timeline puts an anytime block: after the later of the
-    /// day's last block and now, past busy events where it can (as Add to …
-    /// on Plan), or nil when it wouldn't fit before midnight.
+    /// Where Move to Timeline puts an anytime block: after the day's last
+    /// block, and on today after now too, past busy events where it can (as
+    /// Add to … on Plan), or nil when it wouldn't fit before midnight.
     private func timelineStart(for block: Block, hours: TimelineHours, blocks: [Block], events: DayEvents) -> Int? {
-        guard let nowMinute = TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today) else {
+        guard !TimelineGeometry.clockIsBehind(day: day, today: clock.today, now: clock.currentDate) else {
             return nil
         }
+        let earliest = isToday
+            ? TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today).map(BlockDrag.firstLine(atOrAfter:))
+            : nil
         return BlockDrag.appendedStartIfFits(
             after: blocks.compactMap(\.minuteSpan), avoiding: events.busy, minutes: block.plannedMinutes,
-            hours: hours, earliest: BlockDrag.firstLine(atOrAfter: nowMinute)
+            hours: hours, earliest: earliest
         )
     }
 }
@@ -231,7 +189,7 @@ struct TodayView: View {
 // MARK: - Previews
 
 #if DEBUG
-/// Today over an in-memory store with `blocks` on `day`, at a fixed time.
+/// The Timeline tab over an in-memory store with `blocks` on `day`, at a fixed time.
 private struct TodayPreview: View {
     typealias Sample = (title: String, start: Int?, minutes: Int, outcome: Block.Outcome?)
 
@@ -274,7 +232,7 @@ private struct TodayPreview: View {
     }
 
     var body: some View {
-        NavigationStack { TodayView() }
+        NavigationStack { TimelineTab() }
             .environment(clock)
             .environment(calendarEvents)
             .modelContainer(container)

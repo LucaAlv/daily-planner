@@ -4,6 +4,10 @@ A personal day planner built around one habit: review today and plan tomorrow, e
 
 ## Language
 
+**Timeline**:
+The tab that shows one day at a time, today by default, and pages between days. Was called Today.
+_Avoid_: Today (for the tab; today is the day), day view
+
 **Evening session**:
 The evening walkthrough: review today and any unreviewed past days, carrying what's left to tomorrow, then plan tomorrow.
 _Avoid_: Evening review (that's only its first step), nightly routine

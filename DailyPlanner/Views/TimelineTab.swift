@@ -1,0 +1,242 @@
+import os
+import SwiftData
+import SwiftUI
+
+/// The Timeline tab: one day at a time, like Calendar's day view. Swipe left
+/// for the next day and right for the one before, or use the chevrons beside
+/// the title. Today, the default, follows midnight: the pager holds an offset
+/// from today, not a date. Any other day stays the day it was: at midnight
+/// its offset shifts by the days that passed.
+///
+/// The pages are `DayPage`s in a horizontal paging scroll view, so a page
+/// follows the finger. Paging stops while a block is lifted, so a block drag
+/// never turns the page under it.
+struct TimelineTab: View {
+    /// How many days either side of today the pager reaches.
+    static let reach = 730
+
+    @Environment(DayClock.self) private var clock
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The scroll view's page, as an offset from today. Nil mid-scroll,
+    /// between pages.
+    @State private var position: Int? = 0
+    /// The front page's offset from today: `position`'s last page, so the
+    /// title and the front page don't snap back to today mid-scroll.
+    @State private var offset = 0
+    @State private var blockLifted = false
+    /// The block whose task is open, pushed on the tab's stack.
+    @State private var openedBlock: Block?
+    /// The block Move to Anytime last sent to a strip.
+    @State private var landingID: UUID?
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
+
+    private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Timeline")
+
+    private func day(_ offset: Int) -> Date {
+        let calendar = Calendar.current
+        return calendar.startOfDay(for: calendar.date(byAdding: .day, value: offset, to: clock.today)!)
+    }
+
+    private var dayTitle: DayTitle { DayTitle(day: day(offset), today: clock.today) }
+
+    private var editing: BlockEditing {
+        BlockEditing(context: modelContext, reduceMotion: reduceMotion, logger: Self.logger)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if pinsTitle { pinnedTitle }
+            pager
+        }
+        .navigationDestination(item: $openedBlock) { block in
+            OpenedBlockDetail(block: block, actions: detailActions(for:))
+        }
+        .navigationTitle(dayTitle.title)
+        #if os(iOS)
+        // Inline on iPhone, with the date under it and a chevron either side:
+        // the timeline is the screen, so the title doesn't take a row of its
+        // own. On iPad the floating tab bar holds the bar's centre, so the
+        // title is a row above the grid instead (`pinnedTitle`), as Review's is.
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !pinsTitle {
+                ToolbarItem(placement: .principal) { compactTitle }
+                    .sharedBackgroundVisibility(.hidden)
+            }
+            // On iPad the pinned title row has its own.
+            if offset != 0, !pinsTitle {
+                ToolbarItem(placement: .topBarLeading) { todayButton }
+            }
+        }
+        #else
+        .navigationSubtitle(dayTitle.subtitle)
+        .toolbar {
+            ToolbarItemGroup(placement: .navigation) {
+                Button("Previous Day", systemImage: "chevron.left") { go(to: offset - 1) }
+                    .keyboardShortcut(.leftArrow, modifiers: .command)
+                Button("Next Day", systemImage: "chevron.right") { go(to: offset + 1) }
+                    .keyboardShortcut(.rightArrow, modifiers: .command)
+            }
+            ToolbarItem {
+                todayButton
+                    .keyboardShortcut("t", modifiers: .command)
+                    .disabled(offset == 0)
+            }
+        }
+        #endif
+    }
+
+    private var pager: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) {
+                ForEach(-Self.reach...Self.reach, id: \.self) { page in
+                    DayPage(
+                        day: day(page), isShown: page == offset, landing: landingID,
+                        onLand: { landingID = $0 }, onOpen: open, onBlockLift: { blockLifted = $0 }
+                    )
+                    .containerRelativeFrame([.horizontal, .vertical])
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $position)
+        .scrollIndicators(.hidden)
+        .scrollDisabled(blockLifted)
+        .onChange(of: position) { _, page in
+            if let page { offset = page }
+        }
+        // A page that went while a block was lifted can't say it was let go.
+        .onChange(of: offset) { blockLifted = false }
+        // Today follows midnight; any other day keeps its date, so its offset
+        // moves by the days that passed.
+        .onChange(of: clock.today) { old, new in
+            guard offset != 0 else { return }
+            let passed = Calendar.current.dateComponents([.day], from: old, to: new).day ?? 0
+            let page = min(max(offset - passed, -Self.reach), Self.reach)
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                offset = page
+                position = page
+            }
+        }
+    }
+
+    /// iPad: the title and date as a row above the grid, which never
+    /// scrolls, since the bar's own title sits under the floating tab bar.
+    private var pinsTitle: Bool {
+        #if os(iOS)
+        sizeClass == .regular
+        #else
+        false
+        #endif
+    }
+
+    private var pinnedTitle: some View {
+        HStack(spacing: Spacing.xs) {
+            chevron(by: -1)
+            VStack(alignment: .leading, spacing: Spacing.half) {
+                Text(dayTitle.title)
+                    .font(TypeScale.largeTitle)
+                Text(dayTitle.subtitle)
+                    .font(TypeScale.subhead)
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            chevron(by: 1)
+            Spacer(minLength: 0)
+            if offset != 0 { todayButton.buttonStyle(.bordered) }
+        }
+        .padding(.horizontal, Spacing.l)
+        .padding(.bottom, Spacing.s)
+    }
+
+    /// iPhone's title in the bar: ‹ Today / Saturday, 21 November ›.
+    private var compactTitle: some View {
+        HStack(spacing: Spacing.xs) {
+            chevron(by: -1)
+            VStack(spacing: 0) {
+                Text(dayTitle.title)
+                    .font(TypeScale.heading)
+                Text(dayTitle.subtitle)
+                    .font(TypeScale.label)
+                    .foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            chevron(by: 1)
+        }
+    }
+
+    /// A small ‹ or › that steps one day, with a full-size target.
+    private func chevron(by step: Int) -> some View {
+        Button {
+            go(to: offset + step)
+        } label: {
+            Image(systemName: step < 0 ? "chevron.left" : "chevron.right")
+                .font(TypeScale.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 28, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(step < 0 ? "Previous Day" : "Next Day")
+        .disabled(!(-Self.reach...Self.reach).contains(offset + step))
+    }
+
+    private var todayButton: some View {
+        Button("Today") { go(to: 0) }
+            .accessibilityHint("Shows today on the timeline")
+    }
+
+    private func go(to page: Int) {
+        guard (-Self.reach...Self.reach).contains(page), page != offset else { return }
+        withAnimation(reduceMotion ? nil : Motion.settle) { position = page }
+    }
+
+    private func open(_ block: Block) {
+        guard !blockLifted else { return }
+        openedBlock = block
+    }
+
+    /// "Move to Anytime" for the open timed block the detail was opened from:
+    /// on iPhone and iPad a timeline block has no menu, since its long press
+    /// lifts it. Gone once it's anytime; the detail stays open.
+    private func detailActions(for block: Block) -> [TodoDetailView.BlockAction] {
+        guard block.isReschedulable else { return [] }
+        return [TodoDetailView.BlockAction(title: "Move to Anytime") {
+            let name = block.todo?.title ?? ""
+            // Read again: another window may have moved or deleted it since.
+            guard !block.isDeleted, block.modelContext != nil, block.isReschedulable else { return }
+            guard !TimelineGeometry.clockIsBehind(day: block.day, today: clock.today, now: clock.currentDate) else {
+                Self.logger.debug("Move to Anytime refused: the clock hasn't caught up with midnight")
+                return
+            }
+            let result = editing.makeAnytime(block)
+            if result.changed { landingID = block.id }
+            if let message = result.announcement("\(name) moved to anytime") { announceEdit(message) }
+        }]
+    }
+}
+
+/// The task a tapped block opened. A view of its own, so reading the block
+/// here is observed: the detail's block actions follow the block as it
+/// changes (Move to Anytime goes once it's anytime), and a block deleted
+/// elsewhere shows nothing rather than a stale task.
+private struct OpenedBlockDetail: View {
+    let block: Block
+    let actions: (Block) -> [TodoDetailView.BlockAction]
+
+    var body: some View {
+        if !block.isDeleted, block.modelContext != nil, let todo = block.todo {
+            // Keyed by the todo, so a second open never reuses the first's drafts.
+            TodoDetailView(todo: todo, blockActions: actions(block)).id(todo.persistentModelID)
+        }
+    }
+}

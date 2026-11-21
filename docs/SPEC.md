@@ -43,11 +43,17 @@ around one habit: **review today and plan tomorrow, every evening.**
   back: a block ticked by mistake opens again, and its day returns to
   Review for an outcome.
 
-### 2. Today (timeline)
-- A vertical timeline, like Calendar's day view, with the hour range set in
-  Settings (default 06:00–24:00).
-- A **red now-line** that moves with the current time. The view scrolls to it
-  when opened.
+### 2. Timeline
+- One day at a time, today by default, like Calendar's day view. **Swipe**
+  left for the next day and right for the day before, or tap the small ‹ ›
+  beside the title (⌘← and ⌘→ on the Mac). The title reads Today, Tomorrow,
+  Yesterday or the weekday, with the date under it; a **Today** button
+  appears on any other day and jumps back. A lifted block never turns the page.
+- A vertical timeline with the hour range set in Settings (default 06:00–24:00).
+- A **red now-line** on today that moves with the current time. The view
+  scrolls to it when opened; another day scrolls to its first block.
+- Today and past days have checkboxes, so a forgotten tick can still be
+  made; later days have none. Blocks move and resize on every day.
 - **Anytime strip** above the timeline, for tasks committed to today without a
   specific time. Move to Timeline gives a block a time, and Move to Anytime
   takes it away; so does dragging a block up off the top of the timeline onto
@@ -68,10 +74,11 @@ around one habit: **review today and plan tomorrow, every evening.**
   The app never asks for calendar access on its own: the system prompt
   follows a tap on Show Calendar (Today's empty day, Plan's capacity bar) or
   Allow Access in Settings.
-- **Empty day:** until anything has been planned, Today's empty timeline shows
+- **Empty day:** until anything has been planned, today's empty timeline shows
   the rhythm in three steps (capture any time, plan in the evening, work from
   Today) with Add a Task, which opens the Backlog's quick entry. After that it
-  is a short line pointing at the evening's planning.
+  is a short line pointing at the evening's planning. Other days show an
+  empty grid.
 
 ### 3. Review + Plan Tomorrow (the evening session)
 One flow, two steps.
@@ -131,7 +138,8 @@ even after **Skip to Plan**.
   went.
 
 ### Settings
-On the Mac in the Settings window (⌘,); on iPhone and iPad from a button on Today.
+On the Mac in the Settings window (⌘,); on iPhone and iPad in the Settings
+tab. A new evening start applies when you leave it.
 
 - **Evening session** (default 18:00): when your evening starts. From then,
   Plan opens on Tomorrow and reviews today. An optional reminder at that time
@@ -144,7 +152,7 @@ On the Mac in the Settings window (⌘,); on iPhone and iPad from a button on To
 
 | | iPhone | iPad / Mac |
 | --- | --- | --- |
-| Navigation | Tab bar: Backlog · Today · Plan | Sidebar: Backlog · Today · Plan |
+| Navigation | Tab bar: Backlog · Timeline · Plan · Settings | Sidebar: Backlog · Timeline · Plan (· Settings on iPad) |
 | Plan view | Timeline with the backlog in a pull-up drawer | Backlog and timeline side by side |
 | Input | Touch drag & drop | Drag & drop, keyboard shortcuts (⌘N new task, return to save) |
 
