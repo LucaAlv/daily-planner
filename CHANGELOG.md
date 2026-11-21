@@ -9,19 +9,21 @@ and no account.
 - Quick entry with duration buttons (15m, 30m, 1h, 2h, custom); Tab steps the estimate on a hardware keyboard.
 - Tasks as cards with a circle to tick one off (tap again within a moment to take it back), and a count and estimated total under the title. On iPhone and iPad, quick entry is a floating glass card with a send button.
 - Task detail with notes and a checklist you can reorder; drag to reorder the backlog.
-- Complete or delete a task from the list or its detail, and undo either (shake, or ⌘Z on the Mac).
+- Complete or delete a task from the list or its detail, and undo either (shake, or ⌘Z on the Mac). A full swipe deletes at once, and a swiped card keeps its rounded shape.
+- Pulling down on the list dismisses the keyboard gradually, with quick entry riding on top of it.
 - Recently Completed: reopen a task completed in the last 14 days; a block ticked by mistake goes back into its day's review.
 
 ### Today
 - Timeline with a now-line, blocks sized to their length, and overlaps side by side.
 - Tick, move, resize and open blocks; keyboard moves and resizes; auto-scroll at the edges; a Calendar-style grabber for short blocks on touch.
-- Anytime strip, Move to Anytime / Move to Timeline, and a one-time hint on moving blocks.
+- Anytime strip, Move to Anytime / Move to Timeline, and a one-time hint on moving blocks. A block dragged up off the top of the timeline onto the strip becomes an anytime task.
 - Apple Calendar events as read-only blocks.
 
 ### Evening session (Review and Plan)
 - Review every unreviewed day: confirm actual time on done blocks, pick Tomorrow, Backlog or Drop for the rest, with a day summary and estimate accuracy.
 - A morning gate reviews skipped days before Today.
-- Plan today or tomorrow by dragging backlog tasks onto the timeline, with a capacity bar that counts calendar events.
+- Plan today or tomorrow by dragging backlog tasks onto the timeline, with a capacity bar that counts calendar events. On today a task can be dropped in the past, to record something already done.
+- On iPhone, Plan's backlog drawer is a floating rounded panel the timeline scrolls under, it follows the finger without jumping, and the date has a row of its own under the Today · Tomorrow switch.
 - On Plan, a tap opens a block's task; its detail removes the block from the plan or moves it between the timeline and Anytime.
 - An evening cue on Today from the evening start, and a badge on Plan while days wait for review.
 - Review rows: tick the circle to mark a block done or not done, as on Today; Tomorrow, Backlog and Drop as chips on blocks that weren't done, with All to Tomorrow.

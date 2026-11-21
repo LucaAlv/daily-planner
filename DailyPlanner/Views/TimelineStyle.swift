@@ -202,6 +202,10 @@ enum TimelineStyle {
     /// Dark mode only: the shadow alone barely shows on black.
     static let liftStroke = Color.white.opacity(0.12)
     static let liftStrokeWidth: CGFloat = 0.5
+    /// How far above the timeline's top edge a lifted block's pointer must
+    /// be to count as over the Anytime strip: past a finger's overshoot
+    /// while it holds the top edge to scroll earlier.
+    static let anytimeDropReach: CGFloat = 16
     /// Plan's drawer handle.
     static let grabberSize = CGSize(width: 24, height: 3)
     /// The resize cue, an accent capsule centred on the bottom edge of the

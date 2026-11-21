@@ -18,6 +18,8 @@ struct TodayView: View {
     @State private var openedBlockID: UUID?
     /// The block that just landed in the strip, which scrolls to it.
     @State private var landingID: UUID?
+    /// A timeline block held over the strip, which lights for it.
+    @State private var liftedOverStrip: TimelineDrop.Ghost?
     /// The block Move to Timeline just placed, which the timeline scrolls to.
     @State private var revealedID: UUID?
     #if os(iOS)
@@ -62,7 +64,7 @@ struct TodayView: View {
                         // Every minute, so Move to Timeline follows the clock.
                         TimelineView(.everyMinute) { _ in
                             AnytimeStrip(
-                                blocks: anytime, landing: landingID,
+                                blocks: anytime, landing: landingID, lifted: liftedOverStrip,
                                 actions: AnytimeStrip.Actions(
                                     toggle: { editing.toggle($0, at: clock.currentDate) },
                                     open: open,
@@ -96,7 +98,12 @@ struct TodayView: View {
                     nowMinute: nowMinute,
                     onToggle: { editing.toggle($0, at: clock.currentDate) },
                     onMove: editing.move, onResize: editing.resize, onOpen: open,
-                    anytimeMove: AnytimeMove(perform: moveToAnytime), opensEvents: true,
+                    // The strip takes a dragged block only while it shows;
+                    // empty, it's hidden, and there's nothing to drop on.
+                    anytimeMove: AnytimeMove(
+                        perform: moveToAnytime, onHover: anytime.isEmpty ? nil : { liftedOverStrip = $0 }
+                    ),
+                    opensEvents: true,
                     revealing: $revealedID
                 )
                 .environment(\.blockMoveTipAnchor, BlockMoveTipAnchor(blockID: showsMoveTip ? missed?.id : nil))
@@ -115,6 +122,11 @@ struct TodayView: View {
         // Keyed by the todo, so a second open never reuses the first's drafts.
         .navigationDestination(item: $openedTodo) { todo in
             TodoDetailView(todo: todo, blockActions: detailAction(in: dayBlocks).map { [$0] } ?? []).id(todo.persistentModelID)
+        }
+        // The timeline's `onHover` is nil once the strip is empty, so a block
+        // held over the strip as its last row went can't report leaving it.
+        .onChange(of: anytime.isEmpty) { _, isEmpty in
+            if isEmpty { liftedOverStrip = nil }
         }
         // Closed at midnight: it was opened from a block that's now
         // yesterday's, which Today no longer shows or acts on.

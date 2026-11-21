@@ -96,8 +96,9 @@ nonisolated enum BlockDrag {
 
     /// `placedStart` into `placementBounds(hours:earliest:)`, the bounds a
     /// view places a new block into: its drawn hours, from `earliest` (the
-    /// first grid line after now on today, else nil).
-    static func placedStart(atMinute minute: Double, minutes: Int, hours: TimelineHours, earliest: Int?) -> Int {
+    /// first grid line after now on today, else nil). A dropped task passes
+    /// none: it lands where it's put, before now too (plan-today D7).
+    static func placedStart(atMinute minute: Double, minutes: Int, hours: TimelineHours, earliest: Int? = nil) -> Int {
         placedStart(atMinute: minute, minutes: minutes, bounds: placementBounds(hours: hours, earliest: earliest))
     }
 

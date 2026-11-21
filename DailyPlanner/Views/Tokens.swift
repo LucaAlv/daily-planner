@@ -194,9 +194,8 @@ enum Radius {
     static let block: CGFloat = 5
     /// Grouped panels and the drag preview.
     static let panel: CGFloat = 12
-    /// The iPhone's backlog drawer.
-    static let sheet: CGFloat = 16
-    /// Quick entry's glass card, close to iOS 26's grouped rows above it.
+    /// Quick entry's glass card, close to iOS 26's grouped rows above it;
+    /// the iPhone's backlog drawer and a backlog row's own fill match it.
     static let card: CGFloat = 26
 }
 

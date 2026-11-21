@@ -173,7 +173,7 @@ struct PlanView: View {
         .navigationTitle(showsReview ? "Review" : (step.isPlanningToday ? "Today" : "Tomorrow"))
         .navigationSubtitle(
             reviewDay.map { subtitle(for: $0, waiting: unreviewed.count) }
-                ?? plannedDay.formatted(.dateTime.weekday(.wide).day().month(.wide))
+                ?? (dateInPane && !showsShape ? "" : plannedDay.formatted(.dateTime.weekday(.wide).day().month(.wide)))
         )
         #if os(iOS)
         // The switch sits in the bar's centre, so the title stays inline; the
@@ -256,6 +256,17 @@ struct PlanView: View {
     private var switchInPane: Bool {
         #if os(iOS)
         sizeClass == .regular
+        #else
+        false
+        #endif
+    }
+
+    /// On the iPhone the switch fills the bar's centre and a subtitle is
+    /// squeezed in under it, against the notch above and the all-day row
+    /// below; the planned day's date is `PlanDayView`'s first row instead.
+    private var dateInPane: Bool {
+        #if os(iOS)
+        sizeClass == .compact
         #else
         false
         #endif

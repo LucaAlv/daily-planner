@@ -96,11 +96,18 @@ struct BlockRemoval {
 }
 
 /// How a timeline sends an open timed block to the Anytime strip ("Move to
-/// Anytime"), for the Mac's context menu and VoiceOver. Both tabs pass one.
+/// Anytime"): the Mac's context menu, VoiceOver, and a lifted block dragged up
+/// past the timeline's top edge onto the strip. Both tabs pass one.
 struct AnytimeMove {
     /// Whether the block is offered the move: open and timed.
     var allows: (Block) -> Bool = \.isReschedulable
     let perform: (Block) -> EditResult
+    /// Set where the strip shows right above the timeline, so a block
+    /// dragged up onto it drops there. Told the block while it hovers over
+    /// the strip, which lights for it, and nil once it leaves, drops or the
+    /// drag is cancelled. Nil takes no dragged blocks (Today's empty strip
+    /// is hidden, so there is nothing to drop on).
+    var onHover: ((TimelineDrop.Ghost?) -> Void)? = nil
 }
 
 /// A block's checkbox, title and time, sized to the block's frame.

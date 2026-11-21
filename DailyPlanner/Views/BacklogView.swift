@@ -36,9 +36,9 @@ struct BacklogView: View {
             // reorders, and a tap or click still opens the detail.
             // Complete and Delete are swipes (VoiceOver lists them as
             // actions) and, on the Mac, the context menu; iOS has no
-            // menu, since a long press is the reorder. No full swipe and
-            // no confirmation: two deliberate steps, and both can be undone
-            // (shake or ⌘Z, `BacklogUndo`).
+            // menu, since a long press is the reorder. Delete also takes a
+            // full swipe, as in Mail; Complete stays two steps. No
+            // confirmation: both can be undone (shake or ⌘Z, `BacklogUndo`).
             //
             // The List stays when the backlog is empty, with the empty
             // state over it: swapping it out while the keyboard is up
@@ -57,7 +57,7 @@ struct BacklogView: View {
                             Button("Complete", systemImage: "checkmark") { complete(todo) }
                                 .tint(Palette.accent)
                         }
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                             // Red stated outright: the app-wide accent tint
                             // otherwise turns the destructive swipe indigo.
                             Button("Delete", systemImage: "trash", role: .destructive) { delete(todo) }
@@ -88,6 +88,9 @@ struct BacklogView: View {
             // Each task its own card: the system's grouped rows, set apart.
             .listRowSpacing(BacklogStyle.cardSpacing)
             .sensoryFeedback(.selection, trigger: tickFeedback)
+            // A pull down on the list takes the keyboard with it, as in
+            // Messages; quick entry rides down on top of it.
+            .scrollDismissesKeyboard(.interactively)
             #endif
             .overlay {
                 if backlog.isEmpty { BacklogEmptyState() }
@@ -369,7 +372,11 @@ private struct BacklogRowBackground: View {
         let wash = Palette.accentWash(in: colorScheme).opacity(isHighlighted ? 1 : 0)
         Group {
             #if os(iOS)
+            // Rounded itself, not only by the list's clip: a swipe slides the
+            // row out from under that clip, and a plain fill then ended in a
+            // straight edge beside the action instead of staying a card.
             Color(uiColor: .secondarySystemGroupedBackground).overlay(wash)
+                .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
             #else
             RoundedRectangle(cornerRadius: Radius.block, style: .continuous).fill(wash)
             #endif

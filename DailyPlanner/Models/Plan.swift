@@ -22,9 +22,9 @@ extension Todo {
     /// it's closed), `day` is before `today` (a drop decoded after midnight
     /// that targets what is now yesterday), `minutes` isn't positive, or the
     /// block wouldn't fit `0..<1440` (an anytime block: `minutes` is over a
-    /// day). The start isn't checked against now:
-    /// the caller places a block on today after now (`BlockDrag.placementBounds`),
-    /// except one that must end at midnight. This re-check is the duplicate guard for
+    /// day). The start isn't checked against now: a drop may put a block on
+    /// today in the past, to record something already done, and Add to Today
+    /// places after now itself (`BlockDrag.placementBounds`). This re-check is the duplicate guard for
     /// a stale drop, a second window or a sync that landed meanwhile.
     ///
     /// Saves. On failure the block is removed and the estimate restored, so

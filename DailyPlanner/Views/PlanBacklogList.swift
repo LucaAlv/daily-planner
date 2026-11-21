@@ -13,6 +13,9 @@ struct PlanBacklogList: View {
     /// Quick entry sits below the list (`BacklogPane`), so the empty state
     /// points there rather than to the Backlog tab.
     var capturesHere = false
+    /// In the iPhone's drawer the rows sit straight on the panel: a grouped
+    /// list's card inside the drawer's own rounded panel was a box in a box.
+    var inDrawer = false
     /// A row's drag began. Can run twice for one drag (iPad does).
     var onDragStart: (Todo) -> Void
     /// The ways to plan a task without dragging it: after the day's last
@@ -50,7 +53,20 @@ struct PlanBacklogList: View {
                         Button(addAnytimeTitle) { onAddAnytime(todo) }
                     }
                     #endif
+                    .listRowBackground(inDrawer ? Color.clear : nil)
             }
+            .drawerListStyle(inDrawer)
+        }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func drawerListStyle(_ inDrawer: Bool) -> some View {
+        if inDrawer {
+            listStyle(.plain)
+        } else {
+            self
         }
     }
 }

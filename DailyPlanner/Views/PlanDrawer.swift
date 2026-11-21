@@ -6,9 +6,11 @@ enum PlanDrawerDetent: CaseIterable {
     case peek, medium, large
 }
 
-/// The iPhone's backlog: a panel over the bottom of the timeline pane, rather
-/// than a sheet, which would cover the tab bar. Only the header drags it, so the
-/// list inside scrolls and lifts its rows undisturbed.
+/// The iPhone's backlog: a rounded panel floating over the bottom of the
+/// timeline pane, clear of the screen's edges and the tab bar, rather than a
+/// sheet, which would cover the tab bar. The timeline scrolls on under it.
+/// Only the header drags it, so the list inside scrolls and lifts its rows
+/// undisturbed.
 ///
 /// `content` stays in the hierarchy at `peek`, clipped by the panel: removing
 /// it would destroy a row's drag, which collapses the drawer as it begins.
@@ -44,9 +46,7 @@ struct PlanDrawer<Content: View>: View {
     }
 
     var body: some View {
-        let shape = UnevenRoundedRectangle(
-            topLeadingRadius: PlanStyle.drawerCornerRadius, topTrailingRadius: PlanStyle.drawerCornerRadius
-        )
+        let shape = RoundedRectangle(cornerRadius: PlanStyle.drawerCornerRadius, style: .continuous)
         VStack(spacing: 0) {
             header
             content
@@ -80,7 +80,9 @@ struct PlanDrawer<Content: View>: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: toggle)
         .gesture(
-            DragGesture()
+            // Global: the header rides the drawer's top edge, so in its own
+            // space the finger never seems to move and the height fights it.
+            DragGesture(coordinateSpace: .global)
                 .updating($isDragging) { _, dragging, _ in dragging = true }
                 .onChanged { translation = $0.translation.height }
                 .onEnded(settle)
