@@ -57,6 +57,9 @@ struct DayPage: View {
     @State private var pendingDrop: PendingDrop?
     /// A dragged task is over the grid, which hides the empty-day message.
     @State private var dragOverTimeline = false
+    /// What VoiceOver hears once the estimate prompt has closed: a dismissing
+    /// sheet cuts an announcement off. Nil unless an add went through it.
+    @State private var pendingAnnouncement: String?
 
     /// Where a new task goes and how long it is, which the sheet's chips change.
     struct NewTaskSlot: Equatable {
@@ -86,6 +89,9 @@ struct DayPage: View {
     private struct PendingDrop: Identifiable {
         let todo: Todo
         let placement: Placement
+        /// The day it was dropped on or added to. Kept, not read from the
+        /// page: at midnight the page moves on to the next date under it.
+        let day: Date
         /// The length the prompt shows, nil until it reports one.
         var minutes: Int?
         var id: UUID { todo.id }
@@ -148,7 +154,7 @@ struct DayPage: View {
                                     drop: acceptsDrops ? AnytimeDrop(
                                         hover: dragged,
                                         pending: pendingDrop.flatMap { drop in
-                                            drop.isAnytime ? TimelineDrop.Ghost(title: drop.todo.title, minutes: drop.minutes) : nil
+                                            drop.isAnytime && drop.day == day ? TimelineDrop.Ghost(title: drop.todo.title, minutes: drop.minutes) : nil
                                         },
                                         day: day,
                                         perform: { handleDrop($0, placement: .anytime(fromAction: false)) }
@@ -234,16 +240,21 @@ struct DayPage: View {
                 )
             }
         }
-        .sheet(item: $pendingDrop) { drop in
+        .sheet(item: $pendingDrop, onDismiss: promptDismissed) { drop in
             EstimatePrompt(
                 title: drop.todo.title,
                 onChange: { pendingDrop?.minutes = $0 },
                 onConfirm: { minutes in
-                    place(drop.todo, drop.placement, minutes: minutes)
+                    place(drop.todo, drop.placement, on: drop.day, minutes: minutes, viaPrompt: true)
                     pendingDrop = nil
                 },
                 onCancel: { pendingDrop = nil }
             )
+        }
+        // A prompt for a day that's now in the past can't land; one for
+        // tomorrow at 23:59 is today's at 00:00, which can still be planned.
+        .onChange(of: clock.today) { _, today in
+            if let drop = pendingDrop, drop.day < today { pendingDrop = nil }
         }
         .onChange(of: addRequest) { _, request in
             guard let request, isShown else { return }
@@ -272,20 +283,21 @@ struct DayPage: View {
     /// The empty strip shows while a task is dragged, so it can be dropped
     /// there, and while one dropped there waits on its estimate.
     private var showsDropStrip: Bool {
-        acceptsDrops && (dragged != nil || pendingDrop?.isAnytime == true)
+        acceptsDrops && (dragged != nil || (pendingDrop?.isAnytime == true && pendingDrop?.day == day))
     }
 
     /// The grid's waiting ghost for a timed drop on its estimate prompt.
     private func pendingTimed(
         hours: TimelineHours, blocks: [Block], events: DayEvents
     ) -> (ghost: TimelineDrop.Ghost, start: Int)? {
-        guard let drop = pendingDrop else { return nil }
+        // The page moved on to the next date at midnight: the ghost isn't its.
+        guard let drop = pendingDrop, drop.day == day else { return nil }
         let ghost = TimelineDrop.Ghost(title: drop.todo.title, minutes: drop.minutes)
         return switch drop.placement {
         case .at(let minute):
             (ghost, BlockDrag.placedStart(atMinute: minute, minutes: ghost.drawingMinutes, hours: hours))
         case .append:
-            (ghost, appendedStart(minutes: ghost.drawingMinutes, hours: hours, blocks: blocks, events: events))
+            (ghost, appendedStart(on: day, minutes: ghost.drawingMinutes, hours: hours, blocks: blocks, events: events))
         case .anytime: nil
         }
     }
@@ -318,21 +330,26 @@ struct DayPage: View {
     /// Plans `todo` at once when it has an estimate, else asks for one first.
     private func schedule(_ todo: Todo, _ placement: Placement) {
         if let minutes = todo.estimateMinutes {
-            place(todo, placement, minutes: minutes)
+            place(todo, placement, on: day, minutes: minutes, viaPrompt: false)
         } else {
-            pendingDrop = PendingDrop(todo: todo, placement: placement)
+            // A new prompt never posts an earlier one's announcement.
+            pendingAnnouncement = nil
+            pendingDrop = PendingDrop(todo: todo, placement: placement, day: day)
         }
     }
 
-    /// Plans the task on this page's day, as Plan does: at the drop's grid
-    /// line, after the day's last block, or anytime. Actions say where it went.
-    private func place(_ todo: Todo, _ placement: Placement, minutes: Int) {
-        let blocks = Block.timeline(on: day, from: fetchedBlocks())
+    /// Plans the task on `day`, as Plan does: at the drop's grid line, after
+    /// the day's last block, or anytime. `day` is the page's, or the one a
+    /// prompt kept when the page has moved on since. Actions say where it
+    /// went: right away, or once the estimate prompt has closed when the add
+    /// went through it (`viaPrompt`).
+    private func place(_ todo: Todo, _ placement: Placement, on day: Date, minutes: Int, viaPrompt: Bool) {
+        let blocks = Block.timeline(on: day, from: fetchedBlocks(on: day))
         let hours = TimelineHours(start: startHour, end: endHour).widened(toFit: blocks.compactMap(\.minuteSpan))
         let events = DayEvents(events: calendarEvents?.events(on: day) ?? [], on: day)
         let start: Int? = switch placement {
         case .at(let minute): BlockDrag.placedStart(atMinute: minute, minutes: minutes, hours: hours)
-        case .append: appendedStart(minutes: minutes, hours: hours, blocks: blocks, events: events)
+        case .append: appendedStart(on: day, minutes: minutes, hours: hours, blocks: blocks, events: events)
         case .anytime: nil
         }
         let id = TimelineGeometry.clockIsBehind(day: day, today: clock.today, now: clock.currentDate)
@@ -341,7 +358,8 @@ struct DayPage: View {
             plannedCount += 1
             switch placement {
             case .anytime: onLand(id)
-            case .append: revealedID = id
+            // A prompt's day may not be this page's any more.
+            case .append: if day == self.day { revealedID = id }
             case .at: break
             }
         }
@@ -354,12 +372,24 @@ struct DayPage: View {
         } else {
             PlanAnnouncement.addedAnytime(title: todo.title, dayName: dayName)
         }
+        if viaPrompt { pendingAnnouncement = text } else { announceEdit(text) }
+    }
+
+    /// An add that went through the estimate prompt is heard now, since a
+    /// dismissing sheet would have cut it off.
+    private func promptDismissed() {
+        guard let text = pendingAnnouncement else { return }
+        pendingAnnouncement = nil
+        // High priority: the added task's bubble row disappears and takes
+        // VoiceOver focus with it.
         announceEdit(text)
     }
 
     /// After the day's last block and past busy events; after now on today.
-    private func appendedStart(minutes: Int, hours: TimelineHours, blocks: [Block], events: DayEvents) -> Int {
-        let earliest = isToday
+    private func appendedStart(
+        on day: Date, minutes: Int, hours: TimelineHours, blocks: [Block], events: DayEvents
+    ) -> Int {
+        let earliest = day == clock.today
             ? TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today).map(BlockDrag.firstLine(atOrAfter:))
             : nil
         return BlockDrag.appendedStart(
@@ -368,7 +398,7 @@ struct DayPage: View {
         )
     }
 
-    private func fetchedBlocks() -> [Block] {
+    private func fetchedBlocks(on day: Date) -> [Block] {
         (try? modelContext.fetch(FetchDescriptor(predicate: Block.onDay(day)))) ?? []
     }
 
