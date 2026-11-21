@@ -49,6 +49,9 @@ struct DayTimeline: View {
     var onBlockDrag: ((Bool) -> Void)?
     /// Opens an event's details on a tap. Timeline and Plan pass true.
     var opensEvents = false
+    /// Creates a task where a hold on empty grid lets go (a double-click on
+    /// the Mac). Nil where nothing is created: past days, and Plan.
+    var create: TimelineCreate?
     /// Adds the Now button to the toolbar while now is out of sight. The
     /// Timeline tab's pages beside the front one pass false, since a page
     /// laid out off screen still adds its toolbar items.
@@ -63,12 +66,23 @@ struct DayTimeline: View {
             day: day, hours: hours, settings: settings, blocks: blocks, events: events, nowMinute: nowMinute,
             onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal,
             anytimeMove: anytimeMove, drop: drop, onBlockDrag: onBlockDrag, opensEvents: opensEvents,
-            showsNowButton: showsNowButton, revealing: revealing
+            create: create, showsNowButton: showsNowButton, revealing: revealing
         )
             // Everything inside scales with the labels, so it shares their cap;
             // otherwise the gutter would outgrow the capped labels.
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
+}
+
+/// How a timeline creates a task in empty space, as Calendar creates an
+/// event: a hold drops a "New Task" ghost under the finger, a drag moves
+/// it, and letting go asks for the title (`begin`). The ghost stays at
+/// `pending` while it's asked.
+struct TimelineCreate {
+    /// The new task's slot while its title is asked for.
+    var pending: (start: Int, minutes: Int)?
+    /// A hold let go with the ghost starting at this minute.
+    var begin: (Int) -> Void
 }
 
 /// How a timeline takes tasks dragged in from outside it. A system drag and
@@ -128,6 +142,7 @@ private struct TimelineScroller: View {
     let drop: TimelineDrop?
     let onBlockDrag: ((Bool) -> Void)?
     let opensEvents: Bool
+    let create: TimelineCreate?
     let showsNowButton: Bool
     @Binding var revealing: UUID?
 
@@ -242,7 +257,7 @@ private struct TimelineScroller: View {
                 nowMinute: nowMinute, nowLineMinute: visibleNowMinute, viewport: viewport,
                 onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal,
                 anytimeMove: anytimeMove, drop: drop,
-                opensEvents: opensEvents, isDragging: $isDragging, scrollOffset: offset, onAutoScroll: autoScroll(to:),
+                opensEvents: opensEvents, create: create, isDragging: $isDragging, scrollOffset: offset, onAutoScroll: autoScroll(to:),
                 onReveal: { reveal($0, animated: false) }
             )
             // A new start hour moves everything on the grid; `keepTopTime`
@@ -452,6 +467,7 @@ private struct TimelineContent: View {
     let anytimeMove: AnytimeMove?
     let drop: TimelineDrop?
     let opensEvents: Bool
+    let create: TimelineCreate?
     @Binding var isDragging: Bool
     /// The scroll view's live offset, for edge auto-scroll.
     let scrollOffset: TimelineScroller.ScrollOffset
@@ -514,6 +530,16 @@ private struct TimelineContent: View {
     /// The lifted block's pointer holds in an edge zone, and the view can
     /// still scroll that way, so a frame clock runs.
     @State private var isAutoScrolling = false
+    /// A hold on empty grid that's making a new task: the ghost's start, and
+    /// how far above the finger it sits.
+    @State private var holdGhost: HoldGhost?
+    /// Counts holds that dropped a new-task ghost, for the haptic.
+    @State private var holdStarts = 0
+
+    struct HoldGhost: Equatable {
+        var start: Int
+        var grab: Double
+    }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Where `BlockMoveTip` points; only Today sets it.
@@ -555,6 +581,11 @@ private struct TimelineContent: View {
                 let placements = placements(in: areas.blocks)
                 let eventPlacements = eventPlacements(in: lane, area: areas.lane)
                 ZStack(alignment: .topLeading) {
+                    // Empty grid: under the blocks and events, so a hold on
+                    // one of them never reaches it.
+                    if let create {
+                        createLayer(create, size: proxy.size)
+                    }
                     #if os(iOS)
                     // Lets a tap on the empty grid reach the tap that clears
                     // the selection; only there while something's selected.
@@ -649,6 +680,16 @@ private struct TimelineContent: View {
                             .offset(x: frame.minX, y: frame.minY)
                             .animation(reduceMotion ? nil : TimelineStyle.stepAnimation, value: frame)
                             .transition(.opacity)
+                    }
+
+                    if let slot = creatingSlot,
+                       let span = geometry.visibleSpan(start: slot.start, minutes: slot.minutes) {
+                        let frame = frame(span: span, slot: BlockLayout.Slot(column: 0, columnCount: 1), in: areas.blocks)
+                        TodoGhost(title: "New Task", size: frame.size)
+                            .offset(x: frame.minX, y: frame.minY)
+                            .animation(reduceMotion ? nil : TimelineStyle.stepAnimation, value: frame)
+                            .transition(.opacity)
+                            .accessibilityHidden(true)
                     }
 
                     if let pillMinute, let pillPosition {
@@ -758,8 +799,68 @@ private struct TimelineContent: View {
     /// None over the Anytime strip, where a drop gives the block no time.
     private var pillMinute: Int? {
         if isOverAnytime { return nil }
-        return preview?.movingEdge ?? droppingTask?.start
+        return preview?.movingEdge ?? droppingTask?.start ?? creatingSlot?.start
     }
+
+    /// The new task a hold is making, or the one waiting on its title.
+    private var creatingSlot: (start: Int, minutes: Int)? {
+        if let holdGhost { return (holdGhost.start, HoldCreate.defaultMinutes) }
+        return create?.pending
+    }
+
+    /// The empty grid's hit area for making a task: a hold (touch) or a
+    /// double-click (Mac). VoiceOver makes one from the timeline's actions
+    /// instead, so the layer stays out of its way.
+    private func createLayer(_ create: TimelineCreate, size: CGSize) -> some View {
+        Color.clear
+            .frame(width: size.width, height: size.height)
+            .contentShape(Rectangle())
+            #if os(iOS)
+            .gesture(BlockHoldDrag(isEnabled: preview == nil && create.pending == nil) { phase in
+                holdCreate(phase, create)
+            })
+            .sensoryFeedback(.impact(weight: .medium), trigger: holdStarts)
+            #else
+            .onTapGesture(count: 2, coordinateSpace: .named("timeline")) { location in
+                guard preview == nil, create.pending == nil else { return }
+                create.begin(HoldCreate.start(atMinute: geometry.minute(forY: location.y), hours: placementHours))
+            }
+            #endif
+            .accessibilityHidden(true)
+    }
+
+    #if os(iOS)
+    /// A hold on empty grid: the ghost appears under the finger, follows it
+    /// on the grid, and on release asks for the title. The grid doesn't
+    /// scroll meanwhile (`isDragging`), and neither does Timeline's pager.
+    private func holdCreate(_ phase: DragPhase, _ create: TimelineCreate) -> Bool {
+        switch phase {
+        case .began(let location):
+            guard preview == nil else { return false }
+            let minute = geometry.minute(forY: location.y)
+            let start = HoldCreate.start(atMinute: minute, hours: placementHours)
+            withAnimation(reduceMotion ? nil : TimelineStyle.liftAnimation) {
+                holdGhost = HoldGhost(start: start, grab: minute - Double(start))
+            }
+            holdStarts += 1
+            isDragging = true
+            return true
+        case .changed(let y):
+            guard let ghost = holdGhost else { return true }
+            holdGhost?.start = HoldCreate.start(
+                draggedTo: geometry.minute(forY: y), grab: ghost.grab, hours: placementHours
+            )
+        case .ended:
+            if let ghost = holdGhost { create.begin(ghost.start) }
+            holdGhost = nil
+            isDragging = false
+        case .cancelled:
+            withAnimation(reduceMotion ? nil : TimelineStyle.cancelAnimation) { holdGhost = nil }
+            isDragging = false
+        }
+        return true
+    }
+    #endif
 
     /// Where the pill is drawn: on the first line when a task too long for
     /// the range would start above it (`BlockDrag.placedStart`). Its label

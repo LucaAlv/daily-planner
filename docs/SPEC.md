@@ -54,6 +54,12 @@ around one habit: **review today and plan tomorrow, every evening.**
   scrolls to it when opened; another day scrolls to its first block.
 - Today and past days have checkboxes, so a forgotten tick can still be
   made; later days have none. Blocks move and resize on every day.
+- **Hold on empty space** (today or later) to make a task right there, as in
+  Calendar: a dashed New Task appears on the grid line under the finger and
+  follows it while it drags. Letting go asks for a title and a length
+  (15m · 30m · 1h · 2h · custom, 30m to start); Add saves the task with its
+  block, never through the backlog. On the Mac, double-click empty space.
+  VoiceOver has a New Task action, which places it after the day's last block.
 - **Anytime strip** above the timeline, for tasks committed to today without a
   specific time. Move to Timeline gives a block a time, and Move to Anytime
   takes it away; so does dragging a block up off the top of the timeline onto
