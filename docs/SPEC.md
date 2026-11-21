@@ -34,8 +34,8 @@ around one habit: **review today and plan tomorrow, every evening.**
 - Tasks open into a detail view with notes and a **checklist** (checkable items
   that can be reordered).
 - Manual drag-to-reorder. Tasks without an estimate show a subtle marker.
-- **Complete** or **delete** a task from the backlog (swipe, the Mac's context
-  menu) or its detail view. Complete closes it without a block. Delete removes
+- **Complete** or **delete** a task from the backlog (swipe, a full swipe to
+  delete at once, the Mac's context menu) or its detail view. Complete closes it without a block. Delete removes
   a task that was never planned; one with blocks is cancelled instead, as
   Review's Drop does, so past days keep their history.
 - **Recently Completed** lists the tasks completed in the last 14 days, from
@@ -50,7 +50,8 @@ around one habit: **review today and plan tomorrow, every evening.**
   when opened.
 - **Anytime strip** above the timeline, for tasks committed to today without a
   specific time. Move to Timeline gives a block a time, and Move to Anytime
-  takes it away.
+  takes it away; so does dragging a block up off the top of the timeline onto
+  the strip, while the strip shows.
 - Block height matches planned duration. **Overlapping blocks sit side by side**
   in columns, the way Calendar lays out overlapping events. They never cover
   each other.
@@ -103,11 +104,12 @@ even after **Skip to Plan**.
   the unreviewed past days, plus today when Tomorrow is chosen from the evening
   start (a day still under way isn't reviewed).
 - Two panes. The backlog sits on the left on Mac and iPad, with its own quick
-  entry below it; on iPhone it's a pull-up drawer. The chosen day's timeline
-  fills the rest.
+  entry below it; on iPhone it's a pull-up drawer floating over the timeline.
+  The chosen day's timeline fills the rest.
 - The timeline shows the day's calendar events, read-only; tap one for its
   details. Events shown as Free are drawn lighter, with a dashed outline. On
-  today, new blocks start no earlier than now, and the capacity bar counts from
+  today the capacity bar counts from now. A task can be dropped before now
+  too, to record something done but never planned; Add to Today places after
   now.
 - Drag a task from the backlog onto the timeline. If it has no estimate, the app
   asks for one on drop.

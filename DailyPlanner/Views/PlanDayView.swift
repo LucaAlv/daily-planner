@@ -13,8 +13,9 @@ import SwiftUI
 ///
 /// Both days show the day's calendar events, read-only (tap one for its
 /// details), and the capacity bar subtracts the busy ones. On today the
-/// timeline also shows the now-line and missed blocks, new blocks start no
-/// earlier than now, the capacity bar counts what's left of the day, and
+/// timeline also shows the now-line and missed blocks, Add to Today places
+/// no earlier than now (a drop lands anywhere, the past included), the
+/// capacity bar counts what's left of the day, and
 /// blocks and Anytime rows have Today's checkboxes, so a block reads the same
 /// on both tabs. Tomorrow has none: ticking it would complete the task early.
 ///
@@ -92,6 +93,8 @@ struct PlanDayView: View {
     @State private var dragOverTimeline = false
     /// The block that just landed in the strip, which scrolls to it.
     @State private var landingID: UUID?
+    /// A timeline block held over the strip, which lights for it.
+    @State private var liftedOverStrip: TimelineDrop.Ghost?
     /// The block an action just placed on the timeline (Add to …, Move to
     /// Timeline), which the timeline scrolls to; a drop lands in sight.
     @State private var revealedID: UUID?
@@ -196,20 +199,25 @@ struct PlanDayView: View {
         #if os(iOS)
         if sizeClass == .compact {
             VStack(spacing: 0) {
+                dateRow
                 allDayRow
                 capacityBar
                 anytimeStrip
-                // Ends at the peeking drawer's top rather than running under it,
-                // so a drag's auto-scroll zone at the bottom edge stays exposed.
+                // Runs on under the floating drawer and the tab bar, as Today's
+                // does; the inset lets its last hour scroll clear of the
+                // peeking drawer, and keeps scroll-to-now and a drag's
+                // auto-scroll zone above it.
                 timeline
-                    .padding(.bottom, drawerPeekHeight)
+                    .safeAreaPadding(.bottom, drawerPeekHeight + 2 * PlanStyle.drawerBottomMargin)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paneHeight = $0 }
                     .overlay(alignment: .bottom) {
                         PlanDrawer(
                             detent: $drawerDetent, taskCount: backlog.count,
-                            paneHeight: paneHeight, peekHeight: drawerPeekHeight,
+                            paneHeight: paneHeight - PlanStyle.drawerBottomMargin, peekHeight: drawerPeekHeight,
                             onUserMove: { detentBeforeDrag = nil }
                         ) { backlogList }
+                        .padding(.horizontal, PlanStyle.drawerSideMargin)
+                        .padding(.bottom, PlanStyle.drawerBottomMargin)
                     }
             }
             .onAppear { if backlog.isEmpty { drawerDetent = .peek } }
@@ -279,9 +287,26 @@ struct PlanDayView: View {
         }
     }
 
+    /// The planned day's date on the iPhone, in a row of its own under the
+    /// bar: as the bar's subtitle it was squeezed under the Today · Tomorrow
+    /// switch, hard against the all-day row.
+    private var dateRow: some View {
+        Text(day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+            .font(TypeScale.subhead)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Spacing.l)
+            .padding(.vertical, Spacing.s)
+            .background(.bar)
+            // First on the tab, before the all-day row.
+            .accessibilitySortPriority(Double(24 * 60) + 4)
+    }
+
     private var backlogList: some View {
         PlanBacklogList(
-            backlog: backlog, dayName: dayName, capturesHere: hasBacklogPane, onDragStart: beginDrag,
+            backlog: backlog, dayName: dayName, capturesHere: hasBacklogPane, inDrawer: !hasBacklogPane,
+            onDragStart: beginDrag,
             onAdd: { add($0, anytime: false) }, onAddAnytime: { add($0, anytime: true) }
         )
     }
@@ -344,6 +369,7 @@ struct PlanDayView: View {
             emptyHint: backlog.isEmpty ? "None" : "Drag a task here to do it anytime",
             emptyAccessibilityHint: backlog.isEmpty ? nil : "Use a backlog task's Add to \(dayName) (Anytime) action",
             landing: landingID,
+            lifted: liftedOverStrip,
             actions: AnytimeStrip.Actions(
                 toggle: toggle,
                 open: open,
@@ -494,7 +520,7 @@ struct PlanDayView: View {
                 onToggle: toggle,
                 onMove: editing.move, onResize: editing.resize, onOpen: open,
                 removal: removal,
-                anytimeMove: AnytimeMove(perform: moveToAnytime),
+                anytimeMove: AnytimeMove(perform: moveToAnytime, onHover: { liftedOverStrip = $0 }),
                 drop: TimelineDrop(
                     hover: dragged,
                     pending: pendingDrop.flatMap { drop -> (ghost: TimelineDrop.Ghost, start: Int)? in
@@ -506,7 +532,6 @@ struct PlanDayView: View {
                         case .anytime: return nil
                         }
                     },
-                    earliestStart: nowMinute.map(BlockDrag.firstLine(atOrAfter:)),
                     onHover: { dragOverTimeline = $0 },
                     perform: { handleDrop($0, placement: $0.minute.map(Placement.at)) }
                 ),
@@ -651,14 +676,17 @@ struct PlanDayView: View {
     }
 
     /// The grid line nearest a drop, or the first one after the day's last
-    /// block and past busy events. On today, never before the first grid line
-    /// after now (D7), as the drop delegate's hover ghost places it.
+    /// block and past busy events. A drop lands where it's put, before now
+    /// too, so something done but never planned can still be recorded (D7,
+    /// changed 2026-11-20); only the placement without a drag keeps to the
+    /// first grid line after now on today.
     private func startMinute(atMinute minute: Double?, on day: Date, minutes: Int) -> Int {
         let blocks = Block.timeline(on: day, from: blocks(on: day))
-        let hours = drawnHours(blocks), earliest = earliestStart(on: day)
+        let hours = drawnHours(blocks)
         if let minute {
-            return BlockDrag.placedStart(atMinute: minute, minutes: minutes, hours: hours, earliest: earliest)
+            return BlockDrag.placedStart(atMinute: minute, minutes: minutes, hours: hours)
         }
+        let earliest = earliestStart(on: day)
         // plan-calendar-events D7: Add to … steps over the day's busy events.
         // The busy spans are of this call's `day` (a pending drop's), not `self.day`.
         return BlockDrag.appendedStart(
@@ -958,7 +986,7 @@ private struct PlanDayPreview: View {
 
 /// The morning gate's result: yesterday's 07:00 run carried to today keeps
 /// its time, so at 08:30 it's already missed. Only the 11:00 block offers
-/// Remove from Today; a drop above the now-line lands at 08:30.
+/// Remove from Today; a drop above the now-line lands where it's dropped.
 #Preview("Today, morning") {
     PlanDayPreview(today: true, hour: 8, minute: 30, blocks: [
         ("Morning run", 7 * 60, 45, nil),

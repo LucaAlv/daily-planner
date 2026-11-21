@@ -144,15 +144,19 @@ recommendation accepted.
 
   The SPEC line changes to say so (see "Docs").
 
-- **D7: New blocks on today never start in the past.**
-  - A drop above the now-line lands on the first grid line at or after now. The
-    hover ghost and the time pill show it there.
+- **D7: New blocks on today never start in the past.** *Changed 2026-11-20
+  for drops: a task dropped above the now-line lands where it's dropped, so
+  something done but never planned can be recorded. It shows as missed until
+  ticked. Add to Today and Move to Timeline still place after now.
+  `TimelineDrop.earliestStart` is gone.*
+  - A drop lands on the grid line nearest to where it's dropped, above the
+    now-line too. The hover ghost and the time pill show it there.
   - Add to Today places the block after the later of the day's last block and
     now.
   - Moving and resizing existing blocks stay free, as on the Today tab.
-  - One exception: a task that can't fit before midnight still ends at midnight
-    (settings-hour-range D3), even if it then starts before now. Example: a 2h
-    task at 23:30.
+  - One exception, for Add to Today: a task that can't fit before midnight
+    still ends at midnight (settings-hour-range D3), even if it then starts
+    before now. Example: a 2h task added at 23:30.
 
 - **D8: Carried-over blocks keep their start time,** as Review's Tomorrow does
   now ("blocks stay put"). If you review yesterday at 08:30 and send "Morning

@@ -48,16 +48,20 @@ enum PlanStyle {
 
     // MARK: Drawer (iPhone)
 
-    /// The header alone; scaled with the text. Also the room kept below the
-    /// timeline, so its last hour scrolls clear of the peeking drawer.
+    /// The header alone; scaled with the text. With the margins, also the
+    /// room kept below the timeline's last hour, so it scrolls clear of the
+    /// peeking drawer.
     static let drawerPeekHeight: CGFloat = 60
     static let drawerMediumFraction: CGFloat = 0.45
     static let drawerLargeFraction: CGFloat = 0.9
-    static let drawerCornerRadius = Radius.sheet
+    /// Quick entry's card radius and margins: the two float alike.
+    static let drawerCornerRadius = Radius.card
+    static let drawerSideMargin = Spacing.l
+    static let drawerBottomMargin = Spacing.s
     static let drawerHeaderSpacing = Spacing.s
     static let drawerShadow = Color.black.opacity(0.15)
     static let drawerShadowRadius: CGFloat = 8
-    static let drawerShadowY: CGFloat = -2
+    static let drawerShadowY: CGFloat = 2
 
     // MARK: Estimate prompt
 

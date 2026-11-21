@@ -90,9 +90,6 @@ struct TimelineDrop {
     var hover: Ghost?
     /// The slot a drop is waiting on while its estimate prompt is open.
     var pending: (ghost: Ghost, start: Int)?
-    /// The earliest start a drop takes, a grid line: the first one after now
-    /// on today, so a new block never starts in the past. Nil places anywhere.
-    var earliestStart: Int? = nil
     /// What the grid takes: Plan's takes backlog tasks.
     var accepts: Set<PlanDragKind> = [.task]
     /// Told when a task starts hovering over the grid (its ghost appears) and
@@ -502,6 +499,10 @@ private struct TimelineContent: View {
     @State private var droppedID: ObjectIdentifier?
     /// Counts saved drops, for the drop haptic.
     @State private var drops = 0
+    /// The lifted block's pointer is above the timeline's top edge, over the
+    /// Anytime strip: its ghost and pill hide (the strip shows it instead),
+    /// and a drop there makes it an anytime block.
+    @State private var isOverAnytime = false
     /// Where a task dragged over the grid would land.
     @State private var hoverStart: Int?
     @State private var tracker = DragTracker()
@@ -628,6 +629,7 @@ private struct TimelineContent: View {
                             span: preview.startMinute..<preview.endMinute, hasCheckbox: onToggle != nil
                         )
                         .offset(x: ghost.frame.minX, y: ghost.frame.minY)
+                        .opacity(isOverAnytime ? 0 : 1)
                         // No step animation while the grid scrolls under it,
                         // where the steps come faster than it runs.
                         .animation(reduceMotion || isAutoScrolling ? nil : TimelineStyle.stepAnimation, value: ghost.frame)
@@ -672,8 +674,13 @@ private struct TimelineContent: View {
             if !dragging {
                 tracker.edge = nil
                 isAutoScrolling = false
+                // However the lift ended: a drop, a cancel, or its block gone.
+                hoverAnytime(nil)
             }
         }
+        // A timeline thrown away mid-lift (see `DayTimeline`'s `onDisappear`)
+        // never sees its preview end, and the strip would stay lit.
+        .onDisappear { hoverAnytime(nil) }
         // Without this, a lift whose gesture vanished would keep the timeline
         // unscrollable and turn every other hold down.
         .onChange(of: movableIDs) { _, ids in
@@ -743,8 +750,10 @@ private struct TimelineContent: View {
     }
 
     /// The edge a block drag moves, or where a dragged task would start.
+    /// None over the Anytime strip, where a drop gives the block no time.
     private var pillMinute: Int? {
-        preview?.movingEdge ?? droppingTask?.start
+        if isOverAnytime { return nil }
+        return preview?.movingEdge ?? droppingTask?.start
     }
 
     /// Where the pill is drawn: on the first line when a task too long for
@@ -986,8 +995,16 @@ private struct TimelineContent: View {
             guard lift.liftedID == id, let travel = travel(to: y, for: id) else { break }
             changeLift { $0.update(id: id, translation: travel, geometry: placementGeometry) }
             tracker.edge?.move(to: contentY(y) - scrollOffset.y, visibleHeight: viewport.visibleHeight)
+            hoverAnytime(isOverStrip(y, lifting: block) ? block : nil)
             followEdge()
         case .ended(let y):
+            // Dropped on the strip: no move on the timeline, the block
+            // becomes an anytime one.
+            if lift.liftedID == id, isOverStrip(y, lifting: block), let anytimeMove {
+                changeLift(animation: TimelineStyle.cancelAnimation) { $0.cancel(id: id) }
+                if anytimeMove.perform(block).changed { drops += 1 }
+                break
+            }
             var new = lift
             // A lift always has its start; 0 drops in place if not.
             let drop = new.end(id: id, translation: travel(to: y, for: id) ?? 0, geometry: placementGeometry)
@@ -1047,9 +1064,31 @@ private struct TimelineContent: View {
         return contentY(geometry.y(forMinute: preview.startMinute))...contentY(geometry.y(forMinute: preview.endMinute))
     }
 
-    /// Starts or stops edge auto-scroll for where the pointer is now.
+    /// Whether the pointer of the lifted `block`, at `y` in the "timeline"
+    /// space, is over the Anytime strip: above the visible top by
+    /// `anytimeDropReach`, while moving (not resizing) a block the strip takes.
+    private func isOverStrip(_ y: CGFloat, lifting block: Block) -> Bool {
+        guard let anytimeMove, anytimeMove.onHover != nil, let preview, preview.id == ObjectIdentifier(block),
+              preview.kind == .move, !lift.isStepping, anytimeMove.allows(block)
+        else { return false }
+        return contentY(y) - scrollOffset.y < -TimelineStyle.anytimeDropReach
+    }
+
+    /// Tells the strip which block hovers over it, or nil for none, once per change.
+    private func hoverAnytime(_ block: Block?) {
+        guard (block != nil) != isOverAnytime else { return }
+        isOverAnytime = block != nil
+        anytimeMove?.onHover?(block.map {
+            TimelineDrop.Ghost(title: $0.todo?.title ?? "", minutes: $0.plannedMinutes)
+        })
+    }
+
+    /// Starts or stops edge auto-scroll for where the pointer is now. Not
+    /// over the strip: the pointer is past the top zone there, on its way to
+    /// drop, and the grid would run away under it.
     private func followEdge() {
-        let canScroll = tracker.edge?.canScroll(from: scrollOffset.y, maxOffset: viewport.maxY, stuck: stuckSpan) ?? false
+        let canScroll = !isOverAnytime
+            && (tracker.edge?.canScroll(from: scrollOffset.y, maxOffset: viewport.maxY, stuck: stuckSpan) ?? false)
         guard canScroll != isAutoScrolling else { return }
         if canScroll {
             tracker.scrollY = scrollOffset.y
@@ -1252,10 +1291,7 @@ private struct TimelineDropDelegate: DropDelegate {
     /// what was dragged. TextEdit does.
     func dropUpdated(info: DropInfo) -> DropProposal? {
         guard let hover = drop.hover, accepts else { return DropProposal(operation: .forbidden) }
-        hoverStart = BlockDrag.placedStart(
-            atMinute: minute(of: info), minutes: hover.drawingMinutes,
-            bounds: BlockDrag.placementBounds(hours: placementHours, earliest: drop.earliestStart)
-        )
+        hoverStart = BlockDrag.placedStart(atMinute: minute(of: info), minutes: hover.drawingMinutes, hours: placementHours)
         drop.onHover(true)
         return DropProposal(operation: .copy)
     }

@@ -18,6 +18,9 @@ struct AnytimeStrip: View {
     /// strip scrolls to it and tints it briefly. The parent's, since a saved
     /// insert reaches `@Query` a pass later.
     var landing: UUID?
+    /// A timeline block held over the strip (`AnytimeMove.onHover`): the
+    /// strip lights for it as for a hovering backlog task.
+    var lifted: TimelineDrop.Ghost?
     var actions: Actions
 
     /// What the strip's rows can do. Each is optional, so a call site names
@@ -41,7 +44,7 @@ struct AnytimeStrip: View {
     var body: some View {
         AnytimeStripContent(
             blocks: blocks, emptyHint: emptyHint, emptyAccessibilityHint: emptyAccessibilityHint,
-            landing: landing, actions: actions
+            landing: landing, lifted: lifted, actions: actions
         )
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
@@ -82,6 +85,7 @@ private struct AnytimeStripContent: View {
     let emptyHint: String?
     let emptyAccessibilityHint: String?
     let landing: UUID?
+    let lifted: TimelineDrop.Ghost?
     let actions: AnytimeStrip.Actions
 
     @ScaledMetric(relativeTo: .caption) private var gutterWidth = TimelineStyle.gutterWidth
@@ -111,9 +115,10 @@ private struct AnytimeStripContent: View {
             : TimelineStyle.anytimeVisibleRows
     }
 
-    /// The task drawn over the strip: the hovering one, else one waiting on
-    /// its estimate prompt.
+    /// The task drawn over the strip: a lifted timeline block, the hovering
+    /// backlog task, else one waiting on its estimate prompt.
     private var ghost: TimelineDrop.Ghost? {
+        if let lifted { return lifted }
         if isTargeted, let hover = actions.drop?.hover { return hover }
         return actions.drop?.pending
     }
