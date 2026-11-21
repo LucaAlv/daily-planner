@@ -9,7 +9,8 @@ struct NewTimelineTaskSheet: View {
     let dayName: String
     let start: Int
     @Binding var minutes: Int
-    /// Saves; false when nothing was saved, and the sheet stays.
+    /// Saves; true when the sheet is done (saved, or refused for good), false
+    /// when the save failed, and the sheet stays for a retry.
     let onAdd: (String) -> Bool
 
     @Environment(\.dismiss) private var dismiss
