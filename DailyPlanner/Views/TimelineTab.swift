@@ -5,7 +5,8 @@ import SwiftUI
 /// The Timeline tab: one day at a time, like Calendar's day view. Swipe left
 /// for the next day and right for the one before, or use the chevrons beside
 /// the title. Today, the default, follows midnight: the pager holds an offset
-/// from today, not a date.
+/// from today, not a date. Any other day stays the day it was: at midnight
+/// its offset shifts by the days that passed.
 ///
 /// The pages are `DayPage`s in a horizontal paging scroll view, so a page
 /// follows the finger. Paging stops while a block is lifted, so a block drag
@@ -17,8 +18,12 @@ struct TimelineTab: View {
     @Environment(DayClock.self) private var clock
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The front page's offset from today. Nil only mid-scroll, between pages.
+    /// The scroll view's page, as an offset from today. Nil mid-scroll,
+    /// between pages.
     @State private var position: Int? = 0
+    /// The front page's offset from today: `position`'s last page, so the
+    /// title and the front page don't snap back to today mid-scroll.
+    @State private var offset = 0
     @State private var blockLifted = false
     /// The block whose task is open, pushed on the tab's stack.
     @State private var openedBlock: Block?
@@ -44,8 +49,6 @@ struct TimelineTab: View {
     #endif
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Timeline")
-
-    private var offset: Int { position ?? 0 }
 
     private func day(_ offset: Int) -> Date {
         let calendar = Calendar.current
@@ -73,11 +76,8 @@ struct TimelineTab: View {
             pager
                 .overlay(alignment: .topTrailing) { bubbleLayer }
         }
-        // Keyed by the todo, so a second open never reuses the first's drafts.
         .navigationDestination(item: $openedBlock) { block in
-            if let todo = block.todo {
-                TodoDetailView(todo: todo, blockActions: detailActions(for: block)).id(todo.persistentModelID)
-            }
+            OpenedBlockDetail(block: block, actions: detailActions(for:))
         }
         .navigationTitle(dayTitle.title)
         #if os(iOS)
@@ -91,7 +91,8 @@ struct TimelineTab: View {
                 ToolbarItem(placement: .principal) { compactTitle }
                     .sharedBackgroundVisibility(.hidden)
             }
-            if offset != 0 {
+            // On iPad the pinned title row has its own.
+            if offset != 0, !pinsTitle {
                 ToolbarItem(placement: .topBarLeading) { todayButton }
             }
             ToolbarItem(placement: .topBarTrailing) { backlogButton }
@@ -135,6 +136,9 @@ struct TimelineTab: View {
         .scrollPosition(id: $position)
         .scrollIndicators(.hidden)
         .scrollDisabled(blockLifted)
+        .onChange(of: position) { _, page in
+            if let page { offset = page }
+        }
         // Before iOS 27 and macOS 26 a cancelled drag never says it ended
         // (`DragEndReader`), so the next tap lets go of one left over.
         .simultaneousGesture(TapGesture().onEnded { endDrag() }, isEnabled: dragged != nil)
@@ -148,6 +152,19 @@ struct TimelineTab: View {
         // Midnight can make the shown day a past one under an open bubble.
         .onChange(of: plansShownDay) { _, plans in
             if !plans, bubble == .open { withAnimation(bubbleAnimation) { bubble = .closed } }
+        }
+        // Today follows midnight; any other day keeps its date, so its offset
+        // moves by the days that passed.
+        .onChange(of: clock.today) { old, new in
+            guard offset != 0 else { return }
+            let passed = Calendar.current.dateComponents([.day], from: old, to: new).day ?? 0
+            let page = min(max(offset - passed, -Self.reach), Self.reach)
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                offset = page
+                position = page
+            }
         }
     }
 
@@ -322,6 +339,8 @@ struct TimelineTab: View {
         guard block.isReschedulable else { return [] }
         return [TodoDetailView.BlockAction(title: "Move to Anytime") {
             let name = block.todo?.title ?? ""
+            // Read again: another window may have moved or deleted it since.
+            guard !block.isDeleted, block.modelContext != nil, block.isReschedulable else { return }
             guard !TimelineGeometry.clockIsBehind(day: block.day, today: clock.today, now: clock.currentDate) else {
                 Self.logger.debug("Move to Anytime refused: the clock hasn't caught up with midnight")
                 return
@@ -334,8 +353,8 @@ struct TimelineTab: View {
 }
 
 /// Reports the end of a drag that began inside, where the system tells
-/// (iOS 27, macOS 26). Before that a cancelled drag clears at the next page
-/// change or bubble tap. Plan's planning page uses it too.
+/// (iOS 27, macOS 26). Before that a cancelled drag clears at the next tap,
+/// page change or bubble tap. Plan's planning page uses it too.
 struct DragEndReader: ViewModifier {
     let onEnd: () -> Void
 
@@ -346,6 +365,22 @@ struct DragEndReader: ViewModifier {
             }
         } else {
             content
+        }
+    }
+}
+
+/// The task a tapped block opened. A view of its own, so reading the block
+/// here is observed: the detail's block actions follow the block as it
+/// changes (Move to Anytime goes once it's anytime), and a block deleted
+/// elsewhere shows nothing rather than a stale task.
+private struct OpenedBlockDetail: View {
+    let block: Block
+    let actions: (Block) -> [TodoDetailView.BlockAction]
+
+    var body: some View {
+        if !block.isDeleted, block.modelContext != nil, let todo = block.todo {
+            // Keyed by the todo, so a second open never reuses the first's drafts.
+            TodoDetailView(todo: todo, blockActions: actions(block)).id(todo.persistentModelID)
         }
     }
 }

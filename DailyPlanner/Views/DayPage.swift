@@ -80,6 +80,9 @@ struct DayPage: View {
 
     /// Where a new task goes and how long it is, which the sheet's chips change.
     struct NewTaskSlot: Equatable {
+        /// The day the hold was on. Kept, not read from the page: at midnight
+        /// today's page moves on to the next date under it.
+        let day: Date
         var start: Int
         var minutes: Int
     }
@@ -242,12 +245,16 @@ struct DayPage: View {
                 .environment(\.blockMoveTipAnchor, BlockMoveTipAnchor(blockID: showsMoveTip ? missed?.id : nil))
                 // A plain action rather than the hold, which VoiceOver can't
                 // make: a new task after the day's last block (after now on today).
-                .accessibilityAction(named: "New Task") {
-                    guard create != nil else { return }
-                    let start = timelineStart(
-                        minutes: HoldCreate.defaultMinutes, hours: hours, blocks: blocks, events: dayEvents
-                    )
-                    if let start { beginNewTask(at: start) } else { announceEdit("No room left before midnight") }
+                .accessibilityActions {
+                    // Only where a task can be made: not on a past day.
+                    if create != nil {
+                        Button("New Task") {
+                            let start = timelineStart(
+                                minutes: HoldCreate.defaultMinutes, hours: hours, blocks: blocks, events: dayEvents
+                            )
+                            if let start { beginNewTask(at: start) } else { announceEdit("No room left before midnight") }
+                        }
+                    }
                 }
                 .onChange(of: isShown && missed != nil, initial: true) { _, hasMissed in
                     if isShown, isToday, planning == nil { BlockMoveTip.todayHasMissedBlock = hasMissed }
@@ -274,7 +281,7 @@ struct DayPage: View {
         .sheet(isPresented: Binding(get: { newTask != nil }, set: { if !$0 { newTask = nil } })) {
             if let slot = newTask {
                 NewTimelineTaskSheet(
-                    dayName: DayTitle(day: day, today: clock.today).title,
+                    dayName: DayTitle(day: slot.day, today: clock.today).title,
                     start: slot.start,
                     minutes: Binding(get: { newTask?.minutes ?? slot.minutes }, set: { newTask?.minutes = $0 }),
                     onAdd: { addNewTask(titled: $0) }
@@ -311,6 +318,11 @@ struct DayPage: View {
         #if os(iOS)
         .sensoryFeedback(.impact(weight: .light), trigger: plannedCount)
         #endif
+        // A new task for a day that's now past can't be made (`createPlanned`);
+        // one for tomorrow at 23:59 is today's at 00:00, which still can.
+        .onChange(of: clock.today) { _, today in
+            if let slot = newTask, slot.day < today { newTask = nil }
+        }
         // The timeline's `onHover` is nil once the strip is hidden, so a block
         // held over the strip as its last row went can't report leaving it.
         .onChange(of: stripTakesBlocks(anytime)) { _, takes in
@@ -494,26 +506,37 @@ struct DayPage: View {
     /// day: a task can't be planned before today (`Todo.plan`).
     private var create: TimelineCreate? {
         guard day >= clock.today else { return nil }
-        return TimelineCreate(pending: newTask.map { ($0.start, $0.minutes) }, begin: beginNewTask(at:))
+        // The ghost only on the page whose day the slot is for.
+        let pending = newTask.flatMap { $0.day == day ? ($0.start, $0.minutes) : nil }
+        return TimelineCreate(pending: pending, begin: beginNewTask(at:))
     }
 
     private func beginNewTask(at start: Int) {
-        newTask = NewTaskSlot(start: start, minutes: HoldCreate.defaultMinutes)
+        newTask = NewTaskSlot(day: day, start: start, minutes: HoldCreate.defaultMinutes)
     }
 
     /// Saves the new task and its block, reveals it, and says where it went.
+    /// True when the sheet is done: saved, or refused for good (the day
+    /// passed, no room), which says why. False only for a failed save, which
+    /// a retry may fix.
     private func addNewTask(titled title: String) -> Bool {
-        guard let slot = newTask else { return false }
+        guard let slot = newTask else { return true }
+        // The block stops at midnight; the estimate keeps the picked length.
         let minutes = min(slot.minutes, 24 * 60 - slot.start)
         do {
             let block = try withAnimation(reduceMotion ? nil : TimelineStyle.dropAnimation) {
                 try Todo.createPlanned(
-                    title: title, on: day, startMinute: slot.start, minutes: minutes, today: clock.today,
-                    in: modelContext
+                    title: title, on: slot.day, startMinute: slot.start, minutes: minutes,
+                    estimateMinutes: slot.minutes, today: clock.today, in: modelContext
                 )
             }
-            guard let block else { return false }
-            revealedID = block.id
+            guard let block else {
+                Self.logger.debug("A task made on the timeline was refused: its day passed or it didn't fit")
+                newTask = nil
+                announceEdit("Couldn't add \(title): its day has passed or there's no room before midnight")
+                return true
+            }
+            if slot.day == day { revealedID = block.id }
             newTask = nil
             announceEdit("\(title) added at \(TimelineHours.label(forMinute: slot.start))")
             return true
