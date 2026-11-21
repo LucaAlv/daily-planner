@@ -34,6 +34,12 @@ and no account.
 - A tap opens a block's task; its detail removes the block from the plan or moves it to Anytime.
 - An evening cue on Timeline from the evening start, and a badge on Plan while days wait for review.
 
+### Goals
+- A Goals tab, second in the tab bar and the sidebar: set goals for the week, the month or a whole project, and see each one's tasks done out of all on a progress bar.
+- Goals nest: a weekly goal can be part of a monthly goal or a project, and a month's progress includes its weeks'.
+- Attach a task from its detail (the Goal row), or from the goal: Add Task captures into it, Add from Backlog ticks existing tasks in. A backlog task shows its goal under the title.
+- Close a goal from its ⋯ menu: Mark as Achieved, Continue Next Week (a new goal takes the open tasks, the old one keeps what it achieved), Back to the goal it's part of, or Drop. Dropping a goal never cancels its tasks.
+
 ### First run
 - Today's empty timeline shows how the app works (capture any time, plan in the evening, work from Today) until anything is planned, with Add a Task.
 - Calendar access is asked for from a Show Calendar button on Today or Plan, not on launch; after a refusal Plan offers Open Settings.

@@ -464,10 +464,7 @@ private struct AnytimeStripPreview: View {
         rows: [(title: String, minutes: Int, done: Bool)], emptyHint: String = "Drag a task here to do it anytime",
         hover: TimelineDrop.Ghost? = nil, pending: TimelineDrop.Ghost? = nil, landingTitle: String? = nil
     ) {
-        container = try! ModelContainer(
-            for: Todo.self, ChecklistItem.self, Block.self, DayReview.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-        )
+        container = try! AppSchema.inMemoryContainer()
         for (index, row) in rows.enumerated() {
             let todo = Todo(title: row.title, estimateMinutes: row.minutes, backlogSortIndex: Double(index))
             container.mainContext.insert(todo)

@@ -10,6 +10,10 @@ struct BacklogView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.undoManager) private var undoManager
     @Query(Todo.openDescriptor) private var openTodos: [Todo]
+    #if os(macOS)
+    /// For the context menu's Add to Goal.
+    @Query private var goals: [Goal]
+    #endif
 
     /// Set by ⌘N; the quick-entry field takes focus and clears it.
     @Binding var focusQuickEntry: Bool
@@ -66,6 +70,7 @@ struct BacklogView: View {
                         #if os(macOS)
                         .contextMenu {
                             Button("Complete", systemImage: "checkmark") { complete(todo) }
+                            goalMenu(for: todo)
                             Divider()
                             Button("Delete", systemImage: "trash", role: .destructive) { delete(todo) }
                         }
@@ -120,6 +125,34 @@ struct BacklogView: View {
         .navigationDestination(for: Todo.self) { TodoDetailView(todo: $0, showsBacklogActions: true) }
         .modifier(RecentlyCompletedEntry(today: clock.today))
     }
+
+    #if os(macOS)
+    /// Add to Goal: the open goals, the task's own ticked, and None. iOS has
+    /// no row menu (a long press is the reorder); there the task's detail
+    /// sets the goal.
+    @ViewBuilder
+    private func goalMenu(for todo: Todo) -> some View {
+        let open = goals.filter(\.isOpen).sorted(by: Goal.isInOrder)
+        if !open.isEmpty || todo.goal != nil {
+            Menu("Add to Goal") {
+                ForEach(open) { goal in
+                    Toggle(goal.title, isOn: Binding { todo.goal === goal } set: { isOn in
+                        setGoal(isOn ? goal : nil, for: todo)
+                    })
+                }
+                if todo.goal != nil {
+                    Divider()
+                    Button("None") { setGoal(nil, for: todo) }
+                }
+            }
+        }
+    }
+
+    private func setGoal(_ goal: Goal?, for todo: Todo) {
+        guard todo.setGoal(goal) else { return }
+        save("goal")
+    }
+    #endif
 
     /// A tap on a row's circle: the tick shows for a moment, then the row
     /// leaves as a swipe's Complete does. A second tap in that moment takes
@@ -265,7 +298,7 @@ enum QuickCapture {
 }
 
 /// A backlog todo: a circle to tick it off where the list allows that, its
-/// title, and its estimate on the trailing edge.
+/// title over its goal's name, and its estimate on the trailing edge.
 struct BacklogRow: View {
     let todo: Todo
     /// Ticked a moment ago and about to leave the list.
@@ -288,11 +321,19 @@ struct BacklogRow: View {
         HStack(spacing: BacklogStyle.checkboxSpacing) {
             if let onComplete { checkbox(onComplete) }
             layout {
-                Text(todo.title)
-                    .font(BacklogStyle.titleFont)
-                    .foregroundStyle(isCompleting ? .secondary : .primary)
-                    .lineLimit(stacked ? BacklogStyle.stackedTitleLines : 2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: BacklogStyle.goalSpacing) {
+                    Text(todo.title)
+                        .font(BacklogStyle.titleFont)
+                        .foregroundStyle(isCompleting ? .secondary : .primary)
+                        .lineLimit(stacked ? BacklogStyle.stackedTitleLines : 2)
+                    if let goal = todo.goal {
+                        Text(goal.title)
+                            .font(BacklogStyle.goalFont)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if let minutes = todo.estimateMinutes {
                     Text(Estimate.short(minutes: minutes))
                         .font(BacklogStyle.estimateFont)
@@ -334,7 +375,8 @@ struct BacklogRow: View {
 
     private var accessibilityLabel: String {
         let estimate = todo.estimateMinutes.map { Estimate.spoken(minutes: $0) } ?? "no estimate"
-        return "\(todo.title), \(estimate)"
+        let goal = todo.goal.map { ", goal \($0.title)" } ?? ""
+        return "\(todo.title), \(estimate)\(goal)"
     }
 }
 
@@ -754,10 +796,7 @@ private struct BacklogPreview: View {
     let container: ModelContainer
 
     init(_ todos: [(title: String, estimate: Int?)]) {
-        container = try! ModelContainer(
-            for: Todo.self, ChecklistItem.self, Block.self, DayReview.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-        )
+        container = try! AppSchema.inMemoryContainer()
         for (index, todo) in todos.enumerated() {
             container.mainContext.insert(
                 Todo(title: todo.title, estimateMinutes: todo.estimate, backlogSortIndex: Double(index))

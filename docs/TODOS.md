@@ -122,6 +122,21 @@ Redesign in `docs/plans/timeline-redesign.md`, one PR per piece:
 - [x] Show the "Review (n)" count on iOS (the toolbar showed only the icon)
 - [x] Design pass, evening session (Phase 3 of `docs/plans/design-pass.md`): an evening cue on Today from the evening start and a badge on Plan while days wait; the step titled "Review" with the day under it; the circle as Review's done toggle; outcome chips on not-done rows with All to Tomorrow; "Tasks took 1.2× the planned time"; tomorrow's shape after the last Finish, handing into Plan; cross-fades instead of the push. Review stays a list (decided 2026-11-19). On iPad, where the floating tab bar hides the bar title, Review and tomorrow's shape show their title at the top of the list. Checked on iPhone and iPad simulators in light, dark and at accessibility text sizes, and on the Mac (Today's cue, the sidebar badge, Review); not checked: VoiceOver, Increased Contrast, the shape step on the Mac, a physical device
 
+## 4. Goals
+
+Planned in `docs/plans/goals.md`, one PR per piece.
+
+- [x] PR 1. SwiftData models `Goal` and `PeriodPlan`, and `Todo.goal`; one shared model list (`AppSchema`) for the app, previews and tests
+- [x] PR 1. Goal weeks and months from a planning day (`GoalPeriod`, Sunday until Settings can change it), progress rolled up through sub-goals, and closing a goal as Achieved, Continue, Back to its parent or Drop (`Goal.close`)
+- [x] PR 1. Goals tab: the list by This Week, This Month and Projects, New Goal, and a goal's detail with its tasks, sub-goals and the ⋯ menu to close it
+- [x] PR 1. Attach a task to a goal: the Goal row in the task's detail, Add from Backlog and Add Task in the goal's detail, Add to Goal in the Mac's backlog menu; a backlog row shows its goal
+- [ ] PR 1, not checked yet: the Mac app by eye (it builds and its tests pass), VoiceOver on the Goals tab, text at accessibility sizes, and a Release store from `main` opened by this build
+- [ ] On the iPad mini in portrait the floating tab bar doesn't fit five tabs: Settings is behind its scroll chevron. Decide whether Settings moves behind a toolbar button on iPad
+- [ ] PR 2. Goals in planning: a section per goal of the week in Plan's backlog and the Timeline's bubble; the goal's name on timeline blocks
+- [ ] PR 3. The weekly session: a planning-day setting, and Close the Week and Goals for the Week pages in the evening session
+- [ ] PR 4. Months: Goals for the Month in the weekly session, and closing monthly goals
+- [ ] PR 5. Looking back: closed goals by period in the Goals tab
+
 ## Settings
 
 - [x] Timeline hour range: a Settings window on the Mac (⌘,), a gear on Today on iPhone and iPad; the pickers offer only valid pairs (`docs/plans/settings-hour-range.md`)

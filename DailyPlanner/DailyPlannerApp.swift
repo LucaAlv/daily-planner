@@ -12,7 +12,7 @@ struct DailyPlannerApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        let schema = Schema([Todo.self, ChecklistItem.self, Block.self, DayReview.self])
+        let schema = AppSchema.schema
         #if os(macOS)
         // The Mac app is unsandboxed, so the default URLs are in the shared
         // ~/Library/Application Support that other apps use too: the store's
@@ -111,6 +111,16 @@ struct DailyPlannerApp: App {
                 try SampleBlocks.insert(historyDays: days, now: now, into: container.mainContext)
             } catch {
                 print("Inserting sample blocks failed: \(error)")
+            }
+        }
+        // `-sampleGoals`: on a store without goals, goals three levels deep
+        // with their own tasks, by the clock above.
+        if ProcessInfo.processInfo.arguments.contains(SampleGoals.launchArgument) {
+            let now = DayClock.shifted(.now, days: offsetDays, minutes: offsetMinutes, calendar: .current)
+            do {
+                try SampleGoals.insert(now: now, planningDay: .stored(), into: container.mainContext)
+            } catch {
+                print("Inserting sample goals failed: \(error)")
             }
         }
         if ProcessInfo.processInfo.arguments.contains(SampleEvents.launchArgument) {

@@ -15,6 +15,9 @@ enum BacklogStyle {
     /// widen their own row. `BacklogRow` scales it with Dynamic Type.
     static let trailingMinWidth: CGFloat = 52
     static let titleFont = TypeScale.body
+    /// The goal's name under a task's title.
+    static let goalFont = TypeScale.footnote
+    static let goalSpacing = Spacing.half
     /// A step under the title, so the card reads title first.
     static let estimateFont = TypeScale.durationCallout
     /// Between a row's cards on iOS.
