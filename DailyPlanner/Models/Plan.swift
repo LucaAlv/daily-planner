@@ -27,8 +27,10 @@ extension Todo {
     /// places after now itself (`BlockDrag.placementBounds`). This re-check is the duplicate guard for
     /// a stale drop, a second window or a sync that landed meanwhile.
     ///
-    /// Saves. On failure the block is removed and the estimate restored, so
-    /// the todo stays in the backlog, and the error is rethrown.
+    /// Clears `preferredDay` when `day` is on or after it.
+    ///
+    /// Saves. On failure the block is removed and the estimate and preferred
+    /// day restored, so the todo stays in the backlog, and the error is rethrown.
     @discardableResult
     func plan(
         on day: Date, startMinute: Int?, minutes: Int, today: Date, in context: ModelContext
@@ -44,9 +46,12 @@ extension Todo {
         }
 
         let previousEstimate = estimateMinutes
+        let previousPreferred = preferredDay
         let block = Block(todo: self, day: target, startMinute: startMinute, plannedMinutes: minutes)
         context.insert(block)
         if estimateMinutes == nil { estimateMinutes = minutes }
+        // Planned on or after the day it was marked for: the mark is answered.
+        if let preferred = preferredDay, target >= calendar.startOfDay(for: preferred) { preferredDay = nil }
         do {
             try context.save()
         } catch {
@@ -56,6 +61,7 @@ extension Todo {
             blocks?.removeAll { $0 === block }
             context.delete(block)
             estimateMinutes = previousEstimate
+            preferredDay = previousPreferred
             throw error
         }
         return block

@@ -2,7 +2,7 @@ import Foundation
 
 /// What VoiceOver hears after Add to … and Add to … (Anytime) on Plan
 /// (plan-calendar-events D7, anytime-blocks E15). Strings only, so the
-/// hostless tests cover them; `PlanDayView` posts them. Drops stay silent.
+/// hostless tests cover them; `DayPage` posts them. Drops stay silent.
 nonisolated enum PlanAnnouncement {
     /// "Read chapter 4 added to Tomorrow at 10:00", ending with `overlap(…)`.
     /// `dayName` is "Today" or "Tomorrow"; `busy` is `DayEvents.busyTimed`.

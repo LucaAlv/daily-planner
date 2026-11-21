@@ -114,17 +114,6 @@ components:
     typography: "{typography.control}"
     rounded: "{rounded.capsule}"
     padding: "4pt 12pt"
-  actual-time-button:
-    textColor: "{colors.accent-indigo}"
-    typography: "{typography.control}"
-    rounded: "{rounded.capsule}"
-    padding: "4pt 12pt"
-    height: "44pt"
-  actual-time-button-confirmed:
-    backgroundColor: "{colors.accent-indigo}"
-    textColor: "{colors.on-accent}"
-    typography: "{typography.control}"
-    rounded: "{rounded.capsule}"
   block:
     typography: "{typography.block-title}"
     rounded: "{rounded.block}"
@@ -186,8 +175,8 @@ Measured contrast: white on the fill is 6.0:1 in light and 4.6:1 in dark (8.8:1 
 
 ### Neutral
 - **System labels** (`.primary`, `.secondary`, `.tertiary`): all text. Secondary for times, estimates and metadata; tertiary only for an empty state's hint under a secondary title.
-- **Waiting fill** (`Palette.waitingFill`, secondary at 14%): a control that isn't open yet, under secondary text. Only Finish on iOS while Review's rows wait.
-- **System surfaces** (`.background`, grouped backgrounds, `.bar`): canvas, lists and the bars behind quick entry, Review's footer, the evening cue and the Plan button after Review.
+- **Waiting fill** (`Palette.waitingFill`, secondary at 14%): a control that isn't open yet, under secondary text. Unused since the evening questionnaire; kept for the next such control.
+- **System surfaces** (`.background`, grouped backgrounds, `.bar`): canvas, lists and the bars behind quick entry and the evening cue. Your plan's card sits on the grouped background.
 - **Separators** (`.separator`): hour lines (one pixel) and list dividers.
 
 ### Semantic
@@ -210,12 +199,12 @@ Measured contrast: white on the fill is 6.0:1 in light and 4.6:1 in dark (8.8:1 
 **Character:** One system family carries everything; hierarchy comes from size steps and weight, and every figure that measures time is tabular so columns line up and counters don't jiggle.
 
 ### Hierarchy
-- **Navigation titles**: the system large title on top-level screens, inline on detail screens. On iPad, where the floating tab bar covers an inline title, Review and tomorrow's shape repeat theirs (Large Title, bold, over a Subhead subtitle) as the first section of their list (`TypeScale.largeTitle`, `StepTitle`), and Today pins "Today" and the date the same way above its grid, where they never scroll away.
+- **Navigation titles**: the system large title on top-level screens, inline on detail screens. On iPad, where the floating tab bar covers an inline title, each page of the evening session pins its title (Large Title, bold, over a Subhead subtitle) in a row above the page, and the Timeline pins "Today" and the date the same way above its grid, where they never scroll away.
 - **Heading** (Headline, 17pt semibold): sheet and pane headings, an event's title, the estimate prompt, the drawer header.
 - **Body** (Body, 17pt): backlog rows, Review rows, summary labels, settings.
 - **Subhead** (Subheadline, 15pt): a secondary line beside body, such as an event's time or an empty state's title.
 - **Block title** (Subheadline, 15pt medium): a block's or Anytime row's title. **Compact** (Caption 2, 11pt medium) under 30 minutes or in a narrow column.
-- **Control** (Subheadline, 15pt medium, tabular): chips and the actual-time button.
+- **Control** (Subheadline, 15pt medium, tabular): chips.
 - **Footnote** (Footnote, 13pt): hints, notes and errors under a control.
 - **Label** (Caption 1, 12pt): "All-day", "Anytime", Review's hints.
 
@@ -223,8 +212,8 @@ Measured contrast: white on the fill is 6.0:1 in light and 4.6:1 in dark (8.8:1 
 - **Block time** (Caption 2, 11pt, tabular): a block's range.
 - **Time** (Caption 1, 12pt, tabular): hour labels and Review's ranges.
 - **Now time** (Caption 2, 11pt semibold, tabular): the now pill.
-- **Duration** (Body, tabular): summary values, the Stepper value. **Emphasis** (semibold): the one figure a screen leads with, Review's accuracy.
-- **Duration subhead / footnote / large**: the capacity label, a backlog row's estimate and the Backlog's summary line, footer digests, an actual time being edited (Title 2).
+- **Duration** (Body, tabular): summary values, the Stepper value. **Emphasis** (semibold): the one figure a screen leads with.
+- **Duration subhead / footnote / large**: the capacity label and your plan's summary line, a backlog row's estimate, the Backlog's summary line and Review's "5 of 7 done".
 
 ### Named Rules
 **The Tabular Time Rule.** Every time and duration uses tabular numerals (`.monospacedDigit()`), wherever it appears.
@@ -235,7 +224,7 @@ Measured contrast: white on the fill is 6.0:1 in light and 4.6:1 in dark (8.8:1 
 
 The spacing unit is **4 pt**, tied to the timeline: a 15-minute slot is 4 units (16 pt) and an hour 16 units (64 pt) at the default text size, scaled with Subheadline. Paddings and gaps are multiples of the unit (4, 8, 12, 16, 24); only the dense insides of blocks, column gaps and stacked all-day rows use the half step (2 pt). The standard margin is 16 pt.
 
-Navigation is the system's: a tab bar on iPhone, a sidebar-adaptable tab view on iPad and Mac. Today's title is inline on iPhone, with the date under it, so the timeline starts high; on iPad, whose floating tab bar holds the bar's centre, the title and date sit in a fixed row above the all-day and Anytime rows (the system large title collapsed out of sight on an empty day, when the scroll to now moved the grid). Plan shows the backlog beside the timeline on wide layouts (a pane with a "Backlog" header, the count and quick entry pinned below) and in a pull-up drawer on iPhone: a rounded panel that floats above the tab bar with quick entry's 16 pt side margins, while the timeline scrolls on under it and the tab bar, as on Today (decided 2026-11-20; edge to edge, it ended abruptly above the tab bar). Only its header drags it. On iPad the Today · Tomorrow switch sits centred at the top of the timeline pane, with the date on its leading side; elsewhere it is in the bar's centre, and on iPhone the date is a row of its own under the bar, since a subtitle squeezed in under the switch sat hard against the notch and the all-day row. The timeline is a 58 pt hour gutter (scaled with Caption 1), an 8 pt gap, the block area, and an event lane at its trailing edge; overlapping blocks sit side by side in columns, never covering each other.
+Navigation is the system's: a tab bar on iPhone, a sidebar-adaptable tab view on iPad and Mac. Today's title is inline on iPhone, with the date under it, so the timeline starts high; on iPad, whose floating tab bar holds the bar's centre, the title and date sit in a fixed row above the all-day and Anytime rows (the system large title collapsed out of sight on an empty day, when the scroll to now moved the grid). Plan's planning page shows the backlog beside the timeline on wide layouts (a pane with a "Backlog" header, the count and quick entry pinned below) and in a pull-up drawer on iPhone: a rounded panel that floats above the tab bar with quick entry's 16 pt side margins, while the timeline scrolls on under it and the tab bar, as on Today (decided 2026-11-20; edge to edge, it ended abruptly above the tab bar). Only its header drags it. The evening session's Back sits at the bar's leading edge and Next (Skip beside it on Review, Done on the last page) at its trailing edge, so every page moves on from the same place; the planning page's drawer keeps the bottom free. The timeline is a 58 pt hour gutter (scaled with Caption 1), an 8 pt gap, the block area, and an event lane at its trailing edge; overlapping blocks sit side by side in columns, never covering each other.
 
 Hit targets are 44 pt, with the dense timeline as a documented exception: a short block's checkbox is as tall as the block, and the Mac's resize zone is the bottom 6 pt.
 
@@ -248,7 +237,7 @@ Flat at rest. Depth comes from the system's own materials (Liquid Glass bars on 
 
 ## Shapes
 
-Small continuous corners on the timeline (5 pt), so a 15-minute block keeps its shape; capsules for chips, the actual-time button and the now pill; grouped panels at 12 pt, and the drawer and quick entry's glass card at 26 pt, close to iOS 26's own grouped rows. A block has a 3 pt leading bar in its state colour, Calendar's convention, clipped by the block's corners.
+Small continuous corners on the timeline (5 pt), so a 15-minute block keeps its shape; capsules for chips and the now pill; grouped panels at 12 pt, and the drawer, your plan's card and quick entry's glass card at 26 pt, close to iOS 26's own grouped rows. A block has a 3 pt leading bar in its state colour, Calendar's convention, clipped by the block's corners.
 
 ## Components
 
@@ -282,25 +271,21 @@ Optional estimates in quick entry and task detail: 15m · 30m · 1h · 2h · Cus
 - **Selected:** white on `AccentFill`, with the selected trait.
 - **Pressed:** 60% opacity. Selection animates with `Motion.standard`.
 
-### Actual-time button
-Review's done rows: accent text on the wash until confirmed, then white on `AccentFill` with a check. One style for both states, because swapping system button styles mid-tap leaves iOS 26's glass stuck.
-
 ### Review rows
-A list, with the next undecided row scrolled into view after each choice (decided 2026-11-19 over one block at a time).
-- **Checkbox:** the leading circle is the done toggle, as on Today: accent circle while not done, filled grey check once done. Tapping moves the row between Done and Not done. A 44 pt target taken back out of the layout, so the row doesn't grow.
-- **Outcome chips:** Tomorrow · Backlog · Drop on not-done rows only, in the estimate chip's style (accent on the wash, white on `AccentFill` when chosen; a second tap clears). They stack at accessibility sizes.
-- **All to Tomorrow:** a borderless accent button in the Not done header, shown once two rows are not done and kept (dimmed) until Finish so the header doesn't jump. It sets only the rows without a choice.
-- **Done rows:** title with the time under it, then the actual-time button and the ± menu.
-- **Finish:** "N left" and the button share the bar. While rows wait, iOS shows Finish as secondary text on the waiting fill, the size of a large prominent button (a disabled system button is faint glass that vanished into the bar in light mode); once nothing waits it is the prominent `AccentFill` button. The Mac keeps the system's disabled prominent button.
+The evening session's second page: one list, a section per unreviewed day with its date and "5 of 7 done · 2 left" on the heading line (decided 2026-11-21, timeline-redesign D2: no actual-time step).
+- **Checkbox:** the leading circle is the done toggle, as on the Timeline: accent circle while not done, filled grey check once done. A 44 pt target taken back out of the layout, so the row doesn't grow.
+- **Outcome chips:** Tomorrow (Today in the morning) · Backlog on rows that aren't done, in the estimate chip's style (accent on the wash, white on `AccentFill` when chosen; a second tap clears). Drop lives in the row's ⋯ menu and shows as a third, chosen chip once picked. The chips stack when they don't fit one line.
+- **Closed rows** (moved, sent to the backlog or dropped by an earlier review): the outcome's glyph and word, secondary, no controls.
+- **Next** is the bar's prominent button once every row has a choice, disabled before; **Skip** beside it sends the rest to the backlog.
+
+### Your plan
+The evening session's last page: a segmented Timeline · List switch, the day's summary line (blocks, planned, free) and a card (26 pt corners, the system background on the grouped canvas, a hairline) holding the day's timeline or its blocks as a list, title over time. The card's header has the day and date and an expand button (icon only) that grows the card to nearly the whole page with Settle, hiding the switch and the summary.
 
 ### Evening cue
-Today's bar above the tab bar from the evening start while a day waits for review: a secondary `moon.stars`, "Evening session" (Heading) over what's next (Footnote, secondary), and a prominent Start that opens Plan. Glyph and detail drop at accessibility sizes. Plan's tab carries the system badge with the number of days waiting, all day.
-
-### Tomorrow's shape
-After the evening's last Finish, before planning: the free time as the lead figure (Duration large), planned and left (orange when over) under it, and the day as one strip over the timeline's hours. Calendar events sit in the top lane (grey at 30%, 45% dark; Free at half), timed blocks in the bottom lane (current-block fill with the accent bar), free time is the empty track (grey 6%, 12% dark), with hour marks under it. Then the planned blocks (carried ones marked "Carried over") and the calendar, and "Plan Tomorrow" on the bar.
+The Timeline's bar above the tab bar from the evening start while a day waits for review: a secondary `moon.stars`, "Evening session" (Heading) over what's next (Footnote, secondary), and a prominent Start that opens Plan. Glyph and detail drop at accessibility sizes. Plan's tab carries the system badge with the number of days waiting, all day.
 
 ### Buttons
-System styles throughout. Prominent buttons (Finish, Done, Add) are `.borderedProminent` with `.tint(Palette.accentFill)`; everything else is plain or bordered in the accent. Destructive actions use the system red role, with `.tint(Palette.error)` on swipe actions, which the app-wide accent tint would otherwise turn indigo. Toolbar actions whose symbol would need explaining are words: "Skip to Plan" in Review, "Completed" on the Backlog.
+System styles throughout. Prominent buttons (Next, Done, Start, Add) are `.borderedProminent` with `.tint(Palette.accentFill)`; everything else is plain or bordered in the accent. Destructive actions use the system red role, with `.tint(Palette.error)` on swipe actions, which the app-wide accent tint would otherwise turn indigo. Toolbar actions whose symbol would need explaining are words: "Skip" in Review, "Completed" on the Backlog.
 
 ### Lists and quick entry
 The Backlog is a system list drawn as task cards (decided 2026-11-20, when the stock grouped list read as primitive). On iOS each row is its own rounded card, 8 pt apart, through the list's row spacing, so swipes and drag-reorder stay the system's; there are no dividers and no chevrons. The card's fill is rounded itself, so a swiped row stays a card beside its action instead of ending in a straight edge. The Mac keeps its plain list rows. Under the title, a secondary line gives the count and the estimated total ("9 tasks · 5h 15m estimated").
@@ -326,7 +311,7 @@ Short and settled, from critically damped springs with no overshoot (`Motion` in
 - **Lift** (0.15 s): a block lifting, its shadow settling.
 - **Standard** (0.2 s): a tick, a drop, a chip, a row landing, the capacity bar.
 - **Linger** (0.4 s ease-out): a landing tint fading, on the Anytime strip and on a captured backlog row.
-- **Settle** (0.3 s): the drawer; the evening session's steps (the next day in Review, tomorrow's shape, planning) cross-fade, never push, so two screens with different backgrounds don't slide over each other.
+- **Settle** (0.3 s): the drawer and your plan's card expanding; the evening session's pages cross-fade, never push, so two screens with different backgrounds don't slide over each other.
 - Scrolls to now and to a revealed block keep the system's default scroll animation; the scroll to a captured row moves with Standard, together with the row.
 - Under Reduce Motion each becomes a 0.2 s cross-fade (`Motion.fade`) or no animation; symbol replacements become opacity.
 

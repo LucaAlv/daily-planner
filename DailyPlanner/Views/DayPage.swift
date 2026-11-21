@@ -14,6 +14,11 @@ import SwiftUI
 ///   early (as on Plan's tomorrow).
 /// - Every day can move and resize its blocks and send them to and from
 ///   the strip.
+///
+/// The Plan tab's planning page uses it too, with `planning` set: the
+/// capacity bar over the strip, the strip shown when empty, Remove from …
+/// on open blocks that haven't started, and a message on an empty day that
+/// points at the backlog.
 struct DayPage: View {
     let day: Date
     /// The page in front. A page beside it is laid out too, and only the
@@ -35,6 +40,14 @@ struct DayPage: View {
     /// A drop or an add was handled, or did nothing: the pager lets go of
     /// `dragged` and `addRequest`.
     var onPlanned: () -> Void = {}
+    /// Set on Plan's planning page.
+    var planning: Planning? = nil
+
+    /// What Plan's planning page adds to the day.
+    struct Planning: Equatable {
+        /// Nothing to drag: the empty strip and message say where tasks come from.
+        var backlogIsEmpty: Bool
+    }
 
     @Environment(DayClock.self) private var clock
     // Optional: nil (previews, `RootView`'s preview) means no events and no prompt.
@@ -120,7 +133,8 @@ struct DayPage: View {
     @ViewBuilder
     private func content(_ dayBlocks: [Block]) -> some View {
         let blocks = Block.timeline(on: day, from: dayBlocks)
-        let anytime = Block.anytime(on: day, from: dayBlocks)
+        // Plan lists what's still to do first, as it never ticks ahead.
+        let anytime = Block.anytime(on: day, from: dayBlocks, openFirst: planning != nil)
         // Widened so a block outside the Settings range is never hidden.
         let settings = TimelineHours(start: startHour, end: endHour)
         let hours = settings.widened(toFit: blocks.compactMap(\.minuteSpan))
@@ -132,19 +146,29 @@ struct DayPage: View {
         // it, and the grid scrolls up between the title and the inset. Here the
         // grid ends at the inset.
         VStack(spacing: 0) {
-            let showsStrip = !anytime.isEmpty || showsDropStrip
+            let showsStrip = !anytime.isEmpty || showsDropStrip || planning != nil
             if !dayEvents.allDay.isEmpty || showsStrip {
                 VStack(spacing: 0) {
                     if !dayEvents.allDay.isEmpty { AllDayEventsRow(events: dayEvents.allDay, opensEvents: true) }
+                    if planning != nil {
+                        TimelineView(.everyMinute) { _ in
+                            CapacityBar(
+                                capacity: capacity(dayBlocks: dayBlocks, settings: settings, busy: dayEvents.busy),
+                                note: calendarEvents?.access.capacityNote
+                            )
+                        }
+                    }
                     if showsStrip {
                         // Every minute, so Move to Timeline follows the clock.
                         TimelineView(.everyMinute) { _ in
                             AnytimeStrip(
-                                blocks: anytime, emptyHint: "Drop here to do it anytime",
+                                blocks: anytime, emptyHint: stripHint,
+                                emptyAccessibilityHint: planning.flatMap { $0.backlogIsEmpty ? nil : "Use a backlog task's Add to \(dayName) (Anytime) action" },
                                 landing: landing, lifted: liftedOverStrip,
                                 actions: AnytimeStrip.Actions(
                                     toggle: toggle,
                                     open: onOpen,
+                                    removal: planning == nil ? nil : removal,
                                     drop: acceptsDrops ? AnytimeDrop(
                                         hover: dragged,
                                         pending: pendingDrop.flatMap { drop in
@@ -184,6 +208,7 @@ struct DayPage: View {
                     nowMinute: nowMinute,
                     onToggle: toggle,
                     onMove: editing.move, onResize: editing.resize, onOpen: onOpen,
+                    removal: planning == nil ? nil : removal,
                     // The strip takes a dragged block only while it shows;
                     // empty, it's hidden, and there's nothing to drop on.
                     anytimeMove: AnytimeMove(
@@ -218,7 +243,16 @@ struct DayPage: View {
             .overlay {
                 // An all-day event doesn't plan the day, and a timed one outside
                 // the hour range draws nothing, so neither hides the hint.
-                if isToday, blocks.isEmpty, anytime.isEmpty, pendingDrop == nil, !dragOverTimeline,
+                if let planning {
+                    // By committed blocks: an anytime-only day is planned.
+                    // Events don't hide it; it moves beside their lane.
+                    if pendingDrop == nil, !dragOverTimeline, Block.committed(on: day, from: dayBlocks).isEmpty {
+                        EmptyPlanMessage(
+                            dayName: dayName, backlogIsEmpty: planning.backlogIsEmpty,
+                            lane: EventLane(events: dayEvents.timed, hours: hours)
+                        )
+                    }
+                } else if isToday, blocks.isEmpty, anytime.isEmpty, pendingDrop == nil, !dragOverTimeline,
                    !EventLane(events: dayEvents.timed, hours: hours).isReserved {
                     EmptyDayMessage()
                 }
@@ -259,6 +293,39 @@ struct DayPage: View {
         .onChange(of: anytime.isEmpty) { _, isEmpty in
             if isEmpty { liftedOverStrip = nil }
         }
+    }
+
+    // MARK: Plan's planning page
+
+    /// "Today", "Tomorrow" or the weekday, for Remove from … and the hints.
+    private var dayName: String { DayTitle(day: day, today: clock.today).title }
+
+    private var stripHint: String {
+        guard let planning else { return "Drop here to do it anytime" }
+        return planning.backlogIsEmpty ? "None" : "Drag a task here to do it anytime"
+    }
+
+    /// Remove from …: open blocks that haven't started, and anytime ones.
+    private var removal: BlockRemoval {
+        BlockRemoval(
+            title: "Remove from \(dayName)",
+            allows: { $0.isRemovableFromPlan(today: clock.today, now: clock.currentDate) },
+            perform: { editing.remove($0, today: clock.today, now: clock.currentDate) }
+        )
+    }
+
+    /// On today, the planned time still ahead against the free time from now.
+    /// Otherwise everything committed, anytime blocks too. Free time is the
+    /// Settings range minus the day's busy events.
+    private func capacity(dayBlocks: [Block], settings: TimelineHours, busy: [Range<Int>]) -> DayCapacity {
+        if isToday, let nowMinute = TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today) {
+            return DayCapacity(
+                planned: Block.remaining(on: day, nowMinute: nowMinute, from: dayBlocks), hours: settings,
+                busy: busy, from: nowMinute
+            )
+        }
+        let committed = Block.committed(on: day, from: dayBlocks)
+        return DayCapacity(planned: committed.map(\.plannedMinutes), hours: settings, busy: busy)
     }
 
     // MARK: Planning from the backlog bubble

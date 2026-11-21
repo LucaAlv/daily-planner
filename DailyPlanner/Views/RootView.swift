@@ -74,7 +74,7 @@ struct RootView: View {
                 // Before the first activation nothing is applied, so the stored start reads.
                 NavigationStack {
                     PlanView(
-                        planDay: $plan.planDay, evening: plan.appliedEvening ?? .stored(),
+                        planDay: plan.planDay, evening: plan.appliedEvening ?? .stored(),
                         sessionOpenedAt: plan.sessionOpenedAt
                     )
                 }

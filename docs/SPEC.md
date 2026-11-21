@@ -23,7 +23,7 @@ around one habit: **review today and plan tomorrow, every evening.**
 | **Task** | Something to do. It has a title, optional notes, an optional checklist and an optional duration estimate. |
 | **Backlog** | All open tasks with no upcoming block. This is the brain dump. |
 | **Block** | One placement of a task on a specific day: a start time and a planned duration, or "anytime" (no time). A task can have several blocks over its life (for example: planned Tuesday, missed, planned again Wednesday). |
-| **Review** | The evening walkthrough of a finished day. Each block gets an outcome, and done blocks get an actual duration. |
+| **Review** | The evening walkthrough of a finished day. Each block gets an outcome; a done block's planned time counts as its actual time. |
 
 ## Screens
 
@@ -93,69 +93,60 @@ around one habit: **review today and plan tomorrow, every evening.**
   is a short line pointing at the evening's planning. Other days show an
   empty grid.
 
-### 3. Review + Plan Tomorrow (the evening session)
-One flow, two steps.
+### 3. Plan: the evening session
+A short questionnaire of four pages, with Back and Next. It plans the
+**standard day**: tomorrow from the evening start (Settings, default 18:00),
+today before it. If the evening session was skipped, the first time the app
+opens on a new day it shows the Plan tab, which then reviews the missed day and
+plans today. The evening reminder opens it too.
 
-**Step 1: Review.** Covers *every unreviewed past day plus today*, so skipped
-evenings don't get lost. If the evening session was skipped, the first time the
-app opens on a new day it shows the Plan tab: review the unreviewed days, then
-plan today, before going to Today. The evening reminder opens review again,
-even after **Skip to Plan**.
-- **Done blocks:** confirm the actual time with one tap. Buttons default to the
-  planned duration, with −/+ adjustments (15m · 30m · 1h · 2h · custom).
-  A block ticked by mistake can be marked not done; it then gets an outcome
-  like the others. Done in review on the block that finishes a task removes
-  its blocks planned after today; a block already on today stays.
-- **Not-done blocks:** pick an outcome for each: **Tomorrow** (goes onto the
-  plan of the day being planned; it reads **Today** when that's today),
-  **Backlog** (back to the brain dump) or **Drop** (the task is cancelled).
-  Tomorrow on a block whose task is already planned on a later day keeps that
-  plan instead of adding a second block; when the carry targets today and the
-  task is planned tomorrow, tomorrow's block moves to today.
-- **Day summary:**
-  - planned time versus actual time
-  - blocks done versus planned
-  - estimate accuracy for the day ("took 1.3× the planned time"; compared with `Block.plannedMinutes`)
-  - a running 14-day average of that accuracy figure
+1. **Intro:** "Let's review today and plan tomorrow." After a missed evening:
+   "Let's review yesterday and plan today." With nothing to review: "Let's plan
+   tomorrow." Start goes on. After Done it says the day is planned, with Plan
+   Again.
+2. **Review:** every unreviewed past day, plus today in the evening, oldest
+   first, in one list with a heading per day and a line such as "5 of 7
+   done". Each task gets one of:
+   - **the circle:** done (a forgotten tick). A block ticked on the Timeline
+     starts ticked; tap again to say it wasn't.
+   - **Tomorrow** (**Today** in the morning): back to the backlog, marked for
+     the planned day, which lists it first.
+   - **Backlog:** back to the brain dump.
+   - **Drop** (in the row's ⋯ menu): the task is cancelled.
+   Next waits until every task has one. **Skip** sends every task without one
+   to the backlog and goes on. There's no actual-time step: a done block's
+   planned time counts as its actual time (kept in `actualMinutes`, so the
+   14-day accuracy figure still works). Done on the block that finishes a task
+   removes its blocks planned after today.
+3. **Plan:** the planned day's timeline, as on the Timeline tab, with a
+   capacity bar ("6h 30m planned · 9h free") and the Anytime strip, which
+   always shows here. The backlog is a drawer that opens at medium height on
+   iPhone and a pane beside the day, with its own quick entry, on iPad and the
+   Mac. Tasks marked in Review come first, under "For Tomorrow". Drag a task
+   onto the timeline or the strip (an estimate is asked for when it has
+   none), hold on empty space to make a new one, and tap a block to open its
+   task, whose detail can remove it from the plan.
+   - Free time is the visible hour range minus calendar events: timed events
+     count unless shown as Free, all-day events don't, and overlapping events
+     count once. On today it counts from now. Without calendar access the bar
+     says events aren't counted, with Show Calendar or Open Settings.
+   - Add to Tomorrow (VoiceOver, the Mac's menu) starts after the day's last
+     block, past any busy event, and is announced.
+4. **Your plan:** a Timeline · List switch, then a large card with the day's
+   timeline or its blocks listed with their times. The expand button at the
+   card's top right grows it to nearly the whole page. **Done** ends the
+   session.
 
-**Step 2: Plan tomorrow (or today).**
-- A Today · Tomorrow switch picks the day: Today before the evening start
-  (Settings, default 18:00), Tomorrow from it, or either by hand. Review covers
-  the unreviewed past days, plus today when Tomorrow is chosen from the evening
-  start (a day still under way isn't reviewed).
-- Two panes. The backlog sits on the left on Mac and iPad, with its own quick
-  entry below it; on iPhone it's a pull-up drawer floating over the timeline.
-  The chosen day's timeline fills the rest.
-- The timeline shows the day's calendar events, read-only; tap one for its
-  details. Events shown as Free are drawn lighter, with a dashed outline. On
-  today the capacity bar counts from now. A task can be dropped before now
-  too, to record something done but never planned; Add to Today places after
-  now.
-- Drag a task from the backlog onto the timeline. If it has no estimate, the app
-  asks for one on drop.
-- An Anytime strip sits above the timeline, also when empty: drag a task onto
-  it to commit it to the day without a time. Open blocks can be removed from
-  the plan: on today, timed blocks that haven't started and anytime blocks.
-- Tap a block or an Anytime row to open its task, as on Today. Its detail has
-  Remove from Today/Tomorrow, which takes the block off the plan.
-- On today, blocks and Anytime rows have Today's checkboxes. Tomorrow's have
-  none: ticking a block ahead would complete its task early.
-- **Capacity bar:** "6h 30m planned · 9h free". Free time is the visible hour
-  range minus calendar events: timed events in the timeline count unless shown
-  as Free, events in the all-day row don't, and overlapping events count once.
-  Without calendar access the bar says events aren't counted, with Show
-  Calendar (the system prompt) before access was asked for and Open Settings
-  after it was turned down.
-- Add to Today / Add to Tomorrow starts after the day's last block, and past
-  any busy calendar event it would land on. VoiceOver hears where the task
-  went.
+A task marked for a day stops being marked once it gets a block on or after
+that day, and once the day has passed. The Timeline's backlog bubble lists
+marked tasks first too.
 
 ### Settings
 On the Mac in the Settings window (⌘,); on iPhone and iPad in the Settings
 tab. A new evening start applies when you leave it.
 
 - **Evening session** (default 18:00): when your evening starts. From then,
-  Plan opens on Tomorrow and reviews today. An optional reminder at that time
+  Plan plans tomorrow and reviews today. An optional reminder at that time
   (off by default; every day, or the weekdays you choose) opens the evening
   session.
 - Timeline hour range.
@@ -166,7 +157,7 @@ tab. A new evening start applies when you leave it.
 | | iPhone | iPad / Mac |
 | --- | --- | --- |
 | Navigation | Tab bar: Backlog · Timeline · Plan · Settings | Sidebar: Backlog · Timeline · Plan (· Settings on iPad) |
-| Plan view | Timeline with the backlog in a pull-up drawer | Backlog and timeline side by side |
+| Plan's planning page | Timeline with the backlog in a drawer | Backlog and timeline side by side |
 | Input | Touch drag & drop | Drag & drop, keyboard shortcuts (⌘N new task, return to save) |
 
 ## Data model
@@ -191,6 +182,7 @@ Todo                                  // not "Task": clashes with Swift concurre
   createdAt: Date
   completedAt: Date?                  // set when any block is marked done
   cancelledAt: Date?                  // "Drop" in review
+  preferredDay: Date?                 // Review's Tomorrow: listed first when planning that day
   checklist: [ChecklistItem]?         // cascade delete
   blocks: [Block]?                    // cascade delete
 
@@ -207,7 +199,7 @@ Block                                 // one placement of a task on a day
   startMinute: Int?                   // minutes after midnight; nil = anytime
   plannedMinutes: Int = 30            // copied from the estimate, adjustable
   outcome: String?                    // nil (open) | done | moved | backlog | dropped
-  actualMinutes: Int?                 // entered in review; cleared when a done block is unticked
+  actualMinutes: Int?                 // the planned time, set in review (older reviews: entered by hand); cleared when a done block is unticked
   completedAt: Date?
   todo: Todo?
 
@@ -222,9 +214,11 @@ planned. With separate blocks, the old block keeps its outcome (`moved`) and a
 new block is created for tomorrow. Every past day stays intact for the
 statistics.
 
-**Why actual time is entered by hand:** blocks overlap by design, so a
-completion timestamp can't tell how long a task took. A one-tap confirmation in
-review is the cheapest way to get a reliable number.
+**Why actual time isn't asked for any more:** blocks overlap by design, so a
+completion timestamp can't tell how long a task took, and a confirmation per
+block made the evening review long. Review now records the planned time as the
+actual time; older reviews keep the times entered then. A statistics screen
+would need a better source.
 
 Derived state:
 - **Backlog** = open tasks (not completed, not cancelled) with no open block on

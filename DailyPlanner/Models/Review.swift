@@ -60,6 +60,15 @@ extension Block {
 
 // MARK: - Choices
 
+/// What Review's Tomorrow does at Finish (`DayReview.finish`).
+nonisolated enum CarryStyle: Equatable, Sendable {
+    /// Plans the task on the target day (the old evening review, D7).
+    case block
+    /// Sends the task back to the backlog marked for the target day (the
+    /// evening questionnaire).
+    case preferredDay
+}
+
 /// What Tomorrow does with a block at Finish (`ReviewDraft.carryOutcome`).
 /// `nonisolated` because the target's default isolation is the main actor
 /// and `ReviewDraft` isn't.
@@ -497,8 +506,15 @@ extension DayReview {
     /// Call it when `draft.isComplete(for:)`; a block left undecided keeps the
     /// day in `unreviewedDays` anyway. On failure the models are fetched again
     /// after the rollback, so they read their stored values at once.
+    ///
+    /// `carry` picks what Tomorrow does: `.block` plans the task on the
+    /// target day as described above; `.preferredDay` (the evening
+    /// questionnaire) sends it back to the backlog marked for that day
+    /// (`Todo.preferredDay`), where planning lists it first. Either way the
+    /// block is closed as moved, with `movedTo` the target.
     static func finish(
-        day: Date, blocks: [Block], draft: ReviewDraft, targetDay: Date, now: Date, in context: ModelContext
+        day: Date, blocks: [Block], draft: ReviewDraft, targetDay: Date, now: Date, carry style: CarryStyle = .block,
+        in context: ModelContext
     ) throws {
         let calendar = Calendar.current
         let start = calendar.startOfDay(for: day)
@@ -537,10 +553,18 @@ extension DayReview {
             case .done:
                 continue
             case .tomorrow:
-                carry(
-                    block, todo: todo, outcome: category ?? .carry(to: target), target: target, carried: &carried,
-                    in: context
-                )
+                switch style {
+                case .block:
+                    carry(
+                        block, todo: todo, outcome: category ?? .carry(to: target), target: target,
+                        carried: &carried, in: context
+                    )
+                case .preferredDay:
+                    close(block, as: .moved)
+                    block.movedTo = target
+                    // A task this review finishes has nothing left to plan.
+                    if category != .wontCarry { todo.preferredDay = target }
+                }
             case .backlog:
                 close(block, as: .backlog)
             case .drop:
