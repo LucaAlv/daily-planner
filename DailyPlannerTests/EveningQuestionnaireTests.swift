@@ -160,6 +160,47 @@ struct EveningQuestionnaireTests {
         #expect(review.choice(for: block) == nil)
     }
 
+    /// Lets `EveningChoices`' watches run: they look at a block after it
+    /// changed, from a task.
+    func settle() async {
+        for _ in 0..<5 { await Task.yield() }
+    }
+
+    /// A tick and an untick on the Timeline put an open block back as it
+    /// was; the Done chosen before them mustn't come back with it.
+    @Test func aTickElsewhereEndsAChoiceEvenAfterAnUntick() async throws {
+        let block = store.block(store.todo(), day: 0)
+        let choices = EveningChoices()
+        choices.update(today, for: block) { $0.toggleDone(block) }
+        #expect(choices.review(for: today).choice(for: block) == .done)
+        block.markDone(at: store.now)
+        await settle()
+        block.reopen()
+        await settle()
+        #expect(choices.review(for: today).choice(for: block) == nil)
+        #expect(choices.review(for: today).tally(for: [block]).left == 1)
+    }
+
+    /// Finish ticks Done blocks itself, and a failed save rolls them back:
+    /// neither is a tick elsewhere, so a choice still held is kept, and
+    /// still watched.
+    @Test func finishingKeepsTheChoicesItHolds() async throws {
+        let block = store.block(store.todo(), day: 0)
+        let choices = EveningChoices()
+        choices.update(today, for: block) { $0.setChoice(.backlog, for: block) }
+        choices.finishing {
+            block.markDone(at: store.now)
+            block.reopen()
+        }
+        await settle()
+        #expect(choices.review(for: today).choice(for: block) == .backlog)
+        block.markDone(at: store.now)
+        await settle()
+        block.reopen()
+        await settle()
+        #expect(choices.review(for: today).choice(for: block) == nil)
+    }
+
     @Test func tallyCountsDoneRowsOfAllAndWhatsLeft() throws {
         doneBlock(store.todo(), day: 0)
         let unticked = doneBlock(store.todo(), day: 0)

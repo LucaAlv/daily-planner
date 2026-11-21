@@ -44,7 +44,9 @@ struct PlanView: View {
 
     @State private var page = Page.intro
     /// Each unreviewed day's choices, until Next or Skip applies them.
-    @State private var choices: [Date: QuickReview] = [:]
+    @State private var choices = EveningChoices()
+    /// Rows left to decide, as the review page counts them; nil until it has.
+    @State private var reviewLeft: Int?
     /// The days this session reviewed, for the review page after Back.
     @State private var reviewedDays: [Date] = []
     /// The P whose session ended with Done.
@@ -92,7 +94,10 @@ struct PlanView: View {
                         if step.unreviewed.isEmpty {
                             reviewed(words: words)
                         } else {
-                            EveningReviewPage(days: step.unreviewed, choices: $choices, words: words)
+                            EveningReviewPage(
+                                days: step.unreviewed, choices: choices, words: words,
+                                onLeftChange: { reviewLeft = $0 }
+                            )
                         }
                     case .plan:
                         PlanningPage(
@@ -112,7 +117,7 @@ struct PlanView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .toolbar { toolbar(step: step, words: words, candidates: candidates) }
+        .toolbar { toolbar(step: step, words: words) }
         .navigationDestination(item: $openedBlock) { block in
             if let todo = block.todo {
                 // Keyed by the todo, so a second open never reuses the first's drafts.
@@ -196,7 +201,7 @@ struct PlanView: View {
     // MARK: Toolbar
 
     @ToolbarContentBuilder
-    private func toolbar(step: PlanStep, words: EveningWords, candidates: [Block]) -> some ToolbarContent {
+    private func toolbar(step: PlanStep, words: EveningWords) -> some ToolbarContent {
         if page != .intro {
             ToolbarItem(placement: .navigation) {
                 Button("Back", systemImage: "chevron.left") { back(step: step) }
@@ -210,7 +215,8 @@ struct PlanView: View {
                 }
             }
             ToolbarItem {
-                let left = leftCount(step: step, candidates: candidates)
+                // Not ready until the page has counted.
+                let left = step.unreviewed.isEmpty ? 0 : reviewLeft ?? 1
                 Button("Next") {
                     if step.unreviewed.isEmpty { go(to: .plan) } else { finishReview(step: step, filling: nil) }
                 }
@@ -231,13 +237,6 @@ struct PlanView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(Palette.accentFill)
             }
-        }
-    }
-
-    /// Rows across the waiting days that still need a choice.
-    private func leftCount(step: PlanStep, candidates: [Block]) -> Int {
-        step.unreviewed.reduce(0) { total, day in
-            total + (choices[day] ?? QuickReview()).tally(for: Block.review(on: day, from: candidates)).left
         }
     }
 
@@ -264,14 +263,16 @@ struct PlanView: View {
     /// day's choices, oldest first, then plans.
     private func finishReview(step: PlanStep, filling fill: QuickReview.Choice?) {
         do {
-            let finished = try withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
-                try DayReview.finishQuick(
-                    days: step.unreviewed, reviews: choices, filling: fill, targetDay: step.plannedDay,
-                    now: clock.currentDate, in: modelContext
-                )
+            let finished = try choices.finishing {
+                try withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+                    try DayReview.finishQuick(
+                        days: step.unreviewed, reviews: choices.reviews, filling: fill, targetDay: step.plannedDay,
+                        now: clock.currentDate, in: modelContext
+                    )
+                }
             }
             reviewedDays += finished
-            for day in finished { choices[day] = nil }
+            for day in finished { choices.clear(day) }
             go(to: .plan)
         } catch {
             Self.logger.error("Finishing the evening review failed: \(error, privacy: .public)")
@@ -287,7 +288,7 @@ struct PlanView: View {
 
     private func restart() {
         page = .intro
-        choices = [:]
+        choices.removeAll()
         reviewedDays = []
         endedOn = nil
         openedBlock = nil

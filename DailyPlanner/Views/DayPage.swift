@@ -215,10 +215,12 @@ struct DayPage: View {
                     onToggle: toggle,
                     onMove: editing.move, onResize: editing.resize, onOpen: onOpen,
                     removal: planning == nil ? nil : removal,
-                    // The strip takes a dragged block only while it shows;
-                    // empty, it's hidden, and there's nothing to drop on.
+                    // The strip takes a dragged block only while it shows:
+                    // with blocks, or always on Plan. Empty on the Timeline,
+                    // it's hidden, and there's nothing to drop on.
                     anytimeMove: AnytimeMove(
-                        perform: moveToAnytime, onHover: anytime.isEmpty ? nil : { liftedOverStrip = $0 }
+                        perform: moveToAnytime,
+                        onHover: stripTakesBlocks(anytime) ? { liftedOverStrip = $0 } : nil
                     ),
                     drop: acceptsDrops ? TimelineDrop(
                         hover: dragged,
@@ -299,11 +301,17 @@ struct DayPage: View {
         #if os(iOS)
         .sensoryFeedback(.impact(weight: .light), trigger: plannedCount)
         #endif
-        // The timeline's `onHover` is nil once the strip is empty, so a block
+        // The timeline's `onHover` is nil once the strip is hidden, so a block
         // held over the strip as its last row went can't report leaving it.
-        .onChange(of: anytime.isEmpty) { _, isEmpty in
-            if isEmpty { liftedOverStrip = nil }
+        .onChange(of: stripTakesBlocks(anytime)) { _, takes in
+            if !takes { liftedOverStrip = nil }
         }
+    }
+
+    /// Whether the strip shows for a held timeline block: when it has blocks,
+    /// and always on Plan, where it shows empty too.
+    private func stripTakesBlocks(_ anytime: [Block]) -> Bool {
+        !anytime.isEmpty || planning != nil
     }
 
     // MARK: Plan's planning page

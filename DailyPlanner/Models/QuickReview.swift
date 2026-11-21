@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SwiftData
 
 /// The evening questionnaire's review of one day (timeline-redesign D2): each
@@ -66,6 +67,13 @@ nonisolated struct QuickReview: Equatable, Sendable {
         setChoice(choice(for: block) == .done ? nil : .done, for: block)
     }
 
+    /// Whether a choice made here is held for the block, current or not.
+    func holdsChoice(for id: UUID) -> Bool { entries[id] != nil }
+
+    /// Ends the choice made here for the block: it was ticked or unticked
+    /// elsewhere (`EveningChoices`), or is gone.
+    mutating func forget(_ id: UUID) { entries[id] = nil }
+
     /// How a day's review stands, for "5 of 7 done" and "2 left".
     struct Tally: Equatable, Sendable {
         /// Rows ticked, by choice or by an earlier tick.
@@ -106,6 +114,110 @@ nonisolated struct QuickReview: Equatable, Sendable {
             draft.setChoice(reviewChoice, for: block)
         }
         return draft
+    }
+}
+
+/// The evening questionnaire's choices, a `QuickReview` per unreviewed day,
+/// until Next or Skip applies them.
+///
+/// A choice is tied to the state its block was in, but a tick and an untick
+/// on the Timeline put an open block back as it was, and a Done chosen here
+/// would come back with it, completing the task despite the untick. So every
+/// block with a choice is watched, whether or not the questionnaire is on
+/// screen, and its first tick or untick elsewhere ends the choice. The row
+/// then asks again, as `ReviewSession` does for Mark as Done.
+@MainActor
+@Observable
+final class EveningChoices {
+    private(set) var reviews: [Date: QuickReview] = [:]
+
+    /// The watched blocks, each with its live watch's token. A watch fires
+    /// once, on the first change; a token no longer here makes it a no-op.
+    @ObservationIgnored private var watches: [UUID: Watch] = [:]
+
+    private struct Watch {
+        let day: Date
+        let block: Block
+        let token: UUID
+        /// The tick state the watch started from.
+        let isOpen: Bool
+        let completedAt: Date?
+    }
+
+    init() {}
+
+    func review(for day: Date) -> QuickReview { reviews[day] ?? QuickReview() }
+
+    /// Changes `day`'s review for `block`, watching the block while a choice
+    /// is held for it.
+    func update(_ day: Date, for block: Block, _ change: (inout QuickReview) -> Void) {
+        var review = review(for: day)
+        change(&review)
+        reviews[day] = review
+        if review.holdsChoice(for: block.id) { watch(block, on: day) } else { watches[block.id] = nil }
+    }
+
+    /// Lets go of a finished day's choices.
+    func clear(_ day: Date) {
+        reviews[day] = nil
+        watches = watches.filter { $0.value.day != day }
+    }
+
+    func removeAll() {
+        reviews = [:]
+        watches = [:]
+    }
+
+    /// Runs Finish with the watches paused: it ticks Done blocks itself, and
+    /// a failed save rolls them back, and neither is a tick elsewhere. The
+    /// blocks still holding a choice afterwards are watched afresh.
+    func finishing<T>(_ apply: () throws -> T) rethrows -> T {
+        // By the stored id: a block deleted meanwhile mustn't be read.
+        let paused = watches.values.map { (id: $0.block.id, day: $0.day, block: $0.block) }
+        watches = [:]
+        defer {
+            for watched in paused where reviews[watched.day]?.holdsChoice(for: watched.id) == true {
+                watch(watched.block, on: watched.day)
+            }
+        }
+        return try apply()
+    }
+
+    private func watch(_ block: Block, on day: Date) {
+        let id = block.id
+        guard !Self.isGone(block) else { return forget(id, on: day) }
+        let token = UUID()
+        watches[id] = Watch(day: day, block: block, token: token, isOpen: block.isOpen, completedAt: block.completedAt)
+        withObservationTracking {
+            _ = block.outcomeRaw
+            _ = block.completedAt
+        } onChange: { [weak self] in
+            // `onChange` runs before the change lands, so look afterwards.
+            Task { @MainActor in self?.blockChanged(id, token: token) }
+        }
+    }
+
+    private func blockChanged(_ id: UUID, token: UUID) {
+        guard let watched = watches[id], watched.token == token else { return }
+        guard !Self.isGone(watched.block) else { return forget(id, on: watched.day) }
+        if watched.block.isOpen == watched.isOpen, watched.block.completedAt == watched.completedAt {
+            // Nothing that a choice depends on changed.
+            watch(watched.block, on: watched.day)
+            return
+        }
+        forget(id, on: watched.day)
+    }
+
+    private func forget(_ id: UUID, on day: Date) {
+        watches[id] = nil
+        reviews[day]?.forget(id)
+    }
+
+    /// Deleted meanwhile: Remove can take a block off its day while the
+    /// questionnaire lives on. Checked before any other read of a watched
+    /// block, which would trap.
+    private static func isGone(_ block: Block) -> Bool {
+        block.isDeleted || block.modelContext == nil
     }
 }
 

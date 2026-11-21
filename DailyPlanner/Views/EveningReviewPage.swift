@@ -10,8 +10,12 @@ import SwiftUI
 struct EveningReviewPage: View {
     /// The unreviewed days, oldest first.
     let days: [Date]
-    @Binding var choices: [Date: QuickReview]
+    let choices: EveningChoices
     let words: EveningWords
+    /// The rows left to decide across the days, from the same rows the list
+    /// shows, for Next. A done block with a confirmed time can be missing
+    /// from Plan's own fetch (`Block.reviewCandidates`) and still be a row.
+    var onLeftChange: (Int) -> Void = { _ in }
 
     var body: some View {
         if let first = days.first, let last = days.last {
@@ -22,17 +26,20 @@ struct EveningReviewPage: View {
     }
 
     private func list(_ blocks: [Block]) -> some View {
-        List {
+        let left = days.reduce(0) { total, day in
+            total + choices.review(for: day).tally(for: Block.review(on: day, from: blocks)).left
+        }
+        return List {
             ForEach(days, id: \.self) { day in
                 let rows = Block.review(on: day, from: blocks)
-                let review = choices[day] ?? QuickReview()
+                let review = choices.review(for: day)
                 let tally = review.tally(for: rows)
                 Section {
                     ForEach(rows) { block in
                         QuickReviewRow(
                             block: block, choice: review.choice(for: block), carryTitle: words.carryTitle,
-                            onToggle: { update(day) { $0.toggleDone(block) } },
-                            onChoose: { choice in update(day) { $0.setChoice(choice, for: block) } }
+                            onToggle: { choices.update(day, for: block) { $0.toggleDone(block) } },
+                            onChoose: { choice in choices.update(day, for: block) { $0.setChoice(choice, for: block) } }
                         )
                     }
                 } header: {
@@ -47,12 +54,7 @@ struct EveningReviewPage: View {
                 }
             }
         }
-    }
-
-    private func update(_ day: Date, _ change: (inout QuickReview) -> Void) {
-        var review = choices[day] ?? QuickReview()
-        change(&review)
-        choices[day] = review
+        .onChange(of: left, initial: true) { _, left in onLeftChange(left) }
     }
 
     /// "Today · 21 November", "Yesterday · 20 November", "Tuesday · 17 November".
