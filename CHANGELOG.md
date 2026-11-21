@@ -39,6 +39,8 @@ and no account.
 - Goals nest: a weekly goal can be part of a monthly goal or a project, and a month's progress includes its weeks'.
 - Attach a task from its detail (the Goal row), or from the goal: Add Task captures into it, Add from Backlog ticks existing tasks in. A backlog task shows its goal under the title.
 - Close a goal from its ⋯ menu: Mark as Achieved, Continue Next Week (a new goal takes the open tasks, the old one keeps what it achieved), Back to the goal it's part of, or Drop. Dropping a goal never cancels its tasks.
+- Planning reads the week's goals: the backlog on Plan and the Timeline's bubble list each goal of the week with its unscheduled tasks ("Build the drone · 2 left"), after For Tomorrow and before Everything Else.
+- A block on the timeline names its task's goal after the time.
 
 ### First run
 - Today's empty timeline shows how the app works (capture any time, plan in the evening, work from Today) until anything is planned, with Add a Task.

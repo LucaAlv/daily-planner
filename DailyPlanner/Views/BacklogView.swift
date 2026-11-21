@@ -303,6 +303,9 @@ struct BacklogRow: View {
     let todo: Todo
     /// Ticked a moment ago and about to leave the list.
     var isCompleting = false
+    /// False under a heading that already names the goal (planning's goal
+    /// sections).
+    var showsGoal = true
     /// Ticks the todo off. Nil leaves the circle out: Plan's rows are for
     /// dragging onto the day.
     var onComplete: (() -> Void)?
@@ -326,7 +329,7 @@ struct BacklogRow: View {
                         .font(BacklogStyle.titleFont)
                         .foregroundStyle(isCompleting ? .secondary : .primary)
                         .lineLimit(stacked ? BacklogStyle.stackedTitleLines : 2)
-                    if let goal = todo.goal {
+                    if showsGoal, let goal = todo.goal {
                         Text(goal.title)
                             .font(BacklogStyle.goalFont)
                             .foregroundStyle(.secondary)
@@ -375,7 +378,7 @@ struct BacklogRow: View {
 
     private var accessibilityLabel: String {
         let estimate = todo.estimateMinutes.map { Estimate.spoken(minutes: $0) } ?? "no estimate"
-        let goal = todo.goal.map { ", goal \($0.title)" } ?? ""
+        let goal = showsGoal ? todo.goal.map { ", goal \($0.title)" } ?? "" : ""
         return "\(todo.title), \(estimate)\(goal)"
     }
 }

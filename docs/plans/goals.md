@@ -30,6 +30,26 @@ What PR 1 changed against this plan:
 - **Found on iPad:** on the iPad mini in portrait the floating tab bar
   doesn't fit five tabs, and Settings sits behind its scroll chevron (R2).
 
+**Status (2026-11-22): PR 2 is implemented on `claude/goals-planning`.**
+Hostless tests pass on macOS (929, 10 of them new). Checked on the iPhone 17
+simulator: a goal's section in Plan's drawer and in the Timeline's bubble,
+the goal's name on rows in Everything Else, and a block with its goal.
+
+What PR 2 changed against this plan:
+
+- **"2 left" counts the goal's open tasks,** those already on a day
+  included: what is left to do, not what is left to plan. The rows under the
+  heading are the unscheduled ones, so the two can differ.
+- **A block names its goal after the time, on the same line,** not on a line
+  of its own. Judged in the simulator: it doesn't crowd the block, and it
+  shows from 45 minutes up instead of only on blocks tall enough for four
+  lines.
+- **The bubble keeps listing tasks marked for any day first,** without a
+  heading, as before. Its goal sections are those of the shown day's week.
+- **An open weekly goal of another week gets no section,** an overdue one
+  included: its tasks are in Everything Else with the goal's name. Until
+  PR 3 closes weeks, that is where last week's leftovers show.
+
 ## Why
 
 The app plans one day at a time. Nothing says what the days are for, so a

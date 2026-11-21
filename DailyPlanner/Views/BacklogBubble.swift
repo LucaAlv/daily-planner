@@ -15,7 +15,7 @@ struct BacklogAdd: Equatable {
 /// there to drop on. VoiceOver and the Mac's menu add through the rows'
 /// actions instead.
 struct BacklogBubble: View {
-    let backlog: [Todo]
+    let sections: PlanningSections
     /// The shown day, for "Add to Tomorrow" and the header's hint.
     let dayName: String
     let onDragStart: (Todo) -> Void
@@ -29,7 +29,7 @@ struct BacklogBubble: View {
                     .font(TypeScale.heading)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: Spacing.s)
-                if !backlog.isEmpty {
+                if !sections.isEmpty {
                     Text("Drag onto \(dayName)")
                         .font(TypeScale.footnote)
                         .foregroundStyle(.secondary)
@@ -40,7 +40,7 @@ struct BacklogBubble: View {
             .padding(.top, Spacing.m)
             .padding(.bottom, Spacing.xs)
             PlanBacklogList(
-                backlog: backlog, dayName: dayName, inDrawer: true,
+                sections: sections, dayName: dayName, inDrawer: true,
                 onDragStart: onDragStart,
                 onAdd: { onAdd($0, false) }, onAddAnytime: { onAdd($0, true) }
             )

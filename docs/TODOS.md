@@ -132,7 +132,8 @@ Planned in `docs/plans/goals.md`, one PR per piece.
 - [x] PR 1. Attach a task to a goal: the Goal row in the task's detail, Add from Backlog and Add Task in the goal's detail, Add to Goal in the Mac's backlog menu; a backlog row shows its goal
 - [ ] PR 1, not checked yet: the Mac app by eye (it builds and its tests pass), VoiceOver on the Goals tab, text at accessibility sizes, and a Release store from `main` opened by this build
 - [ ] On the iPad mini in portrait the floating tab bar doesn't fit five tabs: Settings is behind its scroll chevron. Decide whether Settings moves behind a toolbar button on iPad
-- [ ] PR 2. Goals in planning: a section per goal of the week in Plan's backlog and the Timeline's bubble; the goal's name on timeline blocks
+- [x] PR 2. Goals in planning: a section per goal of the week in Plan's backlog and the Timeline's bubble (`PlanningSections`); the goal's name after the time on timeline blocks
+- [ ] PR 2, not checked yet: the iPad and Mac pane by eye, VoiceOver on the goal headings, text at accessibility sizes, dark mode, and For Tomorrow above a goal section in the simulator (the tests cover it)
 - [ ] PR 3. The weekly session: a planning-day setting, and Close the Week and Goals for the Week pages in the evening session
 - [ ] PR 4. Months: Goals for the Month in the weekly session, and closing monthly goals
 - [ ] PR 5. Looking back: closed goals by period in the Goals tab

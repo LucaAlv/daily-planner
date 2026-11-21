@@ -30,6 +30,7 @@ struct TimelineTab: View {
     /// The block Move to Anytime last sent to a strip.
     @State private var landingID: UUID?
     @Query(Todo.openDescriptor) private var openTodos: [Todo]
+    @AppStorage(PlanningDay.key) private var planningWeekday = PlanningDay.default.weekday
     @State private var bubble = BubbleState.closed
     /// The backlog task dragged out of the bubble, for the front page.
     @State private var dragged: TimelineDrop.Ghost?
@@ -57,9 +58,13 @@ struct TimelineTab: View {
 
     private var dayTitle: DayTitle { DayTitle(day: day(offset), today: clock.today) }
 
-    /// The bubble's rows: tasks the evening review marked for a day first.
-    private var backlog: [Todo] {
-        Todo.preferredFirst(Todo.backlog(from: openTodos, today: clock.today), today: clock.today)
+    /// The bubble's rows: tasks the evening review marked for a day first,
+    /// then the goals of the shown day's week.
+    private var backlog: PlanningSections {
+        Todo.bubbleSections(
+            Todo.backlog(from: openTodos, today: clock.today), for: day(offset), today: clock.today,
+            planningDay: PlanningDay(weekday: planningWeekday)
+        )
     }
 
     /// A task can be planned on the shown day: today or later
@@ -200,7 +205,7 @@ struct TimelineTab: View {
                 if bubble != .closed {
                     let isOpen = bubble == .open
                     BacklogBubble(
-                        backlog: backlog, dayName: dayTitle.title,
+                        sections: backlog, dayName: dayTitle.title,
                         onDragStart: beginDrag,
                         onAdd: { todo, anytime in
                             addRequest = BacklogAdd(todoID: todo.id, anytime: anytime)

@@ -4,11 +4,14 @@ import SwiftUI
 
 /// The backlog on the Plan tab's planning page and in the Timeline's bubble:
 /// rows to drag onto the day's timeline or its Anytime strip, in the Backlog
-/// tab's order, with the tasks marked for the day first. Reordering stays in that
-/// tab, and rows don't open the task, since that would push over the planning
-/// view. On iPad and the Mac, `BacklogPane` adds capture below it.
+/// tab's order: the tasks marked for the day first, then a section per goal
+/// of the day's week, then everything else. Reordering stays in that tab, and
+/// rows don't open the task, since that would push over the planning view. On iPad and the Mac, `BacklogPane` adds capture below it.
 struct PlanBacklogList: View {
-    let backlog: [Todo]
+    let sections: PlanningSections
+    /// The marked tasks' heading ("For Tomorrow"). Empty in the Timeline's
+    /// bubble, where they lead the list without one.
+    var markedTitle = ""
     /// "Today" or "Tomorrow", for "Add to Today" and "Add to Today (Anytime)".
     let dayName: String
     /// Quick entry sits below the list (`BacklogPane`), so the empty state
@@ -27,22 +30,36 @@ struct PlanBacklogList: View {
     private var addTitle: String { "Add to \(dayName)" }
     private var addAnytimeTitle: String { "Add to \(dayName) (Anytime)" }
 
-    /// Tasks the evening review marked for this day, listed first under
-    /// `markedTitle`; `backlog` is then the rest.
-    var marked: [Todo] = []
-    var markedTitle = ""
+    /// Everything Else is only named once something named comes before it.
+    private var namesOther: Bool {
+        !sections.goals.isEmpty || (!sections.marked.isEmpty && !markedTitle.isEmpty)
+    }
 
     var body: some View {
-        if backlog.isEmpty, marked.isEmpty {
+        if sections.isEmpty {
             PlanBacklogEmptyState(capturesHere: capturesHere)
         } else {
             List {
-                if marked.isEmpty {
-                    ForEach(backlog, content: row)
-                } else {
-                    Section(markedTitle) { ForEach(marked, content: row) }
-                    if !backlog.isEmpty {
-                        Section("Everything Else") { ForEach(backlog, content: row) }
+                if !sections.marked.isEmpty {
+                    if markedTitle.isEmpty {
+                        ForEach(sections.marked) { row($0) }
+                    } else {
+                        Section(markedTitle) { ForEach(sections.marked) { row($0) } }
+                    }
+                }
+                ForEach(sections.goals) { section in
+                    Section {
+                        // The heading names the goal.
+                        ForEach(section.todos) { row($0, showsGoal: false) }
+                    } header: {
+                        Text(section.title).accessibilityLabel(section.spokenTitle)
+                    }
+                }
+                if !sections.other.isEmpty {
+                    if namesOther {
+                        Section("Everything Else") { ForEach(sections.other) { row($0) } }
+                    } else {
+                        ForEach(sections.other) { row($0) }
                     }
                 }
             }
@@ -50,8 +67,8 @@ struct PlanBacklogList: View {
         }
     }
 
-    private func row(_ todo: Todo) -> some View {
-        BacklogRow(todo: todo)
+    private func row(_ todo: Todo, showsGoal: Bool = true) -> some View {
+        BacklogRow(todo: todo, showsGoal: showsGoal)
             .contentShape(Rectangle())
             .onDrag {
                 onDragStart(todo)
@@ -59,7 +76,7 @@ struct PlanBacklogList: View {
                 provider.register(PlanDragItem(todoID: todo.id))
                 return provider
             } preview: {
-                BacklogRow(todo: todo)
+                BacklogRow(todo: todo, showsGoal: showsGoal)
                     .frame(width: PlanStyle.dragPreviewWidth)
                     .padding(PlanStyle.dragPreviewPadding)
                     .background(.background, in: TimelineStyle.shape)

@@ -125,7 +125,13 @@ plans today. The evening reminder opens it too.
    capacity bar ("6h 30m planned · 9h free") and the Anytime strip, which
    always shows here. The backlog is a drawer that opens at medium height on
    iPhone and a pane beside the day, with its own quick entry, on iPad and the
-   Mac. Tasks marked in Review come first, under "For Tomorrow". Drag a task
+   Mac. Tasks marked in Review come first, under "For Tomorrow". Then each
+   open goal of the planned day's goal week that has tasks in the backlog,
+   in the goals' order, under the goal's name and its open tasks ("Build the
+   drone · 2 left", which counts the ones already on a day too), then
+   Everything Else. A marked task is listed once, as marked. A task of a
+   monthly goal, a project or another week's goal stays in Everything Else,
+   with the goal's name under its title. Drag a task
    onto the timeline or the strip (an estimate is asked for when it has
    none), hold on empty space to make a new one, and tap a block to open its
    task, whose detail can remove it from the plan.
@@ -142,7 +148,12 @@ plans today. The evening reminder opens it too.
 
 A task marked for a day stops being marked once it gets a block on or after
 that day, and once the day has passed. The Timeline's backlog bubble lists
-marked tasks first too.
+marked tasks first too, then the goals of the shown day's goal week as
+planning does.
+
+A timeline block names its task's goal after its time ("14:00 – 16:00 ·
+Flight-ready airframe") where it shows the time at all: 44 pt tall and
+120 pt wide or more.
 
 ### 4. Goals
 The level above the day: what the week, the month and the longer projects are
