@@ -98,34 +98,118 @@ extension Todo {
         return answered ? nil : preferred
     }
 
-    /// The backlog with the tasks marked for a day first, by that day and
-    /// then in backlog order, then the rest in backlog order: the Timeline's
-    /// bubble. `backlog` is in backlog order (`backlog(from:today:)`).
-    static func preferredFirst(_ backlog: [Todo], today: Date) -> [Todo] {
+    /// The tasks marked for a day, by that day and then in backlog order,
+    /// and the rest in backlog order. `backlog` is in backlog order
+    /// (`backlog(from:today:)`).
+    fileprivate static func preferredSplit(_ backlog: [Todo], today: Date) -> (marked: [Todo], rest: [Todo]) {
         let marked = backlog.compactMap { todo in todo.activePreferredDay(today: today).map { (todo, $0) } }
         let ids = Set(marked.map(\.0.id))
         // A stable sort by day keeps backlog order within a day.
         let first = marked.enumerated()
             .sorted { ($0.element.1, $0.offset) < ($1.element.1, $1.offset) }
             .map(\.element.0)
-        return first + backlog.filter { !ids.contains($0.id) }
+        return (first, backlog.filter { !ids.contains($0.id) })
+    }
+}
+
+// MARK: - Planning sections
+
+/// The backlog as planning lists it for a day: the tasks marked for the day,
+/// then a section per goal of that day's goal week, then everything else.
+/// Every backlog task is in exactly one of the three.
+nonisolated struct PlanningSections {
+    /// An open weekly goal of the planned day's week, with its backlog tasks.
+    struct GoalSection: Identifiable {
+        let goal: Goal
+        /// Its tasks waiting in the backlog, in backlog order. Never empty.
+        let todos: [Todo]
+
+        var id: UUID { goal.id }
+
+        /// The goal's open tasks, those already on a day included: what is
+        /// left to do for it, not only what is left to plan.
+        var left: Int { goal.progress.open }
+
+        /// "Build the drone · 2 left".
+        var title: String { "\(goal.title) · \(left) left" }
+
+        /// "Build the drone, 2 tasks left".
+        var spokenTitle: String { "\(goal.title), \(left) \(left == 1 ? "task" : "tasks") left" }
     }
 
-    /// The planning page's two lists for `day`: the tasks marked for it (or
-    /// an earlier day still to come), then everything else, each in backlog
-    /// order. `backlog` is in backlog order.
-    static func planningSections(_ backlog: [Todo], for day: Date, today: Date) -> (marked: [Todo], other: [Todo]) {
-        let target = Calendar.current.startOfDay(for: day)
-        var marked: [Todo] = []
-        var other: [Todo] = []
-        for todo in backlog {
-            if let preferred = todo.activePreferredDay(today: today), preferred <= target {
-                marked.append(todo)
+    var marked: [Todo] = []
+    /// In the goals' order (`Goal.isInOrder`).
+    var goals: [GoalSection] = []
+    /// Tasks without a goal, and those of a goal that isn't one of the
+    /// week's: a month's or a project's that no weekly goal has taken, or a
+    /// week's other than the planned day's.
+    var other: [Todo] = []
+
+    var count: Int { marked.count + other.count + goals.reduce(0) { $0 + $1.todos.count } }
+    var isEmpty: Bool { count == 0 }
+
+    /// `marked` as given; `rest`, in backlog order, goes to the goals of the
+    /// goal week holding `day` and to `other`.
+    init(marked: [Todo], rest: [Todo], day: Date, planningDay: PlanningDay, calendar: Calendar = .current) {
+        self.marked = marked
+        let target = calendar.startOfDay(for: day)
+        var byGoal: [UUID: (goal: Goal, todos: [Todo])] = [:]
+        // A goal's period is the same for each of its tasks.
+        var isOfWeek: [UUID: Bool] = [:]
+        for todo in rest {
+            guard let goal = todo.goal else {
+                other.append(todo)
+                continue
+            }
+            let fits = isOfWeek[goal.id] ?? {
+                let fits = goal.isOpen && goal.horizon == .week
+                    && goal.period(planningDay: planningDay, calendar: calendar)?.contains(target) == true
+                isOfWeek[goal.id] = fits
+                return fits
+            }()
+            if fits {
+                byGoal[goal.id, default: (goal, [])].todos.append(todo)
             } else {
                 other.append(todo)
             }
         }
-        return (marked, other)
+        goals = byGoal.values
+            .sorted { Goal.isInOrder($0.goal, $1.goal) }
+            .map { GoalSection(goal: $0.goal, todos: $0.todos) }
+    }
+}
+
+extension Todo {
+    /// The planning page's lists for `day`: the tasks marked for it (or an
+    /// earlier day still to come), then the week's goals, then everything
+    /// else, each in backlog order. A marked task with a goal is listed once,
+    /// as marked. `backlog` is in backlog order.
+    static func planningSections(
+        _ backlog: [Todo], for day: Date, today: Date, planningDay: PlanningDay, calendar: Calendar = .current
+    ) -> PlanningSections {
+        let target = calendar.startOfDay(for: day)
+        var marked: [Todo] = []
+        var rest: [Todo] = []
+        for todo in backlog {
+            if let preferred = todo.activePreferredDay(today: today), preferred <= target {
+                marked.append(todo)
+            } else {
+                rest.append(todo)
+            }
+        }
+        return PlanningSections(marked: marked, rest: rest, day: day, planningDay: planningDay, calendar: calendar)
+    }
+
+    /// The Timeline's bubble for the shown `day`: the tasks marked for any
+    /// day first, by that day, then that day's week's goals, then
+    /// everything else.
+    static func bubbleSections(
+        _ backlog: [Todo], for day: Date, today: Date, planningDay: PlanningDay, calendar: Calendar = .current
+    ) -> PlanningSections {
+        let split = preferredSplit(backlog, today: today)
+        return PlanningSections(
+            marked: split.marked, rest: split.rest, day: day, planningDay: planningDay, calendar: calendar
+        )
     }
 }
 

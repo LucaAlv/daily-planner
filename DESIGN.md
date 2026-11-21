@@ -248,6 +248,7 @@ The signature component: a task placed in time, which should read as clearly fin
 - **Missed:** almost no fill (grey 3%, 6% dark), orange bar, 1 pt grey outline (45%; 80% and 1.5 pt under Increased Contrast). An empty box: the time passed with nothing in it.
 - **Done:** grey fill at 9% (16% dark), grey bar, filled grey check, secondary title.
 - **Lifted or selected:** the fill a step stronger; selected adds the 1.5 pt accent outline and a resize grabber.
+- **Goal:** a task's goal follows the time on the same line ("14:00 – 16:00 · Flight-ready airframe"), in the time's style and only where the time shows. A line of its own would cost an hour-long block its title's second line; on a narrow block the goal is cut short, never the time.
 - Increased Contrast adds 8% (10% dark) to every fill. The opaque background under the tint keeps hour lines from striking through the title.
 
 ### Calendar event
@@ -304,6 +305,7 @@ The Goals tab is a system grouped list: Still Open, This Week, This Month, Comin
 - **Goal row:** the title (Body, up to two lines) over a Footnote line in secondary (the goal it's part of, and its dates where the heading doesn't give them), the count ("1 of 3", Duration subhead, secondary) on the trailing edge, and the progress bar under both.
 - **Progress bar:** the capacity bar's 6 pt capsule and track, accent fill to the finished share, animated with Standard. The count beside it is the accessible form; the bar is hidden from VoiceOver.
 - **Closed goal:** a secondary title, the outcome's glyph and word in the Footnote line (Achieved, Continued, Sent back, Dropped) and a grey fill in place of the accent: a record, not something to act on. The glyph and word sit in a plain stack, since a `Label` in a list row opens a wide icon column.
+- **In planning:** Plan's backlog (drawer and pane) and the Timeline's bubble give each of the week's goals a section between the marked tasks and Everything Else, headed "Build the drone · 2 left" in the list's own section header style. Rows under it leave the goal's name out, since the heading has it.
 - **Goal detail:** a list like the task's: the title (Heading), a summary line ("1 of 3 tasks done" and the dates) over the bar, Part of as a menu, then Goals, Tasks, Done and Notes. A task row has its title and where it stands on the trailing edge (Duration subhead, secondary); a done one a grey filled check and a secondary title. Closing lives in the bar's ⋯ menu, which is left out when nothing applies.
 
 ### Empty states and first run

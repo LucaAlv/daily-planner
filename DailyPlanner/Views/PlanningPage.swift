@@ -5,7 +5,8 @@ import SwiftUI
 /// (`DayPage`, in its planning mode), with the backlog more prominent than
 /// the Timeline's bubble: a drawer that opens at medium height on iPhone, a
 /// pane beside the day on iPad and the Mac. Tasks the review marked for the
-/// day come first, under their own heading. Dragging a task onto the
+/// day come first, under their own heading, then each goal of the day's week
+/// with its tasks. Dragging a task onto the
 /// timeline or the Anytime strip plans it, asking for an estimate when it
 /// has none; a hold on empty grid makes a new task there.
 struct PlanningPage: View {
@@ -22,6 +23,7 @@ struct PlanningPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // Every open todo: the backlog is all of them, whatever their age.
     @Query(Todo.openDescriptor) private var openTodos: [Todo]
+    @AppStorage(PlanningDay.key) private var planningWeekday = PlanningDay.default.weekday
 
     /// The backlog task being dragged, for the day's timeline and strip.
     @State private var dragged: TimelineDrop.Ghost?
@@ -49,12 +51,14 @@ struct PlanningPage: View {
     private var backlog: [Todo] { Todo.backlog(from: openTodos, today: clock.today) }
 
     var body: some View {
-        let sections = Todo.planningSections(backlog, for: day, today: clock.today)
-        layout(sections: sections, count: sections.marked.count + sections.other.count)
+        let sections = Todo.planningSections(
+            backlog, for: day, today: clock.today, planningDay: PlanningDay(weekday: planningWeekday)
+        )
+        layout(sections: sections, count: sections.count)
     }
 
     @ViewBuilder
-    private func layout(sections: (marked: [Todo], other: [Todo]), count: Int) -> some View {
+    private func layout(sections: PlanningSections, count: Int) -> some View {
         #if os(iOS)
         if sizeClass == .compact {
             dayPage(backlogIsEmpty: count == 0)
@@ -87,7 +91,7 @@ struct PlanningPage: View {
         #endif
     }
 
-    private func twoPanes(sections: (marked: [Todo], other: [Todo]), count: Int) -> some View {
+    private func twoPanes(sections: PlanningSections, count: Int) -> some View {
         HStack(spacing: 0) {
             BacklogPane(count: count) { list(sections, capturesHere: true) }
                 .frame(width: backlogWidth)
@@ -106,13 +110,13 @@ struct PlanningPage: View {
         )
     }
 
-    private func list(_ sections: (marked: [Todo], other: [Todo]), capturesHere: Bool) -> some View {
+    private func list(_ sections: PlanningSections, capturesHere: Bool) -> some View {
         PlanBacklogList(
-            backlog: sections.other, dayName: dayName, capturesHere: capturesHere, inDrawer: !capturesHere,
+            sections: sections, markedTitle: markedTitle, dayName: dayName,
+            capturesHere: capturesHere, inDrawer: !capturesHere,
             onDragStart: beginDrag,
             onAdd: { addRequest = BacklogAdd(todoID: $0.id, anytime: false) },
-            onAddAnytime: { addRequest = BacklogAdd(todoID: $0.id, anytime: true) },
-            marked: sections.marked, markedTitle: markedTitle
+            onAddAnytime: { addRequest = BacklogAdd(todoID: $0.id, anytime: true) }
         )
         .modifier(DragEndReader(onEnd: endDragAfterCancel))
     }

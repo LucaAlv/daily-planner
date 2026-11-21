@@ -114,11 +114,12 @@ struct EveningQuestionnaireTests {
         let stale = store.todo("Stale", sortIndex: 4)
         stale.preferredDay = startOfDay(-1)
 
-        let ordered = Todo.preferredFirst(try backlog(), today: today)
-        #expect(ordered.map(\.title) == ["First", "Second", "Later", "Plain", "Stale"])
+        let bubble = Todo.bubbleSections(try backlog(), for: today, today: today, planningDay: .default)
+        #expect(bubble.marked.map(\.title) == ["First", "Second", "Later"])
+        #expect(bubble.other.map(\.title) == ["Plain", "Stale"])
         _ = plain
 
-        let sections = Todo.planningSections(try backlog(), for: startOfDay(1), today: today)
+        let sections = Todo.planningSections(try backlog(), for: startOfDay(1), today: today, planningDay: .default)
         #expect(sections.marked.map(\.title) == ["First", "Second"])
         #expect(sections.other.map(\.title) == ["Plain", "Later", "Stale"])
     }
@@ -241,7 +242,7 @@ struct EveningQuestionnaireTests {
         #expect(todo.blocks?.count == 1)
         #expect(todo.preferredDay == startOfDay(1))
         #expect(try backlog().map(\.title) == ["Call the bank"])
-        #expect(Todo.planningSections(try backlog(), for: startOfDay(1), today: today).marked == [todo])
+        #expect(Todo.planningSections(try backlog(), for: startOfDay(1), today: today, planningDay: .default).marked == [todo])
         #expect(DayReview.unreviewedDays(
             blocks: try store.fetch(), reviews: try store.fetch(), today: today, includingToday: true
         ).isEmpty)

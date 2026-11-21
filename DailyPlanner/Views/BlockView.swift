@@ -175,6 +175,11 @@ struct BlockContent: View {
     private var isShort: Bool { minutes < TimelineStyle.shortMinutes }
     private var isDone: Bool { state == .done }
     private var title: String { block.todo?.title ?? "" }
+    /// The task's goal, named after the time in the full layout.
+    private var goalTitle: String? {
+        guard let title = block.todo?.goal?.title, !title.isEmpty else { return nil }
+        return title
+    }
 
     private var start: String { TimelineHours.label(forMinute: span.lowerBound) }
     private var end: String { TimelineHours.label(forMinute: span.upperBound) }
@@ -206,7 +211,11 @@ struct BlockContent: View {
                         .font(isShort ? TimelineStyle.shortTitleFont : TimelineStyle.titleFont)
                         .foregroundStyle(isDone ? .secondary : .primary)
                     if layout == .full {
-                        Text("\(start) – \(end)")
+                        // One line with the time: a line of its own would
+                        // cost an hour-long block its title's second line.
+                        // The time comes first, so a narrow block cuts the
+                        // goal short and not the time.
+                        Text(goalTitle.map { "\(start) – \(end) · \($0)" } ?? "\(start) – \(end)")
                             .font(TimelineStyle.timeFont)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -233,7 +242,9 @@ struct BlockContent: View {
         .help(title)
         .doneFeedback(isDone: isDone)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title), \(start) to \(end), \(state.spokenName)")
+        .accessibilityLabel(
+            "\(title), \(start) to \(end), \(state.spokenName)" + (goalTitle.map { ", goal \($0)" } ?? "")
+        )
         .accessibilityActions {
             if let onToggle {
                 Button(isDone ? "Mark not done" : "Mark done", action: onToggle)
