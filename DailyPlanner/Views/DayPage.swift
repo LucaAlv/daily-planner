@@ -26,6 +26,15 @@ struct DayPage: View {
     let onOpen: (Block) -> Void
     /// Whether a block is lifted, so the pager stops paging under it.
     let onBlockLift: (Bool) -> Void
+    /// A backlog task dragged from the bubble: the front page's timeline and
+    /// strip take it. Nil on the other pages, which refuse drops.
+    var dragged: TimelineDrop.Ghost? = nil
+    /// A bubble row's Add to … action (VoiceOver, the Mac's menu), for the
+    /// front page to carry out.
+    var addRequest: BacklogAdd? = nil
+    /// A drop or an add was handled, or did nothing: the pager lets go of
+    /// `dragged` and `addRequest`.
+    var onPlanned: () -> Void = {}
 
     @Environment(DayClock.self) private var clock
     // Optional: nil (previews, `RootView`'s preview) means no events and no prompt.
@@ -44,6 +53,14 @@ struct DayPage: View {
     /// The task a hold on empty grid is making, while its title is asked for.
     @State private var newTask: NewTaskSlot?
 
+    /// A backlog task waiting on its estimate prompt.
+    @State private var pendingDrop: PendingDrop?
+    /// A dragged task is over the grid, which hides the empty-day message.
+    @State private var dragOverTimeline = false
+    /// What VoiceOver hears once the estimate prompt has closed: a dismissing
+    /// sheet cuts an announcement off. Nil unless an add went through it.
+    @State private var pendingAnnouncement: String?
+
     /// Where a new task goes and how long it is, which the sheet's chips change.
     struct NewTaskSlot: Equatable {
         /// The day the hold was on. Kept, not read from the page: at midnight
@@ -51,6 +68,40 @@ struct DayPage: View {
         let day: Date
         var start: Int
         var minutes: Int
+    }
+
+    /// Where a backlog task being planned goes.
+    private enum Placement {
+        /// A drop on the timeline, at its unsnapped minute.
+        case at(Double)
+        /// Add to …: after the day's last block.
+        case append
+        /// The Anytime strip: a drop there, or Add to … (Anytime).
+        case anytime(fromAction: Bool)
+
+        /// Planned by an action, which announces its result; drops don't.
+        var isAction: Bool {
+            switch self {
+            case .at, .anytime(fromAction: false): false
+            case .append, .anytime(fromAction: true): true
+            }
+        }
+    }
+
+    /// A task waiting on its estimate prompt, and where it will go.
+    private struct PendingDrop: Identifiable {
+        let todo: Todo
+        let placement: Placement
+        /// The day it was dropped on or added to. Kept, not read from the
+        /// page: at midnight the page moves on to the next date under it.
+        let day: Date
+        /// The length the prompt shows, nil until it reports one.
+        var minutes: Int?
+        var id: UUID { todo.id }
+
+        var isAnytime: Bool {
+            if case .anytime = placement { true } else { false }
+        }
     }
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Timeline")
@@ -90,17 +141,27 @@ struct DayPage: View {
         // it, and the grid scrolls up between the title and the inset. Here the
         // grid ends at the inset.
         VStack(spacing: 0) {
-            if !dayEvents.allDay.isEmpty || !anytime.isEmpty {
+            let showsStrip = !anytime.isEmpty || showsDropStrip
+            if !dayEvents.allDay.isEmpty || showsStrip {
                 VStack(spacing: 0) {
                     if !dayEvents.allDay.isEmpty { AllDayEventsRow(events: dayEvents.allDay, opensEvents: true) }
-                    if !anytime.isEmpty {
+                    if showsStrip {
                         // Every minute, so Move to Timeline follows the clock.
                         TimelineView(.everyMinute) { _ in
                             AnytimeStrip(
-                                blocks: anytime, landing: landing, lifted: liftedOverStrip,
+                                blocks: anytime, emptyHint: "Drop here to do it anytime",
+                                landing: landing, lifted: liftedOverStrip,
                                 actions: AnytimeStrip.Actions(
                                     toggle: toggle,
                                     open: onOpen,
+                                    drop: acceptsDrops ? AnytimeDrop(
+                                        hover: dragged,
+                                        pending: pendingDrop.flatMap { drop in
+                                            drop.isAnytime && drop.day == day ? TimelineDrop.Ghost(title: drop.todo.title, minutes: drop.minutes) : nil
+                                        },
+                                        day: day,
+                                        perform: { handleDrop($0, placement: .anytime(fromAction: false)) }
+                                    ) : nil,
                                     moveToTimeline: MoveToTimeline(
                                         start: { timelineStart(for: $0, hours: hours, blocks: blocks, events: dayEvents) },
                                         perform: { block in
@@ -137,6 +198,12 @@ struct DayPage: View {
                     anytimeMove: AnytimeMove(
                         perform: moveToAnytime, onHover: anytime.isEmpty ? nil : { liftedOverStrip = $0 }
                     ),
+                    drop: acceptsDrops ? TimelineDrop(
+                        hover: dragged,
+                        pending: pendingTimed(hours: hours, blocks: blocks, events: dayEvents),
+                        onHover: { dragOverTimeline = $0 },
+                        perform: { handleDrop($0, placement: $0.minute.map(Placement.at)) }
+                    ) : nil,
                     onBlockDrag: onBlockLift,
                     opensEvents: true,
                     create: create,
@@ -164,7 +231,7 @@ struct DayPage: View {
             .overlay {
                 // An all-day event doesn't plan the day, and a timed one outside
                 // the hour range draws nothing, so neither hides the hint.
-                if isToday, blocks.isEmpty, anytime.isEmpty,
+                if isToday, blocks.isEmpty, anytime.isEmpty, pendingDrop == nil, !dragOverTimeline,
                    !EventLane(events: dayEvents.timed, hours: hours).isReserved {
                     EmptyDayMessage()
                 }
@@ -180,6 +247,36 @@ struct DayPage: View {
                 )
             }
         }
+        .sheet(item: $pendingDrop, onDismiss: promptDismissed) { drop in
+            EstimatePrompt(
+                title: drop.todo.title,
+                onChange: { pendingDrop?.minutes = $0 },
+                onConfirm: { minutes in
+                    place(drop.todo, drop.placement, on: drop.day, minutes: minutes, viaPrompt: true)
+                    pendingDrop = nil
+                },
+                onCancel: { pendingDrop = nil }
+            )
+        }
+        // A prompt for a day that's now in the past can't land; one for
+        // tomorrow at 23:59 is today's at 00:00, which can still be planned.
+        // An add says it didn't happen once the prompt has closed.
+        .onChange(of: clock.today) { _, today in
+            guard let drop = pendingDrop, drop.day < today else { return }
+            if drop.placement.isAction {
+                pendingAnnouncement = PlanAnnouncement.couldntAdd(title: drop.todo.title, stillInBacklog: true)
+            }
+            pendingDrop = nil
+        }
+        .onChange(of: addRequest) { _, request in
+            guard let request, isShown else { return }
+            onPlanned()
+            guard let todo = currentBacklog().first(where: { $0.id == request.todoID }) else { return }
+            schedule(todo, request.anytime ? .anytime(fromAction: true) : .append)
+        }
+        #if os(iOS)
+        .sensoryFeedback(.impact(weight: .light), trigger: plannedCount)
+        #endif
         // A new task for a day that's now past can't be made (`createPlanned`);
         // one for tomorrow at 23:59 is today's at 00:00, which still can.
         .onChange(of: clock.today) { _, today in
@@ -190,6 +287,136 @@ struct DayPage: View {
         .onChange(of: anytime.isEmpty) { _, isEmpty in
             if isEmpty { liftedOverStrip = nil }
         }
+    }
+
+    // MARK: Planning from the backlog bubble
+
+    /// Counts tasks planned from the bubble, for the haptic.
+    @State private var plannedCount = 0
+
+    /// Drops land on today and later days, on the front page only.
+    private var acceptsDrops: Bool { isShown && day >= clock.today }
+
+    /// The empty strip shows while a task is dragged, so it can be dropped
+    /// there, and while one dropped there waits on its estimate.
+    private var showsDropStrip: Bool {
+        acceptsDrops && (dragged != nil || (pendingDrop?.isAnytime == true && pendingDrop?.day == day))
+    }
+
+    /// The grid's waiting ghost for a timed drop on its estimate prompt.
+    private func pendingTimed(
+        hours: TimelineHours, blocks: [Block], events: DayEvents
+    ) -> (ghost: TimelineDrop.Ghost, start: Int)? {
+        // The page moved on to the next date at midnight: the ghost isn't its.
+        guard let drop = pendingDrop, drop.day == day else { return nil }
+        let ghost = TimelineDrop.Ghost(title: drop.todo.title, minutes: drop.minutes)
+        return switch drop.placement {
+        case .at(let minute):
+            (ghost, BlockDrag.placedStart(atMinute: minute, minutes: ghost.drawingMinutes, hours: hours))
+        case .append:
+            (ghost, appendedStart(on: day, minutes: ghost.drawingMinutes, hours: hours, blocks: blocks, events: events))
+        case .anytime: nil
+        }
+    }
+
+    private func currentBacklog() -> [Todo] {
+        do {
+            return Todo.backlog(from: try modelContext.fetch(Todo.openDescriptor), today: clock.today)
+        } catch {
+            Self.logger.error("Fetching the backlog for a drop failed: \(error, privacy: .public)")
+            return []
+        }
+    }
+
+    /// A drop on the timeline or the strip, once its payload decoded or
+    /// failed to. One that can't plan anything is ignored with a debug line.
+    private func handleDrop(_ landing: Landing, placement: Placement?) {
+        onPlanned()
+        dragOverTimeline = false
+        let backlog = currentBacklog()
+        let route = PlanDrop.route(landing, shown: day, backlogIDs: Set(backlog.map(\.id)), accepts: [.task])
+        guard case .plan(let todoID) = route, let placement,
+              let todo = backlog.first(where: { $0.id == todoID })
+        else {
+            Self.logger.debug("A timeline drop did nothing: \(String(describing: route), privacy: .public)")
+            return
+        }
+        schedule(todo, placement)
+    }
+
+    /// Plans `todo` at once when it has an estimate, else asks for one first.
+    private func schedule(_ todo: Todo, _ placement: Placement) {
+        if let minutes = todo.estimateMinutes {
+            place(todo, placement, on: day, minutes: minutes, viaPrompt: false)
+        } else {
+            // A new prompt never posts an earlier one's announcement.
+            pendingAnnouncement = nil
+            pendingDrop = PendingDrop(todo: todo, placement: placement, day: day)
+        }
+    }
+
+    /// Plans the task on `day`, as Plan does: at the drop's grid line, after
+    /// the day's last block, or anytime. `day` is the page's, or the one a
+    /// prompt kept when the page has moved on since. Actions say where it
+    /// went: right away, or once the estimate prompt has closed when the add
+    /// went through it (`viaPrompt`).
+    private func place(_ todo: Todo, _ placement: Placement, on day: Date, minutes: Int, viaPrompt: Bool) {
+        let blocks = Block.timeline(on: day, from: fetchedBlocks(on: day))
+        let hours = TimelineHours(start: startHour, end: endHour).widened(toFit: blocks.compactMap(\.minuteSpan))
+        let events = DayEvents(events: calendarEvents?.events(on: day) ?? [], on: day)
+        let start: Int? = switch placement {
+        case .at(let minute): BlockDrag.placedStart(atMinute: minute, minutes: minutes, hours: hours)
+        case .append: appendedStart(on: day, minutes: minutes, hours: hours, blocks: blocks, events: events)
+        case .anytime: nil
+        }
+        let id = TimelineGeometry.clockIsBehind(day: day, today: clock.today, now: clock.currentDate)
+            ? nil : editing.plan(todo, on: day, startMinute: start, minutes: minutes, today: clock.today)
+        if let id {
+            plannedCount += 1
+            switch placement {
+            case .anytime: onLand(id)
+            // A prompt's day may not be this page's any more.
+            case .append: if day == self.day { revealedID = id }
+            case .at: break
+            }
+        }
+        guard placement.isAction else { return }
+        let dayName = DayTitle(day: day, today: clock.today).title
+        let text: String = if id == nil {
+            PlanAnnouncement.couldntAdd(title: todo.title, stillInBacklog: currentBacklog().contains { $0.id == todo.id })
+        } else if let start {
+            PlanAnnouncement.added(title: todo.title, dayName: dayName, start: start, minutes: minutes, busy: events.busyTimed)
+        } else {
+            PlanAnnouncement.addedAnytime(title: todo.title, dayName: dayName)
+        }
+        if viaPrompt { pendingAnnouncement = text } else { announceEdit(text) }
+    }
+
+    /// An add that went through the estimate prompt is heard now, since a
+    /// dismissing sheet would have cut it off.
+    private func promptDismissed() {
+        guard let text = pendingAnnouncement else { return }
+        pendingAnnouncement = nil
+        // High priority: the added task's bubble row disappears and takes
+        // VoiceOver focus with it.
+        announceEdit(text)
+    }
+
+    /// After the day's last block and past busy events; after now on today.
+    private func appendedStart(
+        on day: Date, minutes: Int, hours: TimelineHours, blocks: [Block], events: DayEvents
+    ) -> Int {
+        let earliest = day == clock.today
+            ? TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today).map(BlockDrag.firstLine(atOrAfter:))
+            : nil
+        return BlockDrag.appendedStart(
+            after: blocks.compactMap(\.minuteSpan), avoiding: events.busy, minutes: minutes, hours: hours,
+            earliest: earliest
+        )
+    }
+
+    private func fetchedBlocks(on day: Date) -> [Block] {
+        (try? modelContext.fetch(FetchDescriptor(predicate: Block.onDay(day)))) ?? []
     }
 
     /// Making tasks in empty space, on today and later days. Not on a past

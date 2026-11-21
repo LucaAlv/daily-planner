@@ -17,6 +17,7 @@ and no account.
 - Any day, not only today: swipe between days as in Calendar, or tap the ‹ › beside the title; a Today button jumps back.
 - Settings is a tab of its own on iPhone and iPad, instead of a button on Today and Plan.
 - Hold on empty space to make a task right there, with a title and a length; double-click on the Mac.
+- A backlog bubble from the tray button at the top right: drag a task out of it onto the day or the Anytime strip.
 - Timeline with a now-line, blocks sized to their length, and overlaps side by side.
 - Tick, move, resize and open blocks; keyboard moves and resizes; auto-scroll at the edges; a Calendar-style grabber for short blocks on touch.
 - Anytime strip, Move to Anytime / Move to Timeline, and a one-time hint on moving blocks. A block dragged up off the top of the timeline onto the strip becomes an anytime task.
