@@ -16,6 +16,8 @@ struct DailyPlannerApp: App {
     private let repairRunner: SyncRepairRunner
 
     init() {
+        // Before any view reads the stored days.
+        StoredDay.migrate()
         let schema = AppSchema.schema
         #if os(macOS)
         // The Mac app is unsandboxed, so the default URLs are in the shared
@@ -50,7 +52,11 @@ struct DailyPlannerApp: App {
             #else
             let config = ModelConfiguration(schema: schema, cloudKitDatabase: .none)
             #endif
-            container = try ModelContainer(for: schema, configurations: config)
+            // A store written by an older schema converts here, once
+            // (`AppMigrationPlan`), before any view reads it. One older
+            // than the plan's first version is brought up to it first.
+            try StoreUpgrade.bringToV1IfOlder(storeAt: config.url)
+            container = try ModelContainer(for: schema, migrationPlan: AppMigrationPlan.self, configurations: config)
         } catch {
             fatalError("Could not create ModelContainer: \(error)")
         }

@@ -7,7 +7,7 @@ import SwiftData
 extension Todo {
     /// Open with no open block today or later: exactly the backlog's
     /// membership test, so a task can be planned iff the backlog lists it.
-    func isPlannable(today: Date) -> Bool {
+    func isPlannable(today: CalendarDay) -> Bool {
         isOpen && !hasOpenBlock(onOrAfter: today)
     }
 
@@ -33,11 +33,9 @@ extension Todo {
     /// day restored, so the todo stays in the backlog, and the error is rethrown.
     @discardableResult
     func plan(
-        on day: Date, startMinute: Int?, minutes: Int, today: Date, in context: ModelContext
+        on day: CalendarDay, startMinute: Int?, minutes: Int, today: CalendarDay, in context: ModelContext
     ) throws -> Block? {
-        let calendar = Calendar.current
-        let target = calendar.startOfDay(for: day)
-        guard isPlannable(today: today), target >= calendar.startOfDay(for: today), minutes > 0 else { return nil }
+        guard isPlannable(today: today), day >= today, minutes > 0 else { return nil }
         if let startMinute {
             // Subtracted, not added: a corrupt synced estimate can be huge.
             guard startMinute >= 0, minutes <= 24 * 60 - startMinute else { return nil }
@@ -47,11 +45,11 @@ extension Todo {
 
         let previousEstimate = estimateMinutes
         let previousPreferred = preferredDay
-        let block = Block(todo: self, day: target, startMinute: startMinute, plannedMinutes: minutes)
+        let block = Block(todo: self, day: day, startMinute: startMinute, plannedMinutes: minutes)
         context.insert(block)
         if estimateMinutes == nil { estimateMinutes = minutes }
         // Planned on or after the day it was marked for: the mark is answered.
-        if let preferred = preferredDay, target >= calendar.startOfDay(for: preferred) { preferredDay = nil }
+        if let preferred = preferredDay, day >= preferred { preferredDay = nil }
         do {
             try context.save()
         } catch {
@@ -81,13 +79,11 @@ extension Todo {
     /// block that wouldn't fit before midnight.
     @discardableResult
     static func createPlanned(
-        title rawTitle: String, on day: Date, startMinute: Int, minutes: Int, estimateMinutes: Int? = nil,
-        today: Date, in context: ModelContext
+        title rawTitle: String, on day: CalendarDay, startMinute: Int, minutes: Int, estimateMinutes: Int? = nil,
+        today: CalendarDay, in context: ModelContext
     ) throws -> Block? {
-        let calendar = Calendar.current
         let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        let target = calendar.startOfDay(for: day)
-        guard !title.isEmpty, target >= calendar.startOfDay(for: today), minutes > 0,
+        guard !title.isEmpty, day >= today, minutes > 0,
               startMinute >= 0, minutes <= 24 * 60 - startMinute
         else { return nil }
 
@@ -100,7 +96,7 @@ extension Todo {
 
         let todo = Todo(title: title, estimateMinutes: max(estimateMinutes ?? minutes, minutes), backlogSortIndex: sortIndex)
         context.insert(todo)
-        let block = Block(todo: todo, day: target, startMinute: startMinute, plannedMinutes: minutes)
+        let block = Block(todo: todo, day: day, startMinute: startMinute, plannedMinutes: minutes)
         context.insert(block)
         do {
             try context.save()
@@ -120,14 +116,9 @@ extension Block {
     /// without a todo (CloudKit can deliver a block before its todo) don't.
     /// An open block of a completed todo counts: Review's Tomorrow plans one
     /// on purpose for a task done once that needs more work.
-    static func committed(on day: Date, from blocks: [Block]) -> [Block] {
-        let calendar = Calendar.current
-        let start = calendar.startOfDay(for: day)
-        return blocks
-            .filter {
-                $0.todo != nil && ($0.isOpen || $0.outcome == .done)
-                    && calendar.startOfDay(for: $0.day) == start
-            }
+    static func committed(on day: CalendarDay, from blocks: [Block]) -> [Block] {
+        blocks
+            .filter { $0.todo != nil && ($0.isOpen || $0.outcome == .done) && $0.day == day }
             .sorted { ($0.startMinute ?? 0, $0.id.uuidString) < ($1.startMinute ?? 0, $1.id.uuidString) }
     }
 
@@ -148,7 +139,7 @@ extension Block {
     /// the plan either way, and the next save retries it. Never `rollback()`, which would also discard every other
     /// pending edit in the shared context (see `plan`).
     @discardableResult
-    func removeFromPlan(today: Date, now: Date, in context: ModelContext) throws -> Bool {
+    func removeFromPlan(today: CalendarDay, now: Date, in context: ModelContext) throws -> Bool {
         guard isRemovableFromPlan(today: today, now: now) else { return false }
         // Out of the relationship first: `Todo.hasOpenBlock` reads it, and an
         // unsaved delete can otherwise stay in `blocks`.
@@ -163,13 +154,10 @@ extension Block {
     /// at or after `now`'s minute: a block that starts this minute hasn't
     /// started yet. With `today` stale after midnight, yesterday's
     /// anytime block stays put, so it still reaches the review.
-    func isRemovableFromPlan(today: Date, now: Date) -> Bool {
-        let calendar = Calendar.current
+    func isRemovableFromPlan(today: CalendarDay, now: Date, calendar: Calendar = .current) -> Bool {
         guard isOpen else { return false }
-        let start = calendar.startOfDay(for: day)
-        let today = calendar.startOfDay(for: today)
-        if start > today { return true }
-        guard start == today,
+        if day > today { return true }
+        guard day == today,
               let nowMinute = TimelineGeometry.minuteIfToday(now: now, today: today, calendar: calendar)
         else { return false }
         guard let startMinute else { return true }
@@ -181,7 +169,7 @@ extension Block {
     /// `nowMinute`, and open anytime blocks count in full. Done blocks are
     /// work already behind, and moved, backlog and dropped blocks live
     /// elsewhere (`committed(on:from:)`).
-    static func remaining(on day: Date, nowMinute: Int, from blocks: [Block]) -> [Int] {
+    static func remaining(on day: CalendarDay, nowMinute: Int, from blocks: [Block]) -> [Int] {
         committed(on: day, from: blocks).compactMap { block in
             guard block.isOpen else { return nil }
             guard let startMinute = block.startMinute, let endMinute = block.endMinute else {

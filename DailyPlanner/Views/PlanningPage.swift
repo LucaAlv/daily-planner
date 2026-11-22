@@ -11,7 +11,7 @@ import SwiftUI
 /// has none; a hold on empty grid makes a new task there.
 struct PlanningPage: View {
     /// The planned day: today or tomorrow.
-    let day: Date
+    let day: CalendarDay
     /// "For Tomorrow" or "For Today": the marked tasks' heading.
     let markedTitle: String
     /// "Tomorrow" or "Today", for the rows' Add to … actions.

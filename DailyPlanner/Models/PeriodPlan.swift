@@ -10,15 +10,18 @@ final class PeriodPlan {
     /// Raw `Horizon`: week or month. A literal, as the model macro wants
     /// for a default.
     var horizonRaw: String = "week"
-    /// The period's first day, as a `PeriodDay`: the date itself, apart from
-    /// any time zone.
-    var periodStart: Date = Date.distantPast
+    /// The period's first day, as a `CalendarDay` number; see `periodStart`.
+    var periodStartNumber: Int = 0
     var plannedAt: Date = Date.now
 
-    /// `periodStart` is the start of the period's first day in `calendar`.
-    init(horizon: Horizon, periodStart: Date, plannedAt: Date = .now, calendar: Calendar = .current) {
+    init(horizon: Horizon, periodStart: CalendarDay, plannedAt: Date = .now) {
         horizonRaw = horizon.rawValue
-        self.periodStart = PeriodDay.stored(periodStart, calendar: calendar)
+        periodStartNumber = periodStart.number
         self.plannedAt = plannedAt
+    }
+
+    var periodStart: CalendarDay {
+        get { CalendarDay(number: periodStartNumber) }
+        set { periodStartNumber = newValue.number }
     }
 }

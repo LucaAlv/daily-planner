@@ -281,6 +281,12 @@ database. CloudKit imposes these rules from day one:
 
 After the schema ships to production, changes can only *add* fields.
 
+Days are calendar dates, the same in every time zone: a `CalendarDay`
+stored as an `Int` day number (days since 2001-01-01, Gregorian), shown
+below as `CalendarDay`. Instants (`Date`) are read in the device's zone. A
+store from before goes through `AppMigrationPlan` when it's opened (see
+`docs/adr/0003-days-as-calendar-dates.md`).
+
 ```
 Todo                                  // not "Task": clashes with Swift concurrency
   id: UUID
@@ -291,7 +297,7 @@ Todo                                  // not "Task": clashes with Swift concurre
   createdAt: Date
   completedAt: Date?                  // set when any block is marked done
   cancelledAt: Date?                  // "Drop" in review
-  preferredDay: Date?                 // Review's Tomorrow: listed first when planning that day
+  preferredDay: CalendarDay?          // Review's Tomorrow: listed first when planning that day
   goal: Goal?                         // the one goal it works towards
   checklist: [ChecklistItem]?         // cascade delete
   blocks: [Block]?                    // cascade delete
@@ -305,18 +311,18 @@ ChecklistItem
 
 Block                                 // one placement of a task on a day
   id: UUID
-  day: Date                           // start of the calendar day
+  day: CalendarDay                    // the day it's planned on
   startMinute: Int?                   // minutes after midnight; nil = anytime
   plannedMinutes: Int = 30            // copied from the estimate, adjustable
   outcome: String?                    // nil (open) | done | moved | backlog | dropped
   actualMinutes: Int?                 // the planned time, set in review (older reviews: entered by hand); cleared when a done block is unticked
   completedAt: Date?
-  movedTo: Date?                      // where Tomorrow sent it
+  movedTo: CalendarDay?               // where Tomorrow sent it
   copyID: UUID                        // tells apart sync's copies of one id (SyncRepair)
   todo: Todo?
 
 DayReview
-  day: Date
+  day: CalendarDay
   reviewedAt: Date
 ```
 
@@ -326,7 +332,7 @@ Goal
   title: String = ""
   notes: String = ""
   horizonRaw: String = "week"         // week | month | project
-  periodStart: Date?                  // first day of its week or month; nil for a project
+  periodStart: CalendarDay?           // first day of its week or month; nil for a project
   sortIndex: Double = 0
   createdAt: Date
   outcomeRaw: String?                 // nil (open) | achieved | continued | returned | dropped
@@ -338,7 +344,7 @@ Goal
 
 PeriodPlan                            // a week or month whose goals were set (or skipped)
   horizonRaw: String = "week"
-  periodStart: Date
+  periodStart: CalendarDay
   plannedAt: Date
 ```
 
@@ -346,11 +352,7 @@ PeriodPlan                            // a week or month whose goals were set (o
 level up. Moving a goal's dates forward would erase what its first week
 achieved. See `docs/adr/0002-continued-goals.md`.
 
-`periodStart` holds a date, not an instant: noon UTC on the period's first
-day, read back as the start of that date wherever the device is now
-(`PeriodDay`). A start kept as local midnight would land on the day before
-after a move far enough west. A goal's period is then the week or month
-holding that date, not a date compared for equality, so a changed planning
+A goal's period is the week or month holding its `periodStart`, not a date compared for equality, so a changed planning
 day doesn't orphan it either. The weekly session writes a `PeriodPlan` for
 each week and month it planned, as Plan writes `DayReview`.
 

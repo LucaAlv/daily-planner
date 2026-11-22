@@ -7,10 +7,10 @@ struct TimelineHoldTests {
     typealias Request = TimelineHold.Request
     typealias Shown = TimelineHold.Shown
 
-    let day = Date(timeIntervalSinceReferenceDate: 0)
-    let nextDay = Date(timeIntervalSinceReferenceDate: 86_400)
+    let day = CalendarDay(number: 0)
+    let nextDay = CalendarDay(number: 1)
 
-    func request(_ start: Int, _ end: Int = 24, settings: Int? = 6, on day: Date? = nil) -> Request {
+    func request(_ start: Int, _ end: Int = 24, settings: Int? = 6, on day: CalendarDay? = nil) -> Request {
         Request(day: day ?? self.day, hours: TimelineHours(start: start, end: end), settingsStart: settings)
     }
 

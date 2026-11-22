@@ -106,13 +106,13 @@ extension Todo {
 
     /// `complete(today:now:in:)`, returning how to undo it; nil when it was
     /// refused.
-    func completeUndoably(today: Date, now: Date, in context: ModelContext) throws -> BacklogUndo? {
+    func completeUndoably(today: CalendarDay, now: Date, in context: ModelContext) throws -> BacklogUndo? {
         try complete(today: today, now: now, in: context) ? .complete(self) : nil
     }
 
     /// `delete(today:now:in:)`, returning how to undo it; nil when it was
     /// refused.
-    func deleteUndoably(today: Date, now: Date, in context: ModelContext) throws -> BacklogUndo? {
+    func deleteUndoably(today: CalendarDay, now: Date, in context: ModelContext) throws -> BacklogUndo? {
         let snapshot = Snapshot(self)
         let reopened = (blocks ?? []).filter(\.isOpen).map {
             BacklogUndo.ReopenedBlock(block: $0, actualMinutes: $0.actualMinutes)

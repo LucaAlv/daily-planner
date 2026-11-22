@@ -5,7 +5,7 @@ import SwiftUI
 /// would review now (`PlanStep.unreviewed`, so the badge and Plan's own
 /// "Review (n)" agree), and whether the evening has started.
 struct EveningStatus: Equatable {
-    var unreviewed: [Date] = []
+    var unreviewed: [CalendarDay] = []
     var isEvening = false
     /// The weekly session is due for the planned day's goal week.
     var setsWeekGoals = false
@@ -25,7 +25,7 @@ struct EveningStatus: Equatable {
 /// queries redraw it rather than the `TabView`, which redraws only when the
 /// status changes.
 struct EveningStatusReader: View {
-    let planDay: Date
+    let planDay: CalendarDay
     let evening: EveningTime
     let weekly: WeeklyPlanning
     @Binding var status: EveningStatus
@@ -122,7 +122,7 @@ struct EveningCue: View {
 #Preview("Evening cue") {
     VStack(spacing: 0) {
         Spacer()
-        EveningCue(status: EveningStatus(unreviewed: [Calendar.current.startOfDay(for: .now)], isEvening: true)) {}
+        EveningCue(status: EveningStatus(unreviewed: [.today()], isEvening: true)) {}
     }
     .environment(DayClock())
 }

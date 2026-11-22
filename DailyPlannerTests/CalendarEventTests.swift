@@ -34,8 +34,13 @@ struct CalendarEventTests {
         )
     }
 
+    /// A day of 2026, October unless given.
+    func calendarDay(_ day: Int, month: Int = 10) -> CalendarDay {
+        CalendarDay(year: 2026, month: month, day: day)
+    }
+
     func day(_ day: Int, month: Int = 10, _ events: CalendarEvent...) -> DayEvents {
-        DayEvents(events: events, on: date(day, month: month), calendar: berlin)
+        DayEvents(events: events, on: calendarDay(day, month: month), calendar: berlin)
     }
 
     func spans(_ events: DayEvents) -> [Range<Int>] {
@@ -160,12 +165,12 @@ struct CalendarEventTests {
     // MARK: Day interval
 
     @Test func intervalIsLocalMidnightToMidnight() {
-        let normal = DayEvents.interval(of: date(30, 14), calendar: berlin)
+        let normal = DayEvents.interval(of: calendarDay(30), calendar: berlin)
         #expect(normal.start == date(30))
         #expect(normal.end == date(31))
         #expect(normal.duration == 24 * 3600)
-        #expect(DayEvents.interval(of: date(29, 12, month: 3), calendar: berlin).duration == 23 * 3600)
-        #expect(DayEvents.interval(of: date(25, 12), calendar: berlin).duration == 25 * 3600)
+        #expect(DayEvents.interval(of: calendarDay(29, month: 3), calendar: berlin).duration == 23 * 3600)
+        #expect(DayEvents.interval(of: calendarDay(25), calendar: berlin).duration == 25 * 3600)
     }
 
     @Test func noEventsAreEmpty() {

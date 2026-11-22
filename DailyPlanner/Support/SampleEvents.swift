@@ -128,7 +128,7 @@ enum SampleEvents {
         _ title: String, calendar: SampleCalendar = work, on day: Date,
         availability: CalendarEvent.Availability = .free
     ) -> CalendarEvent {
-        let interval = DayEvents.interval(of: day)
+        let interval = DayEvents.interval(of: CalendarDay(day))
         return CalendarEvent(
             // The day is in the id: tomorrow repeats today's titles.
             id: "\(title)@allDay@\(interval.start.timeIntervalSinceReferenceDate)", title: title,

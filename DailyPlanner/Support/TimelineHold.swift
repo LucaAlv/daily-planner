@@ -18,7 +18,7 @@ import Foundation
 nonisolated enum TimelineHold {
     /// What the drawn range follows.
     struct Request: Equatable {
-        var day: Date
+        var day: CalendarDay
         /// The range the caller asks for: Settings widened around its blocks.
         var hours: TimelineHours
         /// The Settings start, which tells a Settings change from a block

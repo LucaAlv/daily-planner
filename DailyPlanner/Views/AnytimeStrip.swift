@@ -76,7 +76,7 @@ struct AnytimeDrop {
     /// What the strip takes: backlog tasks.
     var accepts: Set<PlanDragKind> = [.task]
     /// The day shown, captured when a drop is performed.
-    let day: Date
+    let day: CalendarDay
     var perform: @MainActor (Landing) -> Void
 }
 
@@ -468,7 +468,7 @@ private struct AnytimeStripPreview: View {
         for (index, row) in rows.enumerated() {
             let todo = Todo(title: row.title, estimateMinutes: row.minutes, backlogSortIndex: Double(index))
             container.mainContext.insert(todo)
-            let block = Block(todo: todo, day: .now, startMinute: nil, plannedMinutes: row.minutes)
+            let block = Block(todo: todo, day: .today(), startMinute: nil, plannedMinutes: row.minutes)
             container.mainContext.insert(block)
             if row.done { block.markDone(at: .now) }
         }
@@ -497,13 +497,13 @@ private struct AnytimeStripPreview: View {
         @State private var landing: UUID?
 
         var body: some View {
-            let blocks = Block.anytime(on: .now, from: all, openFirst: true)
+            let blocks = Block.anytime(on: .today(), from: all, openFirst: true)
             AnytimeStrip(
                 blocks: blocks, emptyHint: emptyHint,
                 emptyAccessibilityHint: "Use a backlog task's Add to Today (Anytime) action", landing: landing,
                 actions: AnytimeStrip.Actions(
                     removal: BlockRemoval(title: "Remove from Today", perform: { _ in .unchanged }),
-                    drop: AnytimeDrop(hover: hover, pending: pending, day: .now, perform: { _ in })
+                    drop: AnytimeDrop(hover: hover, pending: pending, day: .today(), perform: { _ in })
                 )
             )
             .task {

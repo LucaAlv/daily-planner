@@ -10,11 +10,11 @@ struct DayTitleTests {
     }()
     let locale = Locale(identifier: "en_GB")
 
-    private func day(_ year: Int, _ month: Int, _ day: Int) -> Date {
-        calendar.date(from: DateComponents(year: year, month: month, day: day))!
+    private func day(_ year: Int, _ month: Int, _ day: Int) -> CalendarDay {
+        CalendarDay(year: year, month: month, day: day)
     }
 
-    private func title(_ shown: Date) -> DayTitle {
+    private func title(_ shown: CalendarDay) -> DayTitle {
         DayTitle(day: shown, today: day(2026, 11, 21), calendar: calendar, locale: locale)
     }
 

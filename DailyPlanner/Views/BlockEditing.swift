@@ -55,7 +55,7 @@ struct BlockEditing {
     /// none was created: a failed save is logged and leaves nothing behind,
     /// so the todo stays in the backlog.
     @discardableResult
-    func plan(_ todo: Todo, on day: Date, startMinute: Int?, minutes: Int, today: Date) -> UUID? {
+    func plan(_ todo: Todo, on day: CalendarDay, startMinute: Int?, minutes: Int, today: CalendarDay) -> UUID? {
         do {
             return try withAnimation(animation(TimelineStyle.dropAnimation)) {
                 try todo.plan(on: day, startMinute: startMinute, minutes: minutes, today: today, in: context)
@@ -71,7 +71,7 @@ struct BlockEditing {
     /// is logged and the removal stays pending (`.unsaved`), like the other
     /// edits here.
     @discardableResult
-    func remove(_ block: Block, today: Date, now: Date) -> EditResult {
+    func remove(_ block: Block, today: CalendarDay, now: Date) -> EditResult {
         // Read first: a deleted block can't be asked afterwards.
         let description = Self.describe(block)
         do {
@@ -112,13 +112,13 @@ struct BlockEditing {
             + "start \(block.startMinute.map(String.init) ?? "anytime"), \(block.plannedMinutes) min"
     }
 
-    private static func describe(todo: Todo, day: Date, start: Int?, minutes: Int) -> String {
+    private static func describe(todo: Todo, day: CalendarDay, start: Int?, minutes: Int) -> String {
         "new block of todo \(todo.id.uuidString) on \(dayLabel(day)), "
             + "start \(start.map(String.init) ?? "anytime"), \(minutes) min"
     }
 
-    private static func dayLabel(_ day: Date) -> String {
-        day.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+    private static func dayLabel(_ day: CalendarDay) -> String {
+        day.description
     }
 
     private func animation(_ animation: Animation) -> Animation {

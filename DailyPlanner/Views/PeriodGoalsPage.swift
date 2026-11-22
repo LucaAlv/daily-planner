@@ -14,7 +14,7 @@ struct PeriodGoalsPage: View {
 
     /// `.week` or `.month`.
     let horizon: Horizon
-    let period: Range<Date>
+    let period: Range<CalendarDay>
     /// The period's goals, in the goals' order.
     let goals: [Goal]
     let suggestions: [Goal]
@@ -189,7 +189,7 @@ private struct PeriodGoalSection: View {
     let container = SampleGoals.container()
     let goals = try! container.mainContext.fetch(FetchDescriptor<Goal>())
     let week = GoalPeriod.next(
-        after: GoalPeriod.week(containing: .now, planningDay: .default), horizon: .week, planningDay: .default
+        after: GoalPeriod.week(containing: .today(), planningDay: .default), horizon: .week, planningDay: .default
     )!
     NavigationStack {
         PeriodGoalsPage(
@@ -205,7 +205,7 @@ private struct PeriodGoalSection: View {
 #Preview("Goals for the month") {
     let container = SampleGoals.container()
     let goals = try! container.mainContext.fetch(FetchDescriptor<Goal>())
-    let month = GoalPeriod.next(after: GoalPeriod.month(containing: .now), horizon: .month, planningDay: .default)!
+    let month = GoalPeriod.next(after: GoalPeriod.month(containing: .today()), horizon: .month, planningDay: .default)!
     NavigationStack {
         PeriodGoalsPage(
             horizon: .month, period: month,

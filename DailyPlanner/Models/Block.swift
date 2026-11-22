@@ -20,8 +20,9 @@ final class Block {
     }
 
     var id: UUID = UUID()
-    /// Start of the calendar day this block belongs to.
-    var day: Date = Date.distantPast
+    /// The calendar day this block belongs to, as a `CalendarDay` number.
+    /// Read and set it through `day`; predicates compare the number.
+    var dayNumber: Int = 0
     /// Minutes after midnight; nil means "anytime" on that day.
     var startMinute: Int?
     var plannedMinutes: Int = 30
@@ -30,12 +31,13 @@ final class Block {
     /// Entered during review, since overlapping blocks make timestamps unreliable.
     var actualMinutes: Int?
     var completedAt: Date?
-    /// Where Review's Tomorrow outcome carried a moved block: the start of the
-    /// planned day it went to (today or tomorrow, from the morning gate or the
-    /// evening session), or of today when the task was already planned there.
-    /// Nil for every other block, and for blocks moved by builds before it
-    /// existed (`movedDay(finishedAt:)` infers those).
-    var movedTo: Date?
+    /// Where Review's Tomorrow outcome carried a moved block, as a
+    /// `CalendarDay` number: the planned day it went to (today or tomorrow,
+    /// from the morning gate or the evening session), or today when the task
+    /// was already planned there. Nil for every other block, and for blocks
+    /// moved by builds before it existed (`movedDay(finishedAt:)` infers
+    /// those). Read and set it through `movedTo`.
+    var movedToNumber: Int?
     /// Tells apart copies of one block that sync made: Review's Tomorrow on
     /// two devices inserts the same block (the same `id`, `carryID(from:)`)
     /// on each. `SyncRepair` keeps the copy with the smallest one. Set once
@@ -43,11 +45,23 @@ final class Block {
     var copyID: UUID = UUID()
     var todo: Todo?
 
-    init(todo: Todo, day: Date, startMinute: Int?, plannedMinutes: Int) {
+    init(todo: Todo, day: CalendarDay, startMinute: Int?, plannedMinutes: Int) {
         self.todo = todo
-        self.day = Calendar.current.startOfDay(for: day)
+        dayNumber = day.number
         self.startMinute = startMinute
         self.plannedMinutes = plannedMinutes
+    }
+
+    /// The calendar day this block belongs to.
+    var day: CalendarDay {
+        get { CalendarDay(number: dayNumber) }
+        set { dayNumber = newValue.number }
+    }
+
+    /// See `movedToNumber`.
+    var movedTo: CalendarDay? {
+        get { movedToNumber.map(CalendarDay.init(number:)) }
+        set { movedToNumber = newValue?.number }
     }
 
     /// The id of the block Review's Tomorrow adds for `source`: derived from
@@ -198,7 +212,7 @@ extension Block {
     /// elsewhere now; anytime blocks go in the strip (`anytime(on:from:)`).
     /// Blocks without a todo are skipped, since CloudKit can deliver a block
     /// before its todo.
-    static func timeline(on day: Date, from blocks: [Block]) -> [Block] {
+    static func timeline(on day: CalendarDay, from blocks: [Block]) -> [Block] {
         shownToday(on: day, from: blocks, anytime: false)
             .sorted { ($0.startMinute ?? 0, $0.id.uuidString) < ($1.startMinute ?? 0, $1.id.uuidString) }
     }
@@ -209,7 +223,7 @@ extension Block {
     /// never ticks and can't act on done rows), open rows come before done
     /// ones, each group in backlog order. Together with `timeline(on:from:)`,
     /// covers each of the day's open or done blocks exactly once.
-    static func anytime(on day: Date, from blocks: [Block], openFirst: Bool = false) -> [Block] {
+    static func anytime(on day: CalendarDay, from blocks: [Block], openFirst: Bool = false) -> [Block] {
         let ordered = shownToday(on: day, from: blocks, anytime: true).sorted { lhs, rhs in
             guard let left = lhs.todo, let right = rhs.todo, left !== right else {
                 return lhs.id.uuidString < rhs.id.uuidString
@@ -221,12 +235,9 @@ extension Block {
     }
 
     /// What Today shows of `day`, on the timeline or in the strip.
-    private static func shownToday(on day: Date, from blocks: [Block], anytime: Bool) -> [Block] {
-        let calendar = Calendar.current
-        let start = calendar.startOfDay(for: day)
-        return blocks.filter {
-            $0.todo != nil && $0.isAnytime == anytime && ($0.isOpen || $0.outcome == .done)
-                && calendar.startOfDay(for: $0.day) == start
+    private static func shownToday(on day: CalendarDay, from blocks: [Block], anytime: Bool) -> [Block] {
+        blocks.filter {
+            $0.todo != nil && $0.isAnytime == anytime && ($0.isOpen || $0.outcome == .done) && $0.day == day
         }
     }
 }

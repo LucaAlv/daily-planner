@@ -20,7 +20,7 @@ import SwiftUI
 /// on open blocks that haven't started, and a message on an empty day that
 /// points at the backlog.
 struct DayPage: View {
-    let day: Date
+    let day: CalendarDay
     /// The page in front. A page beside it is laid out too, and only the
     /// front one may add a toolbar item or report a missed block to the tip.
     let isShown: Bool
@@ -82,7 +82,7 @@ struct DayPage: View {
     struct NewTaskSlot: Equatable {
         /// The day the hold was on. Kept, not read from the page: at midnight
         /// today's page moves on to the next date under it.
-        let day: Date
+        let day: CalendarDay
         var start: Int
         var minutes: Int
     }
@@ -111,7 +111,7 @@ struct DayPage: View {
         let placement: Placement
         /// The day it was dropped on or added to. Kept, not read from the
         /// page: at midnight the page moves on to the next date under it.
-        let day: Date
+        let day: CalendarDay
         /// The length the prompt shows, nil until it reports one.
         var minutes: Int?
         var id: UUID { todo.id }
@@ -442,7 +442,7 @@ struct DayPage: View {
     /// prompt kept when the page has moved on since. Actions say where it
     /// went: right away, or once the estimate prompt has closed when the add
     /// went through it (`viaPrompt`).
-    private func place(_ todo: Todo, _ placement: Placement, on day: Date, minutes: Int, viaPrompt: Bool) {
+    private func place(_ todo: Todo, _ placement: Placement, on day: CalendarDay, minutes: Int, viaPrompt: Bool) {
         let blocks = Block.timeline(on: day, from: fetchedBlocks(on: day))
         let hours = TimelineHours(start: startHour, end: endHour).widened(toFit: blocks.compactMap(\.minuteSpan))
         let events = DayEvents(events: calendarEvents?.events(on: day) ?? [], on: day)
@@ -487,7 +487,7 @@ struct DayPage: View {
 
     /// After the day's last block and past busy events; after now on today.
     private func appendedStart(
-        on day: Date, minutes: Int, hours: TimelineHours, blocks: [Block], events: DayEvents
+        on day: CalendarDay, minutes: Int, hours: TimelineHours, blocks: [Block], events: DayEvents
     ) -> Int {
         let earliest = day == clock.today
             ? TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today).map(BlockDrag.firstLine(atOrAfter:))
@@ -498,7 +498,7 @@ struct DayPage: View {
         )
     }
 
-    private func fetchedBlocks(on day: Date) -> [Block] {
+    private func fetchedBlocks(on day: CalendarDay) -> [Block] {
         (try? modelContext.fetch(FetchDescriptor(predicate: Block.onDay(day)))) ?? []
     }
 
@@ -612,7 +612,7 @@ private struct TodayPreview: View {
         for sample in blocks {
             let todo = Todo(title: sample.title)
             container.mainContext.insert(todo)
-            let block = Block(todo: todo, day: now, startMinute: sample.start, plannedMinutes: sample.minutes)
+            let block = Block(todo: todo, day: CalendarDay(now), startMinute: sample.start, plannedMinutes: sample.minutes)
             container.mainContext.insert(block)
             if sample.outcome == .done { block.markDone(at: now) } else { block.outcome = sample.outcome }
             todos.append(todo)

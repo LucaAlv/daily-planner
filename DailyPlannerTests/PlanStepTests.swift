@@ -8,13 +8,9 @@ struct PlanStepTests {
 
     init() throws { store = try Store() }
 
-    func startOfDay(_ offset: Int) -> Date {
-        Calendar.current.startOfDay(for: store.day(offset))
-    }
-
     /// `store.day(day)` at `hour:minute`.
     func at(_ hour: Int, _ minute: Int = 0, day: Int = 0) -> Date {
-        Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: store.day(day))!
+        Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: store.instant(day))!
     }
 
     /// `today` is the offset of the clock's today from `store.day(0)`, and
@@ -24,7 +20,7 @@ struct PlanStepTests {
         skippedAt: Date? = nil, sessionOpenedAt: Date? = nil
     ) throws -> PlanStep {
         PlanStep(
-            planDay: store.day(planDay), now: at(hour, minute, day: today), today: startOfDay(today),
+            planDay: store.day(planDay), now: at(hour, minute, day: today), today: store.day(today),
             blocks: try store.fetch(), reviews: try store.fetch(), evening: evening, skippedAt: skippedAt,
             sessionOpenedAt: sessionOpenedAt
         )
@@ -35,8 +31,8 @@ struct PlanStepTests {
     func carryTargetIsThePlannedDayNotTheReviewedDay(planDay: Int, hour: Int) throws {
         store.block(store.todo(), day: -1)
         let step = try step(planDay: planDay, hour: hour)
-        #expect(step.reviewDay == startOfDay(-1))
-        #expect(step.carryTarget == startOfDay(planDay))
+        #expect(step.reviewDay == store.day(-1))
+        #expect(step.carryTarget == store.day(planDay))
         #expect(step.carryTarget != step.reviewDay)
         #expect(step.carryTitle == (planDay == 0 ? "Today" : "Tomorrow"))
     }
@@ -44,7 +40,7 @@ struct PlanStepTests {
     /// Tomorrow picked before 18:00 doesn't review today, still under way.
     @Test func todayIsReviewedOnlyWhenPlanningTomorrowInTheEvening() throws {
         store.block(store.todo(), day: 0)
-        #expect(try step(planDay: 1, hour: 20).unreviewed == [startOfDay(0)])
+        #expect(try step(planDay: 1, hour: 20).unreviewed == [store.day(0)])
         #expect(try step(planDay: 1, hour: 10).unreviewed.isEmpty)
         #expect(try step(planDay: 0, hour: 10).unreviewed.isEmpty)
         #expect(try step(planDay: 0, hour: 20).unreviewed.isEmpty)
@@ -56,16 +52,16 @@ struct PlanStepTests {
         store.block(store.todo(), day: 0)
         let nine = EveningTime(minuteOfDay: 21 * 60)
         #expect(try step(planDay: 1, hour: 20, minute: 59, evening: nine).unreviewed.isEmpty)
-        #expect(try step(planDay: 1, hour: 21, minute: 0, evening: nine).unreviewed == [startOfDay(0)])
+        #expect(try step(planDay: 1, hour: 21, minute: 0, evening: nine).unreviewed == [store.day(0)])
         // Under the default start the same minute is already evening.
-        #expect(try step(planDay: 1, hour: 20, minute: 59).unreviewed == [startOfDay(0)])
+        #expect(try step(planDay: 1, hour: 20, minute: 59).unreviewed == [store.day(0)])
     }
 
     @Test func skippingReviewShowsPlanningButKeepsTheDays() throws {
         store.block(store.todo(), day: -1)
         let step = try step(planDay: 0, hour: 9, skippedAt: at(9))
         #expect(step.reviewDay == nil)
-        #expect(step.unreviewed == [startOfDay(-1)])
+        #expect(step.unreviewed == [store.day(-1)])
     }
 
     /// A skip lasts the rest of the day it was made on, whenever it was made:
@@ -74,14 +70,14 @@ struct PlanStepTests {
         store.block(store.todo(), day: 0)
         let evening = EveningTime(minuteOfDay: 21 * 60 + 30)
         let skipped = try step(planDay: 1, hour: 21, minute: 30, evening: evening, skippedAt: at(8))
-        #expect(skipped.unreviewed == [startOfDay(0)])
+        #expect(skipped.unreviewed == [store.day(0)])
         #expect(skipped.reviewDay == nil)
     }
 
     @Test func aSkipFromYesterdayDoesNotCount() throws {
         store.block(store.todo(), day: -1)
         let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: at(21))!
-        #expect(try step(planDay: 0, hour: 9, skippedAt: yesterday).reviewDay == startOfDay(-1))
+        #expect(try step(planDay: 0, hour: 9, skippedAt: yesterday).reviewDay == store.day(-1))
     }
 
     // MARK: The evening reminder's tap (E5)
@@ -100,18 +96,18 @@ struct PlanStepTests {
     /// again, even after "Skip to Plan".
     @Test func aSkipBeforeTheTapDoesNotHideReview() throws {
         let step = try skipAndTap(skippedAt: at(21, 10), sessionOpenedAt: at(21, 30))
-        #expect(step.reviewDay == startOfDay(0))
+        #expect(step.reviewDay == store.day(0))
     }
 
     @Test func aSkipAfterTheTapHidesReview() throws {
         let step = try skipAndTap(skippedAt: at(21, 40), sessionOpenedAt: at(21, 30))
         #expect(step.reviewDay == nil)
-        #expect(step.unreviewed == [startOfDay(0)])
+        #expect(step.unreviewed == [store.day(0)])
     }
 
     @Test func aMorningSkipDoesNotSurviveAnEveningTap() throws {
         let step = try skipAndTap(skippedAt: at(8), sessionOpenedAt: at(21, 30))
-        #expect(step.reviewDay == startOfDay(0))
+        #expect(step.reviewDay == store.day(0))
     }
 
     /// "Not before": a skip at the tap's own instant counts.
@@ -128,7 +124,7 @@ struct PlanStepTests {
             planDay: 1, hour: 0, minute: 30, today: 1, skippedAt: at(0, 10, day: 1), sessionOpenedAt: at(23, 50)
         )
         #expect(step.reviewDay == nil)
-        #expect(step.unreviewed == [startOfDay(0)])
+        #expect(step.unreviewed == [store.day(0)])
     }
 
     /// With no tap, the evening skip rule is unchanged.
@@ -139,12 +135,12 @@ struct PlanStepTests {
 
     @Test func noSkipNeverHidesReview() throws {
         store.block(store.todo(), day: -1)
-        #expect(try step(planDay: 0, hour: 9, skippedAt: nil).reviewDay == startOfDay(-1))
+        #expect(try step(planDay: 0, hour: 9, skippedAt: nil).reviewDay == store.day(-1))
     }
 
     @Test func aPastPlannedDayIsPlannedAsToday() throws {
         let step = try step(planDay: -1, hour: 9)
-        #expect(step.plannedDay == startOfDay(0))
+        #expect(step.plannedDay == store.day(0))
         #expect(step.isPlanningToday)
     }
 }

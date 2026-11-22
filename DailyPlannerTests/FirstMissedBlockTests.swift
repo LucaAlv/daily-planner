@@ -11,7 +11,7 @@ struct FirstMissedBlockTests {
     init() throws { store = try Store() }
 
     private func firstMissedTitle(nowMinute: Int?) throws -> String? {
-        let blocks = Block.timeline(on: store.now, from: try store.fetch())
+        let blocks = Block.timeline(on: store.today, from: try store.fetch())
         return Block.firstMissed(in: blocks, nowMinute: nowMinute)?.todo?.title
     }
 
@@ -58,7 +58,7 @@ struct FirstMissedBlockTests {
     @Test func tiesFollowTheTimelineOrder() throws {
         store.block(store.todo("A"), day: 0, startMinute: 9 * 60)
         store.block(store.todo("B"), day: 0, startMinute: 9 * 60)
-        let blocks = Block.timeline(on: store.now, from: try store.fetch())
+        let blocks = Block.timeline(on: store.today, from: try store.fetch())
         #expect(Block.firstMissed(in: blocks, nowMinute: 14 * 60) === blocks.first)
     }
 }

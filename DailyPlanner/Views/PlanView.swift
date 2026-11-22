@@ -26,7 +26,7 @@ import SwiftUI
 struct PlanView: View {
     /// P as last applied; read through `PlanDay.clamped`, so a day left
     /// behind by midnight shows as today.
-    let planDay: Date
+    let planDay: CalendarDay
     /// The evening start `RootView` has applied, which decides whether today
     /// can be reviewed.
     let evening: EveningTime
@@ -58,25 +58,25 @@ struct PlanView: View {
     /// Rows left to decide, as the review page counts them; nil until it has.
     @State private var reviewLeft: Int?
     /// The days this session reviewed, for the review page after Back.
-    @State private var reviewedDays: [Date] = []
+    @State private var reviewedDays: [CalendarDay] = []
     /// Close the Week's choices, until Next or Skip applies them.
     @State private var closing = WeekClosing()
     /// The goals this session closed, for the page after Back.
     @State private var closedGoalIDs: [UUID] = []
     /// The goal week this session marked as planned, so its page stays in
     /// the session once the week is no longer due.
-    @State private var finishedWeek: Range<Date>?
+    @State private var finishedWeek: Range<CalendarDay>?
     /// The month this session marked as planned, likewise.
-    @State private var finishedMonth: Range<Date>?
+    @State private var finishedMonth: Range<CalendarDay>?
     @State private var goalsSaveFailed = false
     /// The P whose session ended with Done, kept across launches so a
-    /// planned day doesn't offer its review again. 0 for none.
-    @AppStorage(PlanView.endedOnKey) private var endedOnTime: Double = 0
-    static let endedOnKey = "planSessionEndedOn"
+    /// planned day doesn't offer its review again. A `CalendarDay` number,
+    /// `StoredDay.none` for none.
+    @AppStorage(StoredDay.planSessionEndedKey) private var endedOnNumber = StoredDay.none
 
-    private var endedOn: Date? {
-        get { endedOnTime == 0 ? nil : Date(timeIntervalSinceReferenceDate: endedOnTime) }
-        nonmutating set { endedOnTime = newValue?.timeIntervalSinceReferenceDate ?? 0 }
+    private var endedOn: CalendarDay? {
+        get { StoredDay.day(endedOnNumber) }
+        nonmutating set { endedOnNumber = StoredDay.number(newValue) }
     }
     @State private var saveFailed = false
     @State private var finishedCount = 0
@@ -210,7 +210,7 @@ struct PlanView: View {
 
     // MARK: Pages
 
-    private func intro(words: EveningWords, plannedDay: Date, pages: SessionPages) -> some View {
+    private func intro(words: EveningWords, plannedDay: CalendarDay, pages: SessionPages) -> some View {
         let isEnded = endedOn == plannedDay
         return VStack(spacing: Spacing.l) {
             Spacer(minLength: Spacing.xl)
@@ -357,13 +357,13 @@ struct PlanView: View {
     private struct WeekState {
         /// The goal week the pages are for: the one due, or the one this
         /// session already marked as planned. Nil without weekly pages.
-        var week: Range<Date>?
+        var week: Range<CalendarDay>?
         /// Still to be marked as planned.
         var isDue = false
         /// The month Goals for the Month is for: the week's month while it's
         /// due, or the one this session marked as planned. Nil without the
         /// page.
-        var month: Range<Date>?
+        var month: Range<CalendarDay>?
         var monthIsDue = false
         /// Open goals of earlier weeks, oldest week first.
         var toClose: [Goal] = []
@@ -379,7 +379,7 @@ struct PlanView: View {
         var monthSuggestions: [Goal] = []
     }
 
-    private func weekState(plannedDay: Date) -> WeekState {
+    private func weekState(plannedDay: CalendarDay) -> WeekState {
         let due = WeeklySession.dueWeek(plannedDay: plannedDay, plans: periodPlans, weekly: weekly)
         guard let week = due ?? finishedWeek else { return WeekState() }
         let planningDay = weekly.planningDay
@@ -482,7 +482,7 @@ struct PlanView: View {
         }
     }
 
-    private func done(plannedDay: Date) {
+    private func done(plannedDay: CalendarDay) {
         finishedCount += 1
         endedOn = plannedDay
         go(to: .intro)
@@ -551,7 +551,7 @@ struct PlanView: View {
         }
     }
 
-    private func subtitle(words: EveningWords, plannedDay: Date, week: WeekState) -> String {
+    private func subtitle(words: EveningWords, plannedDay: CalendarDay, week: WeekState) -> String {
         switch page {
         case .intro, .review, .closeGoals: ""
         case .monthGoals: week.month.map { GoalPeriod.label(for: $0, horizon: .month) } ?? ""
@@ -571,7 +571,7 @@ struct PlanView: View {
     }
 
     @ViewBuilder
-    private func pinnedTitle(words: EveningWords, plannedDay: Date, week: WeekState) -> some View {
+    private func pinnedTitle(words: EveningWords, plannedDay: CalendarDay, week: WeekState) -> some View {
         let subtitle = subtitle(words: words, plannedDay: plannedDay, week: week)
         VStack(alignment: .leading, spacing: Spacing.half) {
             Text(title(words: words))
@@ -602,14 +602,14 @@ enum PlanViewStyle {
 private struct PlanPreview: View {
     let container: ModelContainer
     let clock: DayClock
-    let planDay: Date
+    let planDay: CalendarDay
 
     init(hour: Int = 20, daysAgo: Int = 0) {
         let calendar = Calendar.current
         let now = calendar.date(from: DateComponents(year: 2026, month: 10, day: 30, hour: hour))!
         container = try! AppSchema.inMemoryContainer()
         let context = container.mainContext
-        let day = calendar.date(byAdding: .day, value: -daysAgo, to: now)!
+        let day = CalendarDay(now).adding(days: -daysAgo)
         for (index, sample) in [("Morning run", 7 * 60, true), ("Call the bank", 11 * 60, false),
                                 ("Write the proposal", 14 * 60, false)].enumerated() {
             let todo = Todo(title: sample.0, estimateMinutes: 30, backlogSortIndex: Double(index))

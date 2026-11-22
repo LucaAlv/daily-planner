@@ -135,14 +135,14 @@ nonisolated struct QuickReview: Equatable, Sendable {
 @MainActor
 @Observable
 final class EveningChoices {
-    private(set) var reviews: [Date: QuickReview] = [:]
+    private(set) var reviews: [CalendarDay: QuickReview] = [:]
 
     /// The watched blocks, each with its live watch's token. A watch fires
     /// once, on the first change; a token no longer here makes it a no-op.
     @ObservationIgnored private var watches: [UUID: Watch] = [:]
 
     private struct Watch {
-        let day: Date
+        let day: CalendarDay
         let block: Block
         let token: UUID
         /// The tick state the watch started from.
@@ -152,11 +152,11 @@ final class EveningChoices {
 
     init() {}
 
-    func review(for day: Date) -> QuickReview { reviews[day] ?? QuickReview() }
+    func review(for day: CalendarDay) -> QuickReview { reviews[day] ?? QuickReview() }
 
     /// Changes `day`'s review for `block`, watching the block while a choice
     /// is held for it.
-    func update(_ day: Date, for block: Block, _ change: (inout QuickReview) -> Void) {
+    func update(_ day: CalendarDay, for block: Block, _ change: (inout QuickReview) -> Void) {
         var review = review(for: day)
         change(&review)
         reviews[day] = review
@@ -164,7 +164,7 @@ final class EveningChoices {
     }
 
     /// Lets go of a finished day's choices.
-    func clear(_ day: Date) {
+    func clear(_ day: CalendarDay) {
         reviews[day] = nil
         watches = watches.filter { $0.value.day != day }
     }
@@ -190,7 +190,7 @@ final class EveningChoices {
         return try apply()
     }
 
-    private func watch(_ block: Block, on day: Date) {
+    private func watch(_ block: Block, on day: CalendarDay) {
         let id = block.id
         guard !Self.isGone(block) else { return forget(id, on: day) }
         let token = UUID()
@@ -215,7 +215,7 @@ final class EveningChoices {
         forget(id, on: watched.day)
     }
 
-    private func forget(_ id: UUID, on day: Date) {
+    private func forget(_ id: UUID, on day: CalendarDay) {
         watches[id] = nil
         reviews[day]?.forget(id)
     }
@@ -238,19 +238,18 @@ extension DayReview {
     /// knows them even then. Returns the days it finished.
     @discardableResult
     static func finishQuick(
-        days: [Date], reviews: [Date: QuickReview], filling fill: QuickReview.Choice? = nil, targetDay: Date,
-        now: Date, in context: ModelContext, onFinish: (Date) -> Void = { _ in }
-    ) throws -> [Date] {
-        var finished: [Date] = []
+        days: [CalendarDay], reviews: [CalendarDay: QuickReview], filling fill: QuickReview.Choice? = nil,
+        targetDay: CalendarDay, now: Date, in context: ModelContext, onFinish: (CalendarDay) -> Void = { _ in }
+    ) throws -> [CalendarDay] {
+        var finished: [CalendarDay] = []
         for day in days.sorted() {
-            let start = Calendar.current.startOfDay(for: day)
-            let fetched = try context.fetch(FetchDescriptor(predicate: Block.onDay(start)))
-            let blocks = Block.review(on: start, from: fetched)
-            let draft = (reviews[start] ?? QuickReview()).draft(for: blocks, filling: fill)
+            let fetched = try context.fetch(FetchDescriptor(predicate: Block.onDay(day)))
+            let blocks = Block.review(on: day, from: fetched)
+            let draft = (reviews[day] ?? QuickReview()).draft(for: blocks, filling: fill)
             guard draft.isComplete(for: blocks) else { continue }
-            try finish(day: start, blocks: blocks, draft: draft, targetDay: targetDay, now: now, carry: .preferredDay, in: context)
-            finished.append(start)
-            onFinish(start)
+            try finish(day: day, blocks: blocks, draft: draft, targetDay: targetDay, now: now, carry: .preferredDay, in: context)
+            finished.append(day)
+            onFinish(day)
         }
         return finished
     }

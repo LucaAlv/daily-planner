@@ -3,7 +3,7 @@ import SwiftData
 import Testing
 
 /// The weekly session over an in-memory store. The planning day is Sunday,
-/// "today" Sunday 22 November 2026 in the machine's calendar: the goal week of
+/// "today" Sunday 22 November 2026: the goal week of
 /// Monday 16 to Sunday 22 ends tonight, and the next starts on Monday 23.
 @Suite("Weekly session")
 struct WeeklySessionTests {
@@ -16,20 +16,20 @@ struct WeeklySessionTests {
 
     var context: ModelContext { store.context }
 
-    func day(_ day: Int, month: Int = 11) -> Date {
-        calendar.date(from: DateComponents(year: 2026, month: month, day: day))!
+    func day(_ day: Int, month: Int = 11) -> CalendarDay {
+        CalendarDay(year: 2026, month: month, day: day)
     }
 
-    func week(of day: Date) -> Range<Date> {
+    func week(of day: CalendarDay) -> Range<CalendarDay> {
         GoalPeriod.week(containing: day, planningDay: planningDay)
     }
 
-    var nextWeek: Range<Date> { week(of: day(23)) }
+    var nextWeek: Range<CalendarDay> { week(of: day(23)) }
     var now: Date { calendar.date(from: DateComponents(year: 2026, month: 11, day: 22, hour: 20))! }
 
     @discardableResult
-    func goal(_ title: String = "Goal", _ horizon: Horizon = .week, start: Date? = nil, parent: Goal? = nil) throws -> Goal {
-        let periodStart: Date? = switch horizon {
+    func goal(_ title: String = "Goal", _ horizon: Horizon = .week, start: CalendarDay? = nil, parent: Goal? = nil) throws -> Goal {
+        let periodStart: CalendarDay? = switch horizon {
         case .week: start ?? day(16)
         case .month: start ?? day(1)
         case .project: nil
@@ -49,7 +49,7 @@ struct WeeklySessionTests {
 
     func plans() throws -> [PeriodPlan] { try context.fetch(FetchDescriptor<PeriodPlan>()) }
 
-    func due(plannedDay: Date, weekly: WeeklyPlanning? = nil) throws -> Range<Date>? {
+    func due(plannedDay: CalendarDay, weekly: WeeklyPlanning? = nil) throws -> Range<CalendarDay>? {
         WeeklySession.dueWeek(plannedDay: plannedDay, plans: try plans(), weekly: weekly ?? self.weekly)
     }
 
@@ -113,7 +113,7 @@ struct WeeklySessionTests {
         let plans = try plans()
         #expect(plans.count == 1)
         #expect(plans.first?.horizonRaw == "week")
-        #expect(plans.first.map { PeriodDay.local($0.periodStart) } == day(23))
+        #expect(plans.first?.periodStart == day(23))
         #expect(plans.first?.plannedAt == now)
     }
 

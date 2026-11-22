@@ -374,7 +374,7 @@ struct GoalDetailView: View {
 /// secondary title.
 struct GoalTaskRow: View {
     let todo: Todo
-    let today: Date
+    let today: CalendarDay
 
     var body: some View {
         let standing = todo.standing(today: today)
@@ -403,7 +403,7 @@ struct GoalTaskRow: View {
     }
 
     /// Nil for a finished task, whose check says it.
-    static func words(for standing: Todo.Standing, today: Date) -> String? {
+    static func words(for standing: Todo.Standing, today: CalendarDay) -> String? {
         switch standing {
         case .done, .cancelled:
             nil

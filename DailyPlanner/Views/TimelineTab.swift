@@ -51,9 +51,8 @@ struct TimelineTab: View {
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Timeline")
 
-    private func day(_ offset: Int) -> Date {
-        let calendar = Calendar.current
-        return calendar.startOfDay(for: calendar.date(byAdding: .day, value: offset, to: clock.today)!)
+    private func day(_ offset: Int) -> CalendarDay {
+        clock.today.adding(days: offset)
     }
 
     private var dayTitle: DayTitle { DayTitle(day: day(offset), today: clock.today) }
@@ -162,7 +161,7 @@ struct TimelineTab: View {
         // moves by the days that passed.
         .onChange(of: clock.today) { old, new in
             guard offset != 0 else { return }
-            let passed = Calendar.current.dateComponents([.day], from: old, to: new).day ?? 0
+            let passed = old.distance(to: new)
             let page = min(max(offset - passed, -Self.reach), Self.reach)
             var transaction = Transaction()
             transaction.disablesAnimations = true

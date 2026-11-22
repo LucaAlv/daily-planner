@@ -14,11 +14,9 @@ extension Block {
     /// (they make a day unreviewed too) and closed blocks stay, so a re-review
     /// shows the whole day. Blocks without a todo are skipped, since CloudKit
     /// can deliver a block before its todo.
-    static func review(on day: Date, from blocks: [Block]) -> [Block] {
-        let calendar = Calendar.current
-        let start = calendar.startOfDay(for: day)
-        return blocks
-            .filter { $0.todo != nil && calendar.startOfDay(for: $0.day) == start }
+    static func review(on day: CalendarDay, from blocks: [Block]) -> [Block] {
+        blocks
+            .filter { $0.todo != nil && $0.day == day }
             .sorted {
                 ($0.isAnytime ? 1 : 0, $0.startMinute ?? 0, $0.id.uuidString)
                     < ($1.isAnytime ? 1 : 0, $1.startMinute ?? 0, $1.id.uuidString)
@@ -48,12 +46,10 @@ extension Block {
     /// existed falls back to the day after the finish, where the evening
     /// session always sent it. A block of the task on a day in between (a
     /// late review) isn't where Tomorrow sent it (issue #11).
-    func movedDay(finishedAt: Date) -> Date? {
+    func movedDay(finishedAt: Date, calendar: Calendar = .current) -> CalendarDay? {
         guard outcome == .moved else { return nil }
-        let calendar = Calendar.current
-        let target = movedTo.map(calendar.startOfDay(for:))
-            ?? calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: finishedAt))!
-        let isPlanned = (todo?.blocks ?? []).contains { $0 !== self && calendar.startOfDay(for: $0.day) == target }
+        let target = movedTo ?? CalendarDay(finishedAt, calendar: calendar).next
+        let isPlanned = (todo?.blocks ?? []).contains { $0 !== self && $0.day == target }
         return isPlanned ? target : nil
     }
 }
@@ -75,13 +71,13 @@ nonisolated enum CarryStyle: Equatable, Sendable {
 nonisolated enum CarryOutcome: Equatable, Sendable {
     /// Planned on the target day: a block with the reviewed one's start and
     /// length, unless the task already has an open block there.
-    case carry(to: Date)
+    case carry(to: CalendarDay)
     /// The task's open block on this later day moves to the target, keeping
     /// its own start and length (the morning gate).
-    case moves(from: Date)
+    case moves(from: CalendarDay)
     /// The task is already planned on this day, before the target, so it
     /// stays there and nothing is added.
-    case stays(on: Date)
+    case stays(on: CalendarDay)
     /// This review finishes the task, so nothing is carried.
     case wontCarry
 }
@@ -245,13 +241,11 @@ nonisolated struct ReviewDraft: Sendable {
     /// row's hint and Finish can't disagree, even on odd data (a cancelled
     /// task with open blocks, or `completedAt` set with no done block).
     /// `blocks` are `day`'s blocks; any superset gives the same answer.
-    func finishes(_ todo: Todo, on day: Date, from blocks: [Block], markedDone: Set<UUID>) -> Bool {
-        let start = Calendar.current.startOfDay(for: day)
+    func finishes(_ todo: Todo, on day: CalendarDay, from blocks: [Block], markedDone: Set<UUID>) -> Bool {
         let ticksOne = blocks.contains {
-            $0.todo === todo && Calendar.current.startOfDay(for: $0.day) == start
-                && $0.isOpen && countsAsDone($0, markedDone: markedDone)
+            $0.todo === todo && $0.day == day && $0.isOpen && countsAsDone($0, markedDone: markedDone)
         }
-        return ticksOne && stillDoneDay(of: todo, excluding: nil, on: start, from: blocks, markedDone: markedDone) == nil
+        return ticksOne && stillDoneDay(of: todo, excluding: nil, on: day, from: blocks, markedDone: markedDone) == nil
     }
 
     /// The day of another block of `block`'s task that will still be done
@@ -260,7 +254,7 @@ nonisolated struct ReviewDraft: Sendable {
     /// count), on other days by the stored outcome. The earliest such day, or
     /// nil. `blocks` are the reviewed day's; any superset gives the same
     /// answer, and other days come from `todo.blocks`.
-    func stillDoneDay(for block: Block, from blocks: [Block], markedDone: Set<UUID>) -> Date? {
+    func stillDoneDay(for block: Block, from blocks: [Block], markedDone: Set<UUID>) -> CalendarDay? {
         guard let todo = block.todo else { return nil }
         return stillDoneDay(of: todo, excluding: block, on: block.day, from: blocks, markedDone: markedDone)
     }
@@ -282,17 +276,14 @@ nonisolated struct ReviewDraft: Sendable {
     /// the session's `markedDone`; `finish` passes none, which is safe because
     /// `isComplete` has given every block a choice by then.
     func carryOutcome(
-        for block: Block, from blocks: [Block], markedDone: Set<UUID>, target: Date, today: Date
+        for block: Block, from blocks: [Block], markedDone: Set<UUID>, target: CalendarDay, today: CalendarDay
     ) -> CarryOutcome {
-        let calendar = Calendar.current
-        let target = calendar.startOfDay(for: target)
         guard let todo = block.todo else { return .carry(to: target) }
-        let reviewed = calendar.startOfDay(for: block.day)
+        let reviewed = block.day
         if finishes(todo, on: reviewed, from: blocks, markedDone: markedDone) { return .wontCarry }
-        let today = calendar.startOfDay(for: today)
         let planned = (todo.blocks ?? [])
             .filter { $0 !== block && $0.isOpen }
-            .map { calendar.startOfDay(for: $0.day) }
+            .map(\.day)
             .filter { $0 > reviewed && $0 >= today }
         if let day = planned.filter({ $0 < target }).min() { return .stays(on: day) }
         if !planned.contains(target), let day = planned.filter({ $0 > target }).min() { return .moves(from: day) }
@@ -303,18 +294,16 @@ nonisolated struct ReviewDraft: Sendable {
     /// done and stays done after Finish: on `day`, a done block that still
     /// counts as done in this draft; on any other day, a done block.
     private func stillDoneDay(
-        of todo: Todo, excluding excluded: Block?, on day: Date, from blocks: [Block], markedDone: Set<UUID>
-    ) -> Date? {
-        let calendar = Calendar.current
-        let start = calendar.startOfDay(for: day)
+        of todo: Todo, excluding excluded: Block?, on day: CalendarDay, from blocks: [Block], markedDone: Set<UUID>
+    ) -> CalendarDay? {
         let onDay = blocks.filter {
-            $0.todo === todo && $0 !== excluded && calendar.startOfDay(for: $0.day) == start
+            $0.todo === todo && $0 !== excluded && $0.day == day
                 && $0.outcome == .done && countsAsDone($0, markedDone: markedDone)
         }
         let elsewhere = (todo.blocks ?? []).filter {
-            $0 !== excluded && calendar.startOfDay(for: $0.day) != start && $0.outcome == .done
+            $0 !== excluded && $0.day != day && $0.outcome == .done
         }
-        return (onDay + elsewhere).map { calendar.startOfDay(for: $0.day) }.min()
+        return (onDay + elsewhere).map(\.day).min()
     }
 
     /// Whether `block` counts as done in this review: the one rule behind the
@@ -473,11 +462,8 @@ extension DayReview {
     /// hasn't fired on `today` yet (`lastGateDay`, any time on the day it
     /// last fired) and a past day is unreviewed. Today alone doesn't count:
     /// it's still under way.
-    static func gateIsDue(blocks: [Block], reviews: [DayReview], today: Date, lastGateDay: Date?) -> Bool {
-        let calendar = Calendar.current
-        if let lastGateDay, calendar.startOfDay(for: lastGateDay) == calendar.startOfDay(for: today) {
-            return false
-        }
+    static func gateIsDue(blocks: [Block], reviews: [DayReview], today: CalendarDay, lastGateDay: CalendarDay?) -> Bool {
+        if lastGateDay == today { return false }
         return !unreviewedDays(blocks: blocks, reviews: reviews, today: today, includingToday: false).isEmpty
     }
 }
@@ -517,19 +503,18 @@ extension DayReview {
     /// which goes as with `.block`. Either way the block is closed as moved,
     /// with `movedTo` where the task now is.
     static func finish(
-        day: Date, blocks: [Block], draft: ReviewDraft, targetDay: Date, now: Date, carry style: CarryStyle = .block,
-        in context: ModelContext
+        day: CalendarDay, blocks: [Block], draft: ReviewDraft, targetDay: CalendarDay, now: Date,
+        carry style: CarryStyle = .block, calendar: Calendar = .current, in context: ModelContext
     ) throws {
-        let calendar = Calendar.current
-        let start = calendar.startOfDay(for: day)
-        let target = calendar.startOfDay(for: targetDay)
+        let start = day
+        let target = targetDay
         // Fetched before any change, so a failing fetch leaves nothing to undo.
-        let end = calendar.date(byAdding: .day, value: 1, to: start)!
+        let number = day.number
         let existing = try context.fetch(
-            FetchDescriptor<DayReview>(predicate: #Predicate { $0.day >= start && $0.day < end })
+            FetchDescriptor<DayReview>(predicate: #Predicate { $0.dayNumber == number })
         )
 
-        let today = calendar.startOfDay(for: now)
+        let today = CalendarDay(now, calendar: calendar)
         // Read before any change: a close in the first pass changes the
         // state a later row's choice was made against. Each Tomorrow row's
         // category comes from the same snapshot (D8), so it agrees with the
@@ -615,7 +600,7 @@ extension DayReview {
         // block is then deliberate replanning, as it is after Backlog.
         for todo in finished {
             let later = (todo.blocks ?? []).filter { block in
-                block.isOpen && (calendar.startOfDay(for: block.day) > today || carried.contains { $0 === block })
+                block.isOpen && (block.day > today || carried.contains { $0 === block })
             }
             for block in later {
                 // Out of the relationship first: `Todo.hasOpenBlock` reads it.
@@ -658,8 +643,7 @@ extension DayReview {
     /// Tomorrow on `block` (D7): closes it as moved and plans its task by
     /// `outcome`, the category decided before Finish changed anything. The
     /// write follows the live `todo.blocks`, so a second Tomorrow row of the
-    /// same task finds the block the first one added or moved. `target` is a
-    /// start of day.
+    /// same task finds the block the first one added or moved.
     /// - `carry(to:)`: a block on `target` with `block`'s start and length,
     ///   unless the task already has an open one there.
     /// - `moves(from:)`: the task's open block after `target` moves there,
@@ -668,13 +652,12 @@ extension DayReview {
     /// - `wontCarry`: nothing added; `movedTo` is `target`, where D16 leaves
     ///   nothing, so the row reads "Moved".
     private static func carry(
-        _ block: Block, todo: Todo, outcome: CarryOutcome, target: Date, carried: inout [Block],
+        _ block: Block, todo: Todo, outcome: CarryOutcome, target: CalendarDay, carried: inout [Block],
         in context: ModelContext
     ) {
-        let calendar = Calendar.current
         close(block, as: .moved)
         let open = (todo.blocks ?? []).filter { $0 !== block && $0.isOpen }
-        let isPlannedOnTarget = open.contains { calendar.startOfDay(for: $0.day) == target }
+        let isPlannedOnTarget = open.contains { $0.day == target }
         switch outcome {
         case .stays(let day):
             block.movedTo = day
@@ -685,7 +668,7 @@ extension DayReview {
         case .moves:
             block.movedTo = target
             if !isPlannedOnTarget,
-               let later = open.filter({ calendar.startOfDay(for: $0.day) > target }).min(by: { $0.day < $1.day }) {
+               let later = open.filter({ $0.day > target }).min(by: { $0.day < $1.day }) {
                 later.day = target
                 carried.append(later)
                 return

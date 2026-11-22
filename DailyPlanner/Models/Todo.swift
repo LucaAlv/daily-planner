@@ -16,11 +16,12 @@ final class Todo {
     var completedAt: Date?
     /// Set when the todo is dropped during review.
     var cancelledAt: Date?
-    /// The start of the day the evening review's Tomorrow sent the task back
-    /// to the backlog for: planning that day lists it first. Only counts
-    /// while it's today or later and the task has no block on or after it
-    /// (`activePreferredDay`); planning it there clears it.
-    var preferredDay: Date?
+    /// The day the evening review's Tomorrow sent the task back to the
+    /// backlog for, as a `CalendarDay` number: planning that day lists it
+    /// first. Only counts while it's today or later and the task has no block
+    /// on or after it (`activePreferredDay`); planning it there clears it.
+    /// Read and set it through `preferredDay`.
+    var preferredDayNumber: Int?
     /// The goal the task works towards: one, the most specific. Finished
     /// tasks keep theirs, as the record of what the goal achieved.
     var goal: Goal?
@@ -37,16 +38,20 @@ final class Todo {
         self.backlogSortIndex = backlogSortIndex
     }
 
+    /// See `preferredDayNumber`.
+    var preferredDay: CalendarDay? {
+        get { preferredDayNumber.map(CalendarDay.init(number:)) }
+        set { preferredDayNumber = newValue?.number }
+    }
+
     var isOpen: Bool { completedAt == nil && cancelledAt == nil }
 
     var sortedChecklist: [ChecklistItem] {
         (checklist ?? []).sorted { $0.sortIndex < $1.sortIndex }
     }
 
-    func hasOpenBlock(onOrAfter day: Date) -> Bool {
-        let calendar = Calendar.current
-        let start = calendar.startOfDay(for: day)
-        return (blocks ?? []).contains { $0.isOpen && calendar.startOfDay(for: $0.day) >= start }
+    func hasOpenBlock(onOrAfter day: CalendarDay) -> Bool {
+        (blocks ?? []).contains { $0.isOpen && $0.day >= day }
     }
 }
 
@@ -75,7 +80,7 @@ extension Todo {
 
     /// Open todos with no open block today or later, in backlog order.
     /// A todo whose only open block is in the past is back in the backlog.
-    static func backlog(from todos: [Todo], today: Date) -> [Todo] {
+    static func backlog(from todos: [Todo], today: CalendarDay) -> [Todo] {
         todos
             .filter { $0.isPlannable(today: today) }
             .sorted(by: isInBacklogOrder)
@@ -89,19 +94,16 @@ extension Todo {
     /// task got a block on or after it (any outcome: a block placed there,
     /// even one since reviewed, answered the wish). Nil otherwise, so a task
     /// never stays pinned to the top of the backlog.
-    func activePreferredDay(today: Date) -> Date? {
-        guard let preferredDay else { return nil }
-        let calendar = Calendar.current
-        let preferred = calendar.startOfDay(for: preferredDay)
-        guard preferred >= calendar.startOfDay(for: today) else { return nil }
-        let answered = (blocks ?? []).contains { calendar.startOfDay(for: $0.day) >= preferred }
-        return answered ? nil : preferred
+    func activePreferredDay(today: CalendarDay) -> CalendarDay? {
+        guard let preferredDay, preferredDay >= today else { return nil }
+        let answered = (blocks ?? []).contains { $0.day >= preferredDay }
+        return answered ? nil : preferredDay
     }
 
     /// The tasks marked for a day, by that day and then in backlog order,
     /// and the rest in backlog order. `backlog` is in backlog order
     /// (`backlog(from:today:)`).
-    fileprivate static func preferredSplit(_ backlog: [Todo], today: Date) -> (marked: [Todo], rest: [Todo]) {
+    fileprivate static func preferredSplit(_ backlog: [Todo], today: CalendarDay) -> (marked: [Todo], rest: [Todo]) {
         let marked = backlog.compactMap { todo in todo.activePreferredDay(today: today).map { (todo, $0) } }
         let ids = Set(marked.map(\.0.id))
         // A stable sort by day keeps backlog order within a day.
@@ -150,9 +152,8 @@ nonisolated struct PlanningSections {
 
     /// `marked` as given; `rest`, in backlog order, goes to the goals of the
     /// goal week holding `day` and to `other`.
-    init(marked: [Todo], rest: [Todo], day: Date, planningDay: PlanningDay, calendar: Calendar = .current) {
+    init(marked: [Todo], rest: [Todo], day: CalendarDay, planningDay: PlanningDay) {
         self.marked = marked
-        let target = calendar.startOfDay(for: day)
         var byGoal: [UUID: (goal: Goal, todos: [Todo])] = [:]
         // A goal's period is the same for each of its tasks.
         var isOfWeek: [UUID: Bool] = [:]
@@ -163,7 +164,7 @@ nonisolated struct PlanningSections {
             }
             let fits = isOfWeek[goal.id] ?? {
                 let fits = goal.isOpen && goal.horizon == .week
-                    && goal.period(planningDay: planningDay, calendar: calendar)?.contains(target) == true
+                    && goal.period(planningDay: planningDay)?.contains(day) == true
                 isOfWeek[goal.id] = fits
                 return fits
             }()
@@ -185,31 +186,28 @@ extension Todo {
     /// else, each in backlog order. A marked task with a goal is listed once,
     /// as marked. `backlog` is in backlog order.
     static func planningSections(
-        _ backlog: [Todo], for day: Date, today: Date, planningDay: PlanningDay, calendar: Calendar = .current
+        _ backlog: [Todo], for day: CalendarDay, today: CalendarDay, planningDay: PlanningDay
     ) -> PlanningSections {
-        let target = calendar.startOfDay(for: day)
         var marked: [Todo] = []
         var rest: [Todo] = []
         for todo in backlog {
-            if let preferred = todo.activePreferredDay(today: today), preferred <= target {
+            if let preferred = todo.activePreferredDay(today: today), preferred <= day {
                 marked.append(todo)
             } else {
                 rest.append(todo)
             }
         }
-        return PlanningSections(marked: marked, rest: rest, day: day, planningDay: planningDay, calendar: calendar)
+        return PlanningSections(marked: marked, rest: rest, day: day, planningDay: planningDay)
     }
 
     /// The Timeline's bubble for the shown `day`: the tasks marked for any
     /// day first, by that day, then that day's week's goals, then
     /// everything else.
     static func bubbleSections(
-        _ backlog: [Todo], for day: Date, today: Date, planningDay: PlanningDay, calendar: Calendar = .current
+        _ backlog: [Todo], for day: CalendarDay, today: CalendarDay, planningDay: PlanningDay
     ) -> PlanningSections {
         let split = preferredSplit(backlog, today: today)
-        return PlanningSections(
-            marked: split.marked, rest: split.rest, day: day, planningDay: planningDay, calendar: calendar
-        )
+        return PlanningSections(marked: split.marked, rest: split.rest, day: day, planningDay: planningDay)
     }
 }
 
@@ -240,7 +238,7 @@ extension Todo {
     /// hidden ones out. Doesn't save.
     static func moveBacklog(
         fromOffsets source: IndexSet, toOffset destination: Int,
-        rendered: [UUID], today: Date, in context: ModelContext
+        rendered: [UUID], today: CalendarDay, in context: ModelContext
     ) throws {
         let global = try context.fetch(openDescriptor).sorted(by: isInBacklogOrder)
         let visible = backlog(from: global, today: today)
@@ -403,7 +401,7 @@ extension Todo {
     /// `Block.removeFromPlan` leaves its own. Never `rollback()`, which would
     /// discard every other pending edit in the shared context.
     @discardableResult
-    func complete(today: Date, now: Date, in context: ModelContext) throws -> Bool {
+    func complete(today: CalendarDay, now: Date, in context: ModelContext) throws -> Bool {
         guard isPlannable(today: today) else { return false }
         completedAt = now
         try context.save()
@@ -421,7 +419,7 @@ extension Todo {
     /// Returns `.refused` and changes nothing unless the todo is in the
     /// backlog on `today`. Saves, and fails as `complete(today:now:in:)` does.
     @discardableResult
-    func delete(today: Date, now: Date, in context: ModelContext) throws -> Deletion {
+    func delete(today: CalendarDay, now: Date, in context: ModelContext) throws -> Deletion {
         guard isPlannable(today: today) else { return .refused }
         let blocks = blocks ?? []
         if blocks.isEmpty {
@@ -447,10 +445,10 @@ extension Todo {
     nonisolated struct Reopening: Equatable, Sendable {
         /// Days before today with a block Reopen opened again, oldest first:
         /// each is back in Review (`DayReview.unreviewedDays`).
-        let reviewDays: [Date]
+        let reviewDays: [CalendarDay]
         /// The first day from today on with an open block of the task
         /// afterwards; nil when it's back in the backlog.
-        let plannedDay: Date?
+        let plannedDay: CalendarDay?
         /// Confirmed actual times Reopen cleared from done blocks other than
         /// the most recently ticked one (presumably the mistaken tick), by
         /// day: real sessions whose time the user may want to enter again.
@@ -459,8 +457,8 @@ extension Todo {
 
     /// A confirmed actual time Reopen cleared (`Reopening.clearedTimes`).
     nonisolated struct ClearedTime: Equatable, Sendable {
-        /// Start of the block's day.
-        let day: Date
+        /// The block's day.
+        let day: CalendarDay
         let minutes: Int
     }
 
@@ -485,38 +483,36 @@ extension Todo {
     /// Returns nil and changes nothing unless `isReopenable`. Saves, and
     /// fails as `complete(today:now:in:)` does: the change stays pending.
     @discardableResult
-    func reopen(today: Date, in context: ModelContext) throws -> Reopening? {
+    func reopen(today: CalendarDay, in context: ModelContext) throws -> Reopening? {
         guard isReopenable else { return nil }
-        let calendar = Calendar.current
-        let start = calendar.startOfDay(for: today)
         let done = (blocks ?? []).filter { $0.outcome == .done }
         let latest = done.max { ($0.completedAt ?? .distantPast) < ($1.completedAt ?? .distantPast) }
         let clearedTimes = done
             .filter { $0 !== latest }
             .compactMap { block in
-                block.actualMinutes.map { ClearedTime(day: calendar.startOfDay(for: block.day), minutes: $0) }
+                block.actualMinutes.map { ClearedTime(day: block.day, minutes: $0) }
             }
             .sorted { $0.day < $1.day }
         for block in done { block.reopen() }
         completedAt = nil
         // Its goal may have closed while it counted as done.
         leaveClosedGoal()
-        let reviewDays = Set(done.map { calendar.startOfDay(for: $0.day) }.filter { $0 < start }).sorted()
+        let reviewDays = Set(done.map(\.day).filter { $0 < today }).sorted()
         let plannedDay = (blocks ?? [])
             .filter(\.isOpen)
-            .map { calendar.startOfDay(for: $0.day) }
-            .filter { $0 >= start }
+            .map(\.day)
+            .filter { $0 >= today }
             .min()
         try context.save()
         return Reopening(reviewDays: reviewDays, plannedDay: plannedDay, clearedTimes: clearedTimes)
     }
 
-    /// The first moment of the Recently Completed window: the start of the
-    /// day 13 days before `today`, so 14 days with today, as the accuracy
-    /// figure's (`EstimateAccuracy.windowDays`).
-    static func recentlyCompletedStart(today: Date, calendar: Calendar = .current) -> Date {
-        let start = calendar.startOfDay(for: today)
-        return calendar.date(byAdding: .day, value: -(EstimateAccuracy.windowDays - 1), to: start) ?? start
+    /// The first moment of the Recently Completed window: the start, in
+    /// `calendar`'s zone, of the day 13 days before `today`, so 14 days with
+    /// today, as the accuracy figure's (`EstimateAccuracy.windowDays`).
+    /// Completion times are instants, so the window is one too.
+    static func recentlyCompletedStart(today: CalendarDay, calendar: Calendar = .current) -> Date {
+        today.adding(days: -(EstimateAccuracy.windowDays - 1)).start(in: calendar)
     }
 
     /// When the task was last completed: its newest done block's tick (a
@@ -531,7 +527,7 @@ extension Todo {
     }
 
     /// Reopenable, and last completed within the window.
-    func isRecentlyCompleted(today: Date, calendar: Calendar = .current) -> Bool {
+    func isRecentlyCompleted(today: CalendarDay, calendar: Calendar = .current) -> Bool {
         guard let latestCompletion else { return false }
         return latestCompletion >= Self.recentlyCompletedStart(today: today, calendar: calendar)
     }
@@ -539,7 +535,7 @@ extension Todo {
     /// Tasks first completed within the window: one half of what Recently
     /// Completed fetches (`recentlyCompleted(todos:doneBlocks:today:)`). The
     /// window bounds the fetch, as `BlockScope` bounds block fetches.
-    static func recentlyCompletedDescriptor(today: Date, calendar: Calendar = .current) -> FetchDescriptor<Todo> {
+    static func recentlyCompletedDescriptor(today: CalendarDay, calendar: Calendar = .current) -> FetchDescriptor<Todo> {
         let start = recentlyCompletedStart(today: today, calendar: calendar)
         let none = Date.distantPast
         return FetchDescriptor(predicate: #Predicate { $0.cancelledAt == nil && ($0.completedAt ?? none) >= start })
@@ -547,7 +543,7 @@ extension Todo {
 
     /// Done blocks ticked within the window: the other half, which finds a
     /// task first completed earlier and ticked again since.
-    static func recentlyDoneBlocksDescriptor(today: Date, calendar: Calendar = .current) -> FetchDescriptor<Block> {
+    static func recentlyDoneBlocksDescriptor(today: CalendarDay, calendar: Calendar = .current) -> FetchDescriptor<Block> {
         let start = recentlyCompletedStart(today: today, calendar: calendar)
         let none = Date.distantPast
         let done: String? = Block.Outcome.done.rawValue
@@ -556,7 +552,7 @@ extension Todo {
 
     /// Recently Completed: the tasks of both fetches, each once, that
     /// `isRecentlyCompleted`, last completed first.
-    static func recentlyCompleted(todos: [Todo], doneBlocks: [Block], today: Date) -> [Todo] {
+    static func recentlyCompleted(todos: [Todo], doneBlocks: [Block], today: CalendarDay) -> [Todo] {
         var seen = Set<UUID>()
         let candidates = (todos + doneBlocks.compactMap(\.todo)).filter { seen.insert($0.id).inserted }
         return candidates

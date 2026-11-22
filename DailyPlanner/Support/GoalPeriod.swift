@@ -67,107 +67,68 @@ nonisolated struct WeeklyPlanning: Equatable, Sendable {
     }
 }
 
-/// A calendar day kept apart from any time zone: how a goal's period start is
-/// stored. A start kept as local midnight is an instant, and it lands on the
-/// day before once the device moves far enough west (Monday 00:00 in Tokyo
-/// is Sunday 10:00 in New York). So the date itself is stored, as noon UTC on
-/// that Gregorian date, and read back as the start of the same date wherever
-/// the device is now.
-nonisolated enum PeriodDay {
-    private static let utc: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .gmt
-        return calendar
-    }()
-
-    private static func gregorian(in timeZone: TimeZone) -> Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        return calendar
-    }
-
-    /// The stored form of the date `day` falls on in `calendar`'s time zone.
-    static func stored(_ day: Date, calendar: Calendar = .current) -> Date {
-        let parts = gregorian(in: calendar.timeZone).dateComponents([.year, .month, .day], from: day)
-        return utc.date(from: DateComponents(year: parts.year, month: parts.month, day: parts.day, hour: 12)) ?? day
-    }
-
-    /// The start of a stored date in `calendar`'s time zone.
-    static func local(_ stored: Date, calendar: Calendar = .current) -> Date {
-        let parts = utc.dateComponents([.year, .month, .day], from: stored)
-        return gregorian(in: calendar.timeZone)
-            .date(from: DateComponents(year: parts.year, month: parts.month, day: parts.day)) ?? stored
-    }
-}
-
 /// Goal weeks and months as half-open day ranges: which one holds a day, the
-/// one after it, and which month a week counts towards. Pure.
+/// one after it, and which month a week counts towards. Pure, and apart from
+/// any time zone: a week is seven `CalendarDay`s, a month a Gregorian month.
 nonisolated enum GoalPeriod {
     /// The goal week holding `day`: from the day after the planning day
     /// through the planning day.
-    static func week(containing day: Date, planningDay: PlanningDay, calendar: Calendar = .current) -> Range<Date> {
-        let start = calendar.startOfDay(for: day)
-        let weekday = calendar.component(.weekday, from: start)
-        let back = (weekday - planningDay.firstWeekday + 7) % 7
-        let first = calendar.date(byAdding: .day, value: -back, to: start) ?? start
-        // By calendar day, never `+ 7 * 86400`, which is wrong across DST.
-        let end = calendar.date(byAdding: .day, value: 7, to: first) ?? first
-        return first..<end
+    static func week(containing day: CalendarDay, planningDay: PlanningDay) -> Range<CalendarDay> {
+        let back = (day.weekday - planningDay.firstWeekday + 7) % 7
+        let first = day.adding(days: -back)
+        return first..<first.adding(days: 7)
     }
 
-    /// The calendar month holding `day`.
-    static func month(containing day: Date, calendar: Calendar = .current) -> Range<Date> {
-        guard let interval = calendar.dateInterval(of: .month, for: day) else {
-            let start = calendar.startOfDay(for: day)
-            return start..<start
-        }
-        return interval.start..<interval.end
+    /// The Gregorian month holding `day`.
+    static func month(containing day: CalendarDay) -> Range<CalendarDay> {
+        day.firstOfMonth..<day.firstOfMonth(adding: 1)
     }
 
     /// The period of `horizon` holding `day`; nil for a project, which has none.
     static func period(
-        of horizon: Horizon, containing day: Date, planningDay: PlanningDay, calendar: Calendar = .current
-    ) -> Range<Date>? {
+        of horizon: Horizon, containing day: CalendarDay, planningDay: PlanningDay
+    ) -> Range<CalendarDay>? {
         switch horizon {
-        case .week: week(containing: day, planningDay: planningDay, calendar: calendar)
-        case .month: month(containing: day, calendar: calendar)
+        case .week: week(containing: day, planningDay: planningDay)
+        case .month: month(containing: day)
         case .project: nil
         }
     }
 
     /// The period right after `period`: the one holding its end.
     static func next(
-        after period: Range<Date>, horizon: Horizon, planningDay: PlanningDay, calendar: Calendar = .current
-    ) -> Range<Date>? {
-        self.period(of: horizon, containing: period.upperBound, planningDay: planningDay, calendar: calendar)
+        after period: Range<CalendarDay>, horizon: Horizon, planningDay: PlanningDay
+    ) -> Range<CalendarDay>? {
+        self.period(of: horizon, containing: period.upperBound, planningDay: planningDay)
     }
 
     /// The month a goal week counts towards: the one holding most of its
     /// days, which is the month of its fourth day. The week of Monday 30
     /// November belongs to December; the week of Monday 26 October stays
     /// October's.
-    static func month(ofWeek week: Range<Date>, calendar: Calendar = .current) -> Range<Date> {
-        let fourth = calendar.date(byAdding: .day, value: 3, to: week.lowerBound) ?? week.lowerBound
-        return month(containing: fourth, calendar: calendar)
+    static func month(ofWeek week: Range<CalendarDay>) -> Range<CalendarDay> {
+        month(containing: week.lowerBound.adding(days: 3))
     }
 
     /// "16 – 22 Nov", "30 Nov – 6 Dec" for a week; "November 2026" for a month.
+    /// Formatted in `calendar`, the user's own.
     static func label(
-        for period: Range<Date>, horizon: Horizon, calendar: Calendar = .current,
+        for period: Range<CalendarDay>, horizon: Horizon, calendar: Calendar = .current,
         locale: Locale = .autoupdatingCurrent
     ) -> String {
         var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+        let firstDate = period.lowerBound.start(in: calendar)
         switch horizon {
         case .project:
             return ""
         case .month:
             style = style.month(.wide).year()
-            return period.lowerBound.formatted(style)
+            return firstDate.formatted(style)
         case .week:
-            let last = calendar.date(byAdding: .day, value: -1, to: period.upperBound) ?? period.lowerBound
-            let sameMonth = calendar.isDate(period.lowerBound, equalTo: last, toGranularity: .month)
+            let last = period.upperBound.previous.start(in: calendar)
+            let sameMonth = calendar.isDate(firstDate, equalTo: last, toGranularity: .month)
             let dayMonth = style.day().month(.abbreviated)
-            let first = sameMonth ? period.lowerBound.formatted(style.day()) : period.lowerBound.formatted(dayMonth)
+            let first = sameMonth ? firstDate.formatted(style.day()) : firstDate.formatted(dayMonth)
             return "\(first) – \(last.formatted(dayMonth))"
         }
     }

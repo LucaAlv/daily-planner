@@ -12,7 +12,7 @@ struct GoalEditor: View {
     var under: Goal?
     /// Set by the weekly session: the goal is for this goal week or month,
     /// so the horizon and the period aren't asked.
-    var fixed: (period: Range<Date>, horizon: Horizon)?
+    var fixed: (period: Range<CalendarDay>, horizon: Horizon)?
 
     @Environment(DayClock.self) private var clock
     @Environment(\.modelContext) private var modelContext
@@ -28,7 +28,7 @@ struct GoalEditor: View {
     @State private var failed = false
     @FocusState private var titleFocused: Bool
 
-    init(under: Goal? = nil, period: Range<Date>? = nil, horizon fixedHorizon: Horizon = .week) {
+    init(under: Goal? = nil, period: Range<CalendarDay>? = nil, horizon fixedHorizon: Horizon = .week) {
         self.under = under
         fixed = period.map { ($0, fixedHorizon) }
         _parentID = State(initialValue: under?.id)
@@ -131,7 +131,7 @@ struct GoalEditor: View {
         return "\(name) · \(GoalPeriod.label(for: period, horizon: horizon))"
     }
 
-    private func period(next: Bool) -> Range<Date>? {
+    private func period(next: Bool) -> Range<CalendarDay>? {
         if let fixed { return fixed.period }
         guard let current = GoalPeriod.period(of: horizon, containing: clock.today, planningDay: planningDay)
         else { return nil }

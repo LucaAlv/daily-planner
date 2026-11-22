@@ -6,10 +6,10 @@ import Foundation
 /// "Let's review yesterday and plan today" (timeline-redesign D3).
 nonisolated struct EveningWords: Equatable, Sendable {
     /// The unreviewed days, oldest first.
-    let reviewDays: [Date]
+    let reviewDays: [CalendarDay]
     /// The day planned: today or tomorrow.
-    let planDay: Date
-    let today: Date
+    let planDay: CalendarDay
+    let today: CalendarDay
     /// The weekly session is due: the session also sets the week's goals.
     var setsWeekGoals = false
     /// The week's month has no goals set yet: the session sets those too.
@@ -65,7 +65,7 @@ nonisolated struct EveningWords: Equatable, Sendable {
     /// "today", "yesterday", "Tuesday", "yesterday and today", "3 days"; nil
     /// with nothing to review.
     var reviewPhrase: String? {
-        let days = reviewDays.map(calendar.startOfDay(for:))
+        let days = reviewDays
         switch days.count {
         case 0: return nil
         case 1: return name(of: days[0])
@@ -76,7 +76,7 @@ nonisolated struct EveningWords: Equatable, Sendable {
 
     /// "today" or "tomorrow".
     var planName: String {
-        calendar.startOfDay(for: planDay) == calendar.startOfDay(for: today) ? "today" : "tomorrow"
+        planDay == today ? "today" : "tomorrow"
     }
 
     /// The review page's title: "Review Today", "Review Yesterday", "Review
@@ -96,12 +96,11 @@ nonisolated struct EveningWords: Equatable, Sendable {
     var carryTitle: String { planName.capitalizedFirst }
 
     /// "today", "yesterday", else the weekday ("Tuesday").
-    func name(of day: Date) -> String {
-        let start = calendar.startOfDay(for: day)
-        let today = calendar.startOfDay(for: today)
-        if start == today { return "today" }
-        if let yesterday = calendar.date(byAdding: .day, value: -1, to: today), start == yesterday { return "yesterday" }
-        return day.formatted(Date.FormatStyle(calendar: calendar).weekday(.wide))
+    func name(of day: CalendarDay) -> String {
+        if day == today { return "today" }
+        if day == today.previous { return "yesterday" }
+        return day.start(in: calendar)
+            .formatted(Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone).weekday(.wide))
     }
 }
 

@@ -8,9 +8,8 @@ struct PlanTests {
 
     init() throws { store = try Store() }
 
-    // Starts of day, as `DayClock` gives them; `store.day` is noon.
-    var today: Date { Calendar.current.startOfDay(for: store.day(0)) }
-    var tomorrow: Date { Calendar.current.startOfDay(for: store.day(1)) }
+    var today: CalendarDay { store.day(0) }
+    var tomorrow: CalendarDay { store.day(1) }
 
     func backlog() throws -> [Todo] {
         Todo.backlog(from: try store.fetch(Todo.openDescriptor), today: today)
@@ -18,19 +17,19 @@ struct PlanTests {
 
     @discardableResult
     func plan(
-        _ todo: Todo, day: Date? = nil, start: Int = 9 * 60, minutes: Int = 30
+        _ todo: Todo, day: CalendarDay? = nil, start: Int = 9 * 60, minutes: Int = 30
     ) throws -> Block? {
         try todo.plan(on: day ?? tomorrow, startMinute: start, minutes: minutes, today: today, in: store.context)
     }
 
     @discardableResult
-    func planAnytime(_ todo: Todo, day: Date? = nil, minutes: Int = 30) throws -> Block? {
+    func planAnytime(_ todo: Todo, day: CalendarDay? = nil, minutes: Int = 30) throws -> Block? {
         try todo.plan(on: day ?? tomorrow, startMinute: nil, minutes: minutes, today: today, in: store.context)
     }
 
     /// Today at `hour:minute`.
     func at(_ hour: Int, _ minute: Int = 0) -> Date {
-        Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: today)!
+        Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: today.start())!
     }
 
     // MARK: isPlannable
@@ -48,9 +47,9 @@ struct PlanTests {
         let closedBlock = store.todo("Closed block")
         store.block(closedBlock, day: 1, outcome: .moved)
         let completed = store.todo("Completed")
-        completed.completedAt = today
+        completed.completedAt = store.now
         let cancelled = store.todo("Cancelled")
-        cancelled.cancelledAt = today
+        cancelled.cancelledAt = store.now
 
         #expect(Set(try backlog().map(\.title)) == ["None", "Past", "Closed block"])
         #expect(none.isPlannable(today: today))
@@ -94,13 +93,6 @@ struct PlanTests {
         let block = try #require(try plan(todo, minutes: 30))
         #expect(block.plannedMinutes == 30)
         #expect(todo.estimateMinutes == 120)
-    }
-
-    @Test func planNormalisesTheDayToItsStart() throws {
-        let todo = store.todo()
-        let noon = Calendar.current.date(byAdding: .hour, value: 12, to: tomorrow)!
-        let block = try #require(try plan(todo, day: noon))
-        #expect(block.day == tomorrow)
     }
 
     @Test func planAgainReturnsNilAndCreatesNoDuplicate() throws {
@@ -202,9 +194,9 @@ struct PlanTests {
 
     @Test func planRejectsAClosedTodo() throws {
         let completed = store.todo()
-        completed.completedAt = today
+        completed.completedAt = store.now
         let cancelled = store.todo()
-        cancelled.cancelledAt = today
+        cancelled.cancelledAt = store.now
         #expect(try plan(completed) == nil)
         #expect(try plan(cancelled) == nil)
     }
@@ -262,8 +254,8 @@ struct PlanTests {
     @Test func failedPlanLeavesTheTodoInTheBacklogWithoutAnEstimate() throws {
         let store = try ReadOnlyStore { $0.insert(Todo(title: "Seed", backlogSortIndex: 0)) }
         defer { store.remove() }
-        let today = Calendar.current.startOfDay(for: .now)
-        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
+        let today = CalendarDay(.now)
+        let tomorrow = today.next
         let todo = try #require(try store.fetch(Todo.openDescriptor).first)
 
         #expect(throws: (any Error).self) {
@@ -279,8 +271,8 @@ struct PlanTests {
     @Test func failedAnytimePlanLeavesTheTodoInTheBacklog() throws {
         let store = try ReadOnlyStore { $0.insert(Todo(title: "Seed", backlogSortIndex: 0)) }
         defer { store.remove() }
-        let today = Calendar.current.startOfDay(for: .now)
-        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
+        let today = CalendarDay(.now)
+        let tomorrow = today.next
         let todo = try #require(try store.fetch(Todo.openDescriptor).first)
         #expect(throws: (any Error).self) {
             try todo.plan(on: tomorrow, startMinute: nil, minutes: 30, today: today, in: store.context)
@@ -299,8 +291,8 @@ struct PlanTests {
             $0.insert(todo)
         }
         defer { store.remove() }
-        let today = Calendar.current.startOfDay(for: .now)
-        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
+        let today = CalendarDay(.now)
+        let tomorrow = today.next
         let todo = try #require(try store.fetch(Todo.openDescriptor).first)
         #expect(throws: (any Error).self) {
             try todo.plan(on: tomorrow, startMinute: 600, minutes: 45, today: today, in: store.context)
@@ -313,8 +305,8 @@ struct PlanTests {
     /// it. The other todo is ticked because ticking the planned one would
     /// complete it, and `plan` would return nil without saving.
     @Test func failedPlanKeepsAnotherTodosPendingTick() throws {
-        let today = Calendar.current.startOfDay(for: .now)
-        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
+        let today = CalendarDay(.now)
+        let tomorrow = today.next
         let store = try ReadOnlyStore {
             $0.insert(Todo(title: "Plan me", backlogSortIndex: 0))
             let other = Todo(title: "Ticked", backlogSortIndex: 1)
@@ -337,8 +329,8 @@ struct PlanTests {
     /// theirs: the todo is back in the backlog, and another todo's unsaved
     /// tick survives because nothing is rolled back.
     @Test func failedRemoveLeavesTheRemovalPendingAndOtherEditsAlone() throws {
-        let today = Calendar.current.startOfDay(for: .now)
-        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
+        let today = CalendarDay(.now)
+        let tomorrow = today.next
         let store = try ReadOnlyStore {
             let planned = Todo(title: "Planned", backlogSortIndex: 0)
             $0.insert(planned)
@@ -383,8 +375,8 @@ struct PlanTests {
     @Test func committedKeepsATomorrowBlockOfACompletedTodo() throws {
         let todo = store.todo()
         let done = store.block(todo, day: -2, outcome: .done)
-        done.completedAt = store.day(-2)
-        todo.completedAt = store.day(-2)
+        done.completedAt = store.instant(-2)
+        todo.completedAt = store.instant(-2)
         let reviewed = store.block(todo, day: -1)
         var draft = ReviewDraft()
         draft.setChoice(.tomorrow, for: reviewed)
@@ -433,11 +425,11 @@ struct PlanTests {
     /// stays completed, so it's in no list rather than back in the backlog.
     @Test func removeLeavesACompletedTaskCompletedAndOutOfTheBacklog() throws {
         let todo = store.todo()
-        store.block(todo, day: -1).markDone(at: store.day(-1))
+        store.block(todo, day: -1).markDone(at: store.instant(-1))
         let leftover = store.block(todo, day: 1)
         #expect(try leftover.removeFromPlan(today: today, now: store.now, in: store.context))
         #expect(try store.fetch(FetchDescriptor<Block>()).count == 1)
-        #expect(todo.completedAt == store.day(-1))
+        #expect(todo.completedAt == store.instant(-1))
         #expect(Todo.backlog(from: try store.fetch(), today: today).isEmpty)
     }
 
@@ -485,8 +477,8 @@ struct PlanTests {
     @Test func todaysAnytimeBlockStaysWhenTheClockIsBehind() {
         let anytime = store.block(store.todo(), day: 0, startMinute: nil)
         let calendar = Calendar.current
-        let nextDay = calendar.date(byAdding: .minute, value: 5, to: tomorrow)!
-        let dayBefore = calendar.date(byAdding: .minute, value: -5, to: today)!
+        let nextDay = calendar.date(byAdding: .minute, value: 5, to: tomorrow.start(in: calendar))!
+        let dayBefore = calendar.date(byAdding: .minute, value: -5, to: today.start(in: calendar))!
         #expect(!anytime.isRemovableFromPlan(today: today, now: nextDay))
         #expect(!anytime.isRemovableFromPlan(today: today, now: dayBefore))
     }

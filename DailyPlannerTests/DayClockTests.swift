@@ -34,8 +34,8 @@ struct DayClockTests {
         return fired.withLock { $0 }
     }
 
-    @Test func initialTodayIsStartOfDay() {
-        #expect(clock.today == Calendar.current.startOfDay(for: fakeNow.date))
+    @Test func initialTodayIsTheDateOfNow() {
+        #expect(clock.today == CalendarDay(year: 2026, month: 3, day: 28))
     }
 
     @Test func refreshOnSameDayDoesNotInvalidate() {
@@ -48,40 +48,37 @@ struct DayClockTests {
     @Test func refreshAfterMidnightAdvancesToday() {
         advance(days: 1)
         #expect(invalidatesToday { clock.refresh() })
-        #expect(clock.today == Calendar.current.startOfDay(for: fakeNow.date))
+        #expect(clock.today == CalendarDay(fakeNow.date))
     }
 
     @Test func tomorrowIsTheNextCalendarDay() {
-        let calendar = Calendar.current
-        #expect(clock.tomorrow == calendar.date(from: DateComponents(year: 2026, month: 3, day: 29)))
+        #expect(clock.tomorrow == CalendarDay(year: 2026, month: 3, day: 29))
     }
 
-    /// 28 → 29 March 2026 is the EU DST change: the day after the 29th starts
-    /// 23 hours after it, and 24 hours would land on the wrong instant.
+    /// 28 → 29 March 2026 is the EU DST change: today and tomorrow step by
+    /// date across it, and tomorrow's midnight is still a midnight.
     @Test func tomorrowFollowsRefreshAcrossTheDstChange() {
         let calendar = Calendar.current
         advance(days: 1)
         clock.refresh()
-        #expect(clock.today == calendar.date(from: DateComponents(year: 2026, month: 3, day: 29)))
-        #expect(clock.tomorrow == calendar.date(from: DateComponents(year: 2026, month: 3, day: 30)))
-        #expect(calendar.dateComponents([.day, .hour], from: clock.tomorrow).hour == 0)
+        #expect(clock.today == CalendarDay(year: 2026, month: 3, day: 29))
+        #expect(clock.tomorrow == CalendarDay(year: 2026, month: 3, day: 30))
+        #expect(calendar.dateComponents([.hour], from: clock.tomorrow.start(in: calendar)).hour == 0)
     }
 
     /// A fixed Europe/Berlin calendar, so the DST case means something on any
-    /// machine: 29 March 2026 is 23 hours long there.
-    @Test func dayAfterAddsACalendarDayInBerlin() {
+    /// machine: 29 March 2026 is 23 hours long there. The day after it starts
+    /// 23 hours later, where `+ 86400` would give 30 March 01:00, and a late
+    /// instant on the 29th still has the 30th as its next day.
+    @Test func theNextDayStartsAtMidnightAcrossDSTInBerlin() {
         var berlin = Calendar(identifier: .gregorian)
         berlin.timeZone = TimeZone(identifier: "Europe/Berlin")!
-        let march28 = berlin.date(from: DateComponents(year: 2026, month: 3, day: 28))!
-        let march29 = berlin.date(from: DateComponents(year: 2026, month: 3, day: 29))!
+        let march29 = CalendarDay(year: 2026, month: 3, day: 29)
         let march30 = berlin.date(from: DateComponents(year: 2026, month: 3, day: 30))!
-        // The fixture really crosses the change; `+ 86400` would give 30 March 01:00.
-        #expect(march30.timeIntervalSince(march29) == 23 * 3600)
-        #expect(DayClock.day(after: march28, calendar: berlin) == march29)
-        #expect(DayClock.day(after: march29, calendar: berlin) == march30)
-        // Any instant in the day maps to the start of the next one.
+        #expect(march29.next.start(in: berlin) == march30)
+        #expect(march30.timeIntervalSince(march29.start(in: berlin)) == 23 * 3600)
         let lateMarch29 = berlin.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: 23, minute: 30))!
-        #expect(DayClock.day(after: lateMarch29, calendar: berlin) == march30)
+        #expect(CalendarDay(lateMarch29, calendar: berlin).next == CalendarDay(year: 2026, month: 3, day: 30))
     }
 
     @Test func tomorrowInvalidatesWithToday() {
@@ -96,7 +93,7 @@ struct DayClockTests {
     func notificationsRefresh(name: Notification.Name) {
         advance(days: 1)
         center.post(name: name, object: nil)
-        #expect(clock.today == Calendar.current.startOfDay(for: fakeNow.date))
+        #expect(clock.today == CalendarDay(fakeNow.date))
     }
 
     // MARK: -clockTime (DEBUG launch argument)

@@ -15,8 +15,17 @@ struct Store {
         context = container.mainContext
     }
 
-    /// `now` shifted by whole calendar days; never ±86400, which breaks across DST.
-    func day(_ offset: Int) -> Date {
+    /// The day of `now`.
+    var today: CalendarDay { CalendarDay(now) }
+
+    /// `offset` days from today.
+    func day(_ offset: Int) -> CalendarDay {
+        today.adding(days: offset)
+    }
+
+    /// `now` shifted by whole calendar days, an instant on that day; never
+    /// ±86400, which breaks across DST.
+    func instant(_ offset: Int) -> Date {
         Calendar.current.date(byAdding: .day, value: offset, to: now)!
     }
 
@@ -94,7 +103,7 @@ struct BacklogTests {
     init() throws { store = try Store() }
 
     func backlogTitles() throws -> [String] {
-        Todo.backlog(from: try store.fetch(Todo.openDescriptor), today: store.now).map(\.title)
+        Todo.backlog(from: try store.fetch(Todo.openDescriptor), today: store.today).map(\.title)
     }
 
     @Test func todoWithoutBlocksIsInBacklog() throws {
@@ -135,19 +144,19 @@ struct BacklogTests {
 
     @Test func backlogIsSortedBySortIndexThenCreation() {
         let todos = [
-            store.todo("C", sortIndex: 2, createdAt: store.day(-1)),
-            store.todo("B", sortIndex: 1, createdAt: store.day(0)),
-            store.todo("D", sortIndex: 2, createdAt: store.day(0)),
-            store.todo("A", sortIndex: 1, createdAt: store.day(-2)),
+            store.todo("C", sortIndex: 2, createdAt: store.instant(-1)),
+            store.todo("B", sortIndex: 1, createdAt: store.instant(0)),
+            store.todo("D", sortIndex: 2, createdAt: store.instant(0)),
+            store.todo("A", sortIndex: 1, createdAt: store.instant(-2)),
         ]
-        #expect(Todo.backlog(from: todos, today: store.now).map(\.title) == ["A", "B", "C", "D"])
+        #expect(Todo.backlog(from: todos, today: store.today).map(\.title) == ["A", "B", "C", "D"])
     }
 
     @Test func equalIndexAndCreationAreOrderedById() {
         let todos = ["A", "B", "C"].map { store.todo($0, sortIndex: 1, createdAt: store.now) }
         let byID = todos.sorted { $0.id.uuidString < $1.id.uuidString }.map(\.title)
-        #expect(Todo.backlog(from: todos, today: store.now).map(\.title) == byID)
-        #expect(Todo.backlog(from: todos.reversed(), today: store.now).map(\.title) == byID)
+        #expect(Todo.backlog(from: todos, today: store.today).map(\.title) == byID)
+        #expect(Todo.backlog(from: todos.reversed(), today: store.today).map(\.title) == byID)
     }
 
     @Test func openDescriptorFetchesExactlyTheOpenTodos() throws {
@@ -164,20 +173,16 @@ struct UnreviewedDaysTests {
 
     init() throws { store = try Store() }
 
-    func unreviewed(includingToday: Bool = false) throws -> [Date] {
+    func unreviewed(includingToday: Bool = false) throws -> [CalendarDay] {
         DayReview.unreviewedDays(
             blocks: try store.fetch(), reviews: try store.fetch(),
-            today: store.now, includingToday: includingToday
+            today: store.today, includingToday: includingToday
         )
-    }
-
-    func startOfDay(_ offset: Int) -> Date {
-        Calendar.current.startOfDay(for: store.day(offset))
     }
 
     @Test func pastDayWithBlocksAndNoReviewIsListed() throws {
         store.block(store.todo(), day: -1, outcome: .done)
-        #expect(try unreviewed() == [startOfDay(-1)])
+        #expect(try unreviewed() == [store.day(-1)])
     }
 
     @Test func reviewedDayIsNotListed() throws {
@@ -192,19 +197,19 @@ struct UnreviewedDaysTests {
         store.block(store.todo(), day: -1, outcome: .backlog)
         store.block(store.todo(), day: -1)
         store.review(day: -1)
-        #expect(try unreviewed() == [startOfDay(-1)])
+        #expect(try unreviewed() == [store.day(-1)])
     }
 
     @Test func reviewedDayWithADoneBlockWithoutActualTimeIsListed() throws {
         store.block(store.todo(), day: -1, outcome: .done)
         store.review(day: -1)
-        #expect(try unreviewed() == [startOfDay(-1)])
+        #expect(try unreviewed() == [store.day(-1)])
     }
 
     @Test func todayIsListedOnlyDuringTheEveningSession() throws {
         store.block(store.todo(), day: 0)
         #expect(try unreviewed(includingToday: false).isEmpty)
-        #expect(try unreviewed(includingToday: true) == [startOfDay(0)])
+        #expect(try unreviewed(includingToday: true) == [store.day(0)])
     }
 
     @Test func futureDaysAreNeverListed() throws {
@@ -219,13 +224,13 @@ struct UnreviewedDaysTests {
         store.block(todo, day: -1, outcome: .moved)
         store.review(day: -1)
         store.review(day: -1)
-        #expect(try unreviewed() == [startOfDay(-2)])
+        #expect(try unreviewed() == [store.day(-2)])
     }
 
     @Test func daysAreSortedOldestFirst() throws {
         let todo = store.todo()
         for offset in [-1, -3, -2] { store.block(todo, day: offset) }
-        #expect(try unreviewed() == [startOfDay(-3), startOfDay(-2), startOfDay(-1)])
+        #expect(try unreviewed() == [store.day(-3), store.day(-2), store.day(-1)])
     }
 
     @Test func blocksWithoutTodoAreIgnored() throws {

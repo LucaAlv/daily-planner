@@ -174,7 +174,7 @@ struct TimelineNowTests {
 
     @Test func minuteIfTodayIsNilOnAnotherDay() {
         let calendar = Calendar.current
-        let today = calendar.date(from: DateComponents(year: 2026, month: 3, day: 28))!
+        let today = CalendarDay(year: 2026, month: 3, day: 28)
         let sameDay = calendar.date(from: DateComponents(year: 2026, month: 3, day: 28, hour: 14, minute: 10))!
         // Just after midnight, before `DayClock.refresh()` has moved `today`.
         let nextDay = calendar.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: 0, minute: 1))!
@@ -185,11 +185,11 @@ struct TimelineNowTests {
     /// E22: a plan on today needs now to be on today too.
     @Test func clockIsBehindWhenNowIsntOnToday() {
         let calendar = Calendar.current
-        let today = calendar.date(from: DateComponents(year: 2026, month: 3, day: 28))!
-        let tomorrow = calendar.date(from: DateComponents(year: 2026, month: 3, day: 29))!
+        let today = CalendarDay(year: 2026, month: 3, day: 28)
+        let tomorrow = today.next
         let nextDay = calendar.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: 0, minute: 1))!
         let dayBefore = calendar.date(from: DateComponents(year: 2026, month: 3, day: 27, hour: 23, minute: 59))!
-        let midnight = today
+        let midnight = today.start(in: calendar)
         let lastMinute = calendar.date(from: DateComponents(year: 2026, month: 3, day: 28, hour: 23, minute: 59))!
         #expect(TimelineGeometry.clockIsBehind(day: today, today: today, now: nextDay))
         #expect(TimelineGeometry.clockIsBehind(day: today, today: today, now: dayBefore))

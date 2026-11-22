@@ -12,7 +12,7 @@ struct DaySummaryTests {
     @discardableResult
     func doneBlock(day offset: Int, planned: Int = 30, actual: Int? = nil, startMinute: Int? = 9 * 60) -> Block {
         let block = store.block(store.todo(), day: offset, startMinute: startMinute, plannedMinutes: planned)
-        block.markDone(at: store.day(offset))
+        block.markDone(at: store.instant(offset))
         block.actualMinutes = actual
         return block
     }
@@ -39,7 +39,7 @@ struct DaySummaryTests {
     func figures(
         planned: Int = 0, count: Int = 0, done: Int = 0, pending: Int = 0, actual: Int = 0, basis: Int = 0
     ) -> DaySummary {
-        var summary = DaySummary(day: store.now, from: [], draft: ReviewDraft(), markedDone: [])
+        var summary = DaySummary(day: store.today, from: [], draft: ReviewDraft(), markedDone: [])
         summary.plannedMinutes = planned
         summary.plannedCount = count
         summary.doneCount = done

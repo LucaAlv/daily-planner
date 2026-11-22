@@ -4,6 +4,10 @@ A personal day planner built around one habit: review today and plan tomorrow, e
 
 ## Language
 
+**Day**:
+A calendar date, such as Tuesday 24 November, the same in every time zone: the day a block is planned on, the day a review covers, the first day of a goal's week. Stored as a `CalendarDay`. Instants (when a task was completed, when a review was finished) are times, not days, and are read in the device's zone.
+_Avoid_: Start of day, midnight (those are instants, and change with the zone)
+
 **Timeline**:
 The tab that shows one day at a time, today by default, and pages between days. Was called Today.
 _Avoid_: Today (for the tab; today is the day), day view

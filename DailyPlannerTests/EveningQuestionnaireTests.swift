@@ -11,11 +11,7 @@ struct EveningQuestionnaireTests {
 
     init() throws { store = try Store() }
 
-    func startOfDay(_ offset: Int) -> Date {
-        Calendar.current.startOfDay(for: store.day(offset))
-    }
-
-    var today: Date { startOfDay(0) }
+    var today: CalendarDay { store.today }
 
     func review(on offset: Int) throws -> [Block] {
         Block.review(on: store.day(offset), from: try store.fetch())
@@ -28,7 +24,7 @@ struct EveningQuestionnaireTests {
     @discardableResult
     func doneBlock(_ todo: Todo, day offset: Int, minutes: Int = 30, actual: Int? = nil) -> Block {
         let block = store.block(todo, day: offset, plannedMinutes: minutes)
-        block.markDone(at: store.day(offset))
+        block.markDone(at: store.instant(offset))
         block.actualMinutes = actual
         return block
     }
@@ -37,9 +33,9 @@ struct EveningQuestionnaireTests {
     @discardableResult
     func finish(
         _ days: [Int], _ reviews: [Int: QuickReview] = [:], filling fill: QuickReview.Choice? = nil, target: Int = 1
-    ) throws -> [Date] {
+    ) throws -> [CalendarDay] {
         try DayReview.finishQuick(
-            days: days.map(startOfDay), reviews: Dictionary(uniqueKeysWithValues: reviews.map { (startOfDay($0), $1) }),
+            days: days.map(store.day), reviews: Dictionary(uniqueKeysWithValues: reviews.map { (store.day($0), $1) }),
             filling: fill, targetDay: store.day(target), now: store.now, in: store.context
         )
     }
@@ -49,24 +45,24 @@ struct EveningQuestionnaireTests {
     @Test func preferredDayCountsFromTodayUntilTheTaskIsPlannedThere() throws {
         let todo = store.todo()
         #expect(todo.activePreferredDay(today: today) == nil)
-        todo.preferredDay = startOfDay(1)
-        #expect(todo.activePreferredDay(today: today) == startOfDay(1))
+        todo.preferredDay = store.day(1)
+        #expect(todo.activePreferredDay(today: today) == store.day(1))
         // Today counts; a day gone by doesn't.
-        todo.preferredDay = startOfDay(0)
-        #expect(todo.activePreferredDay(today: today) == startOfDay(0))
-        todo.preferredDay = startOfDay(-1)
+        todo.preferredDay = store.day(0)
+        #expect(todo.activePreferredDay(today: today) == store.day(0))
+        todo.preferredDay = store.day(-1)
         #expect(todo.activePreferredDay(today: today) == nil)
     }
 
     @Test func aBlockOnOrAfterThePreferredDayAnswersIt() throws {
         let before = store.todo("Before")
-        before.preferredDay = startOfDay(1)
+        before.preferredDay = store.day(1)
         store.block(before, day: -1, outcome: .moved)
-        #expect(before.activePreferredDay(today: today) == startOfDay(1))
+        #expect(before.activePreferredDay(today: today) == store.day(1))
 
         for offset in [1, 2] {
             let after = store.todo("On or after")
-            after.preferredDay = startOfDay(1)
+            after.preferredDay = store.day(1)
             // Any outcome: the block was placed there, so the wish was met.
             store.block(after, day: offset, outcome: .backlog)
             #expect(after.activePreferredDay(today: today) == nil)
@@ -75,21 +71,21 @@ struct EveningQuestionnaireTests {
 
     @Test func planningOnOrAfterThePreferredDayClearsIt() throws {
         let early = store.todo("Early")
-        early.preferredDay = startOfDay(1)
-        try early.plan(on: startOfDay(0), startMinute: 9 * 60, minutes: 30, today: today, in: store.context)
-        #expect(early.preferredDay == startOfDay(1))
+        early.preferredDay = store.day(1)
+        try early.plan(on: store.day(0), startMinute: 9 * 60, minutes: 30, today: today, in: store.context)
+        #expect(early.preferredDay == store.day(1))
 
         for offset in [1, 2] {
             let todo = store.todo()
-            todo.preferredDay = startOfDay(1)
-            try todo.plan(on: startOfDay(offset), startMinute: nil, minutes: 30, today: today, in: store.context)
+            todo.preferredDay = store.day(1)
+            try todo.plan(on: store.day(offset), startMinute: nil, minutes: 30, today: today, in: store.context)
             #expect(todo.preferredDay == nil)
         }
     }
 
     @Test func failedPlanKeepsThePreferredDay() throws {
-        let today = Calendar.current.startOfDay(for: .now)
-        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
+        let today = CalendarDay(.now)
+        let tomorrow = today.next
         let store = try ReadOnlyStore {
             let todo = Todo(title: "Seed")
             todo.preferredDay = tomorrow
@@ -106,20 +102,20 @@ struct EveningQuestionnaireTests {
     @Test func markedTasksComeFirstByDayThenInBacklogOrder() throws {
         let plain = store.todo("Plain", sortIndex: 0)
         let later = store.todo("Later", sortIndex: 1)
-        later.preferredDay = startOfDay(2)
+        later.preferredDay = store.day(2)
         let second = store.todo("Second", sortIndex: 3)
-        second.preferredDay = startOfDay(1)
+        second.preferredDay = store.day(1)
         let first = store.todo("First", sortIndex: 2)
-        first.preferredDay = startOfDay(1)
+        first.preferredDay = store.day(1)
         let stale = store.todo("Stale", sortIndex: 4)
-        stale.preferredDay = startOfDay(-1)
+        stale.preferredDay = store.day(-1)
 
         let bubble = Todo.bubbleSections(try backlog(), for: today, today: today, planningDay: .default)
         #expect(bubble.marked.map(\.title) == ["First", "Second", "Later"])
         #expect(bubble.other.map(\.title) == ["Plain", "Stale"])
         _ = plain
 
-        let sections = Todo.planningSections(try backlog(), for: startOfDay(1), today: today, planningDay: .default)
+        let sections = Todo.planningSections(try backlog(), for: store.day(1), today: today, planningDay: .default)
         #expect(sections.marked.map(\.title) == ["First", "Second"])
         #expect(sections.other.map(\.title) == ["Plain", "Later", "Stale"])
     }
@@ -238,11 +234,11 @@ struct EveningQuestionnaireTests {
         #expect(try finish([0], [0: review]) == [today])
 
         #expect(block.outcome == .moved)
-        #expect(block.movedTo == startOfDay(1))
+        #expect(block.movedTo == store.day(1))
         #expect(todo.blocks?.count == 1)
-        #expect(todo.preferredDay == startOfDay(1))
+        #expect(todo.preferredDay == store.day(1))
         #expect(try backlog().map(\.title) == ["Call the bank"])
-        #expect(Todo.planningSections(try backlog(), for: startOfDay(1), today: today, planningDay: .default).marked == [todo])
+        #expect(Todo.planningSections(try backlog(), for: store.day(1), today: today, planningDay: .default).marked == [todo])
         #expect(DayReview.unreviewedDays(
             blocks: try store.fetch(), reviews: try store.fetch(), today: today, includingToday: true
         ).isEmpty)
@@ -259,8 +255,8 @@ struct EveningQuestionnaireTests {
         review.setChoice(.tomorrow, for: block)
         try finish([0], [0: review])
 
-        #expect(block.outcome == .moved && block.movedTo == startOfDay(1))
-        #expect(later.day == startOfDay(1) && later.startMinute == 14 * 60 && later.isOpen)
+        #expect(block.outcome == .moved && block.movedTo == store.day(1))
+        #expect(later.day == store.day(1) && later.startMinute == 14 * 60 && later.isOpen)
         #expect(todo.preferredDay == nil)
     }
 
@@ -317,7 +313,7 @@ struct EveningQuestionnaireTests {
         review.setChoice(.tomorrow, for: block)
         try finish([0], [0: review])
         #expect(block.outcome == .moved && block.actualMinutes == nil)
-        #expect(todo.completedAt == nil && todo.preferredDay == startOfDay(1))
+        #expect(todo.completedAt == nil && todo.preferredDay == store.day(1))
     }
 
     /// Unticking a done block with a confirmed time leaves its row undecided,
@@ -356,7 +352,7 @@ struct EveningQuestionnaireTests {
         #expect(try finish([0, -1], [0: review]) == [today])
         #expect(open.isOpen)
 
-        #expect(try finish([-1], filling: .backlog) == [startOfDay(-1)])
+        #expect(try finish([-1], filling: .backlog) == [store.day(-1)])
         #expect(open.outcome == .backlog)
     }
 
@@ -388,7 +384,7 @@ struct EveningQuestionnaireTests {
     // MARK: Words
 
     func words(review: [Int], plan: Int) -> EveningWords {
-        EveningWords(reviewDays: review.map(startOfDay), planDay: startOfDay(plan), today: today)
+        EveningWords(reviewDays: review.map(store.day), planDay: store.day(plan), today: today)
     }
 
     @Test func headlineNamesTheDays() {
@@ -397,13 +393,13 @@ struct EveningQuestionnaireTests {
         #expect(words(review: [-1, 0], plan: 1).headline == "Let's review yesterday and today and plan tomorrow.")
         #expect(words(review: [-3, -1, 0], plan: 1).headline == "Let's review 3 days and plan tomorrow.")
         #expect(words(review: [], plan: 1).headline == "Let's plan tomorrow.")
-        let weekday = startOfDay(-2).formatted(.dateTime.weekday(.wide))
+        let weekday = store.day(-2).formatted(.dateTime.weekday(.wide))
         #expect(words(review: [-2], plan: 0).reviewPhrase == weekday)
     }
 
     func weeklyWords(review: [Int], plan: Int) -> EveningWords {
         EveningWords(
-            reviewDays: review.map(startOfDay), planDay: startOfDay(plan), today: today, setsWeekGoals: true
+            reviewDays: review.map(store.day), planDay: store.day(plan), today: today, setsWeekGoals: true
         )
     }
 

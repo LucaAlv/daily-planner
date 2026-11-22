@@ -8,7 +8,7 @@ struct BacklogCompleteDeleteTests {
 
     init() throws { store = try Store() }
 
-    var today: Date { Calendar.current.startOfDay(for: store.now) }
+    var today: CalendarDay { store.today }
 
     func backlog() throws -> [Todo] {
         Todo.backlog(from: try store.fetch(Todo.openDescriptor), today: today)
@@ -45,12 +45,12 @@ struct BacklogCompleteDeleteTests {
 
     @Test func completeRefusesAClosedTodo() throws {
         let done = store.todo("Done")
-        done.completedAt = store.day(-1)
+        done.completedAt = store.instant(-1)
         let dropped = store.todo("Dropped")
-        dropped.cancelledAt = store.day(-1)
+        dropped.cancelledAt = store.instant(-1)
         #expect(try !done.complete(today: today, now: store.now, in: store.context))
         #expect(try !dropped.complete(today: today, now: store.now, in: store.context))
-        #expect(done.completedAt == store.day(-1))
+        #expect(done.completedAt == store.instant(-1))
         #expect(dropped.completedAt == nil)
     }
 
@@ -99,7 +99,7 @@ struct BacklogCompleteDeleteTests {
 
     @Test func deleteRefusesAClosedTodo() throws {
         let done = store.todo("Done")
-        done.completedAt = store.day(-1)
+        done.completedAt = store.instant(-1)
         #expect(try done.delete(today: today, now: store.now, in: store.context) == .refused)
         #expect(done.cancelledAt == nil)
         #expect(try store.fetch(FetchDescriptor<Todo>()).count == 1)
@@ -110,7 +110,7 @@ struct BacklogCompleteDeleteTests {
     /// Nothing is rolled back: the change stays pending, and another todo's
     /// unsaved tick survives.
     @Test func failedCompleteLeavesTheChangePendingAndOtherEditsAlone() throws {
-        let today = Calendar.current.startOfDay(for: .now)
+        let today = CalendarDay(.now)
         let store = try ReadOnlyStore {
             $0.insert(Todo(title: "Backlog", backlogSortIndex: 0))
             let other = Todo(title: "Ticked", backlogSortIndex: 1)
@@ -128,7 +128,7 @@ struct BacklogCompleteDeleteTests {
     }
 
     @Test func failedDeleteLeavesTheDeletionPendingAndOtherEditsAlone() throws {
-        let today = Calendar.current.startOfDay(for: .now)
+        let today = CalendarDay(.now)
         let store = try ReadOnlyStore {
             $0.insert(Todo(title: "Typo", backlogSortIndex: 0))
             let other = Todo(title: "Ticked", backlogSortIndex: 1)

@@ -13,38 +13,38 @@ enum WeeklySession {
     /// The goal week the session sets goals for: the one holding
     /// `plannedDay`, unless it has a `PeriodPlan` or the session is off.
     static func dueWeek(
-        plannedDay: Date, plans: [PeriodPlan], weekly: WeeklyPlanning, calendar: Calendar = .current
-    ) -> Range<Date>? {
+        plannedDay: CalendarDay, plans: [PeriodPlan], weekly: WeeklyPlanning
+    ) -> Range<CalendarDay>? {
         guard weekly.isOn else { return nil }
-        let week = GoalPeriod.week(containing: plannedDay, planningDay: weekly.planningDay, calendar: calendar)
-        return isPlanned(week, .week, plans: plans, calendar: calendar) ? nil : week
+        let week = GoalPeriod.week(containing: plannedDay, planningDay: weekly.planningDay)
+        return isPlanned(week, .week, plans: plans) ? nil : week
     }
 
     /// The month Goals for the Month sets goals for: the one `week` counts
     /// towards, unless it has a `PeriodPlan`. Asked only for a week whose
     /// pages show, so it's never due on its own.
-    static func dueMonth(week: Range<Date>, plans: [PeriodPlan], calendar: Calendar = .current) -> Range<Date>? {
-        let month = GoalPeriod.month(ofWeek: week, calendar: calendar)
-        return isPlanned(month, .month, plans: plans, calendar: calendar) ? nil : month
+    static func dueMonth(week: Range<CalendarDay>, plans: [PeriodPlan]) -> Range<CalendarDay>? {
+        let month = GoalPeriod.month(ofWeek: week)
+        return isPlanned(month, .month, plans: plans) ? nil : month
     }
 
     /// Whether a plan of `horizon` starts inside `period`.
     private static func isPlanned(
-        _ period: Range<Date>, _ horizon: Horizon, plans: [PeriodPlan], calendar: Calendar
+        _ period: Range<CalendarDay>, _ horizon: Horizon, plans: [PeriodPlan]
     ) -> Bool {
         plans.contains {
-            $0.horizonRaw == horizon.rawValue && period.contains(PeriodDay.local($0.periodStart, calendar: calendar))
+            $0.horizonRaw == horizon.rawValue && period.contains($0.periodStart)
         }
     }
 
     /// Where a goal of `horizon` closed while planning `week` continues: the
     /// week itself, or the month it counts towards. Nil for a project.
     static func continuationStart(
-        for horizon: Horizon, planning week: Range<Date>, calendar: Calendar = .current
-    ) -> Date? {
+        for horizon: Horizon, planning week: Range<CalendarDay>
+    ) -> CalendarDay? {
         switch horizon {
         case .week: week.lowerBound
-        case .month: GoalPeriod.month(ofWeek: week, calendar: calendar).lowerBound
+        case .month: GoalPeriod.month(ofWeek: week).lowerBound
         case .project: nil
         }
     }
@@ -56,12 +56,12 @@ enum WeeklySession {
     /// month only once the next week, which counts towards November, is
     /// planned.
     static func goalsToClose(
-        from goals: [Goal], before week: Range<Date>, planningDay: PlanningDay, calendar: Calendar = .current
+        from goals: [Goal], before week: Range<CalendarDay>, planningDay: PlanningDay
     ) -> [Goal] {
-        let month = GoalPeriod.month(ofWeek: week, calendar: calendar)
+        let month = GoalPeriod.month(ofWeek: week)
         return goals
-            .compactMap { goal -> (goal: Goal, start: Date)? in
-                guard goal.isOpen, let period = goal.period(planningDay: planningDay, calendar: calendar)
+            .compactMap { goal -> (goal: Goal, start: CalendarDay)? in
+                guard goal.isOpen, let period = goal.period(planningDay: planningDay)
                 else { return nil }
                 let current = goal.horizon == .week ? week : month
                 return period.upperBound <= current.lowerBound ? (goal, period.lowerBound) : nil
@@ -78,14 +78,14 @@ enum WeeklySession {
     /// week or month with one of `closing`, the goals the page lists or this
     /// session closed. A goal closed earlier, in the Goals tab, is in it.
     static func goalsInResult(
-        from goals: [Goal], periodsOf closing: [Goal], planningDay: PlanningDay, calendar: Calendar = .current
+        from goals: [Goal], periodsOf closing: [Goal], planningDay: PlanningDay
     ) -> [Goal] {
         struct Key: Hashable {
             let horizon: Horizon
-            let start: Date
+            let start: CalendarDay
         }
         func key(_ goal: Goal) -> Key? {
-            goal.period(planningDay: planningDay, calendar: calendar)
+            goal.period(planningDay: planningDay)
                 .map { Key(horizon: goal.horizon, start: $0.lowerBound) }
         }
         let periods = Set(closing.compactMap(key))
@@ -96,13 +96,12 @@ enum WeeklySession {
     /// ones included, in the goals' order: the ones continued into it, and
     /// any made for it ahead of time.
     static func goals(
-        of period: Range<Date>, _ horizon: Horizon = .week, from goals: [Goal], planningDay: PlanningDay,
-        calendar: Calendar = .current
+        of period: Range<CalendarDay>, _ horizon: Horizon = .week, from goals: [Goal], planningDay: PlanningDay
     ) -> [Goal] {
         goals
             .filter { goal in
                 goal.horizon == horizon
-                    && goal.period(planningDay: planningDay, calendar: calendar)?.lowerBound == period.lowerBound
+                    && goal.period(planningDay: planningDay)?.lowerBound == period.lowerBound
             }
             .sorted(by: Goal.isInOrder)
     }
@@ -113,16 +112,15 @@ enum WeeklySession {
     /// as in the Part of menu, and a month that starts after the week is
     /// left out; for a month, projects.
     static func suggestions(
-        from goals: [Goal], for period: Range<Date>, _ horizon: Horizon = .week, planningDay: PlanningDay,
-        calendar: Calendar = .current
+        from goals: [Goal], for period: Range<CalendarDay>, _ horizon: Horizon = .week, planningDay: PlanningDay
     ) -> [Goal] {
         let taken = Set(
-            self.goals(of: period, horizon, from: goals, planningDay: planningDay, calendar: calendar)
+            self.goals(of: period, horizon, from: goals, planningDay: planningDay)
                 .compactMap { $0.parent?.id }
         )
         return Goal.parentCandidates(for: horizon, from: goals).filter { goal in
             guard !taken.contains(goal.id), (goal.todos ?? []).contains(where: \.isOpen) else { return false }
-            guard let own = goal.period(planningDay: planningDay, calendar: calendar) else { return true }
+            guard let own = goal.period(planningDay: planningDay) else { return true }
             return own.lowerBound < period.upperBound
         }
     }
@@ -137,8 +135,8 @@ enum WeeklySession {
     /// edit in the shared context (see `Block.removeFromPlan`).
     @discardableResult
     static func close(
-        _ goals: [Goal], closing: WeekClosing, filling fill: Goal.Outcome? = nil, into week: Range<Date>,
-        now: Date, calendar: Calendar = .current, in context: ModelContext
+        _ goals: [Goal], closing: WeekClosing, filling fill: Goal.Outcome? = nil, into week: Range<CalendarDay>,
+        now: Date, in context: ModelContext
     ) throws -> [Goal] {
         var closed: [Goal] = []
         var reopen: [() -> Void] = []
@@ -152,8 +150,8 @@ enum WeeklySession {
             let todos = (goal.todos ?? []).filter(\.isOpen)
             let children = (goal.children ?? []).filter(\.isOpen)
             let result = goal.markClosed(
-                outcome, continuingAt: continuationStart(for: goal.horizon, planning: week, calendar: calendar),
-                now: now, calendar: calendar, in: context
+                outcome, continuingAt: continuationStart(for: goal.horizon, planning: week),
+                now: now, in: context
             )
             guard result != .refused else { continue }
             closed.append(goal)
@@ -184,24 +182,24 @@ enum WeeklySession {
     /// the week already has its `PeriodPlan`. Saves; on failure the plan is
     /// taken out again and the error is rethrown.
     static func finish(
-        week: Range<Date>, now: Date, calendar: Calendar = .current, in context: ModelContext
+        week: Range<CalendarDay>, now: Date, in context: ModelContext
     ) throws {
-        try finish(week, .week, now: now, calendar: calendar, in: context)
+        try finish(week, .week, now: now, in: context)
     }
 
     /// Marks `month` as planned: Next on Goals for the Month. As `finish(week:)`.
     static func finish(
-        month: Range<Date>, now: Date, calendar: Calendar = .current, in context: ModelContext
+        month: Range<CalendarDay>, now: Date, in context: ModelContext
     ) throws {
-        try finish(month, .month, now: now, calendar: calendar, in: context)
+        try finish(month, .month, now: now, in: context)
     }
 
     private static func finish(
-        _ period: Range<Date>, _ horizon: Horizon, now: Date, calendar: Calendar, in context: ModelContext
+        _ period: Range<CalendarDay>, _ horizon: Horizon, now: Date, in context: ModelContext
     ) throws {
         let plans = try context.fetch(FetchDescriptor<PeriodPlan>())
-        guard !isPlanned(period, horizon, plans: plans, calendar: calendar) else { return }
-        let plan = PeriodPlan(horizon: horizon, periodStart: period.lowerBound, plannedAt: now, calendar: calendar)
+        guard !isPlanned(period, horizon, plans: plans) else { return }
+        let plan = PeriodPlan(horizon: horizon, periodStart: period.lowerBound, plannedAt: now)
         context.insert(plan)
         do {
             try context.save()
@@ -216,12 +214,11 @@ enum WeeklySession {
     /// Backlog lists the parent's first.
     @discardableResult
     static func startGoal(
-        under parent: Goal, in period: Range<Date>, _ horizon: Horizon = .week, calendar: Calendar = .current,
+        under parent: Goal, in period: Range<CalendarDay>, _ horizon: Horizon = .week,
         context: ModelContext
     ) throws -> Goal? {
         try Goal.create(
-            title: parent.title, horizon: horizon, periodStart: period.lowerBound, parent: parent,
-            calendar: calendar, in: context
+            title: parent.title, horizon: horizon, periodStart: period.lowerBound, parent: parent, in: context
         )
     }
 }

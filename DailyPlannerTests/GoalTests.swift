@@ -2,35 +2,33 @@ import Foundation
 import SwiftData
 import Testing
 
-/// Goals over an in-memory store. "Today" is Saturday 21 November 2026 in the
-/// machine's calendar, in the goal week of Monday 16 to Sunday 22 November.
+/// Goals over an in-memory store. "Today" is Saturday 21 November 2026, in
+/// the goal week of Monday 16 to Sunday 22 November.
 @Suite("Goals")
 struct GoalTests {
     let store: Store
-    let calendar = Calendar.current
-    let today: Date
+    let today = CalendarDay(year: 2026, month: 11, day: 21)
     let planningDay = PlanningDay.default
 
     init() throws {
         store = try Store()
-        today = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 21))!
     }
 
     var context: ModelContext { store.context }
 
-    func day(_ month: Int, _ day: Int) -> Date {
-        calendar.date(from: DateComponents(year: 2026, month: month, day: day))!
+    func day(_ month: Int, _ day: Int) -> CalendarDay {
+        CalendarDay(year: 2026, month: month, day: day)
     }
 
-    var thisWeek: Date { day(11, 16) }
-    var nextWeek: Date { day(11, 23) }
-    var thisMonth: Date { day(11, 1) }
+    var thisWeek: CalendarDay { day(11, 16) }
+    var nextWeek: CalendarDay { day(11, 23) }
+    var thisMonth: CalendarDay { day(11, 1) }
 
     @discardableResult
     func goal(
-        _ title: String = "Goal", _ horizon: Horizon = .week, start: Date? = nil, parent: Goal? = nil
+        _ title: String = "Goal", _ horizon: Horizon = .week, start: CalendarDay? = nil, parent: Goal? = nil
     ) throws -> Goal {
-        let periodStart: Date? = switch horizon {
+        let periodStart: CalendarDay? = switch horizon {
         case .week: start ?? thisWeek
         case .month: start ?? thisMonth
         case .project: nil
@@ -144,25 +142,24 @@ struct GoalTests {
             calendar.timeZone = TimeZone(identifier: zone)!
             return calendar
         }
-        func monday(in calendar: Calendar) -> Date {
-            calendar.date(from: DateComponents(year: 2026, month: 11, day: 16))!
-        }
         // 14 hours west, 23 hours east, and the far ends of the map.
         for (from, to) in [("Asia/Tokyo", "America/New_York"), ("Pacific/Honolulu", "Pacific/Auckland"),
                            ("Pacific/Kiritimati", "Pacific/Pago_Pago"), ("Pacific/Pago_Pago", "Pacific/Kiritimati")] {
             let origin = calendar(from)
             let here = calendar(to)
-            let week = Goal(title: "Week", horizon: .week, periodStart: monday(in: origin), calendar: origin)
-            // Still Monday 16 to Sunday 22 November, in the new place's days.
-            let range = try #require(week.period(planningDay: planningDay, calendar: here))
-            #expect(range.lowerBound == monday(in: here), "\(from) to \(to)")
-            #expect(here.component(.day, from: range.lowerBound) == 16)
+            // Set at the start of Monday 16 November where it was made, an
+            // instant that's still Sunday (or already Tuesday) elsewhere.
+            let monday = origin.date(from: DateComponents(year: 2026, month: 11, day: 16))!
+            let week = Goal(title: "Week", horizon: .week, periodStart: CalendarDay(monday, calendar: origin))
+            // Still Monday 16 to Sunday 22 November, read in the new place.
+            let range = try #require(week.period(planningDay: planningDay))
+            #expect(range == day(11, 16)..<day(11, 23), "\(from) to \(to)")
+            #expect(here.component(.day, from: range.lowerBound.start(in: here)) == 16)
 
             let november = origin.date(from: DateComponents(year: 2026, month: 11, day: 1))!
-            let month = Goal(title: "Month", horizon: .month, periodStart: november, calendar: origin)
-            let monthRange = try #require(month.period(planningDay: planningDay, calendar: here))
-            #expect(here.component(.month, from: monthRange.lowerBound) == 11, "\(from) to \(to)")
-            #expect(here.component(.day, from: monthRange.lowerBound) == 1)
+            let month = Goal(title: "Month", horizon: .month, periodStart: CalendarDay(november, calendar: origin))
+            let monthRange = try #require(month.period(planningDay: planningDay))
+            #expect(monthRange == day(11, 1)..<day(12, 1), "\(from) to \(to)")
         }
     }
 

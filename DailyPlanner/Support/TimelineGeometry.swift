@@ -61,8 +61,8 @@ nonisolated struct TimelineGeometry: Equatable, Sendable {
     /// `minute(of: now)` when `now` falls on `today`, else nil. Just after
     /// midnight `now` is already tomorrow while `DayClock.today` waits for its
     /// refresh, and the now-line must not draw tomorrow's time on today.
-    static func minuteIfToday(now: Date, today: Date, calendar: Calendar = .current) -> Int? {
-        guard calendar.startOfDay(for: now) == calendar.startOfDay(for: today) else { return nil }
+    static func minuteIfToday(now: Date, today: CalendarDay, calendar: Calendar = .current) -> Int? {
+        guard CalendarDay(now, calendar: calendar) == today else { return nil }
         return minute(of: now, calendar: calendar)
     }
 
@@ -70,8 +70,7 @@ nonisolated struct TimelineGeometry: Equatable, Sendable {
     /// until `DayClock.refresh` runs, `today` is still yesterday (or `now`
     /// is before it, after a time-zone change). A plan or a move on that day
     /// is refused then, since it can't be placed against now.
-    static func clockIsBehind(day: Date, today: Date, now: Date, calendar: Calendar = .current) -> Bool {
-        calendar.startOfDay(for: day) == calendar.startOfDay(for: today)
-            && minuteIfToday(now: now, today: today, calendar: calendar) == nil
+    static func clockIsBehind(day: CalendarDay, today: CalendarDay, now: Date, calendar: Calendar = .current) -> Bool {
+        day == today && minuteIfToday(now: now, today: today, calendar: calendar) == nil
     }
 }

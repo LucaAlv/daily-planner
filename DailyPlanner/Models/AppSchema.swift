@@ -2,13 +2,13 @@ import SwiftData
 
 /// Every model in the store, in one place: the app, its previews and the
 /// tests build their containers from this list, so a new model can't be left
-/// out of one of them.
+/// out of one of them. A store written by an older schema converts through
+/// `AppMigrationPlan` when the app opens it.
 enum AppSchema {
-    static let models: [any PersistentModel.Type] = [
-        Todo.self, ChecklistItem.self, Block.self, DayReview.self, Goal.self, PeriodPlan.self,
-    ]
+    /// The live models: the latest schema version's (`SchemaV3`).
+    static var models: [any PersistentModel.Type] { SchemaV3.models }
 
-    static var schema: Schema { Schema(models) }
+    static var schema: Schema { Schema(versionedSchema: SchemaV3.self) }
 
     /// An empty in-memory store, for previews and tests.
     static func inMemoryContainer() throws -> ModelContainer {

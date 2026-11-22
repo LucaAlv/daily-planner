@@ -60,7 +60,7 @@ struct CloseWeekPage: View {
         var result: [(id: String, label: String, goals: [Goal])] = []
         for goal in goals {
             guard let period = goal.period(planningDay: planningDay) else { continue }
-            let id = "\(goal.horizon.rawValue)-\(period.lowerBound.timeIntervalSinceReferenceDate)"
+            let id = "\(goal.horizon.rawValue)-\(period.lowerBound.number)"
             if let last = result.indices.last, result[last].id == id {
                 result[last].goals.append(goal)
             } else {
@@ -193,7 +193,7 @@ import SwiftData
     let container = SampleGoals.container()
     let goals = try! container.mainContext.fetch(FetchDescriptor<Goal>())
     let next = GoalPeriod.next(
-        after: GoalPeriod.week(containing: .now, planningDay: .default), horizon: .week, planningDay: .default
+        after: GoalPeriod.week(containing: .today(), planningDay: .default), horizon: .week, planningDay: .default
     )!
     let toClose = WeeklySession.goalsToClose(from: goals, before: next, planningDay: .default)
     NavigationStack {

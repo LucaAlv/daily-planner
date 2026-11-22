@@ -24,10 +24,11 @@ struct RootView: View {
     /// The Plan tab's day, P, with the standard day and evening start last
     /// applied to it. Replaced on the first activation; assigned only from
     /// `PlanActivation`, here and in `EveningSessionHandling`.
-    @State private var plan = PlanActivation(planDay: Calendar.current.startOfDay(for: .now))
-    /// The day the morning gate last fired, as reference-date seconds (0:
-    /// never). Shared by every window, so it fires in one only.
-    @AppStorage("morningGateDay") private var morningGateDay: Double = 0
+    @State private var plan = PlanActivation(planDay: CalendarDay(.now))
+    /// The day the morning gate last fired, as a `CalendarDay` number
+    /// (`StoredDay.none`: never). Shared by every window, so it fires in one
+    /// only.
+    @AppStorage(StoredDay.morningGateKey) private var morningGateDay = StoredDay.none
     /// Set when ⌘N opened this window, so the gate doesn't take it away from
     /// the Backlog's quick entry. The next activation can still fire it.
     @State private var openedForNewTask = false
@@ -152,8 +153,8 @@ struct RootView: View {
             openedForNewTask = false
             return
         }
-        let lastGateDay = morningGateDay == 0 ? nil : Date(timeIntervalSinceReferenceDate: morningGateDay)
-        if let lastGateDay, Calendar.current.isDate(lastGateDay, inSameDayAs: clock.today) { return }
+        let lastGateDay = StoredDay.day(morningGateDay)
+        if lastGateDay == clock.today { return }
         guard let reviews = try? modelContext.fetch(FetchDescriptor<DayReview>()),
               let blocks = try? Block.reviewCandidates(before: clock.today, reviews: reviews).flatMap({
                   try modelContext.fetch(FetchDescriptor(predicate: $0))
@@ -161,7 +162,7 @@ struct RootView: View {
               DayReview.gateIsDue(blocks: blocks, reviews: reviews, today: clock.today, lastGateDay: lastGateDay)
         else { return }
         selection = .plan
-        morningGateDay = clock.today.timeIntervalSinceReferenceDate
+        morningGateDay = StoredDay.number(clock.today)
     }
 
     /// ⌘N: back to the Backlog's list, where the quick-entry field lives.

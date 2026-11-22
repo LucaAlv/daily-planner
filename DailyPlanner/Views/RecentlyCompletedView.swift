@@ -24,7 +24,7 @@ struct RecentlyCompletedView: View {
 
     /// Built from `today` here, so the window follows midnight whenever the
     /// Backlog's body runs again (as `BlockQuery`).
-    init(today: Date) {
+    init(today: CalendarDay) {
         _completedTodos = Query(Todo.recentlyCompletedDescriptor(today: today))
         _doneBlocks = Query(Todo.recentlyDoneBlocksDescriptor(today: today))
     }
@@ -126,9 +126,9 @@ struct RecentlyCompletedEntry: ViewModifier {
     @State private var isPresented = false
     /// Nil in previews without one. Only `tapCount` is read.
     @Environment(EveningReminder.self) private var reminder: EveningReminder?
-    private let today: Date
+    private let today: CalendarDay
 
-    init(today: Date) {
+    init(today: CalendarDay) {
         self.today = today
         _completedTodos = Query(Todo.recentlyCompletedDescriptor(today: today))
         _doneBlocks = Query(Todo.recentlyDoneBlocksDescriptor(today: today))
@@ -166,7 +166,7 @@ struct RecentlyCompletedEntry: ViewModifier {
 /// A completed task: its title, and when it was completed on the trailing edge.
 private struct CompletedRow: View {
     let todo: Todo
-    let today: Date
+    let today: CalendarDay
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -201,7 +201,7 @@ private struct CompletedRow: View {
 
     /// The time for today, else the weekday and date.
     private func completedText(_ date: Date, spoken: Bool) -> String {
-        if Calendar.current.isDate(date, inSameDayAs: today) {
+        if CalendarDay(date) == today {
             let time = date.formatted(date: .omitted, time: .shortened)
             return spoken ? "today at \(time)" : time
         }
@@ -240,7 +240,7 @@ extension ReopenNote {
         todo.completedAt = Calendar.current.date(byAdding: .day, value: -index * 2, to: .now)
         container.mainContext.insert(todo)
     }
-    return NavigationStack { RecentlyCompletedView(today: .now) }
+    return NavigationStack { RecentlyCompletedView(today: .today()) }
         .environment(DayClock())
         .modelContainer(container)
 }
