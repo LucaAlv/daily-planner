@@ -155,16 +155,73 @@ struct SyncRepairTests {
     }
 
     /// Copies carried to different days end on the day the source's row
-    /// names.
-    @Test func copiesOnDifferentDaysFollowTheSourcesLabel() throws {
+    /// names, whichever copy is on it.
+    // Value (keeperOnLabel row): protects=a kept copy already on the labelled day stays there; fails_when=the merge takes the other copy's day whenever the days differ; why_new=the existing row only had the keeper off the label; seam=none; no_claim=which day the label names after a third device's carry
+    @Test(arguments: [false, true])
+    func copiesOnDifferentDaysFollowTheSourcesLabel(keeperOnLabel: Bool) throws {
         let source = store.block(store.todo(), day: -1, outcome: .moved)
         source.movedTo = store.day(1)
         let ids = copyIDs(ordered: 2)
-        let keeper = carried(from: source, day: 0, copyID: ids[0])
-        carried(from: source, day: 1, copyID: ids[1])
+        let keeper = carried(from: source, day: keeperOnLabel ? 1 : 0, copyID: ids[0])
+        carried(from: source, day: keeperOnLabel ? 0 : 1, copyID: ids[1])
         try store.context.save()
         try SyncRepair.run(in: store.context)
         #expect(Calendar.current.isDate(keeper.day, inSameDayAs: store.day(1)))
+    }
+
+    // Value: protects=with three devices' copies, a tick on any one of them survives the merge and only one copy stays; fails_when=the merge looks only at the next copy for a decision, or deletes only one duplicate; why_new=every merge test has two copies; seam=none; no_claim=which closed copy wins when two disagree
+    @Test func threeCopiesKeepTheDecisionOfAnyOfThem() throws {
+        let source = store.block(store.todo(), day: -1, outcome: .moved)
+        let ids = copyIDs(ordered: 3)
+        let keeper = carried(from: source, day: 0, copyID: ids[0])
+        carried(from: source, day: 0, copyID: ids[1])
+        let ticked = carried(from: source, day: 0, copyID: ids[2])
+        ticked.markDone(at: store.now)
+        ticked.actualMinutes = 25
+        try store.context.save()
+        #expect(try SyncRepair.run(in: store.context).merged == 2)
+        let left = try store.fetch(FetchDescriptor<Block>()).filter { $0.id == Block.carryID(from: source.id) }
+        #expect(left.count == 1 && left.first === keeper)
+        #expect(keeper.outcome == .done && keeper.actualMinutes == 25)
+    }
+
+    // Value: protects=duplicate open copies merge even when the block they were carried from isn't on the task (not synced yet, or gone); fails_when=the merge is made conditional on finding the source, leaving the task planned twice; why_new=every merge test has the source on the task; seam=none; no_claim=that a reschedule on the deleted copy survives without its source
+    @Test func openCopiesMergeWithoutTheirSource() throws {
+        let todo = store.todo()
+        let id = Block.carryID(from: UUID())
+        let ids = copyIDs(ordered: 2)
+        let copies = ids.map { copyID in
+            let block = store.block(todo, day: 0)
+            block.id = id
+            block.copyID = copyID
+            return block
+        }
+        try store.context.save()
+        #expect(try SyncRepair.run(in: store.context).merged == 1)
+        let left = try store.fetch(FetchDescriptor<Block>())
+        #expect(left.count == 1 && left.first === copies[0])
+        #expect(copies[0].isOpen && todo.blocks?.count == 1)
+    }
+
+    // Value: protects=a repair whose save fails leaves the context clean, so the user's later save doesn't carry half a repair and the next run isn't skipped as unsaved changes; fails_when=the rollback after a failed save is dropped; why_new=no test makes the repair's save fail; seam=none (read-only store); no_claim=that the runner retries at the next store change
+    @Test func aFailedSaveRollsTheRepairBack() throws {
+        let store = try ReadOnlyStore {
+            let todo = Todo(title: "Seed", backlogSortIndex: 0)
+            todo.cancelledAt = .now
+            $0.insert(todo)
+            $0.insert(Block(todo: todo, day: .now, startMinute: 600, plannedMinutes: 30))
+        }
+        defer { store.remove() }
+        let block = try #require(try store.fetch(FetchDescriptor<Block>()).first)
+        #expect(block.isOpen)
+        #expect(throws: (any Error).self) { try SyncRepair.run(in: store.context) }
+        #expect(!store.context.hasChanges)
+        // As `failedFinishKeepsMarksForTheRetry`: read the block as the app's
+        // `@Query` refetch sees it.
+        _ = try store.fetch(FetchDescriptor<Block>())
+        store.context.processPendingChanges()
+        _ = try store.fetch(FetchDescriptor<Block>())
+        #expect(block.isOpen)
     }
 
     /// Finish's Tomorrow uses the derived id, so the copies are mergeable.
