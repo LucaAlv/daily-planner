@@ -5,7 +5,9 @@ import SwiftData
 /// Earlier and a project's weeks link to.
 nonisolated struct GoalPeriodKey: Hashable, Sendable {
     let horizon: Horizon
-    /// The period's first day, as `GoalPeriod` gives it.
+    /// The period's first day, as `GoalPeriod` gave it when the key was
+    /// made. Read as a day inside the period: once the planning day changes,
+    /// the period holding it under the new setting is the one meant.
     let start: Date
 }
 
@@ -17,7 +19,7 @@ struct GoalPeriodRecord: Identifiable {
     let goals: [Goal]
 
     var id: GoalPeriodKey { key }
-    var result: WeekResult { WeekResult(goals: goals) }
+    var result: WeekResult { WeekResult(history: goals) }
 }
 
 /// The Goals tab's Earlier: every past week and month in which a goal was
@@ -66,9 +68,12 @@ struct GoalHistory {
     static func record(
         of key: GoalPeriodKey, from goals: [Goal], planningDay: PlanningDay, calendar: Calendar = .current
     ) -> GoalPeriodRecord? {
+        guard let period = GoalPeriod.period(
+            of: key.horizon, containing: key.start, planningDay: planningDay, calendar: calendar
+        ) else { return nil }
         let own = goals.filter { goal in
             goal.horizon == key.horizon
-                && goal.period(planningDay: planningDay, calendar: calendar)?.lowerBound == key.start
+                && goal.period(planningDay: planningDay, calendar: calendar)?.lowerBound == period.lowerBound
         }
         return records(of: own, planningDay: planningDay, calendar: calendar).first
     }

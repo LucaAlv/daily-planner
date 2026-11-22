@@ -272,6 +272,23 @@ struct WeekResult: Equatable {
         }
     }
 
+    /// How a past week or month went, as it was closed: a goal counts as
+    /// achieved only when it closed that way, never on its tasks alone, and
+    /// the tasks done are those of the goals and every goal under them, each
+    /// once, so a month counts its weeks' work.
+    init(history goals: [Goal]) {
+        var counted: Set<PersistentIdentifier> = []
+        for goal in goals {
+            self.goals += 1
+            if goal.outcome == .achieved { achieved += 1 }
+            for member in goal.family {
+                for todo in member.todos ?? [] where todo.completedAt != nil && todo.cancelledAt == nil {
+                    if counted.insert(todo.persistentModelID).inserted { tasksDone += 1 }
+                }
+            }
+        }
+    }
+
     var line: String {
         "\(achieved) of \(goals) \(goals == 1 ? "goal" : "goals") achieved"
             + " · \(tasksDone) \(tasksDone == 1 ? "task" : "tasks") done"

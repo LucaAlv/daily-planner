@@ -88,6 +88,30 @@ struct GoalHistoryTests {
         #expect(record.result.line == "1 of 2 goals achieved · 2 tasks done")
     }
 
+    @Test func anOpenGoalWithEveryTaskDoneIsNotCountedAchieved() throws {
+        try goal("Closed", start: day(11, 9), outcome: .achieved)
+        let open = try goal("Open", start: day(11, 9))
+        todo(in: open, done: true)
+
+        let record = try #require(try history().periods.first)
+        #expect(record.result.line == "1 of 2 goals achieved · 1 task done")
+    }
+
+    @Test func aMonthsResultCountsTasksDoneUnderItsWeeks() throws {
+        let october = try goal("October", .month, start: day(10, 1))
+        todo(in: october, done: true)
+        let week = try goal("Week", start: day(10, 5), parent: october, outcome: .achieved)
+        october.outcome = .achieved
+        october.closedAt = today
+        todo(in: week, done: true)
+        todo(in: week, done: true)
+        todo(in: week)
+
+        let record = try #require(try history().periods.first { $0.key.horizon == .month })
+        #expect(week.parent === october)
+        #expect(record.result.line == "1 of 1 goal achieved · 3 tasks done")
+    }
+
     @Test func closedProjectsAreListedLatestClosedFirst() throws {
         try goal("Older", .project, outcome: .achieved, closedAt: day(10, 1))
         try goal("Newer", .project, outcome: .dropped, closedAt: day(11, 1))
@@ -117,6 +141,22 @@ struct GoalHistoryTests {
             )
         )
         #expect(Set(record.goals.map(\.title)) == ["A", "B"])
+    }
+
+    @Test func aPeriodsPageSurvivesAChangedPlanningDay() throws {
+        // Opened as the week of Monday 9 November; with Friday as the
+        // planning day, that Monday falls in the week of Saturday 7.
+        try goal("A", start: day(11, 9), outcome: .achieved)
+        let friday = PlanningDay(weekday: 6)
+
+        let record = try #require(
+            GoalHistory.record(
+                of: GoalPeriodKey(horizon: .week, start: day(11, 9)),
+                from: try context.fetch(FetchDescriptor<Goal>()), planningDay: friday
+            )
+        )
+        #expect(record.goals.map(\.title) == ["A"])
+        #expect(record.period.lowerBound == day(11, 7))
     }
 
     // MARK: A project's weeks
