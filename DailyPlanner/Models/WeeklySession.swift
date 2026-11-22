@@ -142,8 +142,12 @@ enum WeeklySession {
     ) throws -> [Goal] {
         var closed: [Goal] = []
         var reopen: [() -> Void] = []
-        for goal in goals {
-            guard let outcome = closing.choice(for: goal) ?? fill else { continue }
+        // Every outcome as the page showed it, before any goal closes:
+        // closing a month's week moves its tasks out of the month's
+        // progress, which would otherwise turn the month to Achieved.
+        let outcomes = goals.map { closing.choice(for: $0) ?? fill }
+        for (goal, outcome) in zip(goals, outcomes) {
+            guard let outcome else { continue }
             // What `markClosed` moves, as it stood before.
             let todos = (goal.todos ?? []).filter(\.isOpen)
             let children = (goal.children ?? []).filter(\.isOpen)

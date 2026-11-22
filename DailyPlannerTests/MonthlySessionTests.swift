@@ -108,6 +108,21 @@ struct MonthlySessionTests {
         #expect(try dueMonth(planning: day(7, 12)) == month(12))
     }
 
+    // Value: protects=Next on Goals for the Month then Next on Goals for the Week both writing their plan, and relaunch between them still showing the week but not the month; fails_when=isPlanned/finish stops checking the horizon, so December's plan (1 Dec) counts for the week of 30 Nov and the week is never marked planned; why_new=existing finish tests write a single horizon, and aPlanCountsForTheWeekHoldingItsStart checks only dueWeek, not finish's guard; seam=none; no_claim=PlanView's page switching after each Next
+    /// The month's first week: December planned (relaunch before the week's
+    /// Next) leaves the week due without the month, and the week's Next
+    /// still writes its own plan although December's starts inside it.
+    @Test func theMonthsPlanDoesNotPlanItsFirstWeek() throws {
+        try WeeklySession.finish(month: month(12), now: now, in: context)
+        let due = WeeklySession.dueWeek(plannedDay: day(30, 11), plans: try plans(), weekly: .default)
+        #expect(due == decemberWeek)
+        #expect(try dueMonth(planning: day(30, 11)) == nil)
+
+        try WeeklySession.finish(week: decemberWeek, now: now, in: context)
+        #expect(Set(try plans().map(\.horizonRaw)) == ["month", "week"])
+        #expect(WeeklySession.dueWeek(plannedDay: day(30, 11), plans: try plans(), weekly: .default) == nil)
+    }
+
     // MARK: Closing months
 
     /// November's goals close with the first week that counts towards
@@ -187,6 +202,30 @@ struct MonthlySessionTests {
         #expect(WeeklySession.suggestions(from: after, for: month(12), .month, planningDay: planningDay).isEmpty)
     }
 
+    // Value: protects=Skip continuing an undecided month whose week the user dropped; fails_when=close reads each choice after earlier closes, so the dropped week's open task leaves the month's progress and the month turns Achieved; why_new=existing close tests pick every month's outcome; seam=none; no_claim=CloseWeekPage's Skip button
+    /// Skip applies the choices the page showed: dropping a month's last week
+    /// takes its open task out of the month's progress, and the undecided
+    /// month still continues rather than closing as Achieved.
+    @Test func skipContinuesAnUndecidedMonthAfterDroppingItsWeek() throws {
+        let november = try goal("First flight", .month, start: day(1, 11))
+        todo("Pick a frame", in: november, done: true)
+        let lastWeek = try goal("Wire the motors", .week, start: day(23, 11), parent: november)
+        todo("Solder", in: lastWeek)
+
+        let all: [Goal] = try store.fetch()
+        let toClose = WeeklySession.goalsToClose(from: all, before: decemberWeek, planningDay: planningDay)
+        #expect(toClose == [lastWeek, november])
+        var closing = WeekClosing()
+        closing.choose(.dropped, for: lastWeek)
+        #expect(closing.choice(for: november) == nil)
+        try WeeklySession.close(toClose, closing: closing, filling: .continued, into: decemberWeek, now: now, in: context)
+
+        #expect(lastWeek.outcome == .dropped)
+        #expect(november.outcome == .continued)
+        let after: [Goal] = try store.fetch()
+        #expect(WeeklySession.goals(of: month(12), .month, from: after, planningDay: planningDay).count == 1)
+    }
+
     /// The other order: the week's goal continues after its month did, and
     /// the new week's goal sits under December's goal.
     @Test func aWeekContinuedUnderAContinuedMonth() throws {
@@ -218,6 +257,23 @@ struct MonthlySessionTests {
         let reviewed = WeeklySession.goalsInResult(from: all, periodsOf: toClose, planningDay: planningDay)
         #expect(Set(reviewed.map(\.title)) == ["November", "Other", "Last week"])
         #expect(WeekResult(goals: reviewed, closing: WeekClosing()).line == "2 of 3 goals achieved · 2 tasks done")
+    }
+
+    // Value: protects=the result line counting only the closing week's goals when a week and a month start on the same day; fails_when=goalsInResult keys periods by start date alone (dropping the horizon), so February's monthly goals join the week of 1 February's result; why_new=existing result tests use weeks that start mid-month, where the start dates never collide; seam=none; no_claim=CloseWeekPage's grouping of the listed goals
+    /// 1 February 2027 is a Monday: closing that week's goal a week later
+    /// doesn't count February's own goal, which isn't closing yet.
+    @Test func theResultKeepsAWeekAndAMonthStartingTogetherApart() throws {
+        let weekGoal = try goal("First week", .week, start: day(1, 2, 2027))
+        todo(in: weekGoal, done: true)
+        let february = try goal("February", .month, start: day(1, 2, 2027))
+        todo(in: february)
+
+        let all: [Goal] = try store.fetch()
+        let toClose = WeeklySession.goalsToClose(from: all, before: week(of: day(8, 2, 2027)), planningDay: planningDay)
+        #expect(toClose == [weekGoal])
+        let reviewed = WeeklySession.goalsInResult(from: all, periodsOf: toClose, planningDay: planningDay)
+        #expect(reviewed == [weekGoal])
+        #expect(WeekResult(goals: reviewed).line == "1 of 1 goal achieved · 1 task done")
     }
 
     // MARK: Goals for the Month
