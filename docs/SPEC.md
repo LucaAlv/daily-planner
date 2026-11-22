@@ -378,7 +378,8 @@ Derived state:
 
 - **SwiftUI** multiplatform app with one target for iOS, iPadOS and macOS.
 - **SwiftData** for storage. In v0.1.0 the store is local-only and nothing
-  syncs; CloudKit private-database sync is planned. There is no server and no
+  in it syncs (only the evening start does, through iCloud's key-value
+  store); CloudKit private-database sync is planned. There is no server and no
   account system.
 - **EventKit** (read-only) for calendar events.
 - **UserNotifications** for the evening reminder.
