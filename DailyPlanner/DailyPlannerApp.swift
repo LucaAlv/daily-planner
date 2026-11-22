@@ -1,3 +1,5 @@
+import CoreData
+import os
 import SwiftData
 import SwiftUI
 
@@ -133,6 +135,24 @@ struct DailyPlannerApp: App {
         // After the DEBUG arguments: `-resetTips` and `-showAllTips` (see
         // `TipsSetup`) must run before it.
         TipsSetup.configure(datastoreDirectory: tipsDirectory)
+        Self.repair(container)
+        EveningStartSync.start()
+        // Posted after each import from iCloud, once CloudKit sync is on.
+        let repairing = container
+        NotificationCenter.default.addObserver(forName: .NSPersistentStoreRemoteChange, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Self.repair(repairing) }
+        }
+    }
+
+    /// `SyncRepair` on the main context; a failure is logged and tried again
+    /// at the next launch or import.
+    private static func repair(_ container: ModelContainer) {
+        do {
+            try SyncRepair.run(in: container.mainContext)
+        } catch {
+            Logger(subsystem: "de.lucaveh.DailyPlanner", category: "SyncRepair")
+                .error("Sync repair failed: \(error, privacy: .public)")
+        }
     }
 
     var body: some Scene {

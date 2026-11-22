@@ -250,7 +250,8 @@ On the Mac in the Settings window (⌘,); on iPhone and iPad in the Settings
 tab. A new evening start applies when you leave it.
 
 - **Evening session** (default 18:00): when your evening starts. From then,
-  Plan plans tomorrow and reviews today. An optional reminder at that time
+  Plan plans tomorrow and reviews today. The start syncs to your other
+  devices through iCloud; the reminder stays per device. An optional reminder at that time
   (off by default; every day, or the weekdays you choose) opens the evening
   session.
 - **Weekly Goals:** the planning day (Sunday by default), on which the
@@ -310,6 +311,8 @@ Block                                 // one placement of a task on a day
   outcome: String?                    // nil (open) | done | moved | backlog | dropped
   actualMinutes: Int?                 // the planned time, set in review (older reviews: entered by hand); cleared when a done block is unticked
   completedAt: Date?
+  movedTo: Date?                      // where Tomorrow sent it
+  copyID: UUID                        // tells apart sync's copies of one id (SyncRepair)
   todo: Todo?
 
 DayReview
@@ -390,7 +393,8 @@ Derived state:
 - Signed with the paid Apple Developer team (`DEVELOPMENT_TEAM` in
   `project.yml`). The SwiftData store stays local-only
   (`cloudKitDatabase: .none`) until the Sync todos that must come first are
-  done; then switch to `.automatic` and add the iCloud/CloudKit entitlements.
+  done; then switch to `.automatic` and add the CloudKit entitlements. The
+  iCloud key-value store entitlement is already on, for the evening start.
 - The Xcode project is generated with **XcodeGen** from `project.yml`.
   `DailyPlanner.xcodeproj` is git-ignored. Run `xcodegen generate` after
   cloning or after adding files.

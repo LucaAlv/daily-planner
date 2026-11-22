@@ -9,5 +9,5 @@ The time Plan turns to Tomorrow (18:00 until now) becomes a setting, the **eveni
 
 ## Consequences
 
-- The setting is per device (`UserDefaults`), like the hour range. It should sync before the CloudKit switch, since it decides from when today can be reviewed: two devices with different starts would disagree on that.
+- The setting is read from `UserDefaults`, like the hour range, and synced between devices through iCloud's key-value store (`EveningStartSync`, last write wins), since it decides from when today can be reviewed: two devices with different starts would disagree on that. A start from another device applies at the next activation, as one set in Settings does.
 - A new start applies when Settings closes (or at the next activation), all at once: which side Plan opens on and whether today is reviewable change together, and a review open behind the iOS sheet isn't pulled away while the time moves.

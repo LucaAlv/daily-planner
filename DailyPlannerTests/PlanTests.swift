@@ -114,7 +114,7 @@ struct PlanTests {
     @Test func planReturnsNilWhenReviewAlreadyMovedTheTodoToTomorrow() throws {
         let todo = store.todo()
         let reviewed = store.block(todo, day: 0)
-        let draft = ReviewDraft(blocks: [reviewed])
+        let draft = ReviewDraft()
         var chosen = draft
         chosen.setChoice(.tomorrow, for: reviewed)
         try DayReview.finish(
@@ -139,7 +139,7 @@ struct PlanTests {
         let planned = try #require(try plan(todo))
         #expect(Block.committed(on: tomorrow, from: try store.fetch()).map(\.id) == [planned.id])
 
-        var draft = ReviewDraft(blocks: [old])
+        var draft = ReviewDraft()
         draft.setChoice(.done(actualMinutes: 30), for: old)
         try DayReview.finish(
             day: store.day(-1), blocks: try store.fetch(), draft: draft, targetDay: tomorrow,
@@ -386,7 +386,7 @@ struct PlanTests {
         done.completedAt = store.day(-2)
         todo.completedAt = store.day(-2)
         let reviewed = store.block(todo, day: -1)
-        var draft = ReviewDraft(blocks: [reviewed])
+        var draft = ReviewDraft()
         draft.setChoice(.tomorrow, for: reviewed)
         try DayReview.finish(
             day: store.day(-1), blocks: try store.fetch(), draft: draft, targetDay: tomorrow,

@@ -298,6 +298,16 @@ struct EveningQuestionnaireTests {
         #expect(try self.backlog().map(\.title) == ["Backlog"])
     }
 
+    /// Before CloudKit: a confirmed time is kept as stored, even outside the
+    /// range, so an older build re-reviewing the day can't cut it down.
+    @Test(arguments: [45, 2000])
+    func finishKeepsAConfirmedTime(stored: Int) throws {
+        let block = doneBlock(store.todo(), day: 0, minutes: 30, actual: stored)
+        try finish([0])
+        #expect(block.outcome == .done && block.actualMinutes == stored)
+        #expect(try store.fetch(FetchDescriptor<DayReview>()).count == 1)
+    }
+
     /// Unticking a done block and sending it to Tomorrow reopens its task.
     @Test func untickedDoneBlockCanGoToTomorrow() throws {
         let todo = store.todo()

@@ -330,7 +330,7 @@ struct BacklogReorderTests {
         try move([1], to: 0)
         #expect(try backlogTitles() == ["B", "A", "C"])
 
-        var draft = ReviewDraft(blocks: Block.review(on: store.day(-1), from: try store.fetch()))
+        var draft = ReviewDraft()
         draft.setChoice(.backlog, for: block)
         try DayReview.finish(
             day: store.day(-1), blocks: try store.fetch(), draft: draft,
