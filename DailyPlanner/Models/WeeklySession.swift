@@ -89,25 +89,44 @@ enum WeeklySession {
     /// Closes `goals` as chosen, in one save. A goal without a choice takes
     /// `fill` (Skip passes `.continued`) or stays open. Continue goes into
     /// `week`, however many weeks the goal was left open. Returns the goals
-    /// it closed. If the save fails nothing is closed and the error is
-    /// rethrown, as `DayReview.finish` does.
+    /// it closed. If the save fails the error is rethrown with every goal
+    /// open again, its tasks and goals back under it, and no goal continuing
+    /// it. Never `rollback()`, which would also discard every other pending
+    /// edit in the shared context (see `Block.removeFromPlan`).
     @discardableResult
     static func close(
         _ goals: [Goal], closing: WeekClosing, filling fill: Goal.Outcome? = nil, into week: Range<Date>,
         now: Date, calendar: Calendar = .current, in context: ModelContext
     ) throws -> [Goal] {
         var closed: [Goal] = []
+        var reopen: [() -> Void] = []
         for goal in goals {
             guard let outcome = closing.choice(for: goal) ?? fill else { continue }
+            // What `markClosed` moves, as it stood before.
+            let todos = (goal.todos ?? []).filter(\.isOpen)
+            let children = (goal.children ?? []).filter(\.isOpen)
             let result = goal.markClosed(
                 outcome, continuingAt: week.lowerBound, now: now, calendar: calendar, in: context
             )
-            if result != .refused { closed.append(goal) }
+            guard result != .refused else { continue }
+            closed.append(goal)
+            reopen.append {
+                for todo in todos { todo.goal = goal }
+                for child in children { child.parent = goal }
+                goal.outcome = nil
+                goal.closedAt = nil
+                if case .continued(let successor) = result {
+                    successor.parent = nil
+                    context.delete(successor)
+                }
+            }
         }
         do {
             try context.save()
         } catch {
-            context.rollback()
+            // Newest first: a goal closed after its parent goes back under
+            // the parent before the parent takes its goals back.
+            for undo in reopen.reversed() { undo() }
             throw error
         }
         return closed

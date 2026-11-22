@@ -250,6 +250,57 @@ struct WeeklySessionTests {
         #expect(task.goal?.period(planningDay: planningDay) == nextWeek)
     }
 
+    /// A failed save closes nothing: the goals are open with their tasks, no
+    /// goal continues one, and an unsaved edit from elsewhere survives
+    /// because nothing is rolled back.
+    @Test func aFailedCloseReopensTheGoalsAndLeavesOtherEditsAlone() throws {
+        let start = day(16)
+        let store = try ReadOnlyStore {
+            let month = Goal(title: "Month", horizon: .month, periodStart: day(1))
+            $0.insert(month)
+            let carried = Goal(title: "Carried", horizon: .week, periodStart: start, sortIndex: 1)
+            $0.insert(carried)
+            let reached = Goal(title: "Reached", horizon: .week, periodStart: start, sortIndex: 2)
+            $0.insert(reached)
+            reached.parent = month
+            for (title, goal) in [("Carried task", carried), ("Reached task", reached), ("Other", nil)] {
+                let todo = Todo(title: title, backlogSortIndex: 0)
+                $0.insert(todo)
+                todo.goal = goal
+            }
+        }
+        defer { store.remove() }
+        let goals = try store.fetch(FetchDescriptor<Goal>())
+        let carried = try #require(goals.first { $0.title == "Carried" })
+        let reached = try #require(goals.first { $0.title == "Reached" })
+        let todos = try store.fetch(FetchDescriptor<Todo>())
+        let carriedTask = try #require(todos.first { $0.title == "Carried task" })
+        let reachedTask = try #require(todos.first { $0.title == "Reached task" })
+        let other = try #require(todos.first { $0.title == "Other" })
+        other.title = "Renamed"
+
+        var closing = WeekClosing()
+        closing.choose(.continued, for: carried)
+        closing.choose(.achieved, for: reached)
+        #expect(throws: (any Error).self) {
+            try WeeklySession.close(
+                [carried, reached], closing: closing, into: nextWeek, now: now, in: store.context
+            )
+        }
+        // The first fetch after a failed save still returns the deleted
+        // insert (`FailedCaptureTests.openTitles`).
+        _ = try store.fetch(FetchDescriptor<Goal>())
+        store.context.processPendingChanges()
+        let titles = try store.fetch(FetchDescriptor<Goal>()).map(\.title).sorted()
+
+        #expect(carried.isOpen && reached.isOpen)
+        #expect(carried.closedAt == nil && reached.closedAt == nil)
+        #expect(carriedTask.goal === carried)
+        #expect(reachedTask.goal === reached)
+        #expect(titles == ["Carried", "Month", "Reached"])
+        #expect(other.title == "Renamed")
+    }
+
     // MARK: The result line
 
     @Test func theResultCountsAchievedGoalsAndDoneTasks() throws {
