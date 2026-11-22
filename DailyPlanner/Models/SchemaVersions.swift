@@ -5,8 +5,9 @@ import SwiftData
 // (`docs/plans/time-zone-days.md` D2, ADR 0003).
 //
 // V1 is the schema every store had before days became `CalendarDay`s: days as
-// `Date`s. V2 adds the day numbers beside them, and its custom stage fills
-// them in. V3, the live models, drops the `Date`s. Each store converts itself
+// `Date`s. V2 adds the day numbers beside them. V3, the live models, drops the
+// `Date`s, and its custom stage first fills the numbers in from them while
+// both are there. Each store converts itself
 // once, when it's first opened by a build with this plan, before any view
 // reads it.
 //
@@ -22,16 +23,23 @@ enum AppMigrationPlan: SchemaMigrationPlan {
 
     static var stages: [MigrationStage] { [v1ToV2, v2ToV3] }
 
-    static let v1ToV2 = MigrationStage.custom(
-        fromVersion: SchemaV1.self,
-        toVersion: SchemaV2.self,
-        willMigrate: nil,
-        didMigrate: { context in
-            try DayNumberMigration.fill(context, calendar: .current)
-        }
-    )
+    /// Adds the day numbers beside the dates, at their defaults.
+    static let v1ToV2 = MigrationStage.lightweight(fromVersion: SchemaV1.self, toVersion: SchemaV2.self)
 
-    static let v2ToV3 = MigrationStage.lightweight(fromVersion: SchemaV2.self, toVersion: SchemaV3.self)
+    /// Fills the numbers from the dates on the V2 store, then drops the dates.
+    /// The fill runs before the drop, not after V1 → V2: a crash or throw
+    /// in it leaves a V2 store with its dates, which the next launch fills
+    /// again (the fill gives the same numbers every time), where filling
+    /// after V1 → V2 would leave numbers at their defaults for this stage to
+    /// make permanent.
+    static let v2ToV3 = MigrationStage.custom(
+        fromVersion: SchemaV2.self,
+        toVersion: SchemaV3.self,
+        willMigrate: { context in
+            try DayNumberMigration.fill(context, calendar: .current)
+        },
+        didMigrate: nil
+    )
 }
 
 /// V1 → V2's work: each day number from the `Date` beside it.

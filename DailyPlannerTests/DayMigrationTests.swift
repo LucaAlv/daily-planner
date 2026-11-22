@@ -344,6 +344,43 @@ struct DayMigrationTests {
         #expect(try container.mainContext.fetch(FetchDescriptor<Block>()).map(\.day) == [day])
     }
 
+    // Value: protects=a V2 store left with its dates and default day numbers (a fill
+    // interrupted on an earlier launch) still opens in V3 on its dates; fails_when=the fill
+    // runs only after V1 → V2, so V2 → V3 drops the dates and keeps the defaults;
+    // why_new=every other test starts from V1 or older; seam=none; no_claim=a real crash
+    // mid-migration (the interrupted state is written directly)
+    @Test func aV2StoreWithUnfilledNumbersOpensOnItsDates() throws {
+        let url = try temporaryStore("v2")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let planned = midnight(2026, 11, 24, in: .current)
+        do {
+            let container = try ModelContainer(
+                for: Schema(versionedSchema: SchemaV2.self), configurations: ModelConfiguration(url: url)
+            )
+            let todo = SchemaV2.Todo()
+            todo.title = "Interrupted"
+            let block = SchemaV2.Block()
+            block.day = planned
+            block.todo = todo
+            let plan = SchemaV2.PeriodPlan()
+            plan.periodStart = noonUTC(2026, 11, 23)
+            insert([todo, block, plan], into: container.mainContext)
+            try container.mainContext.save()
+            #expect(block.dayNumber == 0)
+        }
+
+        try StoreUpgrade.bringToV1IfOlder(storeAt: url)
+        let container = try ModelContainer(
+            for: AppSchema.schema, migrationPlan: AppMigrationPlan.self, configurations: ModelConfiguration(url: url)
+        )
+
+        let block = try #require(try container.mainContext.fetch(FetchDescriptor<Block>()).first)
+        #expect(block.day == CalendarDay(year: 2026, month: 11, day: 24))
+        #expect(block.todo?.title == "Interrupted")
+        let plan = try #require(try container.mainContext.fetch(FetchDescriptor<PeriodPlan>()).first)
+        #expect(plan.periodStart == CalendarDay(year: 2026, month: 11, day: 23))
+    }
+
     // Value: protects=a store this build creates is marked on its first launch, so a later
     // build's one-launch store is refused, not opened with the V1 models; fails_when=the
     // no-store branch returns without creating and marking the store; why_new=the mark was
