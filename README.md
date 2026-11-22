@@ -50,7 +50,7 @@ Debug builds only; set them in the scheme or pass them after `--args`.
 
 - `-sampleBlocks N`: on a store without blocks, add N reviewed days of history and blocks today (one ticked, one late in the evening) and tomorrow.
 - `-sampleBacklog N`: on a store without tasks, add N backlog tasks with mixed estimates.
-- `-sampleGoals`: on a store without goals, add a project, a monthly and four weekly goals with their own tasks.
+- `-sampleGoals`: on a store without goals, add a project, a monthly and four weekly goals with their own tasks, and a history for Earlier: closed weeks (one continued), last month and a closed project.
 - `-openTab backlog|goals|timeline|plan|settings`: open on that tab instead of Timeline.
 - `-seedEvents`: show sample calendar events without touching EventKit.
 - `-seedAllDayEvents N`: with `-seedEvents`, show N all-day events today (0 to 6) instead of three.

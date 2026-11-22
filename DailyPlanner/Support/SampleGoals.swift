@@ -4,9 +4,10 @@ import SwiftData
 
 /// The DEBUG `-sampleGoals` launch argument's data, and the previews': goals
 /// three levels deep (a project, its month, the month's week) with tasks in
-/// every state, a second weekly goal, one achieved this week, and one left
-/// open from last week. For checking the Goals tab on a simulator without
-/// typing goals in.
+/// every state, a second weekly goal, one achieved this week, one left open
+/// from last week, and a history for Earlier: closed weeks, last month and a
+/// closed project. For checking the Goals tab on a simulator without typing
+/// goals in.
 enum SampleGoals {
     static let launchArgument = "-sampleGoals"
 
@@ -18,6 +19,8 @@ enum SampleGoals {
         let week = GoalPeriod.week(containing: now, planningDay: planningDay)
         let month = GoalPeriod.month(containing: now)
         let lastWeek = calendar.date(byAdding: .day, value: -7, to: week.lowerBound) ?? week.lowerBound
+        let twoWeeksAgo = calendar.date(byAdding: .day, value: -14, to: week.lowerBound) ?? week.lowerBound
+        let lastMonth = calendar.date(byAdding: .month, value: -1, to: month.lowerBound) ?? month.lowerBound
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
 
         var goalIndex = 0.0
@@ -67,6 +70,28 @@ enum SampleGoals {
         passport.closedAt = now
 
         todo("Take the old paint to the depot", 45, in: garage)
+
+        // Earlier: what came before.
+        func close(_ goal: Goal, _ outcome: Goal.Outcome) {
+            goal.outcome = outcome
+            goal.closedAt = now
+        }
+        let garageBefore = goal("Garage cleared out", .week, start: twoWeeksAgo)
+        todo("Sell the old bike", 30, in: garageBefore, done: true)
+        close(garageBefore, .continued)
+        garage.continuesID = garageBefore.id
+        let bike = goal("Bike serviced", .week, start: twoWeeksAgo)
+        close(bike, .dropped)
+        let parts = goal("Parts list complete", .month, start: lastMonth, parent: drone)
+        todo("Compare flight controllers", 45, in: parts, done: true)
+        close(parts, .achieved)
+        let motors = goal("Motors ordered", .week, start: lastWeek, parent: drone)
+        todo("Pick the motors", 30, in: motors, done: true)
+        todo("Order them", 10, in: motors, done: true)
+        close(motors, .achieved)
+        let soldering = goal("Learn to solder", .project)
+        todo("Practice kit", 60, in: soldering, done: true)
+        close(soldering, .achieved)
         try context.save()
     }
 

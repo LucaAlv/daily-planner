@@ -343,17 +343,6 @@ extension Goal {
         return current
     }
 
-    /// The goal that continues this one: the one whose `continuesID` names
-    /// it. Fetched, since the link is an id and not a relationship; nil for a
-    /// goal outside a context.
-    private var continuation: Goal? {
-        guard let modelContext else { return nil }
-        let own: UUID? = id
-        var descriptor = FetchDescriptor<Goal>(predicate: #Predicate { $0.continuesID == own })
-        descriptor.fetchLimit = 1
-        return try? modelContext.fetch(descriptor).first
-    }
-
     /// Whether Reopen applies: closed, and not continued, since the goal
     /// that took over is the open one now.
     var isReopenable: Bool { !isOpen && outcome != .continued }

@@ -180,10 +180,7 @@ struct PlanView: View {
         }
         // The goals pages open a goal, and a goal its tasks, as the Goals
         // tab does.
-        .navigationDestination(for: Goal.self) { GoalDetailView(goal: $0).id($0.persistentModelID) }
-        .navigationDestination(for: Todo.self) {
-            TodoDetailView(todo: $0, showsBacklogActions: true).id($0.persistentModelID)
-        }
+        .goalDestinations()
         .alert("Couldn't Save the Review", isPresented: $saveFailed) {
             Button("OK", role: .cancel) {}
         } message: {
