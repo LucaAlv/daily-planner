@@ -104,7 +104,11 @@ nonisolated struct QuickReview: Equatable, Sendable {
     func draft(for blocks: [Block], filling fill: Choice? = nil) -> ReviewDraft {
         var draft = ReviewDraft()
         for block in blocks where !block.isReviewLocked {
-            guard let choice = choice(for: block) ?? fill else { continue }
+            guard let choice = choice(for: block) ?? fill else {
+                // Cleared, so a done block's stored time mustn't stand in.
+                draft.setChoice(nil, for: block)
+                continue
+            }
             // A confirmed time applies in the draft as stored, so Finish keeps it.
             if choice == .done, block.outcome == .done, block.actualMinutes != nil { continue }
             let reviewChoice: ReviewChoice = switch choice {

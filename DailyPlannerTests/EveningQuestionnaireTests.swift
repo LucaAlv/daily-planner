@@ -320,6 +320,19 @@ struct EveningQuestionnaireTests {
         #expect(todo.completedAt == nil && todo.preferredDay == startOfDay(1))
     }
 
+    /// Unticking a done block with a confirmed time leaves its row undecided,
+    /// so the day isn't finished on the stored time.
+    // Value: protects=an unticked done row keeps its day unreviewed until it gets a choice; fails_when=the quick review's draft lets the stored actual time stand in for the cleared choice; why_new=untickedDoneBlockCanGoToTomorrow always sets a choice after the untick; seam=none; no_claim=the full review's own clear path (ReviewTests covers it)
+    @Test func anUntickedConfirmedBlockLeavesTheDayUnreviewed() throws {
+        let block = doneBlock(store.todo(), day: 0, actual: 45)
+        var review = QuickReview()
+        review.toggleDone(block)
+        #expect(try finish([0], [0: review]).isEmpty)
+        #expect(try store.fetch(FetchDescriptor<DayReview>()).isEmpty)
+        #expect(try finish([0], [0: review], filling: .backlog) == [today])
+        #expect(block.outcome == .backlog)
+    }
+
     /// Done on one block finishes the task, so Tomorrow on its other block
     /// marks nothing.
     @Test func aFinishedTaskIsntMarked() throws {

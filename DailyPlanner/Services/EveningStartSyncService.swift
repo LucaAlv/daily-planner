@@ -6,7 +6,9 @@ extension EveningStartSync {
     fileprivate static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "EveningStartSync")
 
     /// Starts syncing for the app's lifetime: the launch rule now, then the
-    /// two observers. `onPull` runs whenever the local start changes from
+    /// two observers: this device's start goes up as soon as it changes
+    /// (Settings, first run), so quitting before Settings closes can't
+    /// lose it to the launch rule. `onPull` runs whenever the local start changes from
     /// iCloud, so the reminder can be rescheduled. Call once, at launch.
     @MainActor
     static func start(
@@ -17,7 +19,9 @@ extension EveningStartSync {
         // local store and returns false.
         if !cloud.synchronize() { logger.info("iCloud key-value store unavailable; the evening start stays local") }
         if launch(local: local, cloud: cloud) { onPull() }
-        center.addObserver(forName: .settingsClosed, object: nil, queue: .main) { _ in
+        // Any write to the defaults: `push` goes up only when this key now
+        // differs from the cloud's, so a pull's own write doesn't echo back.
+        center.addObserver(forName: UserDefaults.didChangeNotification, object: local, queue: .main) { _ in
             if push(from: local, to: cloud) { cloud.synchronize() }
         }
         center.addObserver(

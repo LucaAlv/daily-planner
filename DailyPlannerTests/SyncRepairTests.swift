@@ -104,6 +104,39 @@ struct SyncRepairTests {
         #expect(keeper.outcome == .done)
     }
 
+    /// A tick on one device beats a Drop or a carry on another, whichever
+    /// copy sorts first, and on either side.
+    // Value: protects=a done copy and its confirmed time survive a merge with a dropped or moved copy; fails_when=the kept copy's own decision wins because its copyID sorts first; why_new=every closed-keeper test has an open other copy; seam=none; no_claim=the later carry a moved copy made stays planned
+    @Test(arguments: [Block.Outcome.dropped, .moved], [false, true])
+    func aDoneCopyWinsTheMerge(over closed: Block.Outcome, doneIsKeeper: Bool) throws {
+        let source = store.block(store.todo(), day: -1, outcome: .moved)
+        let ids = copyIDs(ordered: 2)
+        let keeper = carried(from: source, day: 0, copyID: ids[0])
+        let other = carried(from: source, day: 0, copyID: ids[1])
+        let (done, undone) = doneIsKeeper ? (keeper, other) : (other, keeper)
+        undone.outcome = closed
+        done.markDone(at: store.now)
+        done.actualMinutes = 40
+        try store.context.save()
+        try SyncRepair.run(in: store.context)
+        #expect(keeper.outcome == .done && keeper.actualMinutes == 40 && keeper.completedAt == store.now)
+    }
+
+    /// Two ticks, one confirmed: the confirmed time stays.
+    // Value: protects=a confirmed actual time on the deleted copy survives when the kept copy is done without one; fails_when=a done keeper takes nothing from the other copies; why_new=no test merges two done copies; seam=none; no_claim=which time wins when both copies confirmed different times
+    @Test func aDoneKeeperTakesAnotherCopysConfirmedTime() throws {
+        let source = store.block(store.todo(), day: -1, outcome: .moved)
+        let ids = copyIDs(ordered: 2)
+        let keeper = carried(from: source, day: 0, copyID: ids[0])
+        let other = carried(from: source, day: 0, copyID: ids[1])
+        keeper.markDone(at: store.now)
+        other.markDone(at: store.now)
+        other.actualMinutes = 40
+        try store.context.save()
+        try SyncRepair.run(in: store.context)
+        #expect(keeper.outcome == .done && keeper.actualMinutes == 40)
+    }
+
     /// Copies with one `copyID` give no order every device agrees on, so
     /// neither is deleted.
     @Test func copiesWithOneCopyIDStay() throws {

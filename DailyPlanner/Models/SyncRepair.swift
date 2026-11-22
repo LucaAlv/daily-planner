@@ -10,7 +10,8 @@ import SwiftData
 /// - One block per `id`. Review's Tomorrow on two devices adds the same
 ///   block (`Block.carryID(from:)`) on each, and duplicate ids would share a
 ///   review choice and a row. The copy with the smallest `copyID` stays,
-///   taking a closed copy's outcome if it was still open, else what the
+///   taking the strongest decision any copy holds (done first: `mergeRank`)
+///   and a done copy's confirmed time, else, all still open, what the
 ///   others changed since the carry (`takeEdits`), and the others are
 ///   deleted. `copyID` never changes, so every device keeps the same copy.
 ///
@@ -77,11 +78,20 @@ nonisolated enum SyncRepair {
             // could delete both. Never made by a carry, so they stay.
             guard sorted[1].copyID != keeper.copyID else { continue }
             let others = Array(sorted.dropFirst())
-            if keeper.isOpen, let decided = others.first(where: { !$0.isOpen }) {
+            // The strongest decision any copy holds (`mergeRank`), the first
+            // in `copyID` order on a tie, so every device picks the same one.
+            let topRank = sorted.map(\.mergeRank).max() ?? 0
+            let decided = topRank > 0 ? sorted.first { $0.mergeRank == topRank } : nil
+            if let decided, decided !== keeper {
                 keeper.take(decided)
             } else if keeper.isOpen,
                       let source = keeper.todo?.blocks?.first(where: { Block.carryID(from: $0.id) == keeper.id }) {
                 keeper.takeEdits(from: others, carriedFrom: source)
+            }
+            // Done without a confirmed time: another done copy's time stays.
+            if keeper.outcome == .done, keeper.actualMinutes == nil,
+               let timed = others.first(where: { $0.outcome == .done && $0.actualMinutes != nil }) {
+                keeper.actualMinutes = timed.actualMinutes
             }
             for copy in sorted.dropFirst() {
                 copy.todo?.blocks?.removeAll { $0 === copy }
@@ -94,7 +104,20 @@ nonisolated enum SyncRepair {
 }
 
 private extension Block {
-    /// A copy's review decision, for a merge into an open copy.
+    /// How strongly a copy's state wins a merge: a tick beats a carry or a
+    /// return to the backlog, which beat a Drop, and any decision beats open.
+    /// Done wins so a confirmed tick and its time aren't lost to a copy
+    /// that happens to sort first.
+    var mergeRank: Int {
+        switch outcome {
+        case nil: 0
+        case .dropped: 1
+        case .moved, .backlog: 2
+        case .done: 3
+        }
+    }
+
+    /// A copy's review decision, for a merge into a copy without it.
     func take(_ other: Block) {
         day = other.day
         startMinute = other.startMinute

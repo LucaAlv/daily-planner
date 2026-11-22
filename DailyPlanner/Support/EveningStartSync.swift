@@ -10,7 +10,9 @@ import Foundation
 /// between it and the cloud, last write wins:
 /// - At launch the cloud's value wins, if it has a valid one; otherwise this
 ///   device's start goes up, so the first device to sync seeds the others.
-/// - When Settings closes (`.settingsClosed`), this device's start goes up.
+/// - When this device's start changes (in Settings or first run), it goes
+///   up at once, so a quit before Settings closes doesn't leave the launch
+///   rule an older cloud value to take.
 /// - When iCloud reports a change from another device, it's copied down. It
 ///   applies to the plan at the next activation, as a start set in Settings
 ///   does, so a session under way isn't pulled to the other side; the
