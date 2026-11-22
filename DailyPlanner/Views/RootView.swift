@@ -82,7 +82,7 @@ struct RootView: View {
                 NavigationStack {
                     PlanView(
                         planDay: plan.planDay, evening: plan.appliedEvening ?? .stored(),
-                        sessionOpenedAt: plan.sessionOpenedAt
+                        weekly: plan.appliedWeekly ?? .stored(), sessionOpenedAt: plan.sessionOpenedAt
                     )
                 }
             }
@@ -100,7 +100,10 @@ struct RootView: View {
             if old == .settings { NotificationCenter.default.post(name: .settingsClosed, object: nil) }
         }
         .background(
-            EveningStatusReader(planDay: plan.planDay, evening: plan.appliedEvening ?? .stored(), status: $evening)
+            EveningStatusReader(
+                planDay: plan.planDay, evening: plan.appliedEvening ?? .stored(),
+                weekly: plan.appliedWeekly ?? .stored(), status: $evening
+            )
         )
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { activate() }
@@ -135,7 +138,7 @@ struct RootView: View {
     /// since the app's own refresh may run after this.
     private func activate() {
         clock.refresh()
-        plan = plan.applying(.activate, stored: .stored(), now: clock.currentDate)
+        plan = plan.applying(.activate, stored: .stored(), weekly: .stored(), now: clock.currentDate)
         openPlanIfGateIsDue()
     }
 

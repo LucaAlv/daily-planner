@@ -9,7 +9,7 @@ The tab that shows one day at a time, today by default, and pages between days. 
 _Avoid_: Today (for the tab; today is the day), day view
 
 **Evening session**:
-The Plan tab's questionnaire: an intro, a review of today and any unreviewed past days, planning the standard day, then a look at the finished plan. After a missed evening it runs the next morning, reviewing yesterday and planning today.
+The Plan tab's questionnaire: an intro, a review of today and any unreviewed past days, planning the standard day, then a look at the finished plan. After a missed evening it runs the next morning, reviewing yesterday and planning today. While the weekly session is due it has two more pages.
 _Avoid_: Evening review (that's only its second page), nightly routine
 
 **Evening start**:
@@ -37,8 +37,12 @@ A goal with no end date. Not a separate kind of thing: weekly and monthly goals 
 _Avoid_: Area (an area never ends and isn't a goal), epic
 
 **Planning day**:
-The weekday on which the week's goals are set, Sunday by default.
+The weekday on which the week's goals are set, Sunday by default. The weekly session can be turned off; the planning day stays, since the goal week runs from it.
 _Avoid_: Weekly day, review day
+
+**Weekly session**:
+The evening session's two extra pages, Close the Week and Goals for the Week, between Review and Plan. Due while the goal week of the standard day hasn't been planned: from the planning day's evening, when that's the week starting tomorrow, until the pages are finished or skipped.
+_Avoid_: Weekly review (it's part of the evening session, not a second ritual), week planning
 
 **Goal week**:
 The seven days from the day after the planning day through the planning day: Monday to Sunday by default. It follows the planning day, not the locale's first weekday.

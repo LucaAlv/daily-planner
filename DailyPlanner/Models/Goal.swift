@@ -279,6 +279,17 @@ extension Goal {
         _ outcome: Outcome, continuingAt nextStart: Date? = nil, now: Date, calendar: Calendar = .current,
         in context: ModelContext
     ) throws -> Closing {
+        let result = markClosed(outcome, continuingAt: nextStart, now: now, calendar: calendar, in: context)
+        if result != .refused { try context.save() }
+        return result
+    }
+
+    /// `close` without the save, for closing several goals in one
+    /// (`WeeklySession.close`).
+    func markClosed(
+        _ outcome: Outcome, continuingAt nextStart: Date? = nil, now: Date, calendar: Calendar = .current,
+        in context: ModelContext
+    ) -> Closing {
         guard isOpen else { return .refused }
         var successor: Goal?
         let destination: Goal?
@@ -306,7 +317,6 @@ extension Goal {
         for child in children ?? [] where child.isOpen { child.parent = destination }
         self.outcome = outcome
         closedAt = now
-        try context.save()
         return successor.map(Closing.continued) ?? .closed
     }
 

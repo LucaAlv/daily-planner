@@ -1,0 +1,401 @@
+import Foundation
+import SwiftData
+import Testing
+
+/// The weekly session over an in-memory store. The planning day is Sunday,
+/// "today" Sunday 22 November 2026 in the machine's calendar: the goal week of
+/// Monday 16 to Sunday 22 ends tonight, and the next starts on Monday 23.
+@Suite("Weekly session")
+struct WeeklySessionTests {
+    let store: Store
+    let calendar = Calendar.current
+    let weekly = WeeklyPlanning.default
+    let planningDay = PlanningDay.default
+
+    init() throws { store = try Store() }
+
+    var context: ModelContext { store.context }
+
+    func day(_ day: Int, month: Int = 11) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: month, day: day))!
+    }
+
+    func week(of day: Date) -> Range<Date> {
+        GoalPeriod.week(containing: day, planningDay: planningDay)
+    }
+
+    var nextWeek: Range<Date> { week(of: day(23)) }
+    var now: Date { calendar.date(from: DateComponents(year: 2026, month: 11, day: 22, hour: 20))! }
+
+    @discardableResult
+    func goal(_ title: String = "Goal", _ horizon: Horizon = .week, start: Date? = nil, parent: Goal? = nil) throws -> Goal {
+        let periodStart: Date? = switch horizon {
+        case .week: start ?? day(16)
+        case .month: start ?? day(1)
+        case .project: nil
+        }
+        return try #require(
+            try Goal.create(title: title, horizon: horizon, periodStart: periodStart, parent: parent, in: context)
+        )
+    }
+
+    @discardableResult
+    func todo(_ title: String = "Task", in goal: Goal?, done: Bool = false) -> Todo {
+        let todo = store.todo(title)
+        todo.goal = goal
+        if done { todo.completedAt = store.now }
+        return todo
+    }
+
+    func plans() throws -> [PeriodPlan] { try context.fetch(FetchDescriptor<PeriodPlan>()) }
+
+    func due(plannedDay: Date, weekly: WeeklyPlanning? = nil) throws -> Range<Date>? {
+        WeeklySession.dueWeek(plannedDay: plannedDay, plans: try plans(), weekly: weekly ?? self.weekly)
+    }
+
+    // MARK: When it's due
+
+    /// The planning day's evening plans Monday: its week has no plan yet.
+    @Test func itIsDueOnThePlanningDaysEveningForTheWeekStartingTomorrow() throws {
+        #expect(try due(plannedDay: day(23)) == nextWeek)
+        #expect(nextWeek.lowerBound == day(23))
+    }
+
+    /// After a missed evening the morning plans today, in the same week, and
+    /// so does every session after it until the week is planned.
+    @Test func itStaysDueTheMorningAfterAndLaterInTheWeek() throws {
+        #expect(try due(plannedDay: day(23)) == nextWeek)
+        #expect(try due(plannedDay: day(24)) == nextWeek)
+        #expect(try due(plannedDay: day(29)) == nextWeek)
+    }
+
+    /// A first use on a Wednesday evening: Thursday's week was never planned.
+    @Test func itIsDueMidWeekOnAFirstUse() throws {
+        #expect(try due(plannedDay: day(19)) == week(of: day(16)))
+    }
+
+    @Test func aPlannedWeekIsNotDueAndTheNextOneIs() throws {
+        try WeeklySession.finish(week: nextWeek, now: now, in: context)
+        #expect(try due(plannedDay: day(23)) == nil)
+        #expect(try due(plannedDay: day(29)) == nil)
+        #expect(try due(plannedDay: day(30)) == week(of: day(30)))
+    }
+
+    @Test func offIsNeverDue() throws {
+        #expect(try due(plannedDay: day(23), weekly: WeeklyPlanning(planningDay: planningDay, isOn: false)) == nil)
+    }
+
+    /// The week is found by the date the plan holds, so a plan written under
+    /// another planning day still counts for the week that holds its start,
+    /// and a month's plan never does.
+    @Test func aPlanCountsForTheWeekHoldingItsStart() throws {
+        context.insert(PeriodPlan(horizon: .month, periodStart: day(23)))
+        #expect(try due(plannedDay: day(23)) == nextWeek)
+        context.insert(PeriodPlan(horizon: .week, periodStart: day(25)))
+        #expect(try due(plannedDay: day(23)) == nil)
+    }
+
+    @Test func theWeekFollowsThePlanningDay() throws {
+        // Planning on Wednesday: the goal week runs Thursday to Wednesday.
+        let wednesday = WeeklyPlanning(planningDay: PlanningDay(weekday: 4), isOn: true)
+        let due = try #require(try due(plannedDay: day(26), weekly: wednesday))
+        #expect(due.lowerBound == day(26))
+        #expect(due.upperBound == day(3, month: 12))
+    }
+
+    // MARK: Finishing
+
+    /// Next on Goals for the Week with no goal at all is the skip: the week
+    /// is planned, once.
+    @Test func aSkipWritesThePeriodPlanOnce() throws {
+        try WeeklySession.finish(week: nextWeek, now: now, in: context)
+        try WeeklySession.finish(week: nextWeek, now: now, in: context)
+        let plans = try plans()
+        #expect(plans.count == 1)
+        #expect(plans.first?.horizonRaw == "week")
+        #expect(plans.first.map { PeriodDay.local($0.periodStart) } == day(23))
+        #expect(plans.first?.plannedAt == now)
+    }
+
+    // MARK: What closes
+
+    @Test func closeListsOpenWeeklyGoalsOfEarlierWeeksOldestFirst() throws {
+        let project = try goal("Drone", .project)
+        try goal("Month", .month)
+        let second = try goal("This week, second")
+        let old = try goal("Two weeks ago", start: day(9))
+        let first = try goal("This week, first")
+        first.sortIndex = -1
+        let achieved = try goal("Done already")
+        try achieved.close(.achieved, now: now, in: context)
+        try goal("Next week", start: day(23), parent: project)
+
+        let listed = WeeklySession.goalsToClose(
+            from: try store.fetch(), before: nextWeek, planningDay: planningDay
+        )
+        #expect(listed.map(\.title) == ["Two weeks ago", "This week, first", "This week, second"])
+        // Mid-week, the week under way isn't closed.
+        let midweek = WeeklySession.goalsToClose(
+            from: try store.fetch(), before: week(of: day(19)), planningDay: planningDay
+        )
+        #expect(midweek == [old])
+    }
+
+    // MARK: Choices
+
+    @Test func aGoalWithEveryTaskDoneStartsOnAchieved() throws {
+        let done = try goal("Done")
+        todo(in: done, done: true)
+        let half = try goal("Half")
+        todo(in: half, done: true)
+        todo(in: half)
+        let empty = try goal("Empty")
+
+        var closing = WeekClosing()
+        #expect(closing.choice(for: done) == .achieved)
+        #expect(closing.choice(for: half) == nil)
+        #expect(closing.choice(for: empty) == nil)
+        #expect(closing.left(in: [done, half, empty]) == 2)
+
+        closing.choose(.continued, for: done)
+        closing.choose(.dropped, for: half)
+        #expect(closing.choice(for: done) == .continued)
+        #expect(closing.left(in: [done, half, empty]) == 1)
+    }
+
+    @Test func backToAParentThatIsGoneReadsAsNoChoice() throws {
+        let month = try goal("Month", .month)
+        let week = try goal("Week", parent: month)
+        var closing = WeekClosing()
+        closing.choose(.returned, for: week)
+        #expect(closing.choice(for: week) == .returned)
+        week.setParent(nil)
+        #expect(closing.choice(for: week) == nil)
+    }
+
+    // MARK: Applying
+
+    @Test func closingAppliesEachOutcome() throws {
+        let month = try goal("Month", .month)
+        let achieved = try goal("Achieved")
+        let achievedDone = todo("a done", in: achieved, done: true)
+        let continued = try goal("Continued", parent: month)
+        let continuedDone = todo("c done", in: continued, done: true)
+        let continuedOpen = todo("c open", in: continued)
+        let returned = try goal("Returned", parent: month)
+        let returnedOpen = todo("r open", in: returned)
+        let dropped = try goal("Dropped")
+        let droppedOpen = todo("d open", in: dropped)
+
+        var closing = WeekClosing()
+        closing.choose(.continued, for: continued)
+        closing.choose(.returned, for: returned)
+        closing.choose(.dropped, for: dropped)
+        let goals = [achieved, continued, returned, dropped]
+        #expect(closing.left(in: goals) == 0)
+
+        let closed = try WeeklySession.close(goals, closing: closing, into: nextWeek, now: now, in: context)
+        #expect(closed == goals)
+        #expect(goals.map(\.outcome) == [.achieved, .continued, .returned, .dropped])
+        #expect(goals.allSatisfy { $0.closedAt == now })
+        #expect(achievedDone.goal === achieved)
+        #expect(continuedDone.goal === continued)
+
+        let successor = try #require(continuedOpen.goal)
+        #expect(successor !== continued)
+        #expect(successor.title == "Continued")
+        #expect(successor.continuesID == continued.id)
+        #expect(successor.parent === month)
+        #expect(successor.period(planningDay: planningDay) == nextWeek)
+
+        #expect(returnedOpen.goal === month)
+        #expect(droppedOpen.goal == nil)
+        #expect(droppedOpen.isOpen)
+        #expect(!context.hasChanges)
+    }
+
+    /// Two missed weeks: a goal from the week of 9 November continues into
+    /// the planned week, not into the one after its own.
+    @Test func aGoalLeftOpenForWeeksContinuesIntoThePlannedWeek() throws {
+        let old = try goal("Garage", start: day(9))
+        let task = todo(in: old)
+        var closing = WeekClosing()
+        closing.choose(.continued, for: old)
+        let weekAfterNext = week(of: day(30))
+        try WeeklySession.close([old], closing: closing, into: weekAfterNext, now: now, in: context)
+        #expect(task.goal?.period(planningDay: planningDay) == weekAfterNext)
+        #expect(WeeklySession.goals(of: weekAfterNext, from: try store.fetch(), planningDay: planningDay).map(\.title)
+            == ["Garage"])
+    }
+
+    /// Next closes what was chosen; Skip continues the rest.
+    @Test func skipContinuesEveryGoalWithoutAChoice() throws {
+        let chosen = try goal("Chosen")
+        let undecided = try goal("Undecided")
+        let task = todo(in: undecided)
+        var closing = WeekClosing()
+        closing.choose(.dropped, for: chosen)
+
+        let partial = try WeeklySession.close(
+            [chosen, undecided], closing: closing, into: nextWeek, now: now, in: context
+        )
+        #expect(partial == [chosen])
+        #expect(undecided.isOpen)
+
+        let rest = try WeeklySession.close(
+            [undecided], closing: closing, filling: .continued, into: nextWeek, now: now, in: context
+        )
+        #expect(rest == [undecided])
+        #expect(undecided.outcome == .continued)
+        #expect(task.goal?.period(planningDay: planningDay) == nextWeek)
+    }
+
+    /// A failed save closes nothing: the goals are open with their tasks, no
+    /// goal continues one, and an unsaved edit from elsewhere survives
+    /// because nothing is rolled back.
+    @Test func aFailedCloseReopensTheGoalsAndLeavesOtherEditsAlone() throws {
+        let start = day(16)
+        let store = try ReadOnlyStore {
+            let month = Goal(title: "Month", horizon: .month, periodStart: day(1))
+            $0.insert(month)
+            let carried = Goal(title: "Carried", horizon: .week, periodStart: start, sortIndex: 1)
+            $0.insert(carried)
+            let reached = Goal(title: "Reached", horizon: .week, periodStart: start, sortIndex: 2)
+            $0.insert(reached)
+            reached.parent = month
+            for (title, goal) in [("Carried task", carried), ("Reached task", reached), ("Other", nil)] {
+                let todo = Todo(title: title, backlogSortIndex: 0)
+                $0.insert(todo)
+                todo.goal = goal
+            }
+        }
+        defer { store.remove() }
+        let goals = try store.fetch(FetchDescriptor<Goal>())
+        let carried = try #require(goals.first { $0.title == "Carried" })
+        let reached = try #require(goals.first { $0.title == "Reached" })
+        let todos = try store.fetch(FetchDescriptor<Todo>())
+        let carriedTask = try #require(todos.first { $0.title == "Carried task" })
+        let reachedTask = try #require(todos.first { $0.title == "Reached task" })
+        let other = try #require(todos.first { $0.title == "Other" })
+        other.title = "Renamed"
+
+        var closing = WeekClosing()
+        closing.choose(.continued, for: carried)
+        closing.choose(.achieved, for: reached)
+        #expect(throws: (any Error).self) {
+            try WeeklySession.close(
+                [carried, reached], closing: closing, into: nextWeek, now: now, in: store.context
+            )
+        }
+        // The first fetch after a failed save still returns the deleted
+        // insert (`FailedCaptureTests.openTitles`).
+        _ = try store.fetch(FetchDescriptor<Goal>())
+        store.context.processPendingChanges()
+        let titles = try store.fetch(FetchDescriptor<Goal>()).map(\.title).sorted()
+
+        #expect(carried.isOpen && reached.isOpen)
+        #expect(carried.closedAt == nil && reached.closedAt == nil)
+        #expect(carriedTask.goal === carried)
+        #expect(reachedTask.goal === reached)
+        #expect(titles == ["Carried", "Month", "Reached"])
+        #expect(other.title == "Renamed")
+    }
+
+    // MARK: The result line
+
+    @Test func theResultCountsAchievedGoalsAndDoneTasks() throws {
+        let done = try goal("Done")
+        todo(in: done, done: true)
+        todo(in: done, done: true)
+        let half = try goal("Half")
+        todo(in: half, done: true)
+        todo(in: half)
+        let cancelled = todo(in: half, done: true)
+        cancelled.cancelledAt = store.now
+        let none = try goal("None")
+
+        var closing = WeekClosing()
+        let before = WeekResult(goals: [done, half, none], closing: closing)
+        #expect(before.line == "1 of 3 goals achieved · 3 tasks done")
+
+        closing.choose(.achieved, for: half)
+        closing.choose(.dropped, for: none)
+        #expect(WeekResult(goals: [done, half, none], closing: closing).achieved == 2)
+
+        // Once closed, the outcomes speak, without the choices.
+        try WeeklySession.close([done, half, none], closing: closing, into: nextWeek, now: now, in: context)
+        #expect(WeekResult(goals: [done, half, none]).line == "2 of 3 goals achieved · 3 tasks done")
+        #expect(WeekResult(goals: [done]).line == "1 of 1 goal achieved · 2 tasks done")
+        let single = try goal("Single")
+        todo(in: single, done: true)
+        #expect(WeekResult(goals: [single]).line == "1 of 1 goal achieved · 1 task done")
+    }
+
+    /// A goal closed in the Goals tab during the week still counts, with its
+    /// tasks; a goal of a week with nothing left to close doesn't.
+    @Test func theResultIncludesGoalsClosedBeforeTheSession() throws {
+        let first = try goal("First")
+        todo(in: first, done: true)
+        let second = try goal("Second")
+        todo(in: second, done: true)
+        let unfinished = try goal("Unfinished")
+        todo(in: unfinished)
+        let older = try goal("Older", start: day(9))
+        let upcoming = try goal("Upcoming", start: day(23))
+        let month = try goal("Month", .month)
+        try WeeklySession.close(
+            [first, second, older], closing: WeekClosing(), filling: .achieved, into: nextWeek, now: now,
+            in: context
+        )
+
+        let all = [first, second, unfinished, older, upcoming, month]
+        let toClose = WeeklySession.goalsToClose(from: all, before: nextWeek, planningDay: planningDay)
+        #expect(toClose == [unfinished])
+        let reviewed = WeeklySession.goalsInResult(from: all, weeksOf: toClose, planningDay: planningDay)
+        #expect(Set(reviewed.map(\.id)) == Set([first, second, unfinished].map(\.id)))
+        #expect(WeekResult(goals: reviewed).line == "2 of 3 goals achieved · 2 tasks done")
+
+        // After the session closed the last one, its week is still the one counted.
+        try WeeklySession.close(
+            toClose, closing: WeekClosing(), filling: .dropped, into: nextWeek, now: now, in: context
+        )
+        let after = WeeklySession.goalsInResult(from: all, weeksOf: [unfinished], planningDay: planningDay)
+        #expect(WeekResult(goals: after).line == "2 of 3 goals achieved · 2 tasks done")
+    }
+
+    // MARK: Suggestions
+
+    @Test func suggestionsAreOpenLongerGoalsWithOpenTasksAndNoGoalThisWeek() throws {
+        let project = try goal("Project", .project)
+        todo(in: project)
+        let month = try goal("Month", .month, parent: project)
+        todo(in: month)
+        let idle = try goal("Idle project", .project)
+        todo(in: idle, done: true)
+        let december = try goal("December", .month, start: day(1, month: 12))
+        todo(in: december)
+        let closed = try goal("Closed project", .project)
+        todo(in: closed, done: true)
+        try closed.close(.achieved, now: now, in: context)
+
+        func suggested() throws -> [String] {
+            WeeklySession.suggestions(from: try store.fetch(), for: nextWeek, planningDay: planningDay).map(\.title)
+        }
+        // Months before projects; December starts after the week of 23 to 29.
+        #expect(try suggested() == ["Month", "Project"])
+
+        let started = try #require(try WeeklySession.startGoal(under: month, in: nextWeek, context: context))
+        #expect(started.title == "Month")
+        #expect(started.parent === month)
+        #expect(started.horizon == .week)
+        #expect(started.period(planningDay: planningDay) == nextWeek)
+        #expect((started.todos ?? []).isEmpty)
+        #expect(try suggested() == ["Project"])
+
+        // The week of 30 November counts towards December.
+        let later = WeeklySession.suggestions(
+            from: try store.fetch(), for: week(of: day(30)), planningDay: planningDay
+        )
+        #expect(later.map(\.title) == ["Month", "December", "Project"])
+    }
+}

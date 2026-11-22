@@ -50,6 +50,37 @@ What PR 2 changed against this plan:
   included: its tasks are in Everything Else with the goal's name. Until
   PR 3 closes weeks, that is where last week's leftovers show.
 
+**Status (2026-11-22): PR 3 is implemented on `claude/goals-weekly-session`.**
+Hostless tests pass on macOS (955, 26 of them new). Checked on the iPhone 17
+simulator at 20:00 on a Sunday: the intro's headline, Close the Week (chips,
+the live result line, Skip), Goals for the Week (continued goals, a
+suggestion started with one tap), Back to the closed week, the new goals in
+Plan's drawer, no weekly pages after a relaunch, and the Weekly Goals
+setting. Not checked by hand: New Goal and Add Task on the week's page (the
+simulator takes no typing), Off and another planning day, the morning after,
+iPad, the Mac (it builds), VoiceOver.
+
+What PR 3 changed against this plan:
+
+- **Off is its own stored flag** (`WeeklyPlanning`), beside the planning day,
+  which Off keeps: the goal week still runs from it.
+- **The evening cue also shows when only the week's goals wait,** not just
+  while a day waits for review. Otherwise a planning day with nothing planned
+  on it would pass without a prompt. Plan's badge still counts days only.
+- **Continue always goes into the planned week,** also for a goal two weeks
+  old, where `continuationStart(today:)` would pick the week ending today.
+- **A chosen outcome can be changed, not cleared:** every goal needs one, so
+  a second tap on a chip does nothing.
+- **Close the Week saves once,** all goals together; a failed save closes
+  none (`WeeklySession.close`, on `Goal.markClosed`).
+- **A suggestion's weekly goal takes its parent's title** and no tasks. Add
+  from Backlog lists the parent's tasks first.
+- **A goal on the week's page opens its detail,** so it can be renamed,
+  given notes or deleted there.
+- **A new planning day restarts an open session,** as a new planned day does.
+- **On a first use before the evening start** the pages are due for the week
+  under way, and from the evening start again for the next one.
+
 ## Why
 
 The app plans one day at a time. Nothing says what the days are for, so a

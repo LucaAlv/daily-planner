@@ -49,6 +49,24 @@ nonisolated struct PlanningDay: Equatable, Sendable {
     var firstWeekday: Int { weekday % 7 + 1 }
 }
 
+/// The Weekly Goals setting: the planning day, and whether the evening session
+/// sets the week's goals at all. Off keeps the planning day, since the goal
+/// week still runs from it. Per device, like the evening start, and applied
+/// to Plan with it (`PlanActivation`).
+nonisolated struct WeeklyPlanning: Equatable, Sendable {
+    /// True when the weekly session is off. Stored this way round so no
+    /// stored value reads as on.
+    static let offKey = "goalPlanningOff"
+    static let `default` = WeeklyPlanning(planningDay: .default, isOn: true)
+
+    var planningDay: PlanningDay
+    var isOn: Bool
+
+    static func stored(in defaults: UserDefaults = .standard) -> WeeklyPlanning {
+        WeeklyPlanning(planningDay: .stored(in: defaults), isOn: !defaults.bool(forKey: offKey))
+    }
+}
+
 /// A calendar day kept apart from any time zone: how a goal's period start is
 /// stored. A start kept as local midnight is an instant, and it lands on the
 /// day before once the device moves far enough west (Monday 00:00 in Tokyo

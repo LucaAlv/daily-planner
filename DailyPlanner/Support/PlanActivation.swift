@@ -14,21 +14,27 @@ import Foundation
 ///   moves only on an event, so a start changed in Settings neither flips P nor
 ///   pulls a review open behind the iOS sheet away until Settings closes (or
 ///   the next activation).
+/// - `appliedWeekly` is the Weekly Goals setting the session uses (nil before
+///   the first activation). Like the evening start it moves only on an event,
+///   so a planning day changed in Settings doesn't swap the pages of a session
+///   open behind it.
 /// - `sessionOpenedAt` is the instant of the last evening reminder tap (nil
 ///   if none): `PlanStep` ignores a skip made before it.
 nonisolated struct PlanActivation: Equatable, Sendable {
     var planDay: Date
     var appliedStandard: Date?
     var appliedEvening: EveningTime?
+    var appliedWeekly: WeeklyPlanning?
     var sessionOpenedAt: Date?
 
     init(
         planDay: Date, appliedStandard: Date? = nil, appliedEvening: EveningTime? = nil,
-        sessionOpenedAt: Date? = nil
+        appliedWeekly: WeeklyPlanning? = nil, sessionOpenedAt: Date? = nil
     ) {
         self.planDay = planDay
         self.appliedStandard = appliedStandard
         self.appliedEvening = appliedEvening
+        self.appliedWeekly = appliedWeekly
         self.sessionOpenedAt = sessionOpenedAt
     }
 
@@ -41,13 +47,16 @@ nonisolated struct PlanActivation: Equatable, Sendable {
         case tap
     }
 
-    /// The state after `event`, given the evening start stored in Settings.
+    /// The state after `event`, given the evening start and the Weekly Goals
+    /// setting stored in Settings. Every event that applies anything applies
+    /// `weekly`.
     ///
     /// `activate` and `settingsClosed` apply the stored start and let P follow
-    /// the standard day by the normal rule. `settingsClosed` does nothing when
-    /// the start didn't change (also if the evening passed while Settings was
-    /// open: opened at 17:55 and closed at 18:05 must not flip P mid-use), and
-    /// nothing before the first activation, which applies everything itself.
+    /// the standard day by the normal rule. `settingsClosed` leaves P alone
+    /// when the start didn't change (also if the evening passed while Settings
+    /// was open: opened at 17:55 and closed at 18:05 must not flip P mid-use),
+    /// and does nothing before the first activation, which applies everything
+    /// itself.
     ///
     /// `tap` puts P on the standard day for this moment, even over a side
     /// picked by hand, and records that day as applied, so the next
@@ -56,7 +65,7 @@ nonisolated struct PlanActivation: Equatable, Sendable {
     /// Notification Center until the next morning gets that morning's, today.
     /// Because it sets what an activation would resolve to, the two commute.
     func applying(
-        _ event: Event, stored: EveningTime, now: Date, calendar: Calendar = .current
+        _ event: Event, stored: EveningTime, weekly: WeeklyPlanning, now: Date, calendar: Calendar = .current
     ) -> PlanActivation {
         var result = self
         switch event {
@@ -65,13 +74,19 @@ nonisolated struct PlanActivation: Equatable, Sendable {
             result.planDay = standard
             result.appliedStandard = standard
             result.appliedEvening = stored
+            result.appliedWeekly = weekly
             result.sessionOpenedAt = now
             return result
         case .settingsClosed:
-            if appliedEvening == nil || appliedEvening == stored { return self }
+            if appliedEvening == nil { return self }
+            if appliedEvening == stored {
+                result.appliedWeekly = weekly
+                return result
+            }
         case .activate:
             break
         }
+        result.appliedWeekly = weekly
         result.planDay = PlanDay.resolved(
             current: appliedStandard == nil ? nil : planDay, lastStandard: appliedStandard, now: now,
             evening: stored, calendar: calendar

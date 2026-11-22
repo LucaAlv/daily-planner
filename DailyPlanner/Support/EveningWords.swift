@@ -10,13 +10,45 @@ nonisolated struct EveningWords: Equatable, Sendable {
     /// The day planned: today or tomorrow.
     let planDay: Date
     let today: Date
+    /// The weekly session is due: the session also sets the week's goals.
+    var setsWeekGoals = false
     var calendar: Calendar = .current
 
     /// "Let's review today and plan tomorrow.", or "Let's plan tomorrow."
-    /// with nothing to review.
+    /// with nothing to review. With the weekly session due: "Let's review
+    /// today, set the week's goals and plan tomorrow."
     var headline: String {
-        guard let review = reviewPhrase else { return "Let's plan \(planName)." }
-        return "Let's review \(review) and plan \(planName)."
+        switch (reviewPhrase, setsWeekGoals) {
+        case (nil, false): "Let's plan \(planName)."
+        case (nil, true): "Let's set the week's goals and plan \(planName)."
+        case let (review?, false): "Let's review \(review) and plan \(planName)."
+        case let (review?, true): "Let's review \(review), set the week's goals and plan \(planName)."
+        }
+    }
+
+    /// The intro's line under the headline, given the tasks waiting for
+    /// review: "3 tasks to review, then the week's goals and tomorrow's
+    /// plan."
+    func introDetail(waiting: Int) -> String {
+        let then = setsWeekGoals ? "the week's goals and \(planName)'s plan" : "\(planName)'s plan"
+        return "\(waiting) \(waiting == 1 ? "task" : "tasks") to review, then \(then)."
+    }
+
+    /// The Timeline's evening cue: "Review today, then plan tomorrow",
+    /// "Review today, set the week's goals, then plan tomorrow", or without
+    /// a review "Set the week's goals, then plan tomorrow". Two days and
+    /// more are their number ("Review 2 days"), to keep it to a line.
+    var cue: String {
+        var steps: [String] = []
+        if reviewDays.count > 1 {
+            steps.append("review \(reviewDays.count) days")
+        } else if let review = reviewPhrase {
+            steps.append("review \(review)")
+        }
+        if setsWeekGoals { steps.append("set the week's goals") }
+        let first = steps.joined(separator: ", ")
+        guard !first.isEmpty else { return "Plan \(planName)" }
+        return "\(first.prefix(1).uppercased())\(first.dropFirst()), then plan \(planName)"
     }
 
     /// "today", "yesterday", "Tuesday", "yesterday and today", "3 days"; nil

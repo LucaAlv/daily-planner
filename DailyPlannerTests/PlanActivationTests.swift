@@ -30,13 +30,14 @@ struct PlanActivationTests {
     /// A state already applied once: P and the standard day as given, under
     /// `evening`.
     func applied(_ planDay: Date, standard: Date, evening: EveningTime = .default) -> PlanActivation {
-        PlanActivation(planDay: planDay, appliedStandard: standard, appliedEvening: evening)
+        PlanActivation(planDay: planDay, appliedStandard: standard, appliedEvening: evening, appliedWeekly: .default)
     }
 
     func apply(
-        _ event: PlanActivation.Event, to state: PlanActivation, stored: EveningTime = .default, now: Date
+        _ event: PlanActivation.Event, to state: PlanActivation, stored: EveningTime = .default,
+        weekly: WeeklyPlanning = .default, now: Date
     ) -> PlanActivation {
-        state.applying(event, stored: stored, now: now, calendar: calendar)
+        state.applying(event, stored: stored, weekly: weekly, now: now, calendar: calendar)
     }
 
     // MARK: activate: the #37 contract under the default start
@@ -188,6 +189,38 @@ struct PlanActivationTests {
             #expect(result.appliedEvening == tapFirst.appliedEvening)
         }
         #expect(tapFirst.planDay == day(1))
+    }
+
+    // MARK: The Weekly Goals setting
+
+    let wednesday = WeeklyPlanning(planningDay: PlanningDay(weekday: 4), isOn: true)
+    let off = WeeklyPlanning(planningDay: .default, isOn: false)
+
+    /// A new planning day alone applies when Settings closes, and leaves P,
+    /// the standard day and the evening start as they were, even with the
+    /// evening passed meanwhile.
+    @Test func settingsClosingAppliesANewPlanningDayWithoutMovingP() {
+        let state = applied(day(0), standard: day(0))
+        let result = apply(.settingsClosed, to: state, weekly: wednesday, now: date(19))
+        #expect(result.appliedWeekly == wednesday)
+        var expected = state
+        expected.appliedWeekly = wednesday
+        #expect(result == expected)
+    }
+
+    @Test func everyEventAppliesTheWeeklySetting() {
+        let state = applied(day(0), standard: day(0))
+        #expect(apply(.activate, to: state, weekly: off, now: date(9)).appliedWeekly == off)
+        #expect(apply(.tap, to: state, weekly: off, now: date(19)).appliedWeekly == off)
+        #expect(apply(.settingsClosed, to: state, stored: twentyOne, weekly: off, now: date(19)).appliedWeekly == off)
+    }
+
+    /// Before the first activation Settings closing applies nothing, the
+    /// weekly setting included: the activation does it all.
+    @Test func settingsClosingBeforeTheFirstActivationAppliesNoWeeklySetting() {
+        let first = PlanActivation(planDay: day(0))
+        #expect(apply(.settingsClosed, to: first, weekly: off, now: date(9)) == first)
+        #expect(apply(.activate, to: first, weekly: off, now: date(9)).appliedWeekly == off)
     }
 
     // MARK: Order
