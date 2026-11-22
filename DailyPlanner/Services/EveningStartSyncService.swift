@@ -19,9 +19,15 @@ extension EveningStartSync {
         // local store and returns false.
         if !cloud.synchronize() { logger.info("iCloud key-value store unavailable; the evening start stays local") }
         if launch(local: local, cloud: cloud) { onPull() }
-        // Any write to the defaults: `push` goes up only when this key now
-        // differs from the cloud's, so a pull's own write doesn't echo back.
+        // Posted for any write to the defaults, so it pushes only when this
+        // key itself changed since last seen: comparing with the cloud alone
+        // would push a stale start over one iCloud has just brought in,
+        // before its notification below copies it down.
+        let seen = SeenMinute(validMinute(in: local))
         center.addObserver(forName: UserDefaults.didChangeNotification, object: local, queue: .main) { _ in
+            let minute = validMinute(in: local)
+            guard minute != seen.minute else { return }
+            seen.minute = minute
             if push(from: local, to: cloud) { cloud.synchronize() }
         }
         center.addObserver(
@@ -35,4 +41,11 @@ extension EveningStartSync {
             MainActor.assumeIsolated { onPull() }
         }
     }
+}
+
+/// The evening start the defaults observer last saw. Only that observer
+/// touches it, always on the main queue.
+nonisolated private final class SeenMinute: @unchecked Sendable {
+    var minute: Int?
+    init(_ minute: Int?) { self.minute = minute }
 }

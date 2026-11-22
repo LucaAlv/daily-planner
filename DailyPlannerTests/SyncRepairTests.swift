@@ -122,6 +122,22 @@ struct SyncRepairTests {
         #expect(keeper.outcome == .done && keeper.actualMinutes == 40 && keeper.completedAt == store.now)
     }
 
+    /// An outcome from a newer build is kept, on either copy: this build
+    /// can't judge it against its own.
+    // Value: protects=a decision written by a newer build survives a merge with an open or dropped copy; fails_when=the rank reads the decoded outcome, which is nil for an unknown raw, so the copy counts as open; why_new=every merge test uses outcomes this build knows; seam=none; no_claim=how the newer build itself merges
+    @Test(arguments: [false, true])
+    func aNewerBuildsOutcomeWinsTheMerge(onKeeper: Bool) throws {
+        let source = store.block(store.todo(), day: -1, outcome: .moved)
+        let ids = copyIDs(ordered: 2)
+        let keeper = carried(from: source, day: 0, copyID: ids[0])
+        let other = carried(from: source, day: 0, copyID: ids[1])
+        (onKeeper ? keeper : other).outcomeRaw = "future"
+        (onKeeper ? other : keeper).outcome = onKeeper ? .dropped : nil
+        try store.context.save()
+        try SyncRepair.run(in: store.context)
+        #expect(keeper.outcomeRaw == "future")
+    }
+
     /// Two ticks, one confirmed: the confirmed time stays.
     // Value: protects=a confirmed actual time on the deleted copy survives when the kept copy is done without one; fails_when=a done keeper takes nothing from the other copies; why_new=no test merges two done copies; seam=none; no_claim=which time wins when both copies confirmed different times
     @Test func aDoneKeeperTakesAnotherCopysConfirmedTime() throws {

@@ -107,13 +107,15 @@ private extension Block {
     /// How strongly a copy's state wins a merge: a tick beats a carry or a
     /// return to the backlog, which beat a Drop, and any decision beats open.
     /// Done wins so a confirmed tick and its time aren't lost to a copy
-    /// that happens to sort first.
+    /// that happens to sort first. An outcome from a newer build beats all
+    /// of them: this build can't judge it, so it's kept, never overwritten.
     var mergeRank: Int {
-        switch outcome {
-        case nil: 0
+        guard let outcomeRaw else { return 0 }
+        return switch Outcome(rawValue: outcomeRaw) {
         case .dropped: 1
         case .moved, .backlog: 2
         case .done: 3
+        case nil: 4
         }
     }
 
