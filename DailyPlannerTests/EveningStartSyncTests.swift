@@ -67,4 +67,29 @@ struct EveningStartSyncTests {
         #expect(EveningStartSync.validMinute(in: cloud) == nil)
         #expect(!EveningStartSync.pull(from: cloud, into: local))
     }
+
+    /// The store drops writes made before its first download, so the launch
+    /// rule runs again when that download arrives.
+    @Test func theFirstDownloadRunsTheLaunchRuleAgain() {
+        local.set(21 * 60, forKey: EveningTime.key)
+        #expect(!EveningStartSync.externalChange(
+            reason: NSUbiquitousKeyValueStoreInitialSyncChange, keys: [], local: local, cloud: cloud
+        ))
+        #expect(cloud.integer(forKey: EveningTime.key) == 21 * 60)
+
+        cloud.set(19 * 60, forKey: EveningTime.key)
+        #expect(EveningStartSync.externalChange(
+            reason: NSUbiquitousKeyValueStoreAccountChange, keys: [], local: local, cloud: cloud
+        ))
+        #expect(local.integer(forKey: EveningTime.key) == 19 * 60)
+    }
+
+    @Test func anotherDevicesChangeIsPulledOnlyForThisKey() {
+        cloud.set(19 * 60, forKey: EveningTime.key)
+        let server = NSUbiquitousKeyValueStoreServerChange
+        #expect(!EveningStartSync.externalChange(reason: server, keys: ["other"], local: local, cloud: cloud))
+        #expect(!EveningStartSync.externalChange(reason: nil, keys: [EveningTime.key], local: local, cloud: cloud))
+        #expect(EveningStartSync.externalChange(reason: server, keys: [EveningTime.key], local: local, cloud: cloud))
+        #expect(local.integer(forKey: EveningTime.key) == 19 * 60)
+    }
 }

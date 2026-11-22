@@ -31,6 +31,7 @@ struct SyncRepairTests {
         let reviewed = store.block(todo, day: -1, outcome: .dropped)
         todo.cancelledAt = store.now
         let late = store.block(todo, day: 1, actualMinutes: 20)
+        try store.context.save()
         let result = try SyncRepair.run(in: store.context)
         #expect(result == SyncRepair.Result(closed: 1, merged: 0))
         #expect(late.outcome == .dropped && late.actualMinutes == nil)
@@ -67,6 +68,7 @@ struct SyncRepairTests {
         if reversed { ids.reverse() }
         let first = carried(from: source, day: 0, copyID: ids[0])
         let second = carried(from: source, day: 0, copyID: ids[1])
+        try store.context.save()
         #expect(try SyncRepair.run(in: store.context).merged == 1)
         let left = try store.fetch(FetchDescriptor<Block>()).filter { $0.id == Block.carryID(from: source.id) }
         #expect(left.count == 1)
@@ -84,6 +86,7 @@ struct SyncRepairTests {
         ticked.startMinute = 14 * 60
         ticked.markDone(at: store.now)
         ticked.actualMinutes = 40
+        try store.context.save()
         try SyncRepair.run(in: store.context)
         #expect(keeper.outcome == .done && keeper.actualMinutes == 40 && keeper.startMinute == 14 * 60)
         #expect(keeper.completedAt == store.now)
@@ -96,6 +99,7 @@ struct SyncRepairTests {
         let keeper = carried(from: source, day: 0, copyID: ids[0])
         keeper.markDone(at: store.now)
         carried(from: source, day: 0, copyID: ids[1])
+        try store.context.save()
         try SyncRepair.run(in: store.context)
         #expect(keeper.outcome == .done)
     }
@@ -107,8 +111,60 @@ struct SyncRepairTests {
         let copyID = UUID()
         carried(from: source, day: 0, copyID: copyID)
         carried(from: source, day: 0, copyID: copyID)
+        try store.context.save()
         #expect(try SyncRepair.run(in: store.context).merged == 0)
         #expect(try store.fetch(FetchDescriptor<Block>()).count == 3)
+    }
+
+    /// With the user's unsaved changes in the context, the repair waits:
+    /// its save would take them along, and a failed save's rollback would
+    /// throw them away.
+    @Test func waitsForUnsavedChanges() throws {
+        let todo = store.todo()
+        todo.cancelledAt = store.now
+        let late = store.block(todo, day: 1)
+        try store.context.save()
+        let edited = store.block(store.todo(), day: 0)
+        edited.startMinute = 9 * 60
+        let result = try SyncRepair.run(in: store.context)
+        #expect(result.skipped && !result.changed)
+        #expect(late.isOpen && store.context.hasChanges)
+        try store.context.save()
+        #expect(try SyncRepair.run(in: store.context).closed == 1)
+    }
+
+    /// Open copies: a reschedule made on the copy that goes is kept.
+    @Test(arguments: [false, true])
+    func aRescheduleOnTheDeletedCopyIsKept(onKeeper: Bool) throws {
+        let source = store.block(store.todo(), day: -1, outcome: .moved)
+        source.startMinute = 9 * 60
+        source.plannedMinutes = 30
+        source.movedTo = store.day(0)
+        let ids = copyIDs(ordered: 2)
+        let keeper = carried(from: source, day: 0, copyID: ids[0])
+        let other = carried(from: source, day: 0, copyID: ids[1])
+        for copy in [keeper, other] {
+            copy.startMinute = 9 * 60
+            copy.plannedMinutes = 30
+        }
+        (onKeeper ? keeper : other).startMinute = 15 * 60
+        other.plannedMinutes = 45
+        try store.context.save()
+        try SyncRepair.run(in: store.context)
+        #expect(keeper.startMinute == 15 * 60 && keeper.plannedMinutes == 45)
+    }
+
+    /// Copies carried to different days end on the day the source's row
+    /// names.
+    @Test func copiesOnDifferentDaysFollowTheSourcesLabel() throws {
+        let source = store.block(store.todo(), day: -1, outcome: .moved)
+        source.movedTo = store.day(1)
+        let ids = copyIDs(ordered: 2)
+        let keeper = carried(from: source, day: 0, copyID: ids[0])
+        carried(from: source, day: 1, copyID: ids[1])
+        try store.context.save()
+        try SyncRepair.run(in: store.context)
+        #expect(Calendar.current.isDate(keeper.day, inSameDayAs: store.day(1)))
     }
 
     /// Finish's Tomorrow uses the derived id, so the copies are mergeable.

@@ -12,8 +12,11 @@ import Foundation
 ///   device's start goes up, so the first device to sync seeds the others.
 /// - When Settings closes (`.settingsClosed`), this device's start goes up.
 /// - When iCloud reports a change from another device, it's copied down. It
-///   applies at the next activation, as a start set in Settings does, so a
-///   session under way isn't pulled to the other side.
+///   applies to the plan at the next activation, as a start set in Settings
+///   does, so a session under way isn't pulled to the other side; the
+///   reminder is rescheduled at once (`start(onPull:)`).
+/// - After iCloud's first download, the launch rule runs again
+///   (`externalChange`).
 ///
 /// The cloud and local stores are passed in, so tests use `UserDefaults`
 /// suites for both.
@@ -51,11 +54,32 @@ nonisolated enum EveningStartSync {
     }
 
     /// At launch: the cloud's start if it has one, else this device's goes up.
-    static func launch(local: Values, cloud: Values) {
+    /// Returns whether the local one changed.
+    @discardableResult
+    static func launch(local: Values, cloud: Values) -> Bool {
         if validMinute(in: cloud) != nil {
-            pull(from: cloud, into: local)
-        } else {
-            push(from: local, to: cloud)
+            return pull(from: cloud, into: local)
+        }
+        push(from: local, to: cloud)
+        return false
+    }
+
+    /// iCloud's report of a change (`didChangeExternallyNotification`), by
+    /// its `reason` and changed keys. Returns whether the local start changed.
+    /// - The first download, or a new iCloud account: the launch rule again.
+    ///   The store drops writes made before its first download, so a seed
+    ///   pushed at launch may not have gone up.
+    /// - Another device's change: copied down if it's this key.
+    /// - Over quota, or no reason: nothing.
+    @discardableResult
+    static func externalChange(reason: Int?, keys: [String], local: Values, cloud: Values) -> Bool {
+        switch reason {
+        case NSUbiquitousKeyValueStoreInitialSyncChange, NSUbiquitousKeyValueStoreAccountChange:
+            launch(local: local, cloud: cloud)
+        case NSUbiquitousKeyValueStoreServerChange:
+            keys.contains(key) && pull(from: cloud, into: local)
+        default:
+            false
         }
     }
 }

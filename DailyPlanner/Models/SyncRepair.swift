@@ -10,16 +10,22 @@ import SwiftData
 /// - One block per `id`. Review's Tomorrow on two devices adds the same
 ///   block (`Block.carryID(from:)`) on each, and duplicate ids would share a
 ///   review choice and a row. The copy with the smallest `copyID` stays,
-///   taking a closed copy's outcome if it was still open, and the others
-///   are deleted. `copyID` never changes, so every device keeps the same copy.
+///   taking a closed copy's outcome if it was still open, else what the
+///   others changed since the carry (`takeEdits`), and the others are
+///   deleted. `copyID` never changes, so every device keeps the same copy.
 ///
 /// Both changes come out the same on every device, so running it on several
-/// at once is safe. The app runs it at launch and after each import from
-/// iCloud. Saves only when something changed.
+/// at once is safe. The app runs it at launch and after store changes.
+/// It saves only its own changes: with other unsaved changes in the context
+/// it does nothing (`Result.skipped`) and the app runs it after the next
+/// save, so neither its save nor a failed save's rollback touches the
+/// user's edits.
 nonisolated enum SyncRepair {
     struct Result: Equatable {
         var closed = 0
         var merged = 0
+        /// Not run: the context had unsaved changes.
+        var skipped = false
         var changed: Bool { closed + merged > 0 }
     }
 
@@ -28,6 +34,10 @@ nonisolated enum SyncRepair {
     @discardableResult
     static func run(in context: ModelContext) throws -> Result {
         var result = Result()
+        guard !context.hasChanges else {
+            result.skipped = true
+            return result
+        }
         result.closed = try closeOpenBlocksOfDroppedTasks(in: context)
         result.merged = try mergeDuplicateBlocks(in: context)
         guard result.changed else { return result }
@@ -66,8 +76,12 @@ nonisolated enum SyncRepair {
             // no order every device agrees on, and deleting by a local order
             // could delete both. Never made by a carry, so they stay.
             guard sorted[1].copyID != keeper.copyID else { continue }
-            if keeper.isOpen, let decided = sorted.dropFirst().first(where: { !$0.isOpen }) {
+            let others = Array(sorted.dropFirst())
+            if keeper.isOpen, let decided = others.first(where: { !$0.isOpen }) {
                 keeper.take(decided)
+            } else if keeper.isOpen,
+                      let source = keeper.todo?.blocks?.first(where: { Block.carryID(from: $0.id) == keeper.id }) {
+                keeper.takeEdits(from: others, carriedFrom: source)
             }
             for copy in sorted.dropFirst() {
                 copy.todo?.blocks?.removeAll { $0 === copy }
@@ -89,5 +103,29 @@ private extension Block {
         actualMinutes = other.actualMinutes
         completedAt = other.completedAt
         movedTo = other.movedTo
+    }
+
+    /// For a merge of open copies: what another copy changed since the
+    /// carry, so a reschedule made on the copy that goes isn't lost. A field
+    /// this copy still has as carried (from `source`) takes the first other
+    /// copy's changed value. The day follows the source's `movedTo`, which
+    /// its Review row names: two devices may have carried to different days
+    /// (one before the evening start, one after), and the last to sync set
+    /// the label.
+    func takeEdits(from others: [Block], carriedFrom source: Block) {
+        if startMinute == source.startMinute,
+           let edited = others.first(where: { $0.startMinute != source.startMinute }) {
+            startMinute = edited.startMinute
+        }
+        if plannedMinutes == source.plannedMinutes,
+           let edited = others.first(where: { $0.plannedMinutes != source.plannedMinutes }) {
+            plannedMinutes = edited.plannedMinutes
+        }
+        let calendar = Calendar.current
+        if let label = source.movedTo.map({ calendar.startOfDay(for: $0) }),
+           calendar.startOfDay(for: day) != label,
+           let onLabel = others.first(where: { calendar.startOfDay(for: $0.day) == label }) {
+            day = onLabel.day
+        }
     }
 }
