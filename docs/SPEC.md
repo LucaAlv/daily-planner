@@ -387,9 +387,10 @@ Derived state:
   - **macOS 15**: the Mac runs 15.7, so APIs that need macOS 26 are off-limits
     unless the Mac is upgraded.
   - **iOS/iPadOS 26**.
-- The Apple Developer account is coming. Until then the SwiftData store is
-  local-only (`cloudKitDatabase: .none`); afterwards switch to `.automatic`
-  and add the iCloud/CloudKit entitlements.
+- Signed with the paid Apple Developer team (`DEVELOPMENT_TEAM` in
+  `project.yml`). The SwiftData store stays local-only
+  (`cloudKitDatabase: .none`) until the Sync todos that must come first are
+  done; then switch to `.automatic` and add the iCloud/CloudKit entitlements.
 - The Xcode project is generated with **XcodeGen** from `project.yml`.
   `DailyPlanner.xcodeproj` is git-ignored. Run `xcodegen generate` after
   cloning or after adding files.

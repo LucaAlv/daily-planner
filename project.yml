@@ -13,6 +13,8 @@ settings:
     SWIFT_APPROACHABLE_CONCURRENCY: YES
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+    # The paid Apple Developer team. Not a secret: every signed build carries it.
+    DEVELOPMENT_TEAM: ML653KKUT4
 targets:
   DailyPlanner:
     type: application
