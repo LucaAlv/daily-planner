@@ -41,6 +41,20 @@ enum WeeklySession {
             .map(\.goal)
     }
 
+    /// The goals Close the Week's result counts: every weekly goal that
+    /// shares a week with one of `closing`, the goals the page lists or this
+    /// session closed. A goal closed earlier, in the Goals tab, is in it.
+    static func goalsInResult(
+        from goals: [Goal], weeksOf closing: [Goal], planningDay: PlanningDay, calendar: Calendar = .current
+    ) -> [Goal] {
+        func weekStart(_ goal: Goal) -> Date? {
+            guard goal.horizon == .week else { return nil }
+            return goal.period(planningDay: planningDay, calendar: calendar)?.lowerBound
+        }
+        let weeks = Set(closing.compactMap(weekStart))
+        return goals.filter { goal in weekStart(goal).map(weeks.contains) ?? false }
+    }
+
     /// The goals of `week`, closed ones included, in the goals' order: the
     /// ones continued into it, and any made for it ahead of time.
     static func goals(

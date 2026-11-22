@@ -10,6 +10,9 @@ struct CloseWeekPage: View {
     let goals: [Goal]
     /// The goals this session already closed, for the page after Back.
     let closed: [Goal]
+    /// Every goal of the weeks being closed, for the result line: the ones
+    /// above and any closed before the session (`WeeklySession.goalsInResult`).
+    let reviewed: [Goal]
     let closing: WeekClosing
     let planningDay: PlanningDay
     let onChoose: (Goal.Outcome, Goal) -> Void
@@ -19,13 +22,13 @@ struct CloseWeekPage: View {
             ContentUnavailableView {
                 Label("Week Closed", systemImage: "checkmark.circle")
             } description: {
-                Text(closed.isEmpty ? "No goal is waiting to be closed." : WeekResult(goals: closed).line)
+                Text(closed.isEmpty ? "No goal is waiting to be closed." : WeekResult(goals: reviewed).line)
             }
         } else {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: Spacing.xs) {
-                        Text(WeekResult(goals: goals, closing: closing).line)
+                        Text(WeekResult(goals: reviewed, closing: closing).line)
                             .font(CloseWeekStyle.resultFont)
                         Text("Say how each goal ended. One that isn't finished can continue next week.")
                             .font(CloseWeekStyle.hintFont)
@@ -184,9 +187,11 @@ import SwiftData
     let next = GoalPeriod.next(
         after: GoalPeriod.week(containing: .now, planningDay: .default), horizon: .week, planningDay: .default
     )!
+    let toClose = WeeklySession.goalsToClose(from: goals, before: next, planningDay: .default)
     NavigationStack {
         CloseWeekPage(
-            goals: WeeklySession.goalsToClose(from: goals, before: next, planningDay: .default), closed: [],
+            goals: toClose, closed: [],
+            reviewed: WeeklySession.goalsInResult(from: goals, weeksOf: toClose, planningDay: .default),
             closing: WeekClosing(), planningDay: .default
         ) { _, _ in }
         .navigationTitle("Close the Week")

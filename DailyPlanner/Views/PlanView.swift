@@ -131,8 +131,8 @@ struct PlanView: View {
                         }
                     case .closeGoals:
                         CloseWeekPage(
-                            goals: week.toClose, closed: week.closed, closing: closing,
-                            planningDay: weekly.planningDay
+                            goals: week.toClose, closed: week.closed, reviewed: week.reviewed,
+                            closing: closing, planningDay: weekly.planningDay
                         ) { outcome, goal in closing.choose(outcome, for: goal) }
                     case .weekGoals:
                         if let range = week.week {
@@ -351,6 +351,8 @@ struct PlanView: View {
         var toClose: [Goal] = []
         /// The goals this session closed.
         var closed: [Goal] = []
+        /// Every goal of those goals' weeks, for the result line.
+        var reviewed: [Goal] = []
         /// The week's own goals, and what could become one.
         var goals: [Goal] = []
         var suggestions: [Goal] = []
@@ -360,10 +362,14 @@ struct PlanView: View {
         let due = WeeklySession.dueWeek(plannedDay: plannedDay, plans: periodPlans, weekly: weekly)
         guard let week = due ?? finishedWeek else { return WeekState() }
         let planningDay = weekly.planningDay
+        let toClose = WeeklySession.goalsToClose(from: goals, before: week, planningDay: planningDay)
+        let closed = closedGoalIDs.compactMap { id in goals.first { $0.id == id } }
         return WeekState(
             week: week, isDue: due != nil,
-            toClose: WeeklySession.goalsToClose(from: goals, before: week, planningDay: planningDay),
-            closed: closedGoalIDs.compactMap { id in goals.first { $0.id == id } },
+            toClose: toClose, closed: closed,
+            reviewed: WeeklySession.goalsInResult(
+                from: goals, weeksOf: toClose + closed, planningDay: planningDay
+            ),
             goals: WeeklySession.goals(of: week, from: goals, planningDay: planningDay),
             suggestions: WeeklySession.suggestions(from: goals, for: week, planningDay: planningDay)
         )

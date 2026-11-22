@@ -280,6 +280,38 @@ struct WeeklySessionTests {
         #expect(WeekResult(goals: [single]).line == "1 of 1 goal achieved · 1 task done")
     }
 
+    /// A goal closed in the Goals tab during the week still counts, with its
+    /// tasks; a goal of a week with nothing left to close doesn't.
+    @Test func theResultIncludesGoalsClosedBeforeTheSession() throws {
+        let first = try goal("First")
+        todo(in: first, done: true)
+        let second = try goal("Second")
+        todo(in: second, done: true)
+        let unfinished = try goal("Unfinished")
+        todo(in: unfinished)
+        let older = try goal("Older", start: day(9))
+        let upcoming = try goal("Upcoming", start: day(23))
+        let month = try goal("Month", .month)
+        try WeeklySession.close(
+            [first, second, older], closing: WeekClosing(), filling: .achieved, into: nextWeek, now: now,
+            in: context
+        )
+
+        let all = [first, second, unfinished, older, upcoming, month]
+        let toClose = WeeklySession.goalsToClose(from: all, before: nextWeek, planningDay: planningDay)
+        #expect(toClose == [unfinished])
+        let reviewed = WeeklySession.goalsInResult(from: all, weeksOf: toClose, planningDay: planningDay)
+        #expect(Set(reviewed.map(\.id)) == Set([first, second, unfinished].map(\.id)))
+        #expect(WeekResult(goals: reviewed).line == "2 of 3 goals achieved · 2 tasks done")
+
+        // After the session closed the last one, its week is still the one counted.
+        try WeeklySession.close(
+            toClose, closing: WeekClosing(), filling: .dropped, into: nextWeek, now: now, in: context
+        )
+        let after = WeeklySession.goalsInResult(from: all, weeksOf: [unfinished], planningDay: planningDay)
+        #expect(WeekResult(goals: after).line == "2 of 3 goals achieved · 2 tasks done")
+    }
+
     // MARK: Suggestions
 
     @Test func suggestionsAreOpenLongerGoalsWithOpenTasksAndNoGoalThisWeek() throws {
