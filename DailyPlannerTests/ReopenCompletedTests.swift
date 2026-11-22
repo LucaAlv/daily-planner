@@ -68,7 +68,7 @@ struct ReopenCompletedTests {
         try store.context.save()
         try todo.reopen(today: today, in: store.context)
 
-        var draft = ReviewDraft(blocks: Block.review(on: store.day(-2), from: try store.fetch()))
+        var draft = ReviewDraft()
         // Reopened, so no confirmed time is prefilled and the row asks again.
         #expect(draft.choice(for: block) == nil)
         draft.setChoice(.backlog, for: block)
@@ -95,7 +95,7 @@ struct ReopenCompletedTests {
         try todo.reopen(today: today, in: store.context)
         #expect(later.isOpen)
 
-        var draft = ReviewDraft(blocks: Block.review(on: store.day(-2), from: try store.fetch()))
+        var draft = ReviewDraft()
         #expect(draft.choice(for: block) == nil)
         draft.setChoice(.done(actualMinutes: 30), for: block)
         try DayReview.finish(
@@ -181,7 +181,7 @@ struct ReopenCompletedTests {
         store.review(day: -3)
         store.review(day: -2)
         try store.context.save()
-        var draft = ReviewDraft(blocks: Block.review(on: store.day(-1), from: try store.fetch()))
+        var draft = ReviewDraft()
         draft.setChoice(.done(actualMinutes: 30), for: missed)
         try DayReview.finish(
             day: store.day(-1), blocks: try store.fetch(), draft: draft,

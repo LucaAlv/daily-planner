@@ -26,7 +26,7 @@ struct ReviewTests {
     }
 
     func draft(_ choices: [(Block, ReviewChoice)], day offset: Int) throws -> ReviewDraft {
-        var draft = ReviewDraft(blocks: try blocks(on: offset))
+        var draft = ReviewDraft()
         for (block, choice) in choices { draft.setChoice(choice, for: block) }
         return draft
     }
@@ -63,15 +63,16 @@ struct ReviewTests {
 
     // MARK: Draft
 
-    @Test func draftPrefillsOnlyConfirmedDoneBlocks() throws {
+    @Test func storedTimeAppliesOnlyToConfirmedDoneBlocks() throws {
         let open = store.block(store.todo(), day: -1)
         let unconfirmed = doneBlock(store.todo(), day: -1)
         let confirmed = doneBlock(store.todo(), day: -1, actual: 40)
         let closed = [Block.Outcome.moved, .backlog, .dropped].map { store.block(store.todo(), day: -1, outcome: $0) }
-        let draft = ReviewDraft(blocks: try blocks(on: -1))
+        let draft = ReviewDraft()
         #expect(draft.choice(for: open) == nil)
         #expect(draft.choice(for: unconfirmed) == nil)
         #expect(draft.choice(for: confirmed) == .done(actualMinutes: 40))
+        #expect(!draft.isChosenHere(confirmed))
         for block in closed {
             #expect(draft.choice(for: block) == nil)
             #expect(block.isReviewLocked)
@@ -79,21 +80,53 @@ struct ReviewTests {
         #expect(!open.isReviewLocked && !unconfirmed.isReviewLocked && !confirmed.isReviewLocked)
     }
 
-    /// Issue #11: a stored time outside 5...1440 is repaired by the prefill.
+    /// A stored time outside 5...1440 shows clamped.
     @Test(arguments: [(3, 5), (2000, 1440), (40, 40)] as [(Int, Int)])
-    func draftPrefillClampsTheStoredActualTime(stored: Int, prefilled: Int) throws {
+    func storedTimeShowsClamped(stored: Int, shown: Int) throws {
         let block = doneBlock(store.todo(), day: -1, actual: stored)
-        #expect(ReviewDraft(blocks: try blocks(on: -1)).choice(for: block) == .done(actualMinutes: prefilled))
+        #expect(ReviewDraft().choice(for: block) == .done(actualMinutes: shown))
     }
 
-    @Test func finishWritesTheClampedPrefill() throws {
+    /// Before CloudKit: Finish keeps a stored time the review didn't change,
+    /// even outside the range, so re-reviewing a day on an older build can't
+    /// cut down a time a newer build allows.
+    @Test func finishKeepsAnUnchangedStoredTimeOutsideTheRange() throws {
         let block = doneBlock(store.todo(), day: -1, actual: 2000)
-        try finish(day: -1, ReviewDraft(blocks: try blocks(on: -1)))
-        #expect(block.actualMinutes == 1440)
+        try finish(day: -1, ReviewDraft())
+        #expect(block.actualMinutes == 2000)
+        #expect(try store.fetch(FetchDescriptor<DayReview>()).count == 1)
     }
 
-    /// `finish` clamps on its own: `setChoice` takes any `Int`, so its guard,
-    /// not the prefill, is what keeps an out-of-range choice out of the store.
+    /// Before CloudKit: a time confirmed on another device while the review
+    /// is open (here, written to the block meanwhile) survives Finish.
+    @Test func finishKeepsATimeConfirmedElsewhereWhileTheReviewIsOpen() throws {
+        let block = doneBlock(store.todo(), day: -1, actual: 45)
+        let draft = ReviewDraft()
+        #expect(draft.choice(for: block) == .done(actualMinutes: 45))
+        block.actualMinutes = 60
+        #expect(draft.choice(for: block) == .done(actualMinutes: 60))
+        try finish(day: -1, draft)
+        #expect(block.actualMinutes == 60)
+    }
+
+    /// A time chosen in the review is written, replacing the stored one.
+    @Test func finishWritesATimeChosenInTheReview() throws {
+        let block = doneBlock(store.todo(), day: -1, actual: 45)
+        try finish(day: -1, try draft([(block, .done(actualMinutes: 50))], day: -1))
+        #expect(block.actualMinutes == 50)
+    }
+
+    /// Clearing a done block's choice makes it ask again, stored time or not.
+    @Test func clearingAChoiceHidesTheStoredTime() throws {
+        let block = doneBlock(store.todo(), day: -1, actual: 45)
+        var draft = ReviewDraft()
+        draft.setChoice(nil, for: block)
+        #expect(draft.choice(for: block) == nil)
+        #expect(!draft.isComplete(for: try blocks(on: -1)))
+    }
+
+    /// `finish` clamps on its own: `setChoice` takes any `Int`, so its guard
+    /// is what keeps an out-of-range choice out of the store.
     @Test(arguments: [(2000, 1440), (-5, 5)] as [(Int, Int)])
     func finishClampsAnOutOfRangeChoice(chosen: Int, written: Int) throws {
         let block = store.block(store.todo(), day: -1)
@@ -106,7 +139,7 @@ struct ReviewTests {
         let done = doneBlock(store.todo(), day: -1)
         let openDone = store.block(store.todo(), day: -1)
         let doneMoved = doneBlock(store.todo(), day: -1)
-        var draft = ReviewDraft(blocks: try blocks(on: -1))
+        var draft = ReviewDraft()
         draft.setChoice(.done(actualMinutes: 40), for: openDone)
         draft.setChoice(.tomorrow, for: doneMoved)
         #expect(!draft.countsAsDone(open, markedDone: []))
@@ -132,7 +165,7 @@ struct ReviewTests {
         let open = store.block(store.todo(), day: -1)
         let done = doneBlock(store.todo(), day: -1)
         store.block(store.todo(), day: -1, outcome: .dropped)
-        var draft = ReviewDraft(blocks: try blocks(on: -1))
+        var draft = ReviewDraft()
         #expect(!draft.isComplete(for: try blocks(on: -1)))
         draft.setChoice(.backlog, for: open)
         #expect(!draft.isComplete(for: try blocks(on: -1)))
@@ -166,7 +199,7 @@ struct ReviewTests {
 
     @Test func confirmedBlockUntickedOnTodayNeedsAFreshChoice() throws {
         let block = doneBlock(store.todo(), day: -1, actual: 45)
-        let draft = ReviewDraft(blocks: try blocks(on: -1))
+        let draft = ReviewDraft()
         block.reopen()
         #expect(draft.choice(for: block) == nil)
         #expect(!draft.isComplete(for: try blocks(on: -1)))
@@ -184,15 +217,15 @@ struct ReviewTests {
         block.markDone(at: store.now)
         #expect(block.actualMinutes == nil)
         #expect(block.isUndecided)
-        #expect(ReviewDraft(blocks: try blocks(on: -1)).choice(for: block) == nil)
+        #expect(ReviewDraft().choice(for: block) == nil)
     }
 
     /// Issue #11: an open review drops a time confirmed for a tick that was
-    /// undone and redone on Today, whether prefilled or chosen in the review.
+    /// undone and redone on Today, whether stored or chosen in the review.
     @Test(arguments: [false, true])
-    func confirmedTimeLapsesWhenReTickedUnderAnOpenReview(prefilled: Bool) throws {
-        let block = doneBlock(store.todo(), day: -1, actual: prefilled ? 45 : nil)
-        let draft = try draft(prefilled ? [] : [(block, .done(actualMinutes: 45))], day: -1)
+    func confirmedTimeLapsesWhenReTickedUnderAnOpenReview(stored: Bool) throws {
+        let block = doneBlock(store.todo(), day: -1, actual: stored ? 45 : nil)
+        let draft = try draft(stored ? [] : [(block, .done(actualMinutes: 45))], day: -1)
         #expect(draft.choice(for: block) == .done(actualMinutes: 45))
         block.reopen()
         block.markDone(at: store.now)
@@ -236,7 +269,7 @@ struct ReviewTests {
     @Test func unknownOutcomeIsLockedNeverUndecidedAndSurvivesFinish() throws {
         let block = store.block(store.todo(), day: -1)
         block.outcomeRaw = "snoozed"
-        let draft = ReviewDraft(blocks: try blocks(on: -1))
+        let draft = ReviewDraft()
         #expect(!block.isOpen && block.isReviewLocked && !block.isUndecided)
         #expect(draft.choice(for: block) == nil)
         #expect(draft.isComplete(for: try blocks(on: -1)))
@@ -261,7 +294,7 @@ struct ReviewTests {
     @Test(arguments: [false, true])
     func markedDoneEndsWhenTickedOnToday(confirmed: Bool) async throws {
         let block = store.block(store.todo(), day: -1)
-        let session = ReviewSession(blocks: try blocks(on: -1))
+        let session = ReviewSession()
         session.toggleMark(block)
         if confirmed { session.draft.setChoice(.done(actualMinutes: 40), for: block) }
         #expect(session.draft.countsAsDone(block, markedDone: session.markedDone))
@@ -278,7 +311,7 @@ struct ReviewTests {
     /// choice survives a tick and an untick, as any not-done choice does.
     @Test func unmarkedBlockKeepsItsChoiceAcrossATick() async throws {
         let block = store.block(store.todo(), day: -1)
-        let session = ReviewSession(blocks: try blocks(on: -1))
+        let session = ReviewSession()
         session.toggleMark(block)
         session.toggleMark(block)
         session.draft.setChoice(.backlog, for: block)
@@ -303,7 +336,7 @@ struct ReviewTests {
         defer { store.remove() }
         let all = try store.fetch(FetchDescriptor<Block>())
         let block = try #require(all.first)
-        let session = ReviewSession(blocks: all)
+        let session = ReviewSession()
         session.toggleMark(block)
         session.draft.setChoice(.done(actualMinutes: 20), for: block)
 
@@ -336,7 +369,7 @@ struct ReviewTests {
     /// must skip the deleted one rather than read it.
     @Test func deletedMarkedBlockLeavesTheSession() async throws {
         let block = store.block(store.todo(), day: -1, startMinute: nil)
-        let session = ReviewSession(blocks: try blocks(on: -1))
+        let session = ReviewSession()
         session.toggleMark(block)
         let id = block.id
         #expect(session.markedDone == [id])
@@ -353,10 +386,10 @@ struct ReviewTests {
     // MARK: Mark as Not Done
 
     /// Issue #11: a ticked block moves to Not done and needs an outcome; a
-    /// prefilled confirmed time goes. Finish then unticks and closes it.
+    /// stored confirmed time no longer applies. Finish then unticks and closes it.
     @Test func markingATickedBlockNotDoneAsksForAnOutcome() throws {
         let block = doneBlock(store.todo(), day: -1, actual: 40)
-        let session = ReviewSession(blocks: try blocks(on: -1))
+        let session = ReviewSession()
         #expect(session.draft.choice(for: block) == .done(actualMinutes: 40))
         session.toggleMark(block)
         #expect(session.draft.isMarkedNotDone(block))
@@ -375,7 +408,7 @@ struct ReviewTests {
 
     @Test func togglingTheMarkAgainPutsTheBlockBackInDone() throws {
         let block = doneBlock(store.todo(), day: -1)
-        let session = ReviewSession(blocks: try blocks(on: -1))
+        let session = ReviewSession()
         session.toggleMark(block)
         session.toggleMark(block)
         #expect(!session.draft.isMarkedNotDone(block))
@@ -388,7 +421,7 @@ struct ReviewTests {
     /// tick, so the row is back in Done.
     @Test func anUntickOrAReTickOnTodayEndsTheMark() throws {
         let block = doneBlock(store.todo(), day: -1)
-        let session = ReviewSession(blocks: try blocks(on: -1))
+        let session = ReviewSession()
         session.toggleMark(block)
         session.draft.setChoice(.backlog, for: block)
         block.reopen()
@@ -403,7 +436,7 @@ struct ReviewTests {
     @Test func notDoneMarksRefuseOpenAndLockedBlocks() throws {
         let open = store.block(store.todo(), day: -1)
         let locked = store.block(store.todo(), day: -1, outcome: .backlog)
-        var draft = ReviewDraft(blocks: try blocks(on: -1))
+        var draft = ReviewDraft()
         #expect(draft.toggleNotDoneMark(for: open, minutes: 30) == .refused)
         #expect(draft.toggleNotDoneMark(for: locked, minutes: 30) == .refused)
         #expect(!draft.isMarkedNotDone(open))
@@ -414,7 +447,7 @@ struct ReviewTests {
     /// An adjusted time survives Mark as Not Done and back, unconfirmed.
     @Test func aMarkRoundTripKeepsTheTimeTheRowShowed() throws {
         let block = doneBlock(store.todo(), day: -1)
-        let session = ReviewSession(blocks: try blocks(on: -1))
+        let session = ReviewSession()
         session.draft.setChoice(.done(actualMinutes: 45), for: block)
         session.toggleMark(block)
         #expect(session.unconfirmedMinutes[block.id] == nil)
@@ -428,14 +461,14 @@ struct ReviewTests {
     /// marks the block again rather than removing the stale mark.
     @Test func aStaleMarkIsReplacedByOneToggle() throws {
         let block = doneBlock(store.todo(), day: -1)
-        let session = ReviewSession(blocks: try blocks(on: -1))
+        let session = ReviewSession()
         session.toggleMark(block)
         block.reopen()
         block.markDone(at: store.now)
         session.toggleMark(block)
         #expect(session.draft.isMarkedNotDone(block))
         #expect(!session.draft.countsAsDone(block, markedDone: session.markedDone))
-        var draft = ReviewDraft(blocks: try blocks(on: -1))
+        var draft = ReviewDraft()
         draft.toggleNotDoneMark(for: block, minutes: 30)
         block.reopen()
         block.markDone(at: store.day(-1))
@@ -446,7 +479,7 @@ struct ReviewTests {
     /// planned length.
     @Test func aStaleMarksMinutesDontComeBack() throws {
         let block = doneBlock(store.todo(), day: -1)
-        let session = ReviewSession(blocks: try blocks(on: -1))
+        let session = ReviewSession()
         session.draft.setChoice(.done(actualMinutes: 45), for: block)
         session.toggleMark(block)
         block.reopen()
@@ -458,7 +491,7 @@ struct ReviewTests {
     /// is in Not done, and the toggle just clears the choice.
     @Test func toggleMarkFollowsTheRowsSection() throws {
         let block = doneBlock(store.todo(), day: -1)
-        let session = ReviewSession(blocks: try blocks(on: -1))
+        let session = ReviewSession()
         session.draft.setChoice(.tomorrow, for: block)
         #expect(!session.draft.countsAsDone(block, markedDone: session.markedDone))
         session.toggleMark(block)
@@ -470,7 +503,7 @@ struct ReviewTests {
     /// One tap brings a marked row with an outcome back to Done, unconfirmed.
     @Test func oneToggleBringsAMarkedRowWithAnOutcomeBackToDone() throws {
         let block = doneBlock(store.todo(), day: -1)
-        let session = ReviewSession(blocks: try blocks(on: -1))
+        let session = ReviewSession()
         session.toggleMark(block)
         session.draft.setChoice(.backlog, for: block)
         session.toggleMark(block)
@@ -483,7 +516,7 @@ struct ReviewTests {
     /// row asks again in Not done rather than jumping back to Done.
     @Test func clearCarryChoicesKeepsANotDoneMark() throws {
         let block = doneBlock(store.todo(), day: -1)
-        var draft = ReviewDraft(blocks: try blocks(on: -1))
+        var draft = ReviewDraft()
         draft.toggleNotDoneMark(for: block, minutes: 30)
         draft.setChoice(.tomorrow, for: block)
         draft.clearCarryChoices()
@@ -494,7 +527,7 @@ struct ReviewTests {
 
     @Test func toggleMarkOnAnOpenBlockStillMarksItDone() throws {
         let block = store.block(store.todo(), day: -1)
-        let session = ReviewSession(blocks: try blocks(on: -1))
+        let session = ReviewSession()
         session.toggleMark(block)
         #expect(session.markedDone == [block.id])
         #expect(session.draft.countsAsDone(block, markedDone: session.markedDone))
@@ -895,7 +928,7 @@ struct ReviewTests {
         let all = try store.fetch(FetchDescriptor<Block>())
         let old = try #require(all.first { $0.day == yesterday })
         let todo = try #require(old.todo)
-        var draft = ReviewDraft(blocks: [old])
+        var draft = ReviewDraft()
         draft.setChoice(.done(actualMinutes: 20), for: old)
 
         #expect(throws: (any Error).self) {
@@ -933,7 +966,7 @@ struct ReviewTests {
         let all = try store.fetch(FetchDescriptor<Block>())
         let block = try #require(all.first)
         let todo = try #require(block.todo)
-        var draft = ReviewDraft(blocks: all)
+        var draft = ReviewDraft()
         draft.toggleNotDoneMark(for: block, minutes: 30)
         draft.setChoice(.backlog, for: block)
 
@@ -968,7 +1001,7 @@ struct ReviewTests {
         #expect(reviews.first?.reviewedAt == store.now)
 
         let later = store.now.addingTimeInterval(3600)
-        try finish(day: -1, ReviewDraft(blocks: try blocks(on: -1)), now: later)
+        try finish(day: -1, ReviewDraft(), now: later)
         reviews = try store.fetch()
         #expect(reviews.count == 1)
         #expect(reviews.first?.reviewedAt == later)
@@ -1097,7 +1130,7 @@ struct ReviewTests {
         let todo = store.todo()
         let block = store.block(todo, day: -1, startMinute: 9 * 60)
         let other = store.block(todo, day: -1, startMinute: 15 * 60)
-        let session = ReviewSession(blocks: try blocks(on: -1))
+        let session = ReviewSession()
         session.draft.setChoice(.tomorrow, for: block)
         session.toggleMark(other)
         #expect(try carryOutcome(block, session.draft, markedDone: session.markedDone) == .wontCarry)
@@ -1108,7 +1141,7 @@ struct ReviewTests {
         let todo = store.todo()
         let block = doneBlock(todo, day: -1, startMinute: 9 * 60)
         let sibling = doneBlock(todo, day: -1, startMinute: 15 * 60)
-        var draft = ReviewDraft(blocks: try blocks(on: -1))
+        var draft = ReviewDraft()
         draft.toggleNotDoneMark(for: block, minutes: 30)
         #expect(draft.stillDoneDay(for: block, from: try blocks(on: -1), markedDone: []) == startOfDay(-1))
         draft.toggleNotDoneMark(for: sibling, minutes: 30)
@@ -1120,7 +1153,7 @@ struct ReviewTests {
         doneBlock(todo, day: -3)
         let block = doneBlock(todo, day: -1)
         store.block(todo, day: 0)
-        var draft = ReviewDraft(blocks: try blocks(on: -1))
+        var draft = ReviewDraft()
         draft.toggleNotDoneMark(for: block, minutes: 30)
         #expect(draft.stillDoneDay(for: block, from: try blocks(on: -1), markedDone: []) == startOfDay(-3))
     }
@@ -1129,7 +1162,7 @@ struct ReviewTests {
         let todo = store.todo()
         let block = doneBlock(todo, day: -1)
         store.block(todo, day: -1, startMinute: 15 * 60)
-        let draft = ReviewDraft(blocks: try blocks(on: -1))
+        let draft = ReviewDraft()
         #expect(draft.stillDoneDay(for: block, from: try blocks(on: -1), markedDone: []) == nil)
     }
 
@@ -1207,7 +1240,7 @@ struct ReviewTests {
         let todo = store.todo()
         let ticked = doneBlock(todo, day: 0, startMinute: 9 * 60)
         let sibling = store.block(todo, day: 0, startMinute: 15 * 60)
-        var draft = ReviewDraft(blocks: try blocks(on: 0))
+        var draft = ReviewDraft()
         draft.toggleNotDoneMark(for: ticked, minutes: 30)
         draft.setChoice(.tomorrow, for: ticked)
         draft.setChoice(siblingChoice, for: sibling)
@@ -1228,7 +1261,7 @@ struct ReviewTests {
         let todo = store.todo()
         let ticked = doneBlock(todo, day: 0, startMinute: doneFirst ? 15 * 60 : 9 * 60)
         let open = store.block(todo, day: 0, startMinute: doneFirst ? 9 * 60 : 15 * 60)
-        var draft = ReviewDraft(blocks: try blocks(on: 0))
+        var draft = ReviewDraft()
         draft.toggleNotDoneMark(for: ticked, minutes: 30)
         draft.setChoice(.tomorrow, for: ticked)
         draft.setChoice(.done(actualMinutes: 20), for: open)
@@ -1268,7 +1301,7 @@ struct ReviewTests {
         let all = try store.fetch(FetchDescriptor<Block>())
         let old = try #require(all.first { $0.day == yesterday })
         let planned = try #require(all.first { $0.day == tomorrow })
-        var draft = ReviewDraft(blocks: [old])
+        var draft = ReviewDraft()
         draft.setChoice(.tomorrow, for: old)
 
         #expect(throws: (any Error).self) {

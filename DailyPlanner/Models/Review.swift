@@ -116,6 +116,13 @@ nonisolated enum ReviewChoice: Equatable, Sendable {
 /// make a new tick, so a time confirmed for the old one no longer applies, as
 /// `Block.reopen` drops a stored one (issue #11).
 ///
+/// A done block's stored actual time applies without a choice, read from
+/// the block each time rather than copied in, so a time confirmed on another
+/// device while the review is open isn't overwritten at Finish. Finish writes
+/// only times chosen here, so a stored time outside
+/// `ReviewChoice.actualMinutesRange` (from a newer build, say) shows clamped
+/// but is kept.
+///
 /// Mark as Not Done lives here too, tied the same way to the tick it was made
 /// against (`toggleNotDoneMark(for:minutes:)`).
 /// `nonisolated` like the models, which apply it in `DayReview.finish`.
@@ -145,41 +152,36 @@ nonisolated struct ReviewDraft: Sendable {
         }
     }
 
-    private var entries: [UUID: (choice: ReviewChoice, basis: Basis)] = [:]
+    /// Nil `choice`: cleared here, so a stored actual time no longer applies
+    /// and the row asks again.
+    private var entries: [UUID: (choice: ReviewChoice?, basis: Basis)] = [:]
     /// Done blocks moved into Not done with Mark as Not Done, each with the
     /// tick it was made against and the minutes its row showed.
     private var markedNotDone: [UUID: (basis: Basis, minutes: Int)] = [:]
 
-    private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Review")
+    init() {}
 
-    /// Prefills done blocks whose actual time was already confirmed, e.g. in an
-    /// earlier review of the same day. A stored time outside
-    /// `ReviewChoice.actualMinutesRange` is clamped here, so Finish writes the
-    /// repaired value back (issue #11); the repair is logged without the title.
-    init(blocks: [Block]) {
-        for block in blocks where block.outcome == .done {
-            if let stored = block.actualMinutes {
-                let actualMinutes = ReviewChoice.clamped(stored)
-                if actualMinutes != stored {
-                    Self.logger.error(
-                        "Clamped the stored actual time of block \(block.id.uuidString, privacy: .public) from \(stored, privacy: .public) to \(actualMinutes, privacy: .public) minutes"
-                    )
-                }
-                entries[block.id] = (.done(actualMinutes: actualMinutes), .done(completedAt: block.completedAt))
-            }
-        }
-    }
-
-    /// The choice that applies to `block` now, or nil if it needs one.
+    /// The choice that applies to `block` now, or nil if it needs one: one
+    /// made here against its current state, else the stored actual time of a
+    /// done block, clamped.
     func choice(for block: Block) -> ReviewChoice? {
-        guard let entry = entries[block.id], entry.basis == Basis(block) else { return nil }
-        return entry.choice
+        if let entry = entries[block.id], entry.basis == Basis(block) { return entry.choice }
+        guard block.outcome == .done, !isMarkedNotDone(block), let stored = block.actualMinutes else { return nil }
+        return .done(actualMinutes: ReviewChoice.clamped(stored))
     }
 
-    /// Records `choice` against the block's current state; nil clears it.
-    /// Locked blocks take no choice.
+    /// Whether `choice(for:)` comes from a choice made here, which Finish
+    /// writes, rather than from the block's stored time, which it keeps.
+    func isChosenHere(_ block: Block) -> Bool {
+        guard let entry = entries[block.id], entry.basis == Basis(block) else { return false }
+        return entry.choice != nil
+    }
+
+    /// Records `choice` against the block's current state; nil clears it, so
+    /// a done block asks again even with a stored time. Locked blocks take
+    /// no choice.
     mutating func setChoice(_ choice: ReviewChoice?, for block: Block) {
-        guard let basis = Basis(block), let choice else {
+        guard let basis = Basis(block) else {
             entries[block.id] = nil
             return
         }
@@ -193,7 +195,7 @@ nonisolated struct ReviewDraft: Sendable {
     /// stays, so a rebuilt draft's choice for a block Finish just ticked
     /// survives.
     mutating func clearMarkedDoneChoice(for id: UUID) {
-        guard let entry = entries[id], entry.basis == .open, case .done = entry.choice else { return }
+        guard let entry = entries[id], entry.basis == .open, case .done? = entry.choice else { return }
         entries[id] = nil
     }
 
@@ -360,8 +362,8 @@ final class ReviewSession {
     /// its watch a no-op.
     @ObservationIgnored private var watches: [UUID: (block: Block, token: UUID)] = [:]
 
-    init(blocks: [Block]) {
-        draft = ReviewDraft(blocks: blocks)
+    init() {
+        draft = ReviewDraft()
     }
 
     /// The minutes a done row shows: its confirmed time, else the time it
@@ -534,12 +536,12 @@ extension DayReview {
         // hint the row showed and with `finished` below.
         let reviewed = Block.review(on: start, from: blocks)
         let decided = reviewed.compactMap {
-            block -> (block: Block, todo: Todo, choice: ReviewChoice, category: CarryOutcome?)? in
+            block -> (block: Block, todo: Todo, choice: ReviewChoice, category: CarryOutcome?, isChosen: Bool)? in
             guard let choice = draft.choice(for: block), let todo = block.todo else { return nil }
             let category = choice == .tomorrow
                 ? draft.carryOutcome(for: block, from: reviewed, markedDone: [], target: target, today: today)
                 : nil
-            return (block, todo, choice, category)
+            return (block, todo, choice, category, draft.isChosenHere(block))
         }
         var finished: [Todo] = []
         for row in decided where !finished.contains(where: { $0 === row.todo })
@@ -550,7 +552,7 @@ extension DayReview {
         var drops: [Block] = []
         // Blocks this call adds or moves for the carry-over outcome.
         var carried: [Block] = []
-        for (block, todo, choice, category) in decided {
+        for (block, todo, choice, category, _) in decided {
             switch choice {
             case .done:
                 continue
@@ -587,9 +589,13 @@ extension DayReview {
                 drops.append(block)
             }
         }
-        for (block, _, choice, _) in decided {
+        for (block, _, choice, _, isChosen) in decided {
             guard case .done(let actualMinutes) = choice else { continue }
             if block.isOpen { block.markDone(at: now) }
+            // A stored time the review didn't change stays as it is, even
+            // outside the range: another device or a newer build may have
+            // written it since the review opened.
+            guard isChosen else { continue }
             // Already clamped by every path that makes a choice; a guard.
             block.actualMinutes = ReviewChoice.clamped(actualMinutes)
         }
@@ -689,6 +695,8 @@ extension DayReview {
         }
         guard !isPlannedOnTarget else { return }
         let moved = Block(todo: todo, day: target, startMinute: block.startMinute, plannedMinutes: block.plannedMinutes)
+        // The same id on every device that carries this block (`SyncRepair`).
+        moved.id = Block.carryID(from: block.id)
         context.insert(moved)
         carried.append(moved)
     }

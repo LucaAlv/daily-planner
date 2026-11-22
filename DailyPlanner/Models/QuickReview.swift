@@ -98,13 +98,19 @@ nonisolated struct QuickReview: Equatable, Sendable {
 
     /// The `ReviewDraft` that `DayReview.finish` applies: done rows with
     /// their planned length as the actual time (a time confirmed earlier is
-    /// kept), the other choices as they are. A row without a choice gets
+    /// kept as stored, not rewritten), the other choices as they are. A row without a choice gets
     /// `fill` (Skip passes `.backlog`), or none, which leaves the draft
     /// incomplete.
     func draft(for blocks: [Block], filling fill: Choice? = nil) -> ReviewDraft {
-        var draft = ReviewDraft(blocks: [])
+        var draft = ReviewDraft()
         for block in blocks where !block.isReviewLocked {
-            guard let choice = choice(for: block) ?? fill else { continue }
+            guard let choice = choice(for: block) ?? fill else {
+                // Cleared, so a done block's stored time mustn't stand in.
+                draft.setChoice(nil, for: block)
+                continue
+            }
+            // A confirmed time applies in the draft as stored, so Finish keeps it.
+            if choice == .done, block.outcome == .done, block.actualMinutes != nil { continue }
             let reviewChoice: ReviewChoice = switch choice {
             case .done: .done(actualMinutes: ReviewChoice.clamped(block.actualMinutes ?? block.clampedPlannedMinutes))
             case .tomorrow: .tomorrow

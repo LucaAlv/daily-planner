@@ -1,3 +1,5 @@
+import CoreData
+import os
 import SwiftData
 import SwiftUI
 
@@ -10,6 +12,8 @@ struct DailyPlannerApp: App {
     /// task and Mac observer would run too. `init` makes it from a local.
     @State private var reminder: EveningReminder
     @Environment(\.scenePhase) private var scenePhase
+    /// Lives as long as the app: its observers hold it.
+    private let repairRunner: SyncRepairRunner
 
     init() {
         let schema = AppSchema.schema
@@ -133,6 +137,9 @@ struct DailyPlannerApp: App {
         // After the DEBUG arguments: `-resetTips` and `-showAllTips` (see
         // `TipsSetup`) must run before it.
         TipsSetup.configure(datastoreDirectory: tipsDirectory)
+        repairRunner = SyncRepairRunner(container: container)
+        repairRunner.start()
+        EveningStartSync.start(onPull: { service.reconcile() })
     }
 
     var body: some Scene {
@@ -169,5 +176,63 @@ struct DailyPlannerApp: App {
                 .background(SettingsCloseReader())
         }
         #endif
+    }
+}
+
+/// Runs `SyncRepair` on the main context at launch, after imports from
+/// iCloud (once CloudKit sync is on), and, when a run was skipped for unsaved
+/// changes, after the next save. Bursts of notifications run it once, after
+/// a short pause; a failure is logged and tried again at the next one.
+final class SyncRepairRunner {
+    private let container: ModelContainer
+    private let storeURL: URL?
+    private var pending: Task<Void, Never>?
+    private var retryAfterSave = false
+    private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "SyncRepair")
+
+    init(container: ModelContainer) {
+        self.container = container
+        storeURL = container.configurations.first?.url.standardizedFileURL.resolvingSymlinksInPath()
+    }
+
+    /// Runs now and starts the observers. Call once, at launch.
+    func start() {
+        run()
+        // Posted for any store in the process (TipKit's too), so only the
+        // app's own store counts.
+        NotificationCenter.default.addObserver(forName: .NSPersistentStoreRemoteChange, object: nil, queue: .main) {
+            [self] note in
+            let url = (note.userInfo?[NSPersistentStoreURLKey] as? URL)?.standardizedFileURL.resolvingSymlinksInPath()
+            MainActor.assumeIsolated {
+                guard url == nil || url == storeURL else { return }
+                schedule()
+            }
+        }
+        NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: container.mainContext, queue: .main) {
+            [self] _ in
+            MainActor.assumeIsolated {
+                guard retryAfterSave else { return }
+                schedule()
+            }
+        }
+    }
+
+    private func schedule() {
+        pending?.cancel()
+        pending = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            self?.run()
+        }
+    }
+
+    private func run() {
+        do {
+            let result = try SyncRepair.run(in: container.mainContext)
+            retryAfterSave = result.skipped
+        } catch {
+            retryAfterSave = false
+            Self.logger.error("Sync repair failed: \(error, privacy: .public)")
+        }
     }
 }

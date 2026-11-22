@@ -19,12 +19,12 @@ struct DaySummaryTests {
 
     func summary(day offset: Int, draft: ReviewDraft? = nil, markedDone: Set<UUID> = []) throws -> DaySummary {
         let blocks: [Block] = try store.fetch()
-        let draft = draft ?? ReviewDraft(blocks: Block.review(on: store.day(offset), from: blocks))
+        let draft = draft ?? ReviewDraft()
         return DaySummary(day: store.day(offset), from: blocks, draft: draft, markedDone: markedDone)
     }
 
     func draft(day offset: Int, _ choices: [(Block, ReviewChoice)]) throws -> ReviewDraft {
-        var draft = ReviewDraft(blocks: Block.review(on: store.day(offset), from: try store.fetch()))
+        var draft = ReviewDraft()
         for (block, choice) in choices { draft.setChoice(choice, for: block) }
         return draft
     }
@@ -39,7 +39,7 @@ struct DaySummaryTests {
     func figures(
         planned: Int = 0, count: Int = 0, done: Int = 0, pending: Int = 0, actual: Int = 0, basis: Int = 0
     ) -> DaySummary {
-        var summary = DaySummary(day: store.now, from: [], draft: ReviewDraft(blocks: []), markedDone: [])
+        var summary = DaySummary(day: store.now, from: [], draft: ReviewDraft(), markedDone: [])
         summary.plannedMinutes = planned
         summary.plannedCount = count
         summary.doneCount = done
@@ -197,7 +197,7 @@ struct DaySummaryTests {
         #expect(try summary(day: -1) == figures())
     }
 
-    /// `ReviewView` rebuilds its draft from the saved blocks after Finish, so
+    /// A draft rebuilt after Finish reads the saved blocks, so
     /// the outgoing view keeps showing the same figures, digest and a
     /// complete draft while the next day slides in.
     @Test func draftRebuiltAfterFinishKeepsTheSummary() throws {
@@ -220,13 +220,13 @@ struct DaySummaryTests {
             targetDay: store.day(1), now: store.now, in: store.context
         )
         let blocks = Block.review(on: store.day(-1), from: try store.fetch())
-        let rebuilt = ReviewDraft(blocks: blocks)
+        let rebuilt = ReviewDraft()
 
         #expect(try summary(day: -1, draft: rebuilt, markedDone: [marked.id]) == before)
         #expect(SummaryText.digest(try summary(day: -1, draft: rebuilt)) == SummaryText.digest(before))
         #expect(rebuilt.isComplete(for: blocks))
-        // The stale draft is what the view showed before the rebuild.
-        #expect(try summary(day: -1, draft: draft, markedDone: [marked.id]).pendingCount == 1)
+        // The stale draft reads the stored times too, so it agrees.
+        #expect(try summary(day: -1, draft: draft, markedDone: [marked.id]) == before)
     }
 
     // MARK: EstimateAccuracy

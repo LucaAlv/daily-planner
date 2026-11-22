@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SwiftData
 
@@ -35,6 +36,11 @@ final class Block {
     /// Nil for every other block, and for blocks moved by builds before it
     /// existed (`movedDay(finishedAt:)` infers those).
     var movedTo: Date?
+    /// Tells apart copies of one block that sync made: Review's Tomorrow on
+    /// two devices inserts the same block (the same `id`, `carryID(from:)`)
+    /// on each. `SyncRepair` keeps the copy with the smallest one. Set once
+    /// at insert and never changed, so every device picks the same copy.
+    var copyID: UUID = UUID()
     var todo: Todo?
 
     init(todo: Todo, day: Date, startMinute: Int?, plannedMinutes: Int) {
@@ -42,6 +48,20 @@ final class Block {
         self.day = Calendar.current.startOfDay(for: day)
         self.startMinute = startMinute
         self.plannedMinutes = plannedMinutes
+    }
+
+    /// The id of the block Review's Tomorrow adds for `source`: derived from
+    /// the source's id, so two devices carrying the same block add the same
+    /// block, which `SyncRepair` then merges, instead of planning the task
+    /// twice. A block is carried at most once (it's closed as moved).
+    nonisolated static func carryID(from source: UUID) -> UUID {
+        var bytes = Array(SHA256.hash(data: Data("carry:\(source.uuidString)".utf8)).prefix(16))
+        bytes[6] = (bytes[6] & 0x0F) | 0x50 // version 5 style: name-based
+        bytes[8] = (bytes[8] & 0x3F) | 0x80 // RFC 4122 variant
+        return UUID(uuid: (
+            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+            bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+        ))
     }
 
     var outcome: Outcome? {

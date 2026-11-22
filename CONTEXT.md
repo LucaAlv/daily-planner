@@ -13,7 +13,7 @@ The Plan tab's questionnaire: an intro, a review of today and any unreviewed pas
 _Avoid_: Evening review (that's only its second page), nightly routine
 
 **Evening start**:
-The time of day, set in Settings, from which it's the evening: the standard day is tomorrow and today can be reviewed. Any minute from 12:00 to 23:59, 18:00 by default.
+The time of day, set in Settings, from which it's the evening: the standard day is tomorrow and today can be reviewed. Any minute from 12:00 to 23:59, 18:00 by default. The same on every device (synced through iCloud).
 _Avoid_: Evening hour, cutoff, reminder time (the optional reminder fires at it, but it exists without one)
 
 **Standard day**:
