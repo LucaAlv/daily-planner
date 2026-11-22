@@ -215,6 +215,7 @@ struct DayMigrationTests {
         let block = try #require(try container.mainContext.fetch(FetchDescriptor<Block>()).first)
         #expect(block.day == CalendarDay(year: 2026, month: 11, day: 24))
         #expect(block.todo?.title == "Older")
+        #expect(StoreUpgrade.isVersioned(try metadata(url)))
     }
 
     /// A store already on the latest version is never opened with the V1
@@ -239,6 +240,40 @@ struct DayMigrationTests {
         let container = try ModelContainer(
             for: AppSchema.schema, migrationPlan: AppMigrationPlan.self, configurations: ModelConfiguration(url: url)
         )
+        #expect(try container.mainContext.fetch(FetchDescriptor<Block>()).map(\.day) == [day])
+        #expect(StoreUpgrade.isVersioned(try metadata(url)))
+    }
+
+    /// A store a later build wrote matches no version either, but it isn't
+    /// older: opening it with the V1 models would drop its day numbers. It
+    /// carries the mark this build left, so it's refused and left as it was.
+    @Test func aStoreFromANewerSchemaIsRefused() throws {
+        let url = try temporaryStore("v4")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let day = CalendarDay(year: 2026, month: 11, day: 24)
+        do {
+            let container = try ModelContainer(
+                for: AppSchema.schema, migrationPlan: AppMigrationPlan.self, configurations: ModelConfiguration(url: url)
+            )
+            let todo = Todo(title: "Task")
+            container.mainContext.insert(todo)
+            container.mainContext.insert(Block(todo: todo, day: day, startMinute: nil, plannedMinutes: 30))
+            try container.mainContext.save()
+        }
+        // This build's next launch marks it.
+        try StoreUpgrade.bringToV1IfOlder(storeAt: url)
+        // A later build adds a model, as its own unversioned or staged open would.
+        do {
+            _ = try ModelContainer(for: Schema(SchemaLater.models), configurations: ModelConfiguration(url: url))
+        }
+        let later = try metadata(url)
+        #expect(!StoreUpgrade.matchesAVersion(later))
+        #expect(StoreUpgrade.isVersioned(later))
+
+        #expect(throws: StoreUpgrade.Refusal.self) { try StoreUpgrade.bringToV1IfOlder(storeAt: url) }
+
+        // Untouched: still the later schema, with its days.
+        let container = try ModelContainer(for: Schema(SchemaLater.models), configurations: ModelConfiguration(url: url))
         #expect(try container.mainContext.fetch(FetchDescriptor<Block>()).map(\.day) == [day])
     }
 
@@ -367,6 +402,16 @@ enum SchemaV0: VersionedSchema {
         var children: [Goal]? = []
         @Relationship(deleteRule: .nullify, inverse: \Todo.goal)
         var todos: [Todo]? = []
+        init() {}
+    }
+}
+
+/// A schema a later build might have: the live models and one more.
+enum SchemaLater {
+    static var models: [any PersistentModel.Type] { SchemaV3.models + [Note.self] }
+
+    @Model nonisolated final class Note {
+        var text: String = ""
         init() {}
     }
 }

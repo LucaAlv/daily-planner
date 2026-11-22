@@ -126,4 +126,20 @@ struct GoalPeriodTests {
         let november = GoalPeriod.month(containing: day(11, 21))
         #expect(GoalPeriod.label(for: november, horizon: .month, calendar: calendar, locale: locale) == "November 2026")
     }
+
+    /// A goal month is a Gregorian month on every device, so it's named as
+    /// one even when the user's calendar has months of its own: 1 November
+    /// 2026 is in Cheshvan in the Hebrew calendar, but the period is November.
+    @Test func aMonthIsNamedAsTheGregorianMonthInEveryCalendar() {
+        let locale = Locale(identifier: "en_GB")
+        let november = GoalPeriod.month(containing: day(11, 21))
+        for identifier in [Calendar.Identifier.hebrew, .islamicUmmAlQura, .japanese, .buddhist] {
+            var other = Calendar(identifier: identifier)
+            other.timeZone = calendar.timeZone
+            #expect(
+                GoalPeriod.label(for: november, horizon: .month, calendar: other, locale: locale) == "November 2026",
+                "\(identifier)"
+            )
+        }
+    }
 }

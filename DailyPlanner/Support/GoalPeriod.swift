@@ -111,19 +111,25 @@ nonisolated enum GoalPeriod {
     }
 
     /// "16 – 22 Nov", "30 Nov – 6 Dec" for a week; "November 2026" for a month.
-    /// Formatted in `calendar`, the user's own.
+    /// A week's days are formatted in `calendar`, the user's own. A month is
+    /// a Gregorian month whatever `calendar` is, so its name is the Gregorian
+    /// one (in `locale`'s language): the first day's month in a Hebrew or
+    /// Islamic calendar would name a month that covers other days.
     static func label(
         for period: Range<CalendarDay>, horizon: Horizon, calendar: Calendar = .current,
         locale: Locale = .autoupdatingCurrent
     ) -> String {
-        var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+        let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
         let firstDate = period.lowerBound.start(in: calendar)
         switch horizon {
         case .project:
             return ""
         case .month:
-            style = style.month(.wide).year()
-            return firstDate.formatted(style)
+            var gregorian = Calendar(identifier: .gregorian)
+            gregorian.timeZone = calendar.timeZone
+            return firstDate.formatted(
+                Date.FormatStyle(locale: locale, calendar: gregorian, timeZone: calendar.timeZone).month(.wide).year()
+            )
         case .week:
             let last = period.upperBound.previous.start(in: calendar)
             let sameMonth = calendar.isDate(firstDate, equalTo: last, toGranularity: .month)
