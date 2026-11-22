@@ -2,16 +2,20 @@ import os
 import SwiftData
 import SwiftUI
 
-/// The weekly session's second page: the planned week's goals (the ones
-/// continued into it, and any made for it ahead of time), each taking tasks,
-/// then New Goal, then Suggestions: the open monthly goals and projects with
-/// open tasks and no goal this week, where one tap starts a weekly goal under
-/// it. `PlanView`'s Next marks the week as planned, with or without goals.
-struct WeekGoalsPage: View {
+/// Goals for the Week, and Goals for the Month before it at a month's first
+/// week: the period's goals (the ones continued into it, and any made for it
+/// ahead of time), each taking tasks, then New Goal, then Suggestions: the
+/// open goals of a longer horizon with open tasks and no goal in the period
+/// (monthly goals and projects for a week, projects for a month), where one
+/// tap starts a goal under it. `PlanView`'s Next marks the period as
+/// planned, with or without goals.
+struct PeriodGoalsPage: View {
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Goals")
 
-    let week: Range<Date>
-    /// The week's goals, in the goals' order.
+    /// `.week` or `.month`.
+    let horizon: Horizon
+    let period: Range<Date>
+    /// The period's goals, in the goals' order.
     let goals: [Goal]
     let suggestions: [Goal]
 
@@ -25,13 +29,13 @@ struct WeekGoalsPage: View {
         List {
             if goals.isEmpty {
                 Section {
-                    Text("No goals for this week yet. Add one, start from a suggestion, or go on without.")
+                    Text("No goals for this \(noun) yet. Add one, start from a suggestion, or go on without.")
                         .font(TypeScale.subhead)
                         .foregroundStyle(.secondary)
                 }
             }
             ForEach(goals) { goal in
-                WeekGoalSection(goal: goal)
+                PeriodGoalSection(goal: goal)
             }
             Section {
                 Button("New Goal", systemImage: "plus") { addingGoal = true }
@@ -42,17 +46,20 @@ struct WeekGoalsPage: View {
                         Button { start(under: parent) } label: { suggestionLabel(parent) }
                             .buttonStyle(.plain)
                             .accessibilityLabel("\(parent.title), \(caption(for: parent))")
-                            .accessibilityHint("Starts a goal for the week under it")
+                            .accessibilityHint("Starts a goal for the \(noun) under it")
                     }
                 } header: {
                     Text("Suggestions")
                 } footer: {
-                    Text("A tap starts a goal for the week under it.")
+                    Text("A tap starts a goal for the \(noun) under it.")
                 }
             }
         }
-        .sheet(isPresented: $addingGoal) { GoalEditor(week: week) }
+        .sheet(isPresented: $addingGoal) { GoalEditor(period: period, horizon: horizon) }
     }
+
+    /// "week", "month".
+    private var noun: String { horizon.title.lowercased() }
 
     private func suggestionLabel(_ parent: Goal) -> some View {
         HStack(spacing: Spacing.m) {
@@ -85,18 +92,18 @@ struct WeekGoalsPage: View {
     private func start(under parent: Goal) {
         do {
             try withAnimation(GoalStyle.animation(reduceMotion: reduceMotion)) {
-                _ = try WeeklySession.startGoal(under: parent, in: week, context: modelContext)
+                _ = try WeeklySession.startGoal(under: parent, in: period, horizon, context: modelContext)
             }
         } catch {
-            Self.logger.error("Starting a weekly goal failed: \(error.localizedDescription, privacy: .public)")
+            Self.logger.error("Starting a goal from a suggestion failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 }
 
-/// One of the week's goals as a section: its row, which opens the goal, its
+/// One of the period's goals as a section: its row, which opens the goal, its
 /// open tasks, and (while it's open) Add Task and Add from Backlog, as in the
 /// goal's detail.
-private struct WeekGoalSection: View {
+private struct PeriodGoalSection: View {
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Goals")
 
     let goal: Goal
@@ -185,11 +192,27 @@ private struct WeekGoalSection: View {
         after: GoalPeriod.week(containing: .now, planningDay: .default), horizon: .week, planningDay: .default
     )!
     NavigationStack {
-        WeekGoalsPage(
-            week: week, goals: WeeklySession.goals(of: week, from: goals, planningDay: .default),
+        PeriodGoalsPage(
+            horizon: .week, period: week, goals: WeeklySession.goals(of: week, from: goals, planningDay: .default),
             suggestions: WeeklySession.suggestions(from: goals, for: week, planningDay: .default)
         )
         .navigationTitle("Goals for the Week")
+    }
+    .environment(DayClock())
+    .modelContainer(container)
+}
+
+#Preview("Goals for the month") {
+    let container = SampleGoals.container()
+    let goals = try! container.mainContext.fetch(FetchDescriptor<Goal>())
+    let month = GoalPeriod.next(after: GoalPeriod.month(containing: .now), horizon: .month, planningDay: .default)!
+    NavigationStack {
+        PeriodGoalsPage(
+            horizon: .month, period: month,
+            goals: WeeklySession.goals(of: month, .month, from: goals, planningDay: .default),
+            suggestions: WeeklySession.suggestions(from: goals, for: month, .month, planningDay: .default)
+        )
+        .navigationTitle("Goals for the Month")
     }
     .environment(DayClock())
     .modelContainer(container)

@@ -81,6 +81,40 @@ What PR 3 changed against this plan:
 - **On a first use before the evening start** the pages are due for the week
   under way, and from the evening start again for the next one.
 
+**Status (2026-11-22): PR 4 is implemented on `claude/goals-months`.**
+Hostless tests pass on macOS (970, 15 of them new). Checked on the iPhone 17
+simulator on Sunday 29 November at 20:00 (`-clockOffsetDays 7`): the
+intro's "set the month's and week's goals", Close the Week with October's
+goal under its own heading after the weeks, Skip continuing it into
+December, Goals for the Month, Back from the week's page, and a relaunch
+with the month planned and the week not. Not checked by hand: New Goal on
+the month's page (no typing), starting a project suggestion, iPad, the Mac,
+VoiceOver.
+
+What PR 4 changed against this plan:
+
+- **One page for both periods** (`PeriodGoalsPage`), and `WeeklySession`
+  takes a horizon rather than growing a `MonthlySession`. New Goal opens
+  with the month fixed, as it does with the week.
+- **The month page shows whenever the week's month has no `PeriodPlan`,**
+  not only at its first week, so a missed first week asks with the second.
+- **Earlier months close whenever the weekly pages show,** after the weeks,
+  oldest first. A week's month is by its fourth day, so planning the last
+  week of October (26 Oct to 1 Nov) leaves October open; planning the week
+  of 2 November closes it.
+- **Continue sends a monthly goal into the planned week's month,** however
+  many months it was left open, as weeks do.
+- **The result line counts the closing months' goals beside the weeks',**
+  one line for the page: a monthly goal's own tasks and its weeks' are
+  different tasks, so nothing counts twice.
+- **Found on the simulator:** goals saved before `PeriodDay` (PR 1's
+  review) read a day early, so a goal for November reads as October's.
+  Only stores made by builds from before that fix have them.
+- **After review:** Close the Week settles every goal's outcome before
+  closing any (`WeeklySession.close`). Closing a month's week moved its open
+  tasks out of the month's progress, so an undecided month read as Achieved
+  and Skip didn't continue it. 973 tests.
+
 ## Why
 
 The app plans one day at a time. Nothing says what the days are for, so a

@@ -97,8 +97,8 @@ around one habit: **review today and plan tomorrow, every evening.**
   empty grid.
 
 ### 3. Plan: the evening session
-A short questionnaire with Back and Next: four pages, and two more while the
-weekly session is due (below). It plans the
+A short questionnaire with Back and Next: four pages, and two or three more while
+the weekly session is due (below). It plans the
 **standard day**: tomorrow from the evening start (Settings, default 18:00),
 today before it. If the evening session was skipped, the first time the app
 opens on a new day it shows the Plan tab, which then reviews the missed day and
@@ -148,17 +148,22 @@ plans today. The evening reminder opens it too.
    session.
 
 **The weekly session** is part of the evening session, on the planning day
-(Settings, Sunday by default). Its two pages come between Review and Plan
-while the planned day's goal week hasn't been planned: on the planning day's
+(Settings, Sunday by default). Its pages come between Review and Plan while
+the planned day's goal week hasn't been planned: on the planning day's
 evening that's the week starting tomorrow. After a missed one they stay in
 every session, the next morning's included, until they're finished or
 skipped. The intro then reads "Let's review today, set the week's goals and
-plan tomorrow."
+plan tomorrow." A week counts towards the month holding most of its days
+(its fourth): the week of Monday 30 November is December's. While that
+month's goals aren't set, Goals for the Month comes before the week's, and
+the intro reads "…set the month's and week's goals…".
 
 - **Close the Week:** every goal left open from a week before the planned
-  one, oldest week first, under how the week went ("2 of 3 goals achieved ·
-  11 tasks done"). Each gets **Achieved**, **Continue** (a new goal in the
-  planned week takes the open tasks) or **Back to "…"** (its parent, when it
+  one, oldest week first, then every monthly goal left open from a month
+  before the planned week's, each period under its own heading, all under
+  how it went ("2 of 3 goals achieved · 11 tasks done"). Each gets
+  **Achieved**, **Continue** (a new goal in the planned week, or its month,
+  takes the open tasks and open sub-goals) or **Back to "…"** (its parent, when it
   has one); **Drop** is in the row's ⋯ menu. A goal whose tasks are all done
   starts on Achieved. Next waits until every goal has an outcome; **Skip**
   continues the ones without. Left out when no goal is open. The goals close
@@ -170,6 +175,10 @@ plan tomorrow."
   its own and no goal this week: a tap starts a weekly goal under it, with
   its title. **Next** is always available, with or without goals, and marks
   the week as planned (`PeriodPlan`), so the pages don't return.
+- **Goals for the Month:** the same page for the planned week's month, with
+  the month as the bar's subtitle and the open projects that have open
+  tasks and no goal this month as suggestions. Its Next marks the month as
+  planned, so the page doesn't return with the month's later weeks.
 
 A task marked for a day stops being marked once it gets a block on or after
 that day, and once the day has passed. The Timeline's backlog bubble lists
@@ -220,7 +229,9 @@ for. Second in the navigation, after the Backlog.
 - **The goal week** runs from the day after the planning day through the
   planning day: Monday to Sunday while the planning day is Sunday, the
   default. On that day the evening session closes the week's goals and sets
-  the next one's (§ 3, the weekly session). With the weekly session off,
+  the next one's, and while the week's month has no goals set (normally at
+  its first week) the month's too (§ 3, the
+  weekly session). With the weekly session off,
   goals are made and closed here by hand.
 
 ### Settings
@@ -326,8 +337,8 @@ day, read back as the start of that date wherever the device is now
 (`PeriodDay`). A start kept as local midnight would land on the day before
 after a move far enough west. A goal's period is then the week or month
 holding that date, not a date compared for equality, so a changed planning
-day doesn't orphan it either. `PeriodPlan` isn't written yet: the weekly session will
-use it as Plan uses `DayReview`.
+day doesn't orphan it either. The weekly session writes a `PeriodPlan` for
+each week and month it planned, as Plan writes `DayReview`.
 
 **Why Block is a separate entity:** if a task's schedule were stored as fields
 on the task, rescheduling it during review would overwrite what had been

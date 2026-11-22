@@ -22,13 +22,35 @@ struct SessionPagesTests {
         #expect(pages.pages == expected)
     }
 
+    /// A month's first planned week: its goals come between closing and the
+    /// week's own.
+    @Test(arguments: [
+        (false, false, [SessionPage.intro, .monthGoals, .weekGoals, .plan, .result]),
+        (true, true, [.intro, .review, .closeGoals, .monthGoals, .weekGoals, .plan, .result]),
+    ] as [(Bool, Bool, [SessionPage])])
+    func theMonthsGoalsComeBeforeTheWeeks(reviews: Bool, closesGoals: Bool, expected: [SessionPage]) {
+        let pages = SessionPages(
+            reviews: reviews, closesGoals: closesGoals, setsMonthGoals: true, setsWeekGoals: true
+        )
+        #expect(pages.pages == expected)
+    }
+
     @Test func nextAndBackWalkTheList() {
-        let pages = SessionPages(reviews: true, closesGoals: true, setsWeekGoals: true)
+        let pages = SessionPages(reviews: true, closesGoals: true, setsMonthGoals: true, setsWeekGoals: true)
         var walked: [SessionPage] = [.intro]
         while let next = pages.next(after: walked[walked.count - 1]) { walked.append(next) }
         #expect(walked == SessionPage.allCases)
         #expect(pages.next(after: .result) == nil)
         #expect(pages.previous(before: .intro) == nil)
+        #expect(pages.previous(before: .weekGoals) == .monthGoals)
+        #expect(pages.previous(before: .monthGoals) == .closeGoals)
+        #expect(pages.next(after: .closeGoals) == .monthGoals)
+    }
+
+    /// Without the month's page, closing goes straight to the week's goals.
+    @Test func closingGoesToTheWeekWithoutTheMonth() {
+        let pages = SessionPages(reviews: false, closesGoals: true, setsWeekGoals: true)
+        #expect(pages.next(after: .closeGoals) == .weekGoals)
         #expect(pages.previous(before: .weekGoals) == .closeGoals)
     }
 

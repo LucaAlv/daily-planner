@@ -351,7 +351,7 @@ struct WeeklySessionTests {
         let all = [first, second, unfinished, older, upcoming, month]
         let toClose = WeeklySession.goalsToClose(from: all, before: nextWeek, planningDay: planningDay)
         #expect(toClose == [unfinished])
-        let reviewed = WeeklySession.goalsInResult(from: all, weeksOf: toClose, planningDay: planningDay)
+        let reviewed = WeeklySession.goalsInResult(from: all, periodsOf: toClose, planningDay: planningDay)
         #expect(Set(reviewed.map(\.id)) == Set([first, second, unfinished].map(\.id)))
         #expect(WeekResult(goals: reviewed).line == "2 of 3 goals achieved · 2 tasks done")
 
@@ -359,7 +359,7 @@ struct WeeklySessionTests {
         try WeeklySession.close(
             toClose, closing: WeekClosing(), filling: .dropped, into: nextWeek, now: now, in: context
         )
-        let after = WeeklySession.goalsInResult(from: all, weeksOf: [unfinished], planningDay: planningDay)
+        let after = WeeklySession.goalsInResult(from: all, periodsOf: [unfinished], planningDay: planningDay)
         #expect(WeekResult(goals: after).line == "2 of 3 goals achieved · 2 tasks done")
     }
 
