@@ -123,7 +123,7 @@ struct BacklogView: View {
         }
         .navigationTitle("Backlog")
         .navigationDestination(for: Todo.self) { TodoDetailView(todo: $0, showsBacklogActions: true) }
-        .modifier(RecentlyCompletedEntry(today: clock.today))
+        .modifier(RecentlyCompletedEntry(today: clock.today, timeZone: clock.timeZone))
     }
 
     #if os(macOS)

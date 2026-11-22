@@ -45,6 +45,46 @@ struct DayClockTests {
         #expect(clock.today == before)
     }
 
+    // Value: protects=a same-date zone change reaches views that turn today into an instant
+    // (Recently Completed's window), without invalidating views that read only today;
+    // fails_when=refresh ignores the zone, or reassigns today on a zone change; why_new=only
+    // date changes were tested; seam=calendar (non-test callers: 0, DailyPlannerApp uses the
+    // default, like now); no_claim=SwiftUI rebuilding the Backlog's queries (view, not unit)
+    @Test func aZoneChangeOnTheSameDateUpdatesTheZoneOnly() throws {
+        final class Zone { var current = TimeZone(identifier: "America/New_York")! }
+        let zone = Zone()
+        var newYork = Calendar(identifier: .gregorian)
+        newYork.timeZone = zone.current
+        let noon = try #require(newYork.date(from: DateComponents(year: 2026, month: 11, day: 24, hour: 12)))
+        let clock = DayClock(
+            now: { noon },
+            calendar: {
+                var calendar = Calendar(identifier: .gregorian)
+                calendar.timeZone = zone.current
+                return calendar
+            },
+            notificationCenter: center
+        )
+        func invalidates(_ read: @escaping () -> Void, _ change: () -> Void) -> Bool {
+            let fired = OSAllocatedUnfairLock(initialState: false)
+            withObservationTracking { read() } onChange: { fired.withLock { $0 = true } }
+            change()
+            return fired.withLock { $0 }
+        }
+
+        // Same zone: nothing changes.
+        #expect(!invalidates({ _ = clock.timeZone }) { clock.refresh() })
+
+        // Noon in New York is 18:00 in Berlin: still Tuesday 24 November.
+        zone.current = TimeZone(identifier: "Europe/Berlin")!
+        #expect(!invalidates({ _ = clock.today }) { clock.refresh() })
+        #expect(clock.today == CalendarDay(year: 2026, month: 11, day: 24))
+        #expect(clock.timeZone == zone.current)
+
+        zone.current = TimeZone(identifier: "America/New_York")!
+        #expect(invalidates({ _ = clock.timeZone }) { clock.refresh() })
+    }
+
     @Test func refreshAfterMidnightAdvancesToday() {
         advance(days: 1)
         #expect(invalidatesToday { clock.refresh() })

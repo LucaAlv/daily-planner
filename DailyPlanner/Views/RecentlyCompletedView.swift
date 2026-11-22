@@ -22,11 +22,13 @@ struct RecentlyCompletedView: View {
     /// its text is the same as the last one's.
     @State private var reopenCount = 0
 
-    /// Built from `today` here, so the window follows midnight whenever the
-    /// Backlog's body runs again (as `BlockQuery`).
-    init(today: CalendarDay) {
-        _completedTodos = Query(Todo.recentlyCompletedDescriptor(today: today))
-        _doneBlocks = Query(Todo.recentlyDoneBlocksDescriptor(today: today))
+    /// Built from `today` and the clock's zone here, so the window follows
+    /// midnight and a zone change whenever the Backlog's body runs again (as
+    /// `BlockQuery`).
+    init(today: CalendarDay, timeZone: TimeZone = .current) {
+        let calendar = Todo.calendar(in: timeZone)
+        _completedTodos = Query(Todo.recentlyCompletedDescriptor(today: today, calendar: calendar))
+        _doneBlocks = Query(Todo.recentlyDoneBlocksDescriptor(today: today, calendar: calendar))
     }
 
     var body: some View {
@@ -127,11 +129,16 @@ struct RecentlyCompletedEntry: ViewModifier {
     /// Nil in previews without one. Only `tapCount` is read.
     @Environment(EveningReminder.self) private var reminder: EveningReminder?
     private let today: CalendarDay
+    /// The clock's zone: the window starts at a midnight in it, so a zone
+    /// change on the same date rebuilds the queries.
+    private let timeZone: TimeZone
 
-    init(today: CalendarDay) {
+    init(today: CalendarDay, timeZone: TimeZone) {
         self.today = today
-        _completedTodos = Query(Todo.recentlyCompletedDescriptor(today: today))
-        _doneBlocks = Query(Todo.recentlyDoneBlocksDescriptor(today: today))
+        self.timeZone = timeZone
+        let calendar = Todo.calendar(in: timeZone)
+        _completedTodos = Query(Todo.recentlyCompletedDescriptor(today: today, calendar: calendar))
+        _doneBlocks = Query(Todo.recentlyDoneBlocksDescriptor(today: today, calendar: calendar))
     }
 
     func body(content: Content) -> some View {
@@ -150,7 +157,7 @@ struct RecentlyCompletedEntry: ViewModifier {
             // A sheet with its own stack: the Backlog's path holds only
             // todos, and ⌘N clears it (reopen-completed E7).
             .sheet(isPresented: $isPresented) {
-                NavigationStack { RecentlyCompletedView(today: today) }
+                NavigationStack { RecentlyCompletedView(today: today, timeZone: timeZone) }
                     #if os(macOS)
                     .frame(minWidth: BacklogStyle.completedSheetMinWidth, minHeight: BacklogStyle.completedSheetMinHeight)
                     #endif

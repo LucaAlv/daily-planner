@@ -511,6 +511,14 @@ extension Todo {
     /// `calendar`'s zone, of the day 13 days before `today`, so 14 days with
     /// today, as the accuracy figure's (`EstimateAccuracy.windowDays`).
     /// Completion times are instants, so the window is one too.
+    /// The user's calendar read in `timeZone`: the window's calendar for a
+    /// view that holds the clock's zone (`DayClock.timeZone`).
+    static func calendar(in timeZone: TimeZone) -> Calendar {
+        var calendar = Calendar.current
+        calendar.timeZone = timeZone
+        return calendar
+    }
+
     static func recentlyCompletedStart(today: CalendarDay, calendar: Calendar = .current) -> Date {
         today.adding(days: -(EstimateAccuracy.windowDays - 1)).start(in: calendar)
     }

@@ -23,16 +23,29 @@ final class DayClock {
     /// rolls over with it.
     var tomorrow: CalendarDay { today.next }
 
+    /// The zone `today` was read in. Stored days don't depend on it, but a
+    /// view that turns a day into an instant (Recently Completed's window
+    /// start) reads it, so it rebuilds when the zone changes on the same date.
+    private(set) var timeZone: TimeZone
+
     private let now: () -> Date
+    private let calendar: () -> Calendar
 
     /// The current instant from the same injectable clock as `today`, so the
     /// now-line and "past" styling agree with the day in previews and tests.
     /// Not observed: read it inside a `TimelineView` to redraw as time passes.
     var currentDate: Date { now() }
 
-    init(now: @escaping () -> Date = { .now }, notificationCenter: NotificationCenter = .default) {
+    init(
+        now: @escaping () -> Date = { .now },
+        calendar: @escaping () -> Calendar = { .current },
+        notificationCenter: NotificationCenter = .default
+    ) {
         self.now = now
-        today = CalendarDay(now())
+        self.calendar = calendar
+        let current = calendar()
+        today = CalendarDay(now(), calendar: current)
+        timeZone = current.timeZone
         // The clock lives as long as the app, so the observers are never removed.
         for name in [Notification.Name.NSCalendarDayChanged, .NSSystemTimeZoneDidChange] {
             _ = notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -42,12 +55,15 @@ final class DayClock {
         }
     }
 
-    /// Re-reads the date. Assigns only when the day changed, since Observation
-    /// notifies on every assignment and a same-day foreground shouldn't
-    /// invalidate every view. A time zone change that keeps the date changes
-    /// nothing a view shows by day: stored days are dates, not instants.
+    /// Re-reads the date and zone. Assigns each only when it changed, since
+    /// Observation notifies on every assignment and a same-day foreground
+    /// shouldn't invalidate every view. A zone change that keeps the date
+    /// leaves `today` alone (stored days are dates, not instants) and updates
+    /// `timeZone` only.
     func refresh() {
-        let day = CalendarDay(now())
+        let current = calendar()
+        let day = CalendarDay(now(), calendar: current)
+        if current.timeZone != timeZone { timeZone = current.timeZone }
         if day != today { today = day }
     }
 }
