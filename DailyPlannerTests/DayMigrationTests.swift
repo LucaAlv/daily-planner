@@ -115,6 +115,7 @@ struct DayMigrationTests {
 
     /// A store file written with the V1 models, unversioned like every store
     /// before the migration plan, then opened as the app opens it.
+    // Value (StoreUpgrade step): protects=the app's open sequence, StoreUpgrade then the plan, keeps a V1 store's dates; fails_when=StoreUpgrade misreads a V1 store or its mark breaks the staged migration; why_new=this test opened with the plan alone, which the app never does; seam=none; no_claim=a store file from a real device (written here with the V1 models)
     @Test func aV1StoreOpensWithTheSameDates() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("DayMigration-\(UUID().uuidString)", isDirectory: true)
@@ -163,6 +164,11 @@ struct DayMigrationTests {
             try context.save()
         }
 
+        // As `DailyPlannerApp` opens it: `StoreUpgrade` first, which leaves a
+        // V1 store as it is and only marks it.
+        #expect(StoreUpgrade.matchesAVersion(try metadata(url)))
+        try StoreUpgrade.bringToV1IfOlder(storeAt: url)
+        #expect(StoreUpgrade.isVersioned(try metadata(url)))
         let container = try ModelContainer(
             for: AppSchema.schema, migrationPlan: AppMigrationPlan.self, configurations: ModelConfiguration(url: url)
         )
@@ -215,6 +221,67 @@ struct DayMigrationTests {
         let block = try #require(try container.mainContext.fetch(FetchDescriptor<Block>()).first)
         #expect(block.day == CalendarDay(year: 2026, month: 11, day: 24))
         #expect(block.todo?.title == "Older")
+        #expect(StoreUpgrade.isVersioned(try metadata(url)))
+    }
+
+    /// A store as 0.1.0 left it: no goals or period plans at all, no
+    /// `Todo.preferredDay`, no `Block.copyID`. Its days, a moved block's
+    /// `movedTo` and its review day survive both steps of the open.
+    // Value: protects=a 0.1.0-shaped store (no Goal/PeriodPlan, preferredDay or copyID) opens with its block days, movedTo and review day; fails_when=the pre-V1 open fails on missing entities, or the V1→V2 fill drops or shifts movedTo or a review day; why_new=SchemaV0 lacks only copyID and sets no movedTo or review; seam=none; no_claim=a real device's store file (test models mirror 0.1.0's; written and read in the test machine's zone)
+    @Test func aStoreFromTheFirstReleaseOpensWithItsDays() throws {
+        let url = try temporaryStore("v0.1")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let reviewed = midnight(2026, 11, 23, in: .current)
+        let planned = midnight(2026, 11, 24, in: .current)
+        do {
+            let container = try ModelContainer(
+                for: Schema(SchemaFirstRelease.models), configurations: ModelConfiguration(url: url)
+            )
+            let todo = SchemaFirstRelease.Todo()
+            todo.title = "Solder the battery"
+            let item = SchemaFirstRelease.ChecklistItem()
+            item.title = "Buy flux"
+            item.todo = todo
+            let moved = SchemaFirstRelease.Block()
+            moved.day = reviewed
+            moved.startMinute = 9 * 60
+            moved.outcomeRaw = "moved"
+            moved.movedTo = planned
+            moved.todo = todo
+            let open = SchemaFirstRelease.Block()
+            open.day = planned
+            open.todo = todo
+            let review = SchemaV1.DayReview()
+            review.day = reviewed
+            insert([todo, item, moved, open, review], into: container.mainContext)
+            try container.mainContext.save()
+        }
+        let first = try metadata(url)
+        #expect(!StoreUpgrade.matchesAVersion(first))
+        #expect(!StoreUpgrade.isVersioned(first))
+
+        try StoreUpgrade.bringToV1IfOlder(storeAt: url)
+        let container = try ModelContainer(
+            for: AppSchema.schema, migrationPlan: AppMigrationPlan.self, configurations: ModelConfiguration(url: url)
+        )
+        let context = container.mainContext
+        let reviewedDay = CalendarDay(year: 2026, month: 11, day: 23)
+        let plannedDay = CalendarDay(year: 2026, month: 11, day: 24)
+
+        let todo = try #require(try context.fetch(FetchDescriptor<Todo>()).first)
+        #expect(todo.title == "Solder the battery")
+        #expect(todo.preferredDay == nil)
+        #expect(todo.goal == nil)
+        #expect(todo.sortedChecklist.map(\.title) == ["Buy flux"])
+        let blocks = (todo.blocks ?? []).sorted { $0.day < $1.day }
+        #expect(blocks.map(\.day) == [reviewedDay, plannedDay])
+        #expect(blocks.map(\.movedTo) == [plannedDay, nil])
+        #expect(blocks.map(\.startMinute) == [9 * 60, nil])
+        #expect(blocks.first?.outcomeRaw == "moved")
+        #expect(try context.fetch(FetchDescriptor<DayReview>()).map(\.day) == [reviewedDay])
+        #expect(try context.fetch(FetchDescriptor<Goal>()).isEmpty)
+        #expect(try context.fetch(FetchDescriptor<PeriodPlan>()).isEmpty)
+        #expect(try context.fetch(FetchDescriptor(predicate: Block.onDay(plannedDay))).count == 1)
         #expect(StoreUpgrade.isVersioned(try metadata(url)))
     }
 
@@ -277,10 +344,22 @@ struct DayMigrationTests {
         #expect(try container.mainContext.fetch(FetchDescriptor<Block>()).map(\.day) == [day])
     }
 
-    @Test func noStoreYetIsNothingToUpgrade() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("missing-\(UUID().uuidString).store")
+    // Value: protects=a store this build creates is marked on its first launch, so a later
+    // build's one-launch store is refused, not opened with the V1 models; fails_when=the
+    // no-store branch returns without creating and marking the store; why_new=the mark was
+    // only tested on stores that already existed; seam=none; no_claim=a real device's first launch
+    @Test func aFreshStoreIsMarkedOnItsFirstLaunch() throws {
+        let url = try temporaryStore("fresh")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         try StoreUpgrade.bringToV1IfOlder(storeAt: url)
-        #expect(!FileManager.default.fileExists(atPath: url.path(percentEncoded: false)))
+
+        let created = try metadata(url)
+        #expect(StoreUpgrade.isVersioned(created))
+        #expect(StoreUpgrade.matchesAVersion(created))
+        let container = try ModelContainer(
+            for: AppSchema.schema, migrationPlan: AppMigrationPlan.self, configurations: ModelConfiguration(url: url)
+        )
+        #expect(try container.mainContext.fetch(FetchDescriptor<Block>()).isEmpty)
     }
 
     func temporaryStore(_ name: String) throws -> URL {
@@ -402,6 +481,53 @@ enum SchemaV0: VersionedSchema {
         var children: [Goal]? = []
         @Relationship(deleteRule: .nullify, inverse: \Todo.goal)
         var todos: [Todo]? = []
+        init() {}
+    }
+}
+
+/// The store 0.1.0 wrote: `Todo`, `ChecklistItem`, `Block` and `DayReview`
+/// only, before goals, `Todo.preferredDay` and `Block.copyID`. Its
+/// relationships need their own copies of the classes that hold them.
+enum SchemaFirstRelease {
+    static var models: [any PersistentModel.Type] {
+        [Todo.self, ChecklistItem.self, Block.self, SchemaV1.DayReview.self]
+    }
+
+    @Model nonisolated final class Todo {
+        var id: UUID = UUID()
+        var title: String = ""
+        var notes: String = ""
+        var estimateMinutes: Int?
+        var backlogSortIndex: Double = 0
+        var createdAt: Date = Date.now
+        var completedAt: Date?
+        var cancelledAt: Date?
+        @Relationship(deleteRule: .cascade, inverse: \ChecklistItem.todo)
+        var checklist: [ChecklistItem]? = []
+        @Relationship(deleteRule: .cascade, inverse: \Block.todo)
+        var blocks: [Block]? = []
+        init() {}
+    }
+
+    @Model nonisolated final class ChecklistItem {
+        var id: UUID = UUID()
+        var title: String = ""
+        var isDone: Bool = false
+        var sortIndex: Double = 0
+        var todo: Todo?
+        init() {}
+    }
+
+    @Model nonisolated final class Block {
+        var id: UUID = UUID()
+        var day: Date = Date.distantPast
+        var startMinute: Int?
+        var plannedMinutes: Int = 30
+        var outcomeRaw: String?
+        var actualMinutes: Int?
+        var completedAt: Date?
+        var movedTo: Date?
+        var todo: Todo?
         init() {}
     }
 }

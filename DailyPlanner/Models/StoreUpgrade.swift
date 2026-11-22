@@ -38,10 +38,21 @@ enum StoreUpgrade {
         }
     }
 
-    /// Does nothing when there's no store at `url` yet. Throws `Refusal` for
-    /// a store from a newer schema, and changes nothing then.
+    /// With no store at `url` yet, creates it with the live models and marks
+    /// it, so a store this build made is marked from its first launch and is
+    /// never taken for one older than V1. Throws `Refusal` for a store from a
+    /// newer schema, and changes nothing then.
     static func bringToV1IfOlder(storeAt url: URL) throws {
-        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return }
+        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else {
+            do {
+                _ = try ModelContainer(
+                    for: Schema(versionedSchema: SchemaV3.self),
+                    configurations: ModelConfiguration(url: url, cloudKitDatabase: .none)
+                )
+            }
+            try markVersioned(url, metadata: try metadata(url))
+            return
+        }
         let metadata = try metadata(url)
         if matchesAVersion(metadata) {
             try markVersioned(url, metadata: metadata)
