@@ -128,6 +128,12 @@ private struct WeekGoalSection: View {
                     .focused($newTaskFocused)
                     .submitLabel(.done)
                     .onSubmit(addTask)
+                    // A title typed but not returned is a task too: Next
+                    // takes the page away without a submit.
+                    .onChange(of: newTaskFocused) { _, focused in
+                        if !focused { saveDraft() }
+                    }
+                    .onDisappear(perform: saveDraft)
                 Button("Add from Backlog", systemImage: "tray") { addingFromBacklog = true }
                     .sheet(isPresented: $addingFromBacklog) { GoalBacklogPicker(goal: goal) }
             }
@@ -141,6 +147,18 @@ private struct WeekGoalSection: View {
             let captured = try Todo.capture(title: newTaskDraft, goal: goal, in: modelContext)
             newTaskDraft = ""
             if captured != nil { newTaskFocused = true }
+        } catch {
+            // The typed title stays in the field.
+            Self.logger.error("Capturing a goal's task failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Adds what's typed when the field loses focus or leaves the screen,
+    /// without taking the focus back. A blank field adds nothing.
+    private func saveDraft() {
+        do {
+            _ = try Todo.capture(title: newTaskDraft, goal: goal, in: modelContext)
+            newTaskDraft = ""
         } catch {
             // The typed title stays in the field.
             Self.logger.error("Capturing a goal's task failed: \(error.localizedDescription, privacy: .public)")
