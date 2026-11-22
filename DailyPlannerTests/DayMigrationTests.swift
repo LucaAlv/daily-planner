@@ -349,8 +349,10 @@ struct DayMigrationTests {
     // no-store branch returns without creating and marking the store; why_new=the mark was
     // only tested on stores that already existed; seam=none; no_claim=a real device's first launch
     @Test func aFreshStoreIsMarkedOnItsFirstLaunch() throws {
-        let url = try temporaryStore("fresh")
-        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        // In a folder that doesn't exist yet, as on a fresh install.
+        let root = try temporaryStore("unused").deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "Application Support/fresh.store")
         try StoreUpgrade.bringToV1IfOlder(storeAt: url)
 
         let created = try metadata(url)
