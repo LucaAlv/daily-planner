@@ -43,6 +43,7 @@ and no account.
 - Close a goal from its ⋯ menu: Mark as Achieved, Continue Next Week (a new goal takes the open tasks, the old one keeps what it achieved), Back to the goal it's part of, or Drop. Dropping a goal never cancels its tasks.
 - Planning reads the week's goals: the backlog on Plan and the Timeline's bubble list each goal of the week with its unscheduled tasks ("Build the drone · 2 left"), after For Tomorrow and before Everything Else.
 - A block on the timeline names its task's goal after the time.
+- Looking back: Earlier, at the foot of the Goals tab, lists past weeks and months newest first, each with how it went ("1 of 2 goals achieved · 2 tasks done"), and opens a page with that period's goals. Closed projects follow. A continued goal links to the goal that continued it and back, and a project's detail lists the weeks that worked on it.
 
 ### First run
 - Today's empty timeline shows how the app works (capture any time, plan in the evening, work from Today) until anything is planned, with Add a Task.

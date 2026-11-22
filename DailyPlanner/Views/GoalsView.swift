@@ -4,7 +4,8 @@ import SwiftUI
 /// The Goals tab: this week's and this month's goals and the open projects,
 /// each with its progress. Goals whose period passed while they were open
 /// come first, since they wait to be closed; goals for a period still to come
-/// sit under Coming Up.
+/// sit under Coming Up. Earlier, at the foot, looks back: past weeks and
+/// months with their result lines, and closed projects.
 struct GoalsView: View {
     @Environment(DayClock.self) private var clock
     // Every goal: there are a few dozen at most, and the sections and each
@@ -18,15 +19,17 @@ struct GoalsView: View {
 
     var body: some View {
         let list = GoalList(goals: goals, today: clock.today, planningDay: planningDay)
+        let history = GoalHistory(goals: goals, today: clock.today, planningDay: planningDay)
         List {
             section("Still Open", list.overdue, showsPeriod: true)
             section("This Week", list.thisWeek, detail: periodLabel(.week))
             section("This Month", list.thisMonth, detail: periodLabel(.month))
             section("Coming Up", list.upcoming, showsPeriod: true)
             section("Projects", list.projects)
+            earlier(history)
         }
         .overlay {
-            if list.isEmpty {
+            if list.isEmpty, history.isEmpty {
                 ContentUnavailableView {
                     Label("Set a Goal", systemImage: "target")
                 } description: {
@@ -44,13 +47,7 @@ struct GoalsView: View {
                 Button("New Goal", systemImage: "plus") { addingGoal = true }
             }
         }
-        .navigationDestination(for: Goal.self) { GoalDetailView(goal: $0).id($0.persistentModelID) }
-        // With the Backlog's actions, which the detail shows only while they
-        // apply: a task captured into a goal can be completed or deleted from
-        // here, and a done one reopened.
-        .navigationDestination(for: Todo.self) {
-            TodoDetailView(todo: $0, showsBacklogActions: true).id($0.persistentModelID)
-        }
+        .goalDestinations()
         .sheet(isPresented: $addingGoal) { GoalEditor() }
     }
 
@@ -76,6 +73,20 @@ struct GoalsView: View {
                 }
             }
         }
+    }
+
+    /// Past weeks and months with how each went, newest first, then the
+    /// closed projects.
+    @ViewBuilder
+    private func earlier(_ history: GoalHistory) -> some View {
+        if !history.periods.isEmpty {
+            Section("Earlier") {
+                ForEach(history.periods) { record in
+                    NavigationLink(value: record.key) { GoalPeriodRow(record: record) }
+                }
+            }
+        }
+        section("Closed Projects", history.projects)
     }
 
     /// The current period's dates, for its section's heading.

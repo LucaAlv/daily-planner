@@ -2,8 +2,9 @@ import os
 import SwiftData
 import SwiftUI
 
-/// A goal: its title and progress, what it's part of, the goals under it, its
-/// tasks with where each stands, and notes. The ⋯ menu closes it: Achieved,
+/// A goal: its title and progress, what it's part of, the goals it continues
+/// and was continued in, the goals under it, its tasks with where each
+/// stands, a project's weeks, and notes. The ⋯ menu closes it: Achieved,
 /// Continue, Back to its parent or Drop.
 struct GoalDetailView: View {
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Goals")
@@ -54,9 +55,10 @@ struct GoalDetailView: View {
                 summary
             }
             partOf
-            if goal.horizon != .week {
+            continuity
+            if goal.horizon != .week, goal.isOpen || !subGoals.isEmpty {
                 Section("Goals") {
-                    ForEach(goal.sortedChildren) { child in
+                    ForEach(subGoals) { child in
                         NavigationLink(value: child) { GoalRow(goal: child, period: periodLabel(of: child)) }
                     }
                     if goal.isOpen {
@@ -90,6 +92,16 @@ struct GoalDetailView: View {
                 Section("Done") {
                     ForEach(todos.done) { todo in
                         NavigationLink(value: todo) { GoalTaskRow(todo: todo, today: clock.today) }
+                    }
+                }
+            }
+            if goal.horizon == .project {
+                let weeks = goal.weeks(planningDay: planningDay)
+                if !weeks.isEmpty {
+                    Section("Weeks") {
+                        ForEach(weeks) { record in
+                            NavigationLink(value: record.key) { GoalPeriodRow(record: record, showsTitles: true) }
+                        }
                     }
                 }
             }
@@ -191,6 +203,34 @@ struct GoalDetailView: View {
         } else if let parent = goal.parent {
             Section { LabeledContent("Part of", value: parent.title) }
         }
+    }
+
+    /// The goal this one continues and the one that continued it, each with
+    /// its dates, so a goal carried over several weeks can be walked along.
+    @ViewBuilder
+    private var continuity: some View {
+        let previous = goal.predecessor
+        let next = goal.outcome == .continued ? goal.continuation : nil
+        if previous != nil || next != nil {
+            Section {
+                if let previous { continuityLink("Continues", previous) }
+                if let next { continuityLink("Continued in", next) }
+            }
+        }
+    }
+
+    private func continuityLink(_ title: String, _ other: Goal) -> some View {
+        NavigationLink(value: other) {
+            LabeledContent(title, value: periodLabel(of: other) ?? other.title)
+        }
+    }
+
+    /// A project's goals under it, without its closed weeks, which Weeks
+    /// lists by week.
+    private var subGoals: [Goal] {
+        let children = goal.sortedChildren
+        guard goal.horizon == .project else { return children }
+        return children.filter { $0.isOpen || $0.horizon != .week }
     }
 
     private var parentSelection: Binding<UUID?> {
@@ -474,8 +514,7 @@ struct GoalBacklogPicker: View {
     let goal = try! container.mainContext.fetch(FetchDescriptor<Goal>()).first { $0.horizon == .project }!
     NavigationStack {
         GoalDetailView(goal: goal)
-            .navigationDestination(for: Goal.self) { GoalDetailView(goal: $0) }
-            .navigationDestination(for: Todo.self) { TodoDetailView(todo: $0, showsBacklogActions: true) }
+            .goalDestinations()
     }
     .environment(DayClock())
     .modelContainer(container)

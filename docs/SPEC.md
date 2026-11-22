@@ -200,6 +200,11 @@ for. Second in the navigation, after the Backlog.
   don't count. A goal closed this week or month stays in its section, with
   how it ended. Goals left open past their week or month come first, under
   Still Open; goals for a period still to come sit under Coming Up.
+- **Earlier** (the foot of the list): each past week and month in which a
+  goal was closed, newest first, a month before the week that ends with it,
+  with how it went ("1 of 2 goals achieved · 2 tasks done"). A goal still
+  open counts as not achieved. A period opens a page with its goals. Closed
+  projects follow, the latest closed first, under Closed Projects.
 - **New Goal** (the + button): a title, the horizon (Week · Month · Project),
   this or the next week or month, and the goal it's part of. Only a goal of a
   longer horizon can be chosen.
@@ -211,6 +216,12 @@ for. Second in the navigation, after the Backlog.
   removes a task from the goal. A task opened from here has the Backlog's
   actions in its detail, while they apply: Mark as Complete and Delete Task
   for one still in the backlog, Reopen Task for a done one.
+  A continued goal links to the goal that continued it (Continued in, with
+  its dates), and that one back to it (Continues). A project lists the
+  Weeks that worked on it: each week with a weekly goal under it, at any
+  depth, newest first, with those goals' titles and the tasks done; a week
+  opens its page. The project's Goals leave out its closed weeks, which
+  Weeks lists.
 - **Closing a goal** (the ⋯ menu). A closed goal holds only finished tasks, so
   its open tasks, and the open goals under it, move:
   - **Mark as Achieved:** to the goal it's part of, or to no goal.

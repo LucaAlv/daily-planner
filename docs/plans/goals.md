@@ -115,6 +115,34 @@ What PR 4 changed against this plan:
   tasks out of the month's progress, so an undecided month read as Achieved
   and Skip didn't continue it. 973 tests.
 
+**Status (2026-11-22): PR 5 is implemented on `claude/goals-looking-back`.**
+Hostless tests pass on macOS (981, 8 of them new). Checked on the iPhone 17
+simulator with `-sampleGoals`, which now brings a history: Earlier, a
+week's page, Continues and Continued in, and a project's Weeks. Not checked
+by hand: iPad, the Mac (it builds), VoiceOver, accessibility text
+sizes.
+
+What PR 5 changed against this plan:
+
+- **Earlier lists periods, not goals.** A row per past week or month with
+  its result line, opening a page with that period's goals. Inline goals
+  would make the tab grow by a few rows every week; the result lines alone
+  already read as the history.
+- **A period is in Earlier once a goal of it is closed.** Its page and
+  result line count its open goals too (as not achieved); while all its
+  goals are open they wait under Still Open only.
+- **A month comes before a week that ends with it,** so a month heads its
+  last week when reading back.
+- **Closed projects get a section of their own,** Closed Projects, the
+  latest closed first. Before this PR they left the tab altogether.
+- **The link goes both ways:** Continued in on the old goal, Continues on
+  the new one, each with the other's dates.
+- **A project's Weeks counts its weekly goals at any depth,** under its
+  months too, and its Goals section drops its closed weeks, which Weeks
+  lists. A closed goal with no goals under it shows no empty Goals heading.
+- **`goalDestinations()`** gives the Goals tab and Plan one set of
+  destinations (goal, task, period).
+
 ## Why
 
 The app plans one day at a time. Nothing says what the days are for, so a
