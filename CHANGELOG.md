@@ -37,6 +37,7 @@ and no account.
 ### Goals
 - A Goals tab, second in the tab bar and the sidebar: set goals for the week, the month or a whole project, and see each one's tasks done out of all on a progress bar.
 - Goals nest: a weekly goal can be part of a monthly goal or a project, and a month's progress includes its weeks'.
+- The weekly session: on the planning day (Sunday, or the day set in Settings, or Off) the evening session also closes the week and sets the next one's goals. Close the Week asks how each open goal ended (Achieved, Continue, Back to its parent, or Drop) under "2 of 3 goals achieved · 11 tasks done"; Goals for the Week shows the continued goals, takes new ones and suggests the monthly goals and projects with open tasks. After a missed planning day the two pages stay in every session until they're done or skipped.
 - Attach a task from its detail (the Goal row), or from the goal: Add Task captures into it, Add from Backlog ticks existing tasks in. A backlog task shows its goal under the title.
 - Close a goal from its ⋯ menu: Mark as Achieved, Continue Next Week (a new goal takes the open tasks, the old one keeps what it achieved), Back to the goal it's part of, or Drop. Dropping a goal never cancels its tasks.
 - Planning reads the week's goals: the backlog on Plan and the Timeline's bubble list each goal of the week with its unscheduled tasks ("Build the drone · 2 left"), after For Tomorrow and before Everything Else.

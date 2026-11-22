@@ -97,7 +97,8 @@ around one habit: **review today and plan tomorrow, every evening.**
   empty grid.
 
 ### 3. Plan: the evening session
-A short questionnaire of four pages, with Back and Next. It plans the
+A short questionnaire with Back and Next: four pages, and two more while the
+weekly session is due (below). It plans the
 **standard day**: tomorrow from the evening start (Settings, default 18:00),
 today before it. If the evening session was skipped, the first time the app
 opens on a new day it shows the Plan tab, which then reviews the missed day and
@@ -145,6 +146,30 @@ plans today. The evening reminder opens it too.
    timeline or its blocks listed with their times. The expand button at the
    card's top right grows it to nearly the whole page. **Done** ends the
    session.
+
+**The weekly session** is part of the evening session, on the planning day
+(Settings, Sunday by default). Its two pages come between Review and Plan
+while the planned day's goal week hasn't been planned: on the planning day's
+evening that's the week starting tomorrow. After a missed one they stay in
+every session, the next morning's included, until they're finished or
+skipped. The intro then reads "Let's review today, set the week's goals and
+plan tomorrow."
+
+- **Close the Week:** every goal left open from a week before the planned
+  one, oldest week first, under how the week went ("2 of 3 goals achieved ·
+  11 tasks done"). Each gets **Achieved**, **Continue** (a new goal in the
+  planned week takes the open tasks) or **Back to "…"** (its parent, when it
+  has one); **Drop** is in the row's ⋯ menu. A goal whose tasks are all done
+  starts on Achieved. Next waits until every goal has an outcome; **Skip**
+  continues the ones without. Left out when no goal is open. The goals close
+  in one save.
+- **Goals for the Week:** the planned week's goals (the continued ones, and
+  any made for it ahead), each with its open tasks, Add Task and Add from
+  Backlog, and its row opening the goal. Then **New Goal**, and under
+  **Suggestions** each open monthly goal and project that has open tasks of
+  its own and no goal this week: a tap starts a weekly goal under it, with
+  its title. **Next** is always available, with or without goals, and marks
+  the week as planned (`PeriodPlan`), so the pages don't return.
 
 A task marked for a day stops being marked once it gets a block on or after
 that day, and once the day has passed. The Timeline's backlog bubble lists
@@ -194,9 +219,9 @@ for. Second in the navigation, after the Backlog.
   under it); such a goal's tasks stay, without a goal.
 - **The goal week** runs from the day after the planning day through the
   planning day: Monday to Sunday while the planning day is Sunday, the
-  default. The weekly session that sets the week's goals on that day is
-  planned (`docs/plans/goals.md`); until then goals are made and closed by
-  hand.
+  default. On that day the evening session closes the week's goals and sets
+  the next one's (§ 3, the weekly session). With the weekly session off,
+  goals are made and closed here by hand.
 
 ### Settings
 On the Mac in the Settings window (⌘,); on iPhone and iPad in the Settings
@@ -206,6 +231,10 @@ tab. A new evening start applies when you leave it.
   Plan plans tomorrow and reviews today. An optional reminder at that time
   (off by default; every day, or the weekdays you choose) opens the evening
   session.
+- **Weekly Goals:** the planning day (Sunday by default), on which the
+  evening session also closes the week and sets the next one's goals, or
+  Off. The goal week runs from the day after it. Per device; Plan takes a
+  new day when you leave Settings.
 - Timeline hour range.
 - Calendar events: access, and which calendars show.
 

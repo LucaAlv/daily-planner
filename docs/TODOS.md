@@ -134,7 +134,7 @@ Planned in `docs/plans/goals.md`, one PR per piece.
 - [ ] On the iPad mini in portrait the floating tab bar doesn't fit five tabs: Settings is behind its scroll chevron. Decide whether Settings moves behind a toolbar button on iPad
 - [x] PR 2. Goals in planning: a section per goal of the week in Plan's backlog and the Timeline's bubble (`PlanningSections`); the goal's name after the time on timeline blocks
 - [ ] PR 2, not checked yet: the iPad and Mac pane by eye, VoiceOver on the goal headings, text at accessibility sizes, dark mode, and For Tomorrow above a goal section in the simulator (the tests cover it)
-- [ ] PR 3. The weekly session: a planning-day setting, and Close the Week and Goals for the Week pages in the evening session
+- [x] PR 3. The weekly session: a planning-day setting with Off (`WeeklyPlanning`), and Close the Week and Goals for the Week pages in the evening session while the planned day's goal week has no `PeriodPlan` (`WeeklySession`, `SessionPages`). Checked on the iPhone 17 simulator on a Sunday at 20:00: intro, Close the Week with chips and Skip, Goals for the Week with a suggestion, the goals in Plan's drawer, no weekly pages after a relaunch, Settings. Not checked: New Goal and Add Task there (no typing on the simulator), Off, another planning day, the morning after, iPad, the Mac, VoiceOver
 - [ ] PR 4. Months: Goals for the Month in the weekly session, and closing monthly goals
 - [ ] PR 5. Looking back: closed goals by period in the Goals tab
 

@@ -378,6 +378,38 @@ struct EveningQuestionnaireTests {
         #expect(words(review: [-2], plan: 0).reviewPhrase == weekday)
     }
 
+    func weeklyWords(review: [Int], plan: Int) -> EveningWords {
+        EveningWords(
+            reviewDays: review.map(startOfDay), planDay: startOfDay(plan), today: today, setsWeekGoals: true
+        )
+    }
+
+    /// The planning day's headline, with and without a review.
+    @Test func headlineNamesTheWeeksGoalsWhenTheWeeklySessionIsDue() {
+        #expect(weeklyWords(review: [0], plan: 1).headline
+            == "Let's review today, set the week's goals and plan tomorrow.")
+        #expect(weeklyWords(review: [-1], plan: 0).headline
+            == "Let's review yesterday, set the week's goals and plan today.")
+        #expect(weeklyWords(review: [], plan: 1).headline == "Let's set the week's goals and plan tomorrow.")
+    }
+
+    @Test func introDetailCountsTheTasksAndSaysWhatFollows() {
+        #expect(words(review: [0], plan: 1).introDetail(waiting: 3) == "3 tasks to review, then tomorrow's plan.")
+        #expect(words(review: [-1], plan: 0).introDetail(waiting: 1) == "1 task to review, then today's plan.")
+        #expect(weeklyWords(review: [0], plan: 1).introDetail(waiting: 2)
+            == "2 tasks to review, then the week's goals and tomorrow's plan.")
+    }
+
+    /// The Timeline's cue: the headline in short.
+    @Test func cueSaysTheSameInShort() {
+        #expect(words(review: [0], plan: 1).cue == "Review today, then plan tomorrow")
+        #expect(words(review: [-1], plan: 1).cue == "Review yesterday, then plan tomorrow")
+        #expect(words(review: [-1, 0], plan: 1).cue == "Review 2 days, then plan tomorrow")
+        #expect(weeklyWords(review: [0], plan: 1).cue == "Review today, set the week's goals, then plan tomorrow")
+        #expect(weeklyWords(review: [], plan: 1).cue == "Set the week's goals, then plan tomorrow")
+        #expect(words(review: [], plan: 1).cue == "Plan tomorrow")
+    }
+
     @Test func titlesNameTheDays() {
         #expect(words(review: [0], plan: 1).reviewTitle == "Review Today")
         #expect(words(review: [-1], plan: 0).reviewTitle == "Review Yesterday")

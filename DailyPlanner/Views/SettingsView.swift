@@ -21,6 +21,7 @@ struct SettingsView: View {
         TabView {
             Form {
                 EveningSettingsSection()
+                WeeklyGoalsSettingsSection()
                 TimelineSettingsSection()
             }
             .formStyle(.grouped)
@@ -40,6 +41,7 @@ struct SettingsView: View {
         #else
         Form {
             EveningSettingsSection()
+            WeeklyGoalsSettingsSection()
             TimelineSettingsSection()
             if let calendarEvents {
                 CalendarAccessSection(store: calendarEvents, header: "Calendar Events") {
@@ -261,6 +263,53 @@ extension EveningReminderStatus.Platform {
         #else
         .iOS
         #endif
+    }
+}
+
+/// The planning day: the weekday on which the evening session also closes the
+/// week and sets the next one's goals, or Off. Off keeps the day, since the
+/// goal week still runs from it. Plan takes a change when Settings closes,
+/// with the evening start (`PlanActivation`); the Goals tab follows at once.
+private struct WeeklyGoalsSettingsSection: View {
+    @AppStorage(PlanningDay.key) private var weekday = PlanningDay.default.weekday
+    @AppStorage(WeeklyPlanning.offKey) private var isOff = false
+
+    private let calendar = Calendar.current
+
+    /// The picker's tag: a weekday, or 0 for Off.
+    private var selection: Binding<Int> {
+        Binding {
+            isOff ? 0 : PlanningDay(weekday: weekday).weekday
+        } set: { new in
+            if new == 0 {
+                isOff = true
+            } else {
+                weekday = new
+                isOff = false
+            }
+        }
+    }
+
+    var body: some View {
+        let planningDay = PlanningDay(weekday: weekday)
+        Section {
+            Picker("Planning day", selection: selection) {
+                Text("Off").tag(0)
+                ForEach(EveningReminderWeekdays.ordered(firstWeekday: calendar.firstWeekday), id: \.self) { day in
+                    Text(calendar.weekdaySymbols[day - 1]).tag(day)
+                }
+            }
+        } header: {
+            Text("Weekly Goals")
+        } footer: {
+            let first = calendar.weekdaySymbols[planningDay.firstWeekday - 1]
+            let last = calendar.weekdaySymbols[planningDay.weekday - 1]
+            if isOff {
+                Text("The evening session doesn't ask for the week's goals. Set and close them in Goals. The goal week runs from \(first) to \(last).")
+            } else {
+                Text("On this day the evening session also closes the week and sets the next one's goals. The goal week runs from \(first) to \(last). A new day applies when you leave Settings.")
+            }
+        }
     }
 }
 

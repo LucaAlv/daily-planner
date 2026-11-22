@@ -15,8 +15,8 @@ extension Notification.Name {
 /// activation, kept in one modifier so `RootView`, which the parallel batches
 /// also touch, gains a single line:
 ///
-/// - **A new evening start** from Settings applies when Settings closes (or at
-///   the next activation), all at once: P and review eligibility change
+/// - **A new evening start or planning day** from Settings applies when
+///   Settings closes (or at the next activation), all at once: P and review eligibility change
 ///   together, and a review open behind the iOS sheet isn't pulled away while
 ///   the time moves.
 /// - **A reminder tap** opens Plan on its standard day, review first. It works
@@ -86,8 +86,8 @@ struct EveningSessionHandling: ViewModifier {
 
     // MARK: The evening start
 
-    /// Copies the stored start into `plan` and lets P follow the standard day
-    /// by the normal rule. Never `activate()`, which would also run the
+    /// Copies the stored start and Weekly Goals setting into `plan` and lets
+    /// P follow the standard day by the normal rule. Never `activate()`, which would also run the
     /// morning gate and use up `openedForNewTask`. It does nothing when the
     /// start is the one already applied (`PlanActivation`), so opening
     /// Settings at 17:55 and closing it at 18:05 doesn't flip P mid-use.
@@ -95,7 +95,9 @@ struct EveningSessionHandling: ViewModifier {
     /// `@AppStorage`, so typing a time into the Mac's field redraws neither
     /// `RootView` nor Plan per segment.
     private func applyEveningStart() {
-        let result = plan.applying(.settingsClosed, stored: EveningTime.stored(), now: clock.currentDate)
+        let result = plan.applying(
+            .settingsClosed, stored: EveningTime.stored(), weekly: .stored(), now: clock.currentDate
+        )
         if result != plan { plan = result }
     }
 
@@ -131,7 +133,7 @@ struct EveningSessionHandling: ViewModifier {
     private func openEveningSession() {
         clock.refresh()
         selection = .plan
-        plan = plan.applying(.tap, stored: EveningTime.stored(), now: clock.currentDate)
+        plan = plan.applying(.tap, stored: EveningTime.stored(), weekly: .stored(), now: clock.currentDate)
     }
 
     // MARK: Plan in front

@@ -7,12 +7,15 @@ import SwiftUI
 struct EveningStatus: Equatable {
     var unreviewed: [Date] = []
     var isEvening = false
+    /// The weekly session is due for the planned day's goal week.
+    var setsWeekGoals = false
 
     /// Plan's badge: every day waiting, yesterday's during the day too.
     var badge: Int { unreviewed.count }
 
-    /// The cue on Today: from the evening start while a day waits.
-    var showsCue: Bool { isEvening && !unreviewed.isEmpty }
+    /// The cue on Today: from the evening start while a day waits for review
+    /// or the week's goals wait to be set.
+    var showsCue: Bool { isEvening && (!unreviewed.isEmpty || setsWeekGoals) }
 }
 
 /// Keeps `status` current from the store and the clock, every minute so the
@@ -22,10 +25,12 @@ struct EveningStatus: Equatable {
 struct EveningStatusReader: View {
     let planDay: Date
     let evening: EveningTime
+    let weekly: WeeklyPlanning
     @Binding var status: EveningStatus
 
     @Environment(DayClock.self) private var clock
     @Query private var reviews: [DayReview]
+    @Query private var periodPlans: [PeriodPlan]
 
     var body: some View {
         BlockQueries(Block.reviewCandidates(before: clock.tomorrow, reviews: reviews)) { candidates in
@@ -45,7 +50,10 @@ struct EveningStatusReader: View {
             planDay: planDay, now: now, today: clock.today, blocks: candidates, reviews: reviews,
             evening: evening, skippedAt: nil, sessionOpenedAt: nil
         )
-        return EveningStatus(unreviewed: step.unreviewed, isEvening: evening.isEvening(now: now))
+        let dueWeek = WeeklySession.dueWeek(plannedDay: step.plannedDay, plans: periodPlans, weekly: weekly)
+        return EveningStatus(
+            unreviewed: step.unreviewed, isEvening: evening.isEvening(now: now), setsWeekGoals: dueWeek != nil
+        )
     }
 }
 
@@ -95,19 +103,14 @@ struct EveningCue: View {
     }
 
     /// "Review today, then plan tomorrow", or the waiting day by name, or
-    /// their number.
+    /// their number; with the week's goals to set, that too
+    /// (`EveningWords.cue`). The cue shows in the evening, so the planned day
+    /// is tomorrow.
     private var detail: String {
-        let days = status.unreviewed
-        let what: String
-        if days == [clock.today] {
-            what = "today"
-        } else if days.count == 1, let day = days.first {
-            let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: clock.today)
-            what = day == yesterday ? "yesterday" : day.formatted(.dateTime.weekday(.wide))
-        } else {
-            what = "\(days.count) days"
-        }
-        return "Review \(what), then plan tomorrow"
+        EveningWords(
+            reviewDays: status.unreviewed, planDay: clock.tomorrow, today: clock.today,
+            setsWeekGoals: status.setsWeekGoals
+        ).cue
     }
 }
 
