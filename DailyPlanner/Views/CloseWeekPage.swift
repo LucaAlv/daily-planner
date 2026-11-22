@@ -1,12 +1,13 @@
 import SwiftUI
 
 /// The weekly session's first page: every goal left open from a week before
-/// the planned one, oldest week first, under the result line ("2 of 3 goals
-/// achieved · 11 tasks done"). Each goal ends as Achieved, Continue or Back
-/// to its parent; Drop is in its menu. The choices live in `PlanView` until
+/// the planned one, oldest week first, then those of a month before the
+/// planned week's, under the result line ("2 of 3 goals achieved · 11 tasks
+/// done"). Each goal ends as Achieved, Continue (into the planned week or its
+/// month) or Back to its parent; Drop is in its menu. The choices live in `PlanView` until
 /// Next or Skip applies them (`WeeklySession.close`).
 struct CloseWeekPage: View {
-    /// The open goals to close, oldest week first.
+    /// The open goals to close: weeks, then months, oldest first.
     let goals: [Goal]
     /// The goals this session already closed, for the page after Back.
     let closed: [Goal]
@@ -30,16 +31,16 @@ struct CloseWeekPage: View {
                     VStack(alignment: .leading, spacing: Spacing.xs) {
                         Text(WeekResult(goals: reviewed, closing: closing).line)
                             .font(CloseWeekStyle.resultFont)
-                        Text("Say how each goal ended. One that isn't finished can continue next week.")
+                        Text(hint)
                             .font(CloseWeekStyle.hintFont)
                             .foregroundStyle(.secondary)
                     }
                     .padding(.vertical, GoalStyle.rowVerticalPadding)
                     .accessibilityElement(children: .combine)
                 }
-                ForEach(weeks, id: \.start) { week in
-                    Section(week.label) {
-                        ForEach(week.goals) { goal in
+                ForEach(periods, id: \.id) { period in
+                    Section(period.label) {
+                        ForEach(period.goals) { goal in
                             CloseGoalRow(goal: goal, choice: closing.choice(for: goal)) { onChoose($0, goal) }
                         }
                     }
@@ -48,15 +49,22 @@ struct CloseWeekPage: View {
         }
     }
 
-    /// The goals by their week, in the order given.
-    private var weeks: [(start: Date, label: String, goals: [Goal])] {
-        var result: [(start: Date, label: String, goals: [Goal])] = []
+    private var hint: String {
+        let then = goals.contains { $0.horizon == .month } ? "into the next week or month" : "next week"
+        return "Say how each goal ended. One that isn't finished can continue \(then)."
+    }
+
+    /// The goals by their week or month, in the order given: "16 – 22 Nov",
+    /// "October 2026".
+    private var periods: [(id: String, label: String, goals: [Goal])] {
+        var result: [(id: String, label: String, goals: [Goal])] = []
         for goal in goals {
             guard let period = goal.period(planningDay: planningDay) else { continue }
-            if let last = result.indices.last, result[last].start == period.lowerBound {
+            let id = "\(goal.horizon.rawValue)-\(period.lowerBound.timeIntervalSinceReferenceDate)"
+            if let last = result.indices.last, result[last].id == id {
                 result[last].goals.append(goal)
             } else {
-                result.append((period.lowerBound, GoalPeriod.label(for: period, horizon: .week), [goal]))
+                result.append((id, GoalPeriod.label(for: period, horizon: goal.horizon), [goal]))
             }
         }
         return result
@@ -191,7 +199,7 @@ import SwiftData
     NavigationStack {
         CloseWeekPage(
             goals: toClose, closed: [],
-            reviewed: WeeklySession.goalsInResult(from: goals, weeksOf: toClose, planningDay: .default),
+            reviewed: WeeklySession.goalsInResult(from: goals, periodsOf: toClose, planningDay: .default),
             closing: WeekClosing(), planningDay: .default
         ) { _, _ in }
         .navigationTitle("Close the Week")

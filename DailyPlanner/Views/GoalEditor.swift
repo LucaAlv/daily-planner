@@ -10,9 +10,9 @@ struct GoalEditor: View {
     /// Set when the sheet opens from a goal's own detail: the new goal goes
     /// under it, and only shorter horizons are offered.
     var under: Goal?
-    /// Set by the weekly session: the goal is a weekly one for this goal
-    /// week, so the horizon and the period aren't asked.
-    var week: Range<Date>?
+    /// Set by the weekly session: the goal is for this goal week or month,
+    /// so the horizon and the period aren't asked.
+    var fixed: (period: Range<Date>, horizon: Horizon)?
 
     @Environment(DayClock.self) private var clock
     @Environment(\.modelContext) private var modelContext
@@ -28,12 +28,12 @@ struct GoalEditor: View {
     @State private var failed = false
     @FocusState private var titleFocused: Bool
 
-    init(under: Goal? = nil, week: Range<Date>? = nil) {
+    init(under: Goal? = nil, period: Range<Date>? = nil, horizon fixedHorizon: Horizon = .week) {
         self.under = under
-        self.week = week
+        fixed = period.map { ($0, fixedHorizon) }
         _parentID = State(initialValue: under?.id)
         // A project's first sub-goal is more often the week's than the month's.
-        _horizon = State(initialValue: .week)
+        _horizon = State(initialValue: period == nil ? .week : fixedHorizon)
     }
 
     private var planningDay: PlanningDay { PlanningDay(weekday: planningWeekday) }
@@ -41,7 +41,7 @@ struct GoalEditor: View {
 
     /// Under a goal, only the horizons it outranks.
     private var horizons: [Horizon] {
-        if week != nil { return [.week] }
+        if let fixed { return [fixed.horizon] }
         guard let under else { return Horizon.allCases }
         return Horizon.allCases.filter { under.horizon.outranks($0) }
     }
@@ -65,8 +65,8 @@ struct GoalEditor: View {
                         .pickerStyle(.segmented)
                         .labelsHidden()
                     }
-                    if let week {
-                        LabeledContent("For", value: GoalPeriod.label(for: week, horizon: .week))
+                    if let fixed {
+                        LabeledContent("For", value: GoalPeriod.label(for: fixed.period, horizon: fixed.horizon))
                     } else if horizon != .project {
                         Picker("For", selection: $startsNext) {
                             Text(periodTitle(next: false)).tag(false)
@@ -132,7 +132,7 @@ struct GoalEditor: View {
     }
 
     private func period(next: Bool) -> Range<Date>? {
-        if let week { return week }
+        if let fixed { return fixed.period }
         guard let current = GoalPeriod.period(of: horizon, containing: clock.today, planningDay: planningDay)
         else { return nil }
         return next ? GoalPeriod.next(after: current, horizon: horizon, planningDay: planningDay) : current

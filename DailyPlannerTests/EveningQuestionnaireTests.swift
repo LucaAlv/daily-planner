@@ -393,6 +393,19 @@ struct EveningQuestionnaireTests {
         #expect(weeklyWords(review: [], plan: 1).headline == "Let's set the week's goals and plan tomorrow.")
     }
 
+    /// A month's first planned week names both.
+    @Test func headlineNamesTheMonthsGoalsAtAMonthsFirstWeek() {
+        var words = weeklyWords(review: [0], plan: 1)
+        words.setsMonthGoals = true
+        #expect(words.headline == "Let's review today, set the month's and week's goals and plan tomorrow.")
+        #expect(words.introDetail(waiting: 1) == "1 task to review, then the month's and week's goals and tomorrow's plan.")
+        #expect(words.cue == "Review today, set the month's and week's goals, then plan tomorrow")
+        // Without the weekly session there's no month either.
+        var off = self.words(review: [0], plan: 1)
+        off.setsMonthGoals = true
+        #expect(off.headline == "Let's review today and plan tomorrow.")
+    }
+
     @Test func introDetailCountsTheTasksAndSaysWhatFollows() {
         #expect(words(review: [0], plan: 1).introDetail(waiting: 3) == "3 tasks to review, then tomorrow's plan.")
         #expect(words(review: [-1], plan: 0).introDetail(waiting: 1) == "1 task to review, then today's plan.")

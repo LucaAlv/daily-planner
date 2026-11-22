@@ -9,6 +9,8 @@ struct EveningStatus: Equatable {
     var isEvening = false
     /// The weekly session is due for the planned day's goal week.
     var setsWeekGoals = false
+    /// The week's month waits for its goals too.
+    var setsMonthGoals = false
 
     /// Plan's badge: every day waiting, yesterday's during the day too.
     var badge: Int { unreviewed.count }
@@ -51,8 +53,10 @@ struct EveningStatusReader: View {
             evening: evening, skippedAt: nil, sessionOpenedAt: nil
         )
         let dueWeek = WeeklySession.dueWeek(plannedDay: step.plannedDay, plans: periodPlans, weekly: weekly)
+        let dueMonth = dueWeek.flatMap { WeeklySession.dueMonth(week: $0, plans: periodPlans) }
         return EveningStatus(
-            unreviewed: step.unreviewed, isEvening: evening.isEvening(now: now), setsWeekGoals: dueWeek != nil
+            unreviewed: step.unreviewed, isEvening: evening.isEvening(now: now), setsWeekGoals: dueWeek != nil,
+            setsMonthGoals: dueMonth != nil
         )
     }
 }
@@ -109,7 +113,7 @@ struct EveningCue: View {
     private var detail: String {
         EveningWords(
             reviewDays: status.unreviewed, planDay: clock.tomorrow, today: clock.today,
-            setsWeekGoals: status.setsWeekGoals
+            setsWeekGoals: status.setsWeekGoals, setsMonthGoals: status.setsMonthGoals
         ).cue
     }
 }

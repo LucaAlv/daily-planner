@@ -3,16 +3,18 @@ import SwiftData
 import SwiftUI
 
 /// The Plan tab: the evening session as a short questionnaire with Back and
-/// Next: four pages, and two more while the weekly session is due
+/// Next: four pages, and two or three more while the weekly session is due
 /// (`WeeklySession`), between Review and Plan (`SessionPages`).
 ///
 /// 1. **Intro**: "Let's review today and plan tomorrow", or after a missed
 ///    evening "Let's review yesterday and plan today" (timeline-redesign D3).
 /// 2. **Review**: the unreviewed days' todos, oldest first (D2). Next applies
 ///    the choices; Skip sends every todo without one to the backlog.
-/// - **Close the Week** and **Goals for the Week**, when due: how each goal
-///   of an earlier week ended (`CloseWeekPage`), then the planned week's
-///   goals (`WeekGoalsPage`), whose Next marks the week as planned.
+/// - **Close the Week**, **Goals for the Month** and **Goals for the Week**,
+///   when due: how each goal of an earlier week or month ended
+///   (`CloseWeekPage`), then the goals of the planned week's month, at its
+///   first planned week, and of the week itself (`PeriodGoalsPage`). Each
+///   goals page's Next marks its period as planned.
 /// 3. **Plan**: the planned day with the backlog, the tasks marked for it
 ///    first (`PlanningPage`).
 /// 4. **Your plan**: the planned day as a timeline or a list
@@ -64,6 +66,8 @@ struct PlanView: View {
     /// The goal week this session marked as planned, so its page stays in
     /// the session once the week is no longer due.
     @State private var finishedWeek: Range<Date>?
+    /// The month this session marked as planned, likewise.
+    @State private var finishedMonth: Range<Date>?
     @State private var goalsSaveFailed = false
     /// The P whose session ended with Done, kept across launches so a
     /// planned day doesn't offer its review again. 0 for none.
@@ -106,13 +110,15 @@ struct PlanView: View {
         let week = weekState(plannedDay: plannedDay)
         let pages = SessionPages(
             reviews: !step.unreviewed.isEmpty || !reviewedDays.isEmpty,
-            closesGoals: !week.toClose.isEmpty || !week.closed.isEmpty, setsWeekGoals: week.week != nil
+            closesGoals: !week.toClose.isEmpty || !week.closed.isEmpty, setsMonthGoals: week.month != nil,
+            setsWeekGoals: week.week != nil
         )
         let words = EveningWords(
-            reviewDays: step.unreviewed, planDay: plannedDay, today: clock.today, setsWeekGoals: week.isDue
+            reviewDays: step.unreviewed, planDay: plannedDay, today: clock.today, setsWeekGoals: week.isDue,
+            setsMonthGoals: week.monthIsDue
         )
         VStack(spacing: 0) {
-            if pinsTitle { pinnedTitle(words: words, plannedDay: plannedDay, week: week.week) }
+            if pinsTitle { pinnedTitle(words: words, plannedDay: plannedDay, week: week) }
             // A real container, so the cross-fade applies to the switch
             // between pages rather than to each branch.
             ZStack {
@@ -134,9 +140,18 @@ struct PlanView: View {
                             goals: week.toClose, closed: week.closed, reviewed: week.reviewed,
                             closing: closing, planningDay: weekly.planningDay
                         ) { outcome, goal in closing.choose(outcome, for: goal) }
+                    case .monthGoals:
+                        if let range = week.month {
+                            PeriodGoalsPage(
+                                horizon: .month, period: range, goals: week.monthGoals,
+                                suggestions: week.monthSuggestions
+                            )
+                        }
                     case .weekGoals:
                         if let range = week.week {
-                            WeekGoalsPage(week: range, goals: week.goals, suggestions: week.suggestions)
+                            PeriodGoalsPage(
+                                horizon: .week, period: range, goals: week.goals, suggestions: week.suggestions
+                            )
                         }
                     case .plan:
                         PlanningPage(
@@ -152,7 +167,7 @@ struct PlanView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .navigationTitle(title(words: words))
-        .navigationSubtitle(subtitle(words: words, plannedDay: plannedDay, week: week.week))
+        .navigationSubtitle(subtitle(words: words, plannedDay: plannedDay, week: week))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -163,7 +178,7 @@ struct PlanView: View {
                 TodoDetailView(todo: todo, blockActions: detailActions(for: block)).id(todo.persistentModelID)
             }
         }
-        // Goals for the Week opens a goal, and a goal its tasks, as the Goals
+        // The goals pages open a goal, and a goal its tasks, as the Goals
         // tab does.
         .navigationDestination(for: Goal.self) { GoalDetailView(goal: $0).id($0.persistentModelID) }
         .navigationDestination(for: Todo.self) {
@@ -273,6 +288,7 @@ struct PlanView: View {
         // checker gets through.
         if page == .review { reviewItems(step: step, pages: pages) }
         if page == .closeGoals { closeGoalsItems(week: week, pages: pages) }
+        if page == .monthGoals { prominentItem("Next") { finishMonth(week, pages: pages) } }
         if page == .weekGoals { prominentItem("Next") { finishWeek(week, pages: pages) } }
         if page == .plan { prominentItem("Next") { go(to: .result) } }
         if page == .result { prominentItem("Done") { done(plannedDay: step.plannedDay) } }
@@ -347,6 +363,11 @@ struct PlanView: View {
         var week: Range<Date>?
         /// Still to be marked as planned.
         var isDue = false
+        /// The month Goals for the Month is for: the week's month while it's
+        /// due, or the one this session marked as planned. Nil without the
+        /// page.
+        var month: Range<Date>?
+        var monthIsDue = false
         /// Open goals of earlier weeks, oldest week first.
         var toClose: [Goal] = []
         /// The goals this session closed.
@@ -356,6 +377,9 @@ struct PlanView: View {
         /// The week's own goals, and what could become one.
         var goals: [Goal] = []
         var suggestions: [Goal] = []
+        /// The month's own goals, and the projects that could become one.
+        var monthGoals: [Goal] = []
+        var monthSuggestions: [Goal] = []
     }
 
     private func weekState(plannedDay: Date) -> WeekState {
@@ -364,14 +388,24 @@ struct PlanView: View {
         let planningDay = weekly.planningDay
         let toClose = WeeklySession.goalsToClose(from: goals, before: week, planningDay: planningDay)
         let closed = closedGoalIDs.compactMap { id in goals.first { $0.id == id } }
+        let dueMonth = WeeklySession.dueMonth(week: week, plans: periodPlans)
+        // A month this session planned stays only while its week is the one
+        // shown.
+        let month = dueMonth ?? finishedMonth.flatMap {
+            $0 == GoalPeriod.month(ofWeek: week) ? $0 : nil
+        }
         return WeekState(
-            week: week, isDue: due != nil,
+            week: week, isDue: due != nil, month: month, monthIsDue: dueMonth != nil,
             toClose: toClose, closed: closed,
             reviewed: WeeklySession.goalsInResult(
-                from: goals, weeksOf: toClose + closed, planningDay: planningDay
+                from: goals, periodsOf: toClose + closed, planningDay: planningDay
             ),
             goals: WeeklySession.goals(of: week, from: goals, planningDay: planningDay),
-            suggestions: WeeklySession.suggestions(from: goals, for: week, planningDay: planningDay)
+            suggestions: WeeklySession.suggestions(from: goals, for: week, planningDay: planningDay),
+            monthGoals: month.map { WeeklySession.goals(of: $0, .month, from: goals, planningDay: planningDay) } ?? [],
+            monthSuggestions: month.map {
+                WeeklySession.suggestions(from: goals, for: $0, .month, planningDay: planningDay)
+            } ?? []
         )
     }
 
@@ -388,9 +422,9 @@ struct PlanView: View {
             }
             closedGoalIDs += closed.map(\.id)
             closing = WeekClosing()
-            // Not `advance`: closing the goals may have taken this page out
-            // of `pages`, which was built before.
-            go(to: .weekGoals)
+            // By order, so it holds although closing the goals may have
+            // taken this page out of `pages`, which was built before.
+            advance(pages)
         } catch {
             Self.logger.error("Closing the week's goals failed: \(error, privacy: .public)")
             goalsSaveFailed = true
@@ -407,6 +441,20 @@ struct PlanView: View {
             go(to: .plan)
         } catch {
             Self.logger.error("Marking the week as planned failed: \(error, privacy: .public)")
+            goalsSaveFailed = true
+        }
+    }
+
+    /// Goals for the Month's Next: marks the month as planned, with or
+    /// without goals, so the page doesn't return with the month's next week.
+    private func finishMonth(_ week: WeekState, pages: SessionPages) {
+        guard let range = week.month else { return advance(pages) }
+        do {
+            try WeeklySession.finish(month: range, now: clock.currentDate, in: modelContext)
+            finishedMonth = range
+            advance(pages)
+        } catch {
+            Self.logger.error("Marking the month as planned failed: \(error, privacy: .public)")
             goalsSaveFailed = true
         }
     }
@@ -450,6 +498,7 @@ struct PlanView: View {
         closing = WeekClosing()
         closedGoalIDs = []
         finishedWeek = nil
+        finishedMonth = nil
         endedOn = nil
         openedBlock = nil
     }
@@ -498,16 +547,18 @@ struct PlanView: View {
         case .intro: "Plan"
         case .review: words.reviewDays.isEmpty ? "Review" : words.reviewTitle
         case .closeGoals: "Close the Week"
+        case .monthGoals: "Goals for the Month"
         case .weekGoals: "Goals for the Week"
         case .plan: words.planTitle
         case .result: "Your Plan for \(words.carryTitle)"
         }
     }
 
-    private func subtitle(words: EveningWords, plannedDay: Date, week: Range<Date>?) -> String {
+    private func subtitle(words: EveningWords, plannedDay: Date, week: WeekState) -> String {
         switch page {
         case .intro, .review, .closeGoals: ""
-        case .weekGoals: week.map { GoalPeriod.label(for: $0, horizon: .week) } ?? ""
+        case .monthGoals: week.month.map { GoalPeriod.label(for: $0, horizon: .month) } ?? ""
+        case .weekGoals: week.week.map { GoalPeriod.label(for: $0, horizon: .week) } ?? ""
         case .plan, .result: plannedDay.formatted(.dateTime.weekday(.wide).day().month(.wide))
         }
     }
@@ -523,7 +574,7 @@ struct PlanView: View {
     }
 
     @ViewBuilder
-    private func pinnedTitle(words: EveningWords, plannedDay: Date, week: Range<Date>?) -> some View {
+    private func pinnedTitle(words: EveningWords, plannedDay: Date, week: WeekState) -> some View {
         let subtitle = subtitle(words: words, plannedDay: plannedDay, week: week)
         VStack(alignment: .leading, spacing: Spacing.half) {
             Text(title(words: words))

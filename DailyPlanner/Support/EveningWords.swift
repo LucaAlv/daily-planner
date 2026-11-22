@@ -12,25 +12,36 @@ nonisolated struct EveningWords: Equatable, Sendable {
     let today: Date
     /// The weekly session is due: the session also sets the week's goals.
     var setsWeekGoals = false
+    /// The week's month has no goals set yet: the session sets those too.
+    /// Read only with `setsWeekGoals`.
+    var setsMonthGoals = false
     var calendar: Calendar = .current
 
     /// "Let's review today and plan tomorrow.", or "Let's plan tomorrow."
     /// with nothing to review. With the weekly session due: "Let's review
-    /// today, set the week's goals and plan tomorrow."
+    /// today, set the week's goals and plan tomorrow.", or at a month's
+    /// first week "…set the month's and week's goals…".
     var headline: String {
-        switch (reviewPhrase, setsWeekGoals) {
-        case (nil, false): "Let's plan \(planName)."
-        case (nil, true): "Let's set the week's goals and plan \(planName)."
-        case let (review?, false): "Let's review \(review) and plan \(planName)."
-        case let (review?, true): "Let's review \(review), set the week's goals and plan \(planName)."
+        switch (reviewPhrase, goalsPhrase) {
+        case (nil, nil): "Let's plan \(planName)."
+        case let (nil, goals?): "Let's set \(goals) and plan \(planName)."
+        case let (review?, nil): "Let's review \(review) and plan \(planName)."
+        case let (review?, goals?): "Let's review \(review), set \(goals) and plan \(planName)."
         }
+    }
+
+    /// "the week's goals", "the month's and week's goals"; nil when the
+    /// weekly session isn't due.
+    var goalsPhrase: String? {
+        guard setsWeekGoals else { return nil }
+        return setsMonthGoals ? "the month's and week's goals" : "the week's goals"
     }
 
     /// The intro's line under the headline, given the tasks waiting for
     /// review: "3 tasks to review, then the week's goals and tomorrow's
     /// plan."
     func introDetail(waiting: Int) -> String {
-        let then = setsWeekGoals ? "the week's goals and \(planName)'s plan" : "\(planName)'s plan"
+        let then = goalsPhrase.map { "\($0) and \(planName)'s plan" } ?? "\(planName)'s plan"
         return "\(waiting) \(waiting == 1 ? "task" : "tasks") to review, then \(then)."
     }
 
@@ -45,7 +56,7 @@ nonisolated struct EveningWords: Equatable, Sendable {
         } else if let review = reviewPhrase {
             steps.append("review \(review)")
         }
-        if setsWeekGoals { steps.append("set the week's goals") }
+        if let goals = goalsPhrase { steps.append("set \(goals)") }
         let first = steps.joined(separator: ", ")
         guard !first.isEmpty else { return "Plan \(planName)" }
         return "\(first.prefix(1).uppercased())\(first.dropFirst()), then plan \(planName)"

@@ -280,13 +280,13 @@ The evening session's second page: one list, a section per unreviewed day with i
 - **Next** is the bar's prominent button once every row has a choice, disabled before; **Skip** beside it sends the rest to the backlog.
 
 ### Close the Week
-The weekly session's first page, in the review rows' language: a first row with how the week went ("2 of 3 goals achieved · 11 tasks done", Heading with tabular numerals) over a Footnote hint, then a section per week, headed by its dates.
+The weekly session's first page, in the review rows' language: a first row with how the week went ("2 of 3 goals achieved · 11 tasks done", Heading with tabular numerals) over a Footnote hint, then a section per week, headed by its dates, and after them a section per month left open, headed by its name ("October 2026").
 - **Goal row:** the goal row's title, parent line, count and progress bar, with the outcome chips under the bar: Achieved · Continue · Back to "…" (only with a parent), in the estimate chip's style. Drop lives in the row's ⋯ menu and shows as a chosen chip once picked. The chips stack when they don't fit one line. A chosen chip is replaced by another, never cleared, since every goal needs an outcome.
 - **Next** is the bar's prominent button once every goal has an outcome; **Skip** beside it continues the rest.
 - **Closed:** after Back, `ContentUnavailableView` with a check, "Week Closed" and the result line.
 
-### Goals for the Week
-The weekly session's second page: a system grouped list with the week's dates as the bar's subtitle. Each goal is a section: its goal row (which opens the goal), its open tasks with where each stands, Add Task and Add from Backlog, as in the goal's detail. Then New Goal in a section of its own, and Suggestions: a title over a Footnote line ("Project · 2 open tasks") with an accent `plus.circle` on the trailing edge; the whole row is the button. Next is always enabled.
+### Goals for the Week (and Month)
+The weekly session's goals pages: a system grouped list with the week's dates (or the month's name) as the bar's subtitle. Goals for the Month comes first, at a month's first week, and is the same page with projects as its suggestions. Each goal is a section: its goal row (which opens the goal), its open tasks with where each stands, Add Task and Add from Backlog, as in the goal's detail. Then New Goal in a section of its own, and Suggestions: a title over a Footnote line ("Project · 2 open tasks") with an accent `plus.circle` on the trailing edge; the whole row is the button. Next is always enabled.
 
 ### Your plan
 The evening session's last page: a segmented Timeline · List switch, the day's summary line (blocks, planned, free) and a card (26 pt corners, the system background on the grouped canvas, a hairline) holding the day's timeline or its blocks as a list, title over time. The card's header has the day and date and an expand button (icon only) that grows the card to nearly the whole page with Settle, hiding the switch and the summary.
