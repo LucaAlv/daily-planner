@@ -110,6 +110,10 @@ What PR 4 changed against this plan:
 - **Found on the simulator:** goals saved before `PeriodDay` (PR 1's
   review) read a day early, so a goal for November reads as October's.
   Only stores made by builds from before that fix have them.
+- **After review:** Close the Week settles every goal's outcome before
+  closing any (`WeeklySession.close`). Closing a month's week moved its open
+  tasks out of the month's progress, so an undecided month read as Achieved
+  and Skip didn't continue it. 973 tests.
 
 ## Why
 

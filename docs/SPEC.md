@@ -97,8 +97,8 @@ around one habit: **review today and plan tomorrow, every evening.**
   empty grid.
 
 ### 3. Plan: the evening session
-A short questionnaire with Back and Next: four pages, and two more while the
-weekly session is due (below). It plans the
+A short questionnaire with Back and Next: four pages, and two or three more while
+the weekly session is due (below). It plans the
 **standard day**: tomorrow from the evening start (Settings, default 18:00),
 today before it. If the evening session was skipped, the first time the app
 opens on a new day it shows the Plan tab, which then reviews the missed day and
@@ -229,7 +229,8 @@ for. Second in the navigation, after the Backlog.
 - **The goal week** runs from the day after the planning day through the
   planning day: Monday to Sunday while the planning day is Sunday, the
   default. On that day the evening session closes the week's goals and sets
-  the next one's, and at a month's first week the month's too (§ 3, the
+  the next one's, and while the week's month has no goals set (normally at
+  its first week) the month's too (§ 3, the
   weekly session). With the weekly session off,
   goals are made and closed here by hand.
 
