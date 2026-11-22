@@ -39,10 +39,12 @@ nonisolated enum SyncRepair {
             result.skipped = true
             return result
         }
-        result.closed = try closeOpenBlocksOfDroppedTasks(in: context)
-        result.merged = try mergeDuplicateBlocks(in: context)
-        guard result.changed else { return result }
+        // A fetch that fails partway rolls back too, so no half-done repair
+        // is left pending for the user's next save to carry along.
         do {
+            result.closed = try closeOpenBlocksOfDroppedTasks(in: context)
+            result.merged = try mergeDuplicateBlocks(in: context)
+            guard result.changed else { return result }
             try context.save()
         } catch {
             context.rollback()
