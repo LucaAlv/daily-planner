@@ -148,11 +148,8 @@ private extension Block {
            let edited = others.first(where: { $0.plannedMinutes != source.plannedMinutes }) {
             plannedMinutes = edited.plannedMinutes
         }
-        let calendar = Calendar.current
-        if let label = source.movedTo.map({ calendar.startOfDay(for: $0) }),
-           calendar.startOfDay(for: day) != label,
-           let onLabel = others.first(where: { calendar.startOfDay(for: $0.day) == label }) {
-            day = onLabel.day
+        if let label = source.movedTo, day != label, others.contains(where: { $0.day == label }) {
+            day = label
         }
     }
 }

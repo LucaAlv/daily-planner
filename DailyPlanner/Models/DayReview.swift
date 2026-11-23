@@ -6,11 +6,17 @@ import SwiftData
 /// morning's first launch.
 @Model
 final class DayReview {
-    var day: Date = Date.distantPast
+    /// The reviewed calendar day, as a `CalendarDay` number; see `day`.
+    var dayNumber: Int = 0
     var reviewedAt: Date = Date.now
 
-    init(day: Date) {
-        self.day = Calendar.current.startOfDay(for: day)
+    init(day: CalendarDay) {
+        dayNumber = day.number
+    }
+
+    var day: CalendarDay {
+        get { CalendarDay(number: dayNumber) }
+        set { dayNumber = newValue.number }
     }
 }
 
@@ -23,16 +29,16 @@ extension DayReview {
     /// block added or unticked after the review), so no block can miss review
     /// for good. Blocks without a todo are ignored, since CloudKit can deliver
     /// a block before its todo.
-    static func unreviewedDays(blocks: [Block], reviews: [DayReview], today: Date, includingToday: Bool) -> [Date] {
-        let calendar = Calendar.current
-        let startOfToday = calendar.startOfDay(for: today)
+    static func unreviewedDays(
+        blocks: [Block], reviews: [DayReview], today: CalendarDay, includingToday: Bool
+    ) -> [CalendarDay] {
         // A Set, because CloudKit sync can duplicate reviews (no unique constraint).
-        let reviewed = Set(reviews.map { calendar.startOfDay(for: $0.day) })
-        var due: Set<Date> = []
-        var undecided: Set<Date> = []
+        let reviewed = Set(reviews.map(\.day))
+        var due: Set<CalendarDay> = []
+        var undecided: Set<CalendarDay> = []
         for block in blocks where block.todo != nil {
-            let day = calendar.startOfDay(for: block.day)
-            guard includingToday ? day <= startOfToday : day < startOfToday else { continue }
+            let day = block.day
+            guard includingToday ? day <= today : day < today else { continue }
             due.insert(day)
             if block.isUndecided { undecided.insert(day) }
         }

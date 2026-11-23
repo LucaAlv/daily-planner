@@ -35,8 +35,8 @@ struct CreatePlannedTests {
 
     init() throws { store = try Store() }
 
-    var today: Date { Calendar.current.startOfDay(for: store.day(0)) }
-    var tomorrow: Date { Calendar.current.startOfDay(for: store.day(1)) }
+    var today: CalendarDay { store.day(0) }
+    var tomorrow: CalendarDay { store.day(1) }
 
     @Test("Saves a task with its estimate and a block at the slot, never in the backlog")
     func createsTaskAndBlock() throws {
@@ -76,8 +76,8 @@ struct CreatePlannedTests {
 
     @Test("Writes nothing for an empty title, a past day, no length or past midnight")
     func refuses() throws {
-        let yesterday = Calendar.current.startOfDay(for: store.day(-1))
-        let cases: [(String, Date, Int, Int)] = [
+        let yesterday = store.day(-1)
+        let cases: [(String, CalendarDay, Int, Int)] = [
             ("   ", today, 9 * 60, 30),
             ("Past", yesterday, 9 * 60, 30),
             ("No length", today, 9 * 60, 0),

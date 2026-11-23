@@ -8,7 +8,7 @@ import SwiftUI
 /// top right grows it to nearly the whole page. Blocks still move and resize
 /// on the card's timeline, as on the Timeline tab; ticks wait for the day.
 struct PlanResultPage: View {
-    let day: Date
+    let day: CalendarDay
     let onOpen: (Block) -> Void
 
     enum Mode: String, CaseIterable, Identifiable {

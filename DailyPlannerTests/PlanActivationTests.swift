@@ -20,8 +20,9 @@ struct PlanActivationTests {
         return calendar.date(byAdding: .day, value: days, to: base)!
     }
 
-    func day(_ days: Int) -> Date {
-        calendar.startOfDay(for: date(days: days, 12))
+    /// Saturday 14 November 2026, shifted by `days`.
+    func day(_ days: Int) -> CalendarDay {
+        CalendarDay(year: 2026, month: 11, day: 14).adding(days: days)
     }
 
     let eighteen = EveningTime.default
@@ -29,7 +30,7 @@ struct PlanActivationTests {
 
     /// A state already applied once: P and the standard day as given, under
     /// `evening`.
-    func applied(_ planDay: Date, standard: Date, evening: EveningTime = .default) -> PlanActivation {
+    func applied(_ planDay: CalendarDay, standard: CalendarDay, evening: EveningTime = .default) -> PlanActivation {
         PlanActivation(planDay: planDay, appliedStandard: standard, appliedEvening: evening, appliedWeekly: .default)
     }
 

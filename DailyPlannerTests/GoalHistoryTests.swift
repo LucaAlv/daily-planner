@@ -8,24 +8,27 @@ import Testing
 @Suite("Goal history")
 struct GoalHistoryTests {
     let store: Store
-    let calendar = Calendar.current
-    let today: Date
+    let today = CalendarDay(year: 2026, month: 11, day: 21)
     let planningDay = PlanningDay.default
 
     init() throws {
         store = try Store()
-        today = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 21))!
     }
 
     var context: ModelContext { store.context }
 
-    func day(_ month: Int, _ day: Int) -> Date {
-        calendar.date(from: DateComponents(year: 2026, month: month, day: day))!
+    func day(_ month: Int, _ day: Int) -> CalendarDay {
+        CalendarDay(year: 2026, month: month, day: day)
+    }
+
+    /// Noon on 2026-`month`-`day`, for closing times.
+    func instant(_ month: Int, _ day: Int) -> Date {
+        self.day(month, day).start().addingTimeInterval(12 * 3600)
     }
 
     @discardableResult
     func goal(
-        _ title: String, _ horizon: Horizon = .week, start: Date? = nil, parent: Goal? = nil,
+        _ title: String, _ horizon: Horizon = .week, start: CalendarDay? = nil, parent: Goal? = nil,
         outcome: Goal.Outcome? = nil, closedAt: Date? = nil
     ) throws -> Goal {
         let made = try #require(
@@ -33,7 +36,7 @@ struct GoalHistoryTests {
         )
         if let outcome {
             made.outcome = outcome
-            made.closedAt = closedAt ?? today
+            made.closedAt = closedAt ?? today.start()
         }
         return made
     }
@@ -102,7 +105,7 @@ struct GoalHistoryTests {
         todo(in: october, done: true)
         let week = try goal("Week", start: day(10, 5), parent: october, outcome: .achieved)
         october.outcome = .achieved
-        october.closedAt = today
+        october.closedAt = today.start()
         todo(in: week, done: true)
         todo(in: week, done: true)
         todo(in: week)
@@ -113,8 +116,8 @@ struct GoalHistoryTests {
     }
 
     @Test func closedProjectsAreListedLatestClosedFirst() throws {
-        try goal("Older", .project, outcome: .achieved, closedAt: day(10, 1))
-        try goal("Newer", .project, outcome: .dropped, closedAt: day(11, 1))
+        try goal("Older", .project, outcome: .achieved, closedAt: instant(10, 1))
+        try goal("Newer", .project, outcome: .dropped, closedAt: instant(11, 1))
         try goal("Open", .project)
 
         let history = try history()
@@ -180,7 +183,7 @@ struct GoalHistoryTests {
     @Test func aContinuedGoalLinksBothWays() throws {
         let first = try goal("Garage", start: day(11, 9))
         todo(in: first)
-        let closing = try first.close(.continued, continuingAt: day(11, 16), now: today, in: context)
+        let closing = try first.close(.continued, continuingAt: day(11, 16), now: today.start(), in: context)
         guard case let .continued(next) = closing else {
             Issue.record("Expected a continuation")
             return

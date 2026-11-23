@@ -131,12 +131,14 @@ final class CalendarEventStore {
     /// Settings are left out. Cached for the last two days asked for, so
     /// calling it from `body` is cheap; a day not cached is fetched here,
     /// synchronously.
-    func events(on day: Date) -> [CalendarEvent] {
+    func events(on day: CalendarDay) -> [CalendarEvent] {
         // Read before the cache, so the caller observes both and redraws
         // when a refetch changes the events.
         _ = revision
         guard access == .granted else { return [] }
-        let start = Calendar.current.startOfDay(for: day)
+        // Keyed by the local midnight, not the date: a time zone change
+        // moves the day's window, so it fetches again.
+        let start = day.start(in: .current)
         if let cached = cache.events(on: start) { return cached }
         let events = fetch(start)
         cache.store(events, on: start)
@@ -278,7 +280,7 @@ final class CalendarEventStore {
         // An empty list isn't passed on: the predicate may read it as "all".
         // With every calendar off, Today shows none.
         guard !calendars.isEmpty else { return [] }
-        let interval = DayEvents.interval(of: day)
+        let interval = DayEvents.interval(of: CalendarDay(day))
         let predicate = store.predicateForEvents(withStart: interval.start, end: interval.end, calendars: calendars)
         let events = store.events(matching: predicate).compactMap(Self.calendarEvent)
         #if DEBUG

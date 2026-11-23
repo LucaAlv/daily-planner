@@ -9,17 +9,18 @@ struct ReopenCompletedTests {
 
     init() throws { store = try Store() }
 
-    var today: Date { Calendar.current.startOfDay(for: store.now) }
+    var today: CalendarDay { store.today }
 
+    /// The first instant of the day `offset` days from today.
     func startOfDay(_ offset: Int) -> Date {
-        Calendar.current.startOfDay(for: store.day(offset))
+        store.day(offset).start()
     }
 
     func backlog() throws -> [Todo] {
         Todo.backlog(from: try store.fetch(Todo.openDescriptor), today: today)
     }
 
-    func unreviewedDays() throws -> [Date] {
+    func unreviewedDays() throws -> [CalendarDay] {
         DayReview.unreviewedDays(
             blocks: try store.fetch(), reviews: try store.fetch(), today: today, includingToday: false
         )
@@ -29,7 +30,7 @@ struct ReopenCompletedTests {
     @discardableResult
     func doneBlock(_ todo: Todo, day offset: Int, actual: Int? = 40) -> Block {
         let block = store.block(todo, day: offset)
-        block.markDone(at: store.day(offset))
+        block.markDone(at: store.instant(offset))
         block.actualMinutes = actual
         return block
     }
@@ -47,7 +48,7 @@ struct ReopenCompletedTests {
 
         let reopening = try todo.reopen(today: today, in: store.context)
 
-        #expect(reopening == Todo.Reopening(reviewDays: [startOfDay(-2)], plannedDay: nil))
+        #expect(reopening == Todo.Reopening(reviewDays: [store.day(-2)], plannedDay: nil))
         #expect(block.isOpen)
         #expect(block.completedAt == nil)
         #expect(block.actualMinutes == nil)
@@ -55,7 +56,7 @@ struct ReopenCompletedTests {
         #expect(todo.isOpen)
         #expect(!store.context.hasChanges)
         #expect(try backlog().map(\.id) == [todo.id])
-        #expect(try unreviewedDays() == [startOfDay(-2)])
+        #expect(try unreviewedDays() == [store.day(-2)])
         #expect(Block.review(on: store.day(-2), from: try store.fetch()).allSatisfy(\.isUndecided))
     }
 
@@ -148,11 +149,11 @@ struct ReopenCompletedTests {
 
         let reopening = try todo.reopen(today: today, in: store.context)
 
-        #expect(reopening?.reviewDays == [startOfDay(-3), startOfDay(-1)])
+        #expect(reopening?.reviewDays == [store.day(-3), store.day(-1)])
         #expect(first.isOpen && second.isOpen)
-        #expect(reopening?.clearedTimes == [Todo.ClearedTime(day: startOfDay(-3), minutes: 40)])
+        #expect(reopening?.clearedTimes == [Todo.ClearedTime(day: store.day(-3), minutes: 40)])
         #expect(todo.completedAt == nil)
-        #expect(try unreviewedDays() == [startOfDay(-3), startOfDay(-1)])
+        #expect(try unreviewedDays() == [store.day(-3), store.day(-1)])
     }
 
     /// Tuesday's session was really done, with 45 minutes confirmed;
@@ -165,7 +166,7 @@ struct ReopenCompletedTests {
         let mistake = doneBlock(todo, day: -2, actual: 30)
         let reopening = try todo.reopen(today: today, in: store.context)
 
-        #expect(reopening?.clearedTimes == [Todo.ClearedTime(day: startOfDay(-3), minutes: 45)])
+        #expect(reopening?.clearedTimes == [Todo.ClearedTime(day: store.day(-3), minutes: 45)])
         #expect(real.isOpen && real.actualMinutes == nil)
         #expect(mistake.isOpen && mistake.actualMinutes == nil)
     }
@@ -191,7 +192,7 @@ struct ReopenCompletedTests {
 
         let reopening = try todo.reopen(today: today, in: store.context)
 
-        #expect(reopening == Todo.Reopening(reviewDays: [startOfDay(-1)], plannedDay: nil))
+        #expect(reopening == Todo.Reopening(reviewDays: [store.day(-1)], plannedDay: nil))
         #expect(moved.outcome == .moved)
         #expect(sentBack.outcome == .backlog)
         #expect(missed.isOpen)
@@ -209,7 +210,7 @@ struct ReopenCompletedTests {
 
         let reopening = try todo.reopen(today: today, in: store.context)
 
-        #expect(reopening == Todo.Reopening(reviewDays: [startOfDay(-1)], plannedDay: startOfDay(2)))
+        #expect(reopening == Todo.Reopening(reviewDays: [store.day(-1)], plannedDay: store.day(2)))
         #expect(later.isOpen)
         #expect(try backlog().isEmpty)
     }
@@ -231,14 +232,14 @@ struct ReopenCompletedTests {
     /// As `Todo.complete`: nothing is rolled back, so the change stays
     /// pending and another todo's unsaved tick survives.
     @Test func failedReopenLeavesTheChangePendingAndOtherEditsAlone() throws {
-        let today = Calendar.current.startOfDay(for: .now)
-        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today)!
+        let today = CalendarDay(.now)
+        let yesterday = today.previous
         let store = try ReadOnlyStore {
             let done = Todo(title: "Done", backlogSortIndex: 0)
             $0.insert(done)
             let block = Block(todo: done, day: yesterday, startMinute: 600, plannedMinutes: 30)
             $0.insert(block)
-            block.markDone(at: yesterday)
+            block.markDone(at: yesterday.start())
             let other = Todo(title: "Ticked", backlogSortIndex: 1)
             $0.insert(other)
             $0.insert(Block(todo: other, day: today, startMinute: 600, plannedMinutes: 30))
@@ -275,10 +276,10 @@ struct ReopenCompletedTests {
         let newest = store.todo("Today")
         newest.completedAt = store.now
         let middle = store.todo("Last week")
-        middle.completedAt = store.day(-7)
+        middle.completedAt = store.instant(-7)
         let dropped = store.todo("Dropped")
-        dropped.completedAt = store.day(-1)
-        dropped.cancelledAt = store.day(-1)
+        dropped.completedAt = store.instant(-1)
+        dropped.cancelledAt = store.instant(-1)
         store.todo("Open")
 
         #expect(try recentlyCompleted().map(\.title) == ["Today", "Last week", "13 days ago"])
@@ -297,11 +298,11 @@ struct ReopenCompletedTests {
         let leftover = doneBlock(todo, day: -2)
         store.review(day: -2)
         let between = store.todo("Completed five days ago")
-        between.completedAt = store.day(-5)
+        between.completedAt = store.instant(-5)
         let stale = store.todo("Ticked long ago")
         doneBlock(stale, day: -20)
 
-        #expect(todo.completedAt == store.day(-16))
+        #expect(todo.completedAt == store.instant(-16))
         #expect(todo.latestCompletion == leftover.completedAt)
         #expect(try recentlyCompleted().map(\.title) == ["Ticked again", "Completed five days ago"])
         #expect(!stale.isRecentlyCompleted(today: today))
@@ -313,10 +314,10 @@ struct ReopenCompletedTests {
         let both = store.todo("Ticked yesterday")
         doneBlock(both, day: -1)
         let backlog = store.todo("Completed from the backlog")
-        backlog.completedAt = store.day(-3)
+        backlog.completedAt = store.instant(-3)
 
         #expect(try recentlyCompleted().map(\.title) == ["Ticked yesterday", "Completed from the backlog"])
-        #expect(backlog.latestCompletion == store.day(-3))
+        #expect(backlog.latestCompletion == store.instant(-3))
     }
 
     // MARK: the line
@@ -326,7 +327,7 @@ struct ReopenCompletedTests {
     func note(_ reviewDays: [Int], planned: Int? = nil) -> String {
         ReopenNote.reopened(
             title: "Call the bank",
-            reopening: Todo.Reopening(reviewDays: reviewDays.map(startOfDay), plannedDay: planned.map(startOfDay)),
+            reopening: Todo.Reopening(reviewDays: reviewDays.map(store.day), plannedDay: planned.map(store.day)),
             today: today, locale: us
         )
     }
@@ -353,8 +354,8 @@ struct ReopenCompletedTests {
             ReopenNote.reopened(
                 title: "Call the bank",
                 reopening: Todo.Reopening(
-                    reviewDays: [startOfDay(-1)], plannedDay: nil,
-                    clearedTimes: cleared.map { Todo.ClearedTime(day: startOfDay($0.day), minutes: $0.minutes) }
+                    reviewDays: [store.day(-1)], plannedDay: nil,
+                    clearedTimes: cleared.map { Todo.ClearedTime(day: store.day($0.day), minutes: $0.minutes) }
                 ),
                 today: today, locale: us
             )

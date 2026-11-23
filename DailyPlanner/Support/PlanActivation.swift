@@ -21,14 +21,14 @@ import Foundation
 /// - `sessionOpenedAt` is the instant of the last evening reminder tap (nil
 ///   if none): `PlanStep` ignores a skip made before it.
 nonisolated struct PlanActivation: Equatable, Sendable {
-    var planDay: Date
-    var appliedStandard: Date?
+    var planDay: CalendarDay
+    var appliedStandard: CalendarDay?
     var appliedEvening: EveningTime?
     var appliedWeekly: WeeklyPlanning?
     var sessionOpenedAt: Date?
 
     init(
-        planDay: Date, appliedStandard: Date? = nil, appliedEvening: EveningTime? = nil,
+        planDay: CalendarDay, appliedStandard: CalendarDay? = nil, appliedEvening: EveningTime? = nil,
         appliedWeekly: WeeklyPlanning? = nil, sessionOpenedAt: Date? = nil
     ) {
         self.planDay = planDay

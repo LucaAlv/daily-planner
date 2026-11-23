@@ -12,15 +12,15 @@ struct DayTitle: Equatable {
         self.subtitle = subtitle
     }
 
-    init(day: Date, today: Date, calendar: Calendar = .current, locale: Locale = .autoupdatingCurrent) {
-        let offset = calendar.dateComponents(
-            [.day], from: calendar.startOfDay(for: today), to: calendar.startOfDay(for: day)
-        ).day ?? 0
+    init(day shown: CalendarDay, today: CalendarDay, calendar: Calendar = .current, locale: Locale = .autoupdatingCurrent) {
+        let offset = today.distance(to: shown)
+        // Formatted in the user's own calendar, from the day's local midnight.
+        let day = shown.start(in: calendar)
         var weekday = Date.FormatStyle.dateTime.weekday(.wide).locale(locale)
         weekday.calendar = calendar
         weekday.timeZone = calendar.timeZone
         var date = Date.FormatStyle.dateTime.day().month(.wide).locale(locale)
-        if !calendar.isDate(day, equalTo: today, toGranularity: .year) { date = date.year() }
+        if !calendar.isDate(day, equalTo: today.start(in: calendar), toGranularity: .year) { date = date.year() }
         date.calendar = calendar
         date.timeZone = calendar.timeZone
         let relative: String? = switch offset {

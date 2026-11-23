@@ -8,10 +8,6 @@ struct ReviewTests {
 
     init() throws { store = try Store() }
 
-    func startOfDay(_ offset: Int) -> Date {
-        Calendar.current.startOfDay(for: store.day(offset))
-    }
-
     func blocks(on offset: Int) throws -> [Block] {
         Block.review(on: store.day(offset), from: try store.fetch())
     }
@@ -20,7 +16,7 @@ struct ReviewTests {
     @discardableResult
     func doneBlock(_ todo: Todo, day offset: Int, startMinute: Int? = 9 * 60, actual: Int? = nil) -> Block {
         let block = store.block(todo, day: offset, startMinute: startMinute)
-        block.markDone(at: store.day(offset))
+        block.markDone(at: store.instant(offset))
         block.actualMinutes = actual
         return block
     }
@@ -41,7 +37,7 @@ struct ReviewTests {
     }
 
     func blocks(of todo: Todo, on offset: Int) -> [Block] {
-        (todo.blocks ?? []).filter { Calendar.current.startOfDay(for: $0.day) == startOfDay(offset) }
+        (todo.blocks ?? []).filter { $0.day == store.day(offset) }
     }
 
     // MARK: Blocks in a review
@@ -276,7 +272,7 @@ struct ReviewTests {
         try finish(day: -1, draft)
         #expect(block.outcomeRaw == "snoozed")
         let unreviewed = DayReview.unreviewedDays(
-            blocks: try store.fetch(), reviews: try store.fetch(), today: store.now, includingToday: true
+            blocks: try store.fetch(), reviews: try store.fetch(), today: store.today, includingToday: true
         )
         #expect(unreviewed.isEmpty)
     }
@@ -325,9 +321,8 @@ struct ReviewTests {
 
     // Value: protects=a failed Finish keeps Mark as Done and its confirmed time for Try Again, and the mark still ends on a later tick; fails_when=Finish's own tick (rolled back) reaches the watch and drops the mark, or the watch isn't renewed after the failure; why_new=marks are watched since issue #11 and Finish ticks marked blocks; seam=none; no_claim=how the alert reads
     @Test func failedFinishKeepsMarksForTheRetry() async throws {
-        let calendar = Calendar.current
-        let yesterday = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: .now))!
-        let tomorrow = calendar.date(byAdding: .day, value: 2, to: yesterday)!
+        let yesterday = CalendarDay.today().previous
+        let tomorrow = yesterday.adding(days: 2)
         let store = try ReadOnlyStore {
             let todo = Todo(title: "Seed", backlogSortIndex: 0)
             $0.insert(todo)
@@ -471,7 +466,7 @@ struct ReviewTests {
         var draft = ReviewDraft()
         draft.toggleNotDoneMark(for: block, minutes: 30)
         block.reopen()
-        block.markDone(at: store.day(-1))
+        block.markDone(at: store.instant(-1))
         #expect(draft.toggleNotDoneMark(for: block, minutes: 30) == .marked)
     }
 
@@ -545,9 +540,9 @@ struct ReviewTests {
         store.block(todo, day: -2)
         try DayReview.finish(
             day: store.day(-3), blocks: try store.fetch(), draft: try draft([(block, .tomorrow)], day: -3),
-            targetDay: store.day(0), now: store.day(-1), in: store.context
+            targetDay: store.day(0), now: store.instant(-1), in: store.context
         )
-        #expect(block.movedDay(finishedAt: store.day(-1)) == startOfDay(0))
+        #expect(block.movedDay(finishedAt: store.instant(-1)) == store.day(0))
     }
 
     /// Tomorrow creates nothing when the task is already planned there, and
@@ -557,12 +552,12 @@ struct ReviewTests {
         let todo = store.todo()
         let block = store.block(todo, day: -1, outcome: .moved)
         let planned = store.block(todo, day: 0, startMinute: 15 * 60)
-        #expect(block.movedDay(finishedAt: store.day(-1)) == startOfDay(0))
+        #expect(block.movedDay(finishedAt: store.instant(-1)) == store.day(0))
         planned.outcome = .moved
         store.block(todo, day: 1)
-        #expect(block.movedDay(finishedAt: store.day(-1)) == startOfDay(0))
-        #expect(block.movedDay(finishedAt: store.day(-2)) == nil)
-        #expect(store.block(todo, day: -1).movedDay(finishedAt: store.day(-1)) == nil)
+        #expect(block.movedDay(finishedAt: store.instant(-1)) == store.day(0))
+        #expect(block.movedDay(finishedAt: store.instant(-2)) == nil)
+        #expect(store.block(todo, day: -1).movedDay(finishedAt: store.instant(-1)) == nil)
     }
 
     // MARK: Morning gate
@@ -581,8 +576,8 @@ struct ReviewTests {
         #expect(moved.isOpen)
         #expect(moved.startMinute == 7 * 60)
         #expect(moved.plannedMinutes == 45)
-        #expect(block.movedTo == startOfDay(0))
-        #expect(block.movedDay(finishedAt: store.now) == startOfDay(0))
+        #expect(block.movedTo == store.day(0))
+        #expect(block.movedDay(finishedAt: store.now) == store.day(0))
         #expect(blocks(of: todo, on: 1).isEmpty)
     }
 
@@ -608,7 +603,7 @@ struct ReviewTests {
             targetDay: store.day(0), now: store.now, in: store.context
         )
         #expect(blocks(of: todo, on: 0).allSatisfy { $0.outcome == .dropped })
-        #expect(!todo.hasOpenBlock(onOrAfter: startOfDay(0)))
+        #expect(!todo.hasOpenBlock(onOrAfter: store.day(0)))
     }
 
     /// D16 with the morning gate: a carry-over to today, then Done on another
@@ -624,7 +619,7 @@ struct ReviewTests {
         )
         #expect(todo.completedAt == store.now)
         #expect(blocks(of: todo, on: 0).isEmpty)
-        #expect(!todo.hasOpenBlock(onOrAfter: startOfDay(0)))
+        #expect(!todo.hasOpenBlock(onOrAfter: store.day(0)))
     }
 
     /// An open block already on today wasn't created by this review, so a
@@ -655,36 +650,36 @@ struct ReviewTests {
     @Test func movedDayPrefersMovedToAndFallsBackForOldBlocks() throws {
         let todo = store.todo()
         let recorded = store.block(todo, day: -2, outcome: .moved)
-        recorded.movedTo = startOfDay(-1)
+        recorded.movedTo = store.day(-1)
         store.block(todo, day: -1)
         // Without `movedTo` it would read the day after the finish.
-        #expect(recorded.movedDay(finishedAt: store.day(-1)) == startOfDay(-1))
+        #expect(recorded.movedDay(finishedAt: store.instant(-1)) == store.day(-1))
 
         let old = store.block(todo, day: -3, outcome: .moved)
         store.block(todo, day: 0)
-        #expect(old.movedDay(finishedAt: store.day(-1)) == startOfDay(0))
+        #expect(old.movedDay(finishedAt: store.instant(-1)) == store.day(0))
     }
 
     @Test func movedDayIsNilWhenTheTaskHasNoBlockOnMovedTo() throws {
         let block = store.block(store.todo(), day: -1, outcome: .moved)
-        block.movedTo = startOfDay(0)
-        #expect(block.movedDay(finishedAt: store.day(-1)) == nil)
+        block.movedTo = store.day(0)
+        #expect(block.movedDay(finishedAt: store.instant(-1)) == nil)
     }
 
     @Test func gateIsDueForAnUnreviewedPastDayOncePerDay() throws {
         store.block(store.todo(), day: -1)
         let blocks: [Block] = try store.fetch()
         let reviews: [DayReview] = try store.fetch()
-        #expect(DayReview.gateIsDue(blocks: blocks, reviews: reviews, today: store.now, lastGateDay: nil))
-        #expect(DayReview.gateIsDue(blocks: blocks, reviews: reviews, today: store.now, lastGateDay: store.day(-1)))
-        #expect(!DayReview.gateIsDue(blocks: blocks, reviews: reviews, today: store.now, lastGateDay: startOfDay(0)))
+        #expect(DayReview.gateIsDue(blocks: blocks, reviews: reviews, today: store.today, lastGateDay: nil))
+        #expect(DayReview.gateIsDue(blocks: blocks, reviews: reviews, today: store.today, lastGateDay: store.day(-1)))
+        #expect(!DayReview.gateIsDue(blocks: blocks, reviews: reviews, today: store.today, lastGateDay: store.day(0)))
     }
 
     @Test func gateIsNotDueForTodayAloneNothingOrOrphans() throws {
-        #expect(!DayReview.gateIsDue(blocks: [], reviews: [], today: store.now, lastGateDay: nil))
+        #expect(!DayReview.gateIsDue(blocks: [], reviews: [], today: store.today, lastGateDay: nil))
         store.block(store.todo(), day: 0)
         store.block(store.todo(), day: -2).todo = nil
-        #expect(!DayReview.gateIsDue(blocks: try store.fetch(), reviews: [], today: store.now, lastGateDay: nil))
+        #expect(!DayReview.gateIsDue(blocks: try store.fetch(), reviews: [], today: store.today, lastGateDay: nil))
     }
 
     // MARK: Finish
@@ -693,8 +688,8 @@ struct ReviewTests {
         let block = doneBlock(store.todo(), day: -1)
         try finish(day: -1, try draft([(block, .done(actualMinutes: 50))], day: -1))
         #expect(block.actualMinutes == 50)
-        #expect(block.completedAt == store.day(-1))
-        #expect(block.todo?.completedAt == store.day(-1))
+        #expect(block.completedAt == store.instant(-1))
+        #expect(block.todo?.completedAt == store.instant(-1))
     }
 
     @Test func doneOnAnOpenBlockMarksItAndItsTodoDone() throws {
@@ -743,7 +738,7 @@ struct ReviewTests {
         let block = store.block(store.todo("Missed"), day: -1)
         try finish(day: -1, try draft([(block, .backlog)], day: -1))
         #expect(block.outcome == .backlog)
-        #expect(Todo.backlog(from: try store.fetch(), today: store.now).map(\.title) == ["Missed"])
+        #expect(Todo.backlog(from: try store.fetch(), today: store.today).map(\.title) == ["Missed"])
     }
 
     @Test(arguments: [ReviewChoice.tomorrow, .backlog, .drop])
@@ -764,7 +759,7 @@ struct ReviewTests {
         try finish(day: -1, try draft([(block, .backlog)], day: -1))
         #expect(block.outcome == .backlog)
         #expect(block.completedAt == nil)
-        #expect(todo.completedAt == store.day(-2))
+        #expect(todo.completedAt == store.instant(-2))
     }
 
     @Test func dropCancelsTheTodoAndClosesItsOtherOpenBlocks() throws {
@@ -816,7 +811,7 @@ struct ReviewTests {
         let later = store.block(todo, day: 1)
         try finish(day: -1, try draft([(block, .backlog)], day: -1))
         #expect(later.isOpen)
-        #expect(Todo.backlog(from: try store.fetch(), today: store.now).isEmpty)
+        #expect(Todo.backlog(from: try store.fetch(), today: store.today).isEmpty)
     }
 
     /// D16: a task finished in review leaves nothing planned after today, so
@@ -880,7 +875,7 @@ struct ReviewTests {
         let ticked = doneBlock(todo, day: -1, startMinute: doneFirst ? 15 * 60 : 9 * 60)
         let open = store.block(todo, day: -1, startMinute: doneFirst ? 9 * 60 : 15 * 60)
         try finish(day: -1, try draft([(ticked, .tomorrow), (open, .done(actualMinutes: 20))], day: -1))
-        #expect(!todo.hasOpenBlock(onOrAfter: startOfDay(1)))
+        #expect(!todo.hasOpenBlock(onOrAfter: store.day(1)))
         #expect(ticked.outcome == .moved)
         #expect(open.outcome == .done)
         #expect(todo.completedAt == store.now)
@@ -897,7 +892,7 @@ struct ReviewTests {
         let open = store.block(todo, day: -1, startMinute: doneFirst ? 9 * 60 : 15 * 60)
         try finish(day: -1, try draft([(ticked, .tomorrow), (open, .done(actualMinutes: 20))], day: -1))
         #expect(blocks(of: todo, on: 1).filter(\.isOpen).count == 1)
-        #expect(todo.completedAt == store.day(-3))
+        #expect(todo.completedAt == store.instant(-3))
     }
 
     /// D4: a confirmed done row finished the task before the review and stays
@@ -915,9 +910,9 @@ struct ReviewTests {
 
     // Value: protects=a failed save in finish undoes D16's deletion: the later block comes back on the todo and nothing is half-finished; fails_when=the later-block removal or rollback leaves the todo without its planned block or leaves the day reviewed; why_new=no test fails a finish save, and D16 added deletes and a relationship edit before it; seam=none; no_claim=in-memory state before the refetch the app's @Query does
     @Test func failedFinishRestoresLaterBlocksDeletedByDone() throws {
-        let today = Calendar.current.startOfDay(for: .now)
-        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today)!
-        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
+        let today = CalendarDay(.now)
+        let yesterday = today.previous
+        let tomorrow = today.next
         let store = try ReadOnlyStore {
             let todo = Todo(title: "Seed", backlogSortIndex: 0)
             $0.insert(todo)
@@ -951,10 +946,10 @@ struct ReviewTests {
 
     // Value: protects=after a failed Finish a done block marked not done reads done again at once, so Try Again still applies the correction instead of seeing it closed, skipping it as locked and saving the day reviewed; fails_when=finish rethrows without refetching the rolled-back models; why_new=D4 refreshes them in finish, and the test does no fetch of its own; seam=none; no_claim=what the app's @Query shows
     @Test func failedFinishKeepsAMarkedDoneBlockDoneForTheRetry() throws {
-        let today = Calendar.current.startOfDay(for: .now)
-        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today)!
-        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
-        let ticked = yesterday.addingTimeInterval(9 * 3600)
+        let today = CalendarDay(.now)
+        let yesterday = today.previous
+        let tomorrow = today.next
+        let ticked = yesterday.start().addingTimeInterval(9 * 3600)
         let store = try ReadOnlyStore {
             let todo = Todo(title: "Seed", backlogSortIndex: 0)
             $0.insert(todo)
@@ -990,14 +985,14 @@ struct ReviewTests {
         let block = store.block(todo, day: -1)
         try finish(day: -1, try draft([(block, .tomorrow)], day: -1))
         #expect(blocks(of: todo, on: 1).first?.isOpen == true)
-        #expect(todo.completedAt == store.day(-2))
+        #expect(todo.completedAt == store.instant(-2))
     }
 
     @Test func finishInsertsOneReviewAndTouchesItWhenRepeated() throws {
         let block = store.block(store.todo(), day: -1)
         try finish(day: -1, try draft([(block, .backlog)], day: -1))
         var reviews: [DayReview] = try store.fetch()
-        #expect(reviews.map(\.day) == [startOfDay(-1)])
+        #expect(reviews.map(\.day) == [store.day(-1)])
         #expect(reviews.first?.reviewedAt == store.now)
 
         let later = store.now.addingTimeInterval(3600)
@@ -1006,9 +1001,9 @@ struct ReviewTests {
         #expect(reviews.count == 1)
         #expect(reviews.first?.reviewedAt == later)
         let unreviewed = DayReview.unreviewedDays(
-            blocks: try store.fetch(), reviews: reviews, today: store.now, includingToday: true
+            blocks: try store.fetch(), reviews: reviews, today: store.today, includingToday: true
         )
-        #expect(!unreviewed.contains(startOfDay(-1)))
+        #expect(!unreviewed.contains(store.day(-1)))
     }
 
     // Value: protects=Tomorrow plans the task again unless an open block already waits on the target day; fails_when=the alreadyPlanned check drops its isOpen test, so a closed block there swallows the move; why_new=existing tests only plant open blocks on the target day; seam=none; no_claim=which closed outcomes occur in practice
@@ -1044,8 +1039,8 @@ struct ReviewTests {
         let reviews: [DayReview] = try store.fetch()
         #expect(reviews.count == 3)
         let byDay = Dictionary(grouping: reviews, by: \.day)
-        #expect(byDay[startOfDay(-2)]?.map(\.reviewedAt) == [old])
-        #expect(byDay[startOfDay(-1)]?.map(\.reviewedAt) == [store.now, store.now])
+        #expect(byDay[store.day(-2)]?.map(\.reviewedAt) == [old])
+        #expect(byDay[store.day(-1)]?.map(\.reviewedAt) == [store.now, store.now])
     }
 
     // MARK: Carry outcome (D8)
@@ -1059,14 +1054,14 @@ struct ReviewTests {
         let all: [Block] = try store.fetch()
         return draft.carryOutcome(
             for: block, from: dayOnly ? Block.review(on: block.day, from: all) : all, markedDone: markedDone,
-            target: store.day(target), today: store.now
+            target: store.day(target), today: store.today
         )
     }
 
     @Test func carryOutcomeCarriesWhenNothingIsPlanned() throws {
         let block = store.block(store.todo(), day: -1)
         let draft = try draft([(block, .tomorrow)], day: -1)
-        #expect(try carryOutcome(block, draft) == .carry(to: startOfDay(1)))
+        #expect(try carryOutcome(block, draft) == .carry(to: store.day(1)))
     }
 
     /// An open block already on the target day is a carry that adds nothing.
@@ -1074,7 +1069,7 @@ struct ReviewTests {
         let todo = store.todo()
         let block = store.block(todo, day: -1)
         store.block(todo, day: 1)
-        #expect(try carryOutcome(block, try draft([(block, .tomorrow)], day: -1)) == .carry(to: startOfDay(1)))
+        #expect(try carryOutcome(block, try draft([(block, .tomorrow)], day: -1)) == .carry(to: store.day(1)))
     }
 
     /// The morning gate carries to today; tomorrow's block comes forward.
@@ -1083,7 +1078,7 @@ struct ReviewTests {
         let block = store.block(todo, day: -1)
         store.block(todo, day: 1)
         let draft = try draft([(block, .tomorrow)], day: -1)
-        #expect(try carryOutcome(block, draft, target: 0) == .moves(from: startOfDay(1)))
+        #expect(try carryOutcome(block, draft, target: 0) == .moves(from: store.day(1)))
     }
 
     /// The evening carries to tomorrow; the task is already on today.
@@ -1091,7 +1086,7 @@ struct ReviewTests {
         let todo = store.todo()
         let block = store.block(todo, day: -1)
         store.block(todo, day: 0, startMinute: 15 * 60)
-        #expect(try carryOutcome(block, try draft([(block, .tomorrow)], day: -1)) == .stays(on: startOfDay(0)))
+        #expect(try carryOutcome(block, try draft([(block, .tomorrow)], day: -1)) == .stays(on: store.day(0)))
     }
 
     /// A Done on another open block of the task finishes it in this review,
@@ -1113,7 +1108,7 @@ struct ReviewTests {
         let block = store.block(todo, day: -1, startMinute: 9 * 60)
         let other = store.block(todo, day: -1, startMinute: 15 * 60)
         let draft = try draft([(block, .tomorrow), (other, .done(actualMinutes: 30))], day: -1)
-        #expect(try carryOutcome(block, draft) == .carry(to: startOfDay(1)))
+        #expect(try carryOutcome(block, draft) == .carry(to: store.day(1)))
     }
 
     /// A multi-day catch-up: the task's other open block is on an earlier,
@@ -1122,7 +1117,7 @@ struct ReviewTests {
         let todo = store.todo()
         let block = store.block(todo, day: -3)
         store.block(todo, day: -2)
-        #expect(try carryOutcome(block, try draft([(block, .tomorrow)], day: -3)) == .carry(to: startOfDay(1)))
+        #expect(try carryOutcome(block, try draft([(block, .tomorrow)], day: -3)) == .carry(to: store.day(1)))
     }
 
     /// Mark as Done counts before the row's time is confirmed.
@@ -1134,7 +1129,7 @@ struct ReviewTests {
         session.draft.setChoice(.tomorrow, for: block)
         session.toggleMark(other)
         #expect(try carryOutcome(block, session.draft, markedDone: session.markedDone) == .wontCarry)
-        #expect(try carryOutcome(block, session.draft) == .carry(to: startOfDay(1)))
+        #expect(try carryOutcome(block, session.draft) == .carry(to: store.day(1)))
     }
 
     @Test func stillDoneDayCountsADoneSiblingUnlessItsMarkedNotDone() throws {
@@ -1143,7 +1138,7 @@ struct ReviewTests {
         let sibling = doneBlock(todo, day: -1, startMinute: 15 * 60)
         var draft = ReviewDraft()
         draft.toggleNotDoneMark(for: block, minutes: 30)
-        #expect(draft.stillDoneDay(for: block, from: try blocks(on: -1), markedDone: []) == startOfDay(-1))
+        #expect(draft.stillDoneDay(for: block, from: try blocks(on: -1), markedDone: []) == store.day(-1))
         draft.toggleNotDoneMark(for: sibling, minutes: 30)
         #expect(draft.stillDoneDay(for: block, from: try blocks(on: -1), markedDone: []) == nil)
     }
@@ -1155,7 +1150,7 @@ struct ReviewTests {
         store.block(todo, day: 0)
         var draft = ReviewDraft()
         draft.toggleNotDoneMark(for: block, minutes: 30)
-        #expect(draft.stillDoneDay(for: block, from: try blocks(on: -1), markedDone: []) == startOfDay(-3))
+        #expect(draft.stillDoneDay(for: block, from: try blocks(on: -1), markedDone: []) == store.day(-3))
     }
 
     @Test func stillDoneDayIsNilWithNoOtherDoneBlock() throws {
@@ -1176,14 +1171,14 @@ struct ReviewTests {
         let old = store.block(todo, day: -1)
         let planned = store.block(todo, day: 0, startMinute: 15 * 60)
         let draft = try draft([(old, .tomorrow)], day: -1)
-        #expect(try carryOutcome(old, draft) == .stays(on: startOfDay(0)))
+        #expect(try carryOutcome(old, draft) == .stays(on: store.day(0)))
         try finish(day: -1, draft)
         #expect(blocks(of: todo, on: 1).isEmpty)
         #expect(old.outcome == .moved)
-        #expect(old.movedTo == startOfDay(0))
-        #expect(old.movedDay(finishedAt: store.now) == startOfDay(0))
+        #expect(old.movedTo == store.day(0))
+        #expect(old.movedDay(finishedAt: store.now) == store.day(0))
         planned.markDone(at: store.now)
-        #expect(!todo.hasOpenBlock(onOrAfter: startOfDay(1)))
+        #expect(!todo.hasOpenBlock(onOrAfter: store.day(1)))
     }
 
     /// The morning gate: "Today" on a task already planned tomorrow brings
@@ -1193,16 +1188,16 @@ struct ReviewTests {
         let old = store.block(todo, day: -1, startMinute: 9 * 60)
         let planned = store.block(todo, day: 1, startMinute: 15 * 60, plannedMinutes: 45)
         let draft = try draft([(old, .tomorrow)], day: -1)
-        #expect(try carryOutcome(old, draft, target: 0) == .moves(from: startOfDay(1)))
+        #expect(try carryOutcome(old, draft, target: 0) == .moves(from: store.day(1)))
         try finish(day: -1, draft, target: 0)
-        #expect(planned.day == startOfDay(0))
+        #expect(planned.day == store.day(0))
         #expect(planned.isOpen)
         #expect(planned.startMinute == 15 * 60)
         #expect(planned.plannedMinutes == 45)
         #expect(blocks(of: todo, on: 1).isEmpty)
         #expect(blocks(of: todo, on: 0).map(\.id) == [planned.id])
-        #expect(old.movedTo == startOfDay(0))
-        #expect(old.movedDay(finishedAt: store.now) == startOfDay(0))
+        #expect(old.movedTo == store.day(0))
+        #expect(old.movedDay(finishedAt: store.now) == store.day(0))
     }
 
     /// The guard leaves the reviewed block itself out: tonight's own block
@@ -1211,14 +1206,14 @@ struct ReviewTests {
         let todo = store.todo()
         let block = store.block(todo, day: 0, startMinute: 9 * 60, plannedMinutes: 45)
         let draft = try draft([(block, .tomorrow)], day: 0)
-        #expect(try carryOutcome(block, draft) == .carry(to: startOfDay(1)))
+        #expect(try carryOutcome(block, draft) == .carry(to: store.day(1)))
         try finish(day: 0, draft)
         let moved = try #require(blocks(of: todo, on: 1).first)
         #expect(blocks(of: todo, on: 1).count == 1)
         #expect(moved.isOpen)
         #expect(moved.startMinute == 9 * 60)
         #expect(moved.plannedMinutes == 45)
-        #expect(block.movedTo == startOfDay(1))
+        #expect(block.movedTo == store.day(1))
     }
 
     @Test func tomorrowOnACompletedTaskAlreadyPlannedTomorrowAddsNothing() throws {
@@ -1227,10 +1222,10 @@ struct ReviewTests {
         let block = store.block(todo, day: -1)
         store.block(todo, day: 1, startMinute: 11 * 60)
         let draft = try draft([(block, .tomorrow)], day: -1)
-        #expect(try carryOutcome(block, draft) == .carry(to: startOfDay(1)))
+        #expect(try carryOutcome(block, draft) == .carry(to: store.day(1)))
         try finish(day: -1, draft)
         #expect(blocks(of: todo, on: 1).map(\.startMinute) == [11 * 60])
-        #expect(todo.completedAt == store.day(-2))
+        #expect(todo.completedAt == store.instant(-2))
     }
 
     /// H1: Finish closes or ticks every block on the reviewed day, so none of
@@ -1244,12 +1239,12 @@ struct ReviewTests {
         draft.toggleNotDoneMark(for: ticked, minutes: 30)
         draft.setChoice(.tomorrow, for: ticked)
         draft.setChoice(siblingChoice, for: sibling)
-        #expect(try carryOutcome(ticked, draft) == .carry(to: startOfDay(1)))
+        #expect(try carryOutcome(ticked, draft) == .carry(to: store.day(1)))
         try finish(day: 0, draft)
         #expect(blocks(of: todo, on: 1).filter(\.isOpen).count == 1)
-        #expect(ticked.movedDay(finishedAt: store.now) == startOfDay(1))
+        #expect(ticked.movedDay(finishedAt: store.now) == store.day(1))
         if siblingChoice == .tomorrow {
-            #expect(sibling.movedDay(finishedAt: store.now) == startOfDay(1))
+            #expect(sibling.movedDay(finishedAt: store.now) == store.day(1))
         }
     }
 
@@ -1270,7 +1265,7 @@ struct ReviewTests {
         #expect(blocks(of: todo, on: 1).isEmpty)
         #expect(open.outcome == .done)
         #expect(todo.completedAt == store.now)
-        #expect(ticked.movedTo == startOfDay(1))
+        #expect(ticked.movedTo == store.day(1))
         // Nothing there, so the row reads "Moved".
         #expect(ticked.movedDay(finishedAt: store.now) == nil)
     }
@@ -1288,9 +1283,9 @@ struct ReviewTests {
 
     // Value: protects=a failed Finish puts a block the morning move took to today back on tomorrow at once, so Try Again moves it again and the store never has it twice; fails_when=finish rethrows without refetching, so the moved block keeps reading today; why_new=D7 makes Finish change an open block's day, which no earlier write did; seam=none; no_claim=what the app's @Query shows
     @Test func failedFinishPutsAMovedBlockBackOnItsDay() throws {
-        let today = Calendar.current.startOfDay(for: .now)
-        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today)!
-        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
+        let today = CalendarDay(.now)
+        let yesterday = today.previous
+        let tomorrow = today.next
         let store = try ReadOnlyStore {
             let todo = Todo(title: "Seed", backlogSortIndex: 0)
             $0.insert(todo)
@@ -1330,13 +1325,13 @@ struct ReviewTests {
         draft.setChoice(.tomorrow, for: block)
         let all: [Block] = try store.fetch()
         let given = dayOnly ? try blocks(on: -1) : all
-        #expect(try carryOutcome(block, draft, dayOnly: dayOnly) == .stays(on: startOfDay(0)))
-        #expect(draft.stillDoneDay(for: block, from: given, markedDone: []) == startOfDay(-3))
+        #expect(try carryOutcome(block, draft, dayOnly: dayOnly) == .stays(on: store.day(0)))
+        #expect(draft.stillDoneDay(for: block, from: given, markedDone: []) == store.day(-3))
         try DayReview.finish(
             day: store.day(-1), blocks: given, draft: draft, targetDay: store.day(1), now: store.now, in: store.context
         )
         #expect(block.outcome == .moved)
-        #expect(block.movedTo == startOfDay(0))
+        #expect(block.movedTo == store.day(0))
         #expect(blocks(of: todo, on: 1).isEmpty)
         #expect(sibling.outcome == .done)
     }

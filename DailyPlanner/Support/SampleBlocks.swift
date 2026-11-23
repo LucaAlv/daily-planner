@@ -15,7 +15,9 @@ enum SampleBlocks {
     /// argument doesn't add a second set.
     static func insert(historyDays: Int, now: Date, into context: ModelContext, calendar: Calendar = .current) throws {
         guard try context.fetchCount(FetchDescriptor<Block>()) == 0 else { return }
-        func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: now) ?? now }
+        func day(_ offset: Int) -> CalendarDay { CalendarDay(now, calendar: calendar).adding(days: offset) }
+        /// An instant on that day, at `now`'s time of day.
+        func instant(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: now) ?? now }
         func plan(_ title: String, on offset: Int, start: Int?, minutes: Int) -> Block {
             let todo = Todo(title: title, estimateMinutes: minutes)
             context.insert(todo)
@@ -25,12 +27,12 @@ enum SampleBlocks {
         }
         for daysAgo in stride(from: historyDays, to: 0, by: -1) {
             let block = plan("Done \(daysAgo) days ago", on: -daysAgo, start: 9 * 60, minutes: 30)
-            block.markDone(at: day(-daysAgo))
+            block.markDone(at: instant(-daysAgo))
             block.actualMinutes = 35
             context.insert(DayReview(day: day(-daysAgo)))
         }
         // Ticked, so a review in the evening has a done row to confirm.
-        plan("Today: morning run", on: 0, start: 7 * 60, minutes: 45).markDone(at: day(0))
+        plan("Today: morning run", on: 0, start: 7 * 60, minutes: 45).markDone(at: now)
         _ = plan("Today: write the report", on: 0, start: 10 * 60, minutes: 60)
         // Right after it, so at 11:10 a missed block sits on a current one.
         _ = plan("Today: answer email", on: 0, start: 11 * 60, minutes: 30)

@@ -3,33 +3,31 @@ import SwiftData
 import Testing
 
 /// Planning's backlog by goal (`PlanningSections`) over an in-memory store.
-/// "Today" is Saturday 21 November 2026 in the machine's calendar, in the
+/// "Today" is Saturday 21 November 2026, in the
 /// goal week of Monday 16 to Sunday 22 November.
 @Suite("Planning sections")
 struct PlanningSectionsTests {
     let store: Store
-    let calendar = Calendar.current
-    let today: Date
+    let today = CalendarDay(year: 2026, month: 11, day: 21)
     let planningDay = PlanningDay.default
 
     init() throws {
         store = try Store()
-        today = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 21))!
     }
 
     var context: ModelContext { store.context }
 
-    func day(_ month: Int, _ day: Int) -> Date {
-        calendar.date(from: DateComponents(year: 2026, month: month, day: day))!
+    func day(_ month: Int, _ day: Int) -> CalendarDay {
+        CalendarDay(year: 2026, month: month, day: day)
     }
 
-    var tomorrow: Date { day(11, 22) }
-    var thisWeek: Date { day(11, 16) }
-    var nextWeek: Date { day(11, 23) }
+    var tomorrow: CalendarDay { day(11, 22) }
+    var thisWeek: CalendarDay { day(11, 16) }
+    var nextWeek: CalendarDay { day(11, 23) }
 
     @discardableResult
-    func goal(_ title: String, _ horizon: Horizon = .week, start: Date? = nil, parent: Goal? = nil) throws -> Goal {
-        let periodStart: Date? = switch horizon {
+    func goal(_ title: String, _ horizon: Horizon = .week, start: CalendarDay? = nil, parent: Goal? = nil) throws -> Goal {
+        let periodStart: CalendarDay? = switch horizon {
         case .week: start ?? thisWeek
         case .month: start ?? day(11, 1)
         case .project: nil
@@ -47,7 +45,7 @@ struct PlanningSectionsTests {
     }
 
     @discardableResult
-    func plan(_ todo: Todo, on day: Date) -> Block {
+    func plan(_ todo: Todo, on day: CalendarDay) -> Block {
         let block = Block(todo: todo, day: day, startMinute: 9 * 60, plannedMinutes: 30)
         context.insert(block)
         return block
@@ -57,7 +55,7 @@ struct PlanningSectionsTests {
         Todo.backlog(from: try store.fetch(Todo.openDescriptor), today: today)
     }
 
-    func sections(for day: Date? = nil, planningDay: PlanningDay? = nil) throws -> PlanningSections {
+    func sections(for day: CalendarDay? = nil, planningDay: PlanningDay? = nil) throws -> PlanningSections {
         Todo.planningSections(
             try backlog(), for: day ?? tomorrow, today: today, planningDay: planningDay ?? self.planningDay
         )
@@ -214,7 +212,7 @@ struct PlanningSectionsTests {
         todo("New", 4, in: coming)
         todo("Plain", 5)
 
-        func bubble(_ day: Date) throws -> PlanningSections {
+        func bubble(_ day: CalendarDay) throws -> PlanningSections {
             Todo.bubbleSections(try backlog(), for: day, today: today, planningDay: planningDay)
         }
         let shownToday = try bubble(today)

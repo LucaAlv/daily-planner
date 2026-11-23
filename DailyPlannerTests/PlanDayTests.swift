@@ -16,18 +16,19 @@ struct PlanDayTests {
         return calendar.date(byAdding: .day, value: days, to: base)!
     }
 
-    func day(_ days: Int) -> Date {
-        calendar.startOfDay(for: date(days: days, 12))
+    /// Saturday 14 November 2026, shifted by `days`.
+    func day(_ days: Int) -> CalendarDay {
+        CalendarDay(year: 2026, month: 11, day: 14).adding(days: days)
     }
 
     /// The standard day at `now`, with the default 18:00 start unless given.
-    func standard(_ now: Date, evening: EveningTime = .default) -> Date {
+    func standard(_ now: Date, evening: EveningTime = .default) -> CalendarDay {
         PlanDay.standard(now: now, evening: evening, calendar: calendar)
     }
 
     func resolved(
-        current: Date?, lastStandard: Date?, now: Date, evening: EveningTime = .default
-    ) -> Date {
+        current: CalendarDay?, lastStandard: CalendarDay?, now: Date, evening: EveningTime = .default
+    ) -> CalendarDay {
         PlanDay.resolved(current: current, lastStandard: lastStandard, now: now, evening: evening, calendar: calendar)
     }
 
@@ -58,8 +59,8 @@ struct PlanDayTests {
         func at(_ hour: Int, _ minute: Int) -> Date {
             calendar.date(from: DateComponents(year: 2026, month: month, day: dayOfMonth, hour: hour, minute: minute))!
         }
-        let today = calendar.startOfDay(for: at(12, 0))
-        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today)!
+        let today = CalendarDay(year: 2026, month: month, day: dayOfMonth)
+        let tomorrow = today.next
         #expect(standard(at(21, 29), evening: lateEvening) == today)
         #expect(standard(at(21, 30), evening: lateEvening) == tomorrow)
     }
@@ -68,10 +69,8 @@ struct PlanDayTests {
     @Test func standardAddsCalendarDaysAcrossDST() {
         let march28 = calendar.date(from: DateComponents(year: 2026, month: 3, day: 28, hour: 18))!
         let march29 = calendar.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: 18))!
-        let expected28 = calendar.date(from: DateComponents(year: 2026, month: 3, day: 29))!
-        let expected29 = calendar.date(from: DateComponents(year: 2026, month: 3, day: 30))!
-        #expect(standard(march28) == expected28)
-        #expect(standard(march29) == expected29)
+        #expect(standard(march28) == CalendarDay(year: 2026, month: 3, day: 29))
+        #expect(standard(march29) == CalendarDay(year: 2026, month: 3, day: 30))
     }
 
     // MARK: resolved
@@ -152,16 +151,15 @@ struct PlanDayTests {
     // MARK: clamped
 
     @Test func clampedKeepsTodayAndTomorrow() {
-        #expect(PlanDay.clamped(day(0), today: day(0), calendar: calendar) == day(0))
-        #expect(PlanDay.clamped(day(1), today: day(0), calendar: calendar) == day(1))
-        #expect(PlanDay.clamped(date(15), today: day(0), calendar: calendar) == day(0))
+        #expect(PlanDay.clamped(day(0), today: day(0)) == day(0))
+        #expect(PlanDay.clamped(day(1), today: day(0)) == day(1))
     }
 
     @Test func clampedMovesAPastDayUpToToday() {
-        #expect(PlanDay.clamped(day(-1), today: day(0), calendar: calendar) == day(0))
+        #expect(PlanDay.clamped(day(-1), today: day(0)) == day(0))
     }
 
     @Test func clampedBringsADayFurtherAheadBackToTomorrow() {
-        #expect(PlanDay.clamped(day(2), today: day(0), calendar: calendar) == day(1))
+        #expect(PlanDay.clamped(day(2), today: day(0)) == day(1))
     }
 }

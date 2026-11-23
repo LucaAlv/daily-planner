@@ -8,7 +8,7 @@ struct BacklogUndoTests {
 
     init() throws { store = try Store() }
 
-    var today: Date { Calendar.current.startOfDay(for: store.now) }
+    var today: CalendarDay { store.today }
 
     func backlog() throws -> [Todo] {
         Todo.backlog(from: try store.fetch(Todo.openDescriptor), today: today)

@@ -16,11 +16,11 @@ final class Goal {
     var notes: String = ""
     /// Raw `Horizon`. A literal, as the model macro wants for a default.
     var horizonRaw: String = "week"
-    /// The first day of the goal's week or month, as a `PeriodDay` (the date
-    /// itself, apart from any time zone); nil for a project. Read through
-    /// `period`, which finds the period holding that date, so a planning day
-    /// or time zone changed since doesn't orphan the goal.
-    var periodStart: Date?
+    /// The first day of the goal's week or month, as a `CalendarDay` number;
+    /// nil for a project. Read through `period`, which finds the period
+    /// holding that day, so a planning day changed since doesn't orphan the
+    /// goal.
+    var periodStartNumber: Int?
     var sortIndex: Double = 0
     var createdAt: Date = Date.now
     /// Raw `Outcome`; nil while the goal is open.
@@ -38,15 +38,18 @@ final class Goal {
     @Relationship(deleteRule: .nullify, inverse: \Todo.goal)
     var todos: [Todo]? = []
 
-    /// `periodStart` is the start of the period's first day in `calendar`.
-    init(
-        title: String, horizon: Horizon, periodStart: Date?, sortIndex: Double = 0, calendar: Calendar = .current
-    ) {
+    /// `periodStart` is the period's first day; ignored for a project.
+    init(title: String, horizon: Horizon, periodStart: CalendarDay?, sortIndex: Double = 0) {
         self.title = title
         horizonRaw = horizon.rawValue
-        self.periodStart = horizon == .project
-            ? nil : periodStart.map { PeriodDay.stored($0, calendar: calendar) }
+        periodStartNumber = horizon == .project ? nil : periodStart?.number
         self.sortIndex = sortIndex
+    }
+
+    /// See `periodStartNumber`.
+    var periodStart: CalendarDay? {
+        get { periodStartNumber.map(CalendarDay.init(number:)) }
+        set { periodStartNumber = newValue?.number }
     }
 
     enum Outcome: String, CaseIterable, Sendable {
@@ -88,19 +91,17 @@ extension Goal {
     }
 
     /// The goal week or month this goal belongs to; nil for a project. Found
-    /// from the date `periodStart` holds, read in `calendar`'s time zone, so a
-    /// goal set for Monday 16 November is that Monday's wherever the device
-    /// has gone since.
-    func period(planningDay: PlanningDay, calendar: Calendar = .current) -> Range<Date>? {
+    /// from the day `periodStart` holds, so a goal set for Monday 16 November
+    /// is that Monday's wherever the device has gone since, and a planning
+    /// day changed since still finds a period.
+    func period(planningDay: PlanningDay) -> Range<CalendarDay>? {
         guard let periodStart else { return nil }
-        let day = PeriodDay.local(periodStart, calendar: calendar)
-        return GoalPeriod.period(of: horizon, containing: day, planningDay: planningDay, calendar: calendar)
+        return GoalPeriod.period(of: horizon, containing: periodStart, planningDay: planningDay)
     }
 
     /// Nil for a project.
-    func timing(today: Date, planningDay: PlanningDay, calendar: Calendar = .current) -> Timing? {
-        guard let period = period(planningDay: planningDay, calendar: calendar) else { return nil }
-        let today = calendar.startOfDay(for: today)
+    func timing(today: CalendarDay, planningDay: PlanningDay) -> Timing? {
+        guard let period = period(planningDay: planningDay) else { return nil }
         if period.contains(today) { return .current }
         return period.upperBound <= today ? .past : .upcoming
     }
@@ -109,12 +110,10 @@ extension Goal {
     /// holding `today` when that is later, so a goal left open for three
     /// weeks continues into this week, not into one already gone. Nil for a
     /// project.
-    func continuationStart(today: Date, planningDay: PlanningDay, calendar: Calendar = .current) -> Date? {
-        guard let own = period(planningDay: planningDay, calendar: calendar),
-              let next = GoalPeriod.next(after: own, horizon: horizon, planningDay: planningDay, calendar: calendar),
-              let current = GoalPeriod.period(
-                  of: horizon, containing: today, planningDay: planningDay, calendar: calendar
-              )
+    func continuationStart(today: CalendarDay, planningDay: PlanningDay) -> CalendarDay? {
+        guard let own = period(planningDay: planningDay),
+              let next = GoalPeriod.next(after: own, horizon: horizon, planningDay: planningDay),
+              let current = GoalPeriod.period(of: horizon, containing: today, planningDay: planningDay)
         else { return nil }
         return max(next.lowerBound, current.lowerBound)
     }
@@ -187,8 +186,8 @@ extension Goal {
     /// `Todo.capture` does.
     @discardableResult
     static func create(
-        title rawTitle: String, horizon: Horizon, periodStart: Date?, parent: Goal? = nil,
-        calendar: Calendar = .current, in context: ModelContext
+        title rawTitle: String, horizon: Horizon, periodStart: CalendarDay?, parent: Goal? = nil,
+        in context: ModelContext
     ) throws -> Goal? {
         let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return nil }
@@ -197,9 +196,7 @@ extension Goal {
         highest.fetchLimit = 1
         let sortIndex = try context.fetch(highest).first.map { $0.sortIndex + 1 } ?? 0
 
-        let goal = Goal(
-            title: title, horizon: horizon, periodStart: periodStart, sortIndex: sortIndex, calendar: calendar
-        )
+        let goal = Goal(title: title, horizon: horizon, periodStart: periodStart, sortIndex: sortIndex)
         context.insert(goal)
         if let parent, goal.accepts(parent: parent) { goal.parent = parent }
         do {
@@ -276,10 +273,9 @@ extension Goal {
     /// change still pending in memory, as `Todo.complete` leaves its own.
     @discardableResult
     func close(
-        _ outcome: Outcome, continuingAt nextStart: Date? = nil, now: Date, calendar: Calendar = .current,
-        in context: ModelContext
+        _ outcome: Outcome, continuingAt nextStart: CalendarDay? = nil, now: Date, in context: ModelContext
     ) throws -> Closing {
-        let result = markClosed(outcome, continuingAt: nextStart, now: now, calendar: calendar, in: context)
+        let result = markClosed(outcome, continuingAt: nextStart, now: now, in: context)
         if result != .refused { try context.save() }
         return result
     }
@@ -287,8 +283,7 @@ extension Goal {
     /// `close` without the save, for closing several goals in one
     /// (`WeeklySession.close`).
     func markClosed(
-        _ outcome: Outcome, continuingAt nextStart: Date? = nil, now: Date, calendar: Calendar = .current,
-        in context: ModelContext
+        _ outcome: Outcome, continuingAt nextStart: CalendarDay? = nil, now: Date, in context: ModelContext
     ) -> Closing {
         guard isOpen else { return .refused }
         var successor: Goal?
@@ -303,9 +298,7 @@ extension Goal {
             destination = nil
         case .continued:
             guard horizon != .project, let nextStart else { return .refused }
-            let next = Goal(
-                title: title, horizon: horizon, periodStart: nextStart, sortIndex: sortIndex, calendar: calendar
-            )
+            let next = Goal(title: title, horizon: horizon, periodStart: nextStart, sortIndex: sortIndex)
             next.notes = notes
             next.continuesID = id
             context.insert(next)
@@ -413,13 +406,13 @@ struct GoalList {
         overdue.isEmpty && thisWeek.isEmpty && thisMonth.isEmpty && upcoming.isEmpty && projects.isEmpty
     }
 
-    init(goals: [Goal], today: Date, planningDay: PlanningDay, calendar: Calendar = .current) {
+    init(goals: [Goal], today: CalendarDay, planningDay: PlanningDay) {
         let ordered = goals.sorted { lhs, rhs in
             if lhs.isOpen != rhs.isOpen { return lhs.isOpen }
             return Goal.isInOrder(lhs, rhs)
         }
         for goal in ordered {
-            switch goal.timing(today: today, planningDay: planningDay, calendar: calendar) {
+            switch goal.timing(today: today, planningDay: planningDay) {
             case nil:
                 if goal.isOpen { projects.append(goal) }
             case .current:
@@ -442,19 +435,18 @@ extension Todo {
         case cancelled
         /// Its first open block from today on: the day, and the start minute
         /// unless it's an anytime block.
-        case planned(day: Date, startMinute: Int?)
+        case planned(day: CalendarDay, startMinute: Int?)
         case backlog
     }
 
-    func standing(today: Date, calendar: Calendar = .current) -> Standing {
+    func standing(today: CalendarDay) -> Standing {
         if cancelledAt != nil { return .cancelled }
         if completedAt != nil { return .done }
-        let start = calendar.startOfDay(for: today)
         let next = (blocks ?? [])
-            .filter { $0.isOpen && calendar.startOfDay(for: $0.day) >= start }
+            .filter { $0.isOpen && $0.day >= today }
             .min { ($0.day, $0.startMinute ?? -1) < ($1.day, $1.startMinute ?? -1) }
         guard let next else { return .backlog }
-        return .planned(day: calendar.startOfDay(for: next.day), startMinute: next.startMinute)
+        return .planned(day: next.day, startMinute: next.startMinute)
     }
 
     /// For a task that is open again (reopened, a block unticked, a Complete

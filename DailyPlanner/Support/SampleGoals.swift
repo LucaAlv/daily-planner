@@ -15,16 +15,16 @@ enum SampleGoals {
     /// their own tasks, so it works on any store.
     static func insert(now: Date, planningDay: PlanningDay = .default, into context: ModelContext) throws {
         guard try context.fetchCount(FetchDescriptor<Goal>()) == 0 else { return }
-        let calendar = Calendar.current
-        let week = GoalPeriod.week(containing: now, planningDay: planningDay)
-        let month = GoalPeriod.month(containing: now)
-        let lastWeek = calendar.date(byAdding: .day, value: -7, to: week.lowerBound) ?? week.lowerBound
-        let twoWeeksAgo = calendar.date(byAdding: .day, value: -14, to: week.lowerBound) ?? week.lowerBound
-        let lastMonth = calendar.date(byAdding: .month, value: -1, to: month.lowerBound) ?? month.lowerBound
-        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+        let today = CalendarDay(now)
+        let week = GoalPeriod.week(containing: today, planningDay: planningDay)
+        let month = GoalPeriod.month(containing: today)
+        let lastWeek = week.lowerBound.adding(days: -7)
+        let twoWeeksAgo = week.lowerBound.adding(days: -14)
+        let lastMonth = month.lowerBound.firstOfMonth(adding: -1)
+        let tomorrow = today.next
 
         var goalIndex = 0.0
-        func goal(_ title: String, _ horizon: Horizon, start: Date? = nil, parent: Goal? = nil) -> Goal {
+        func goal(_ title: String, _ horizon: Horizon, start: CalendarDay? = nil, parent: Goal? = nil) -> Goal {
             let goal = Goal(title: title, horizon: horizon, periodStart: start, sortIndex: goalIndex)
             goalIndex += 1
             context.insert(goal)

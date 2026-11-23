@@ -26,11 +26,9 @@ nonisolated struct DaySummary: Equatable, Sendable {
     var accuracySample = EstimateAccuracy.Sample()
 
     /// Any superset of the day's blocks is safe: it keeps the blocks
-    /// `Block.review(on:from:)` would (a todo, the same start of day).
-    init(day: Date, from blocks: [Block], draft: ReviewDraft, markedDone: Set<UUID>) {
-        let calendar = Calendar.current
-        let start = calendar.startOfDay(for: day)
-        for block in blocks where block.todo != nil && calendar.startOfDay(for: block.day) == start {
+    /// `Block.review(on:from:)` would (a todo, the same day).
+    init(day: CalendarDay, from blocks: [Block], draft: ReviewDraft, markedDone: Set<UUID>) {
+        for block in blocks where block.todo != nil && block.day == day {
             let planned = block.clampedPlannedMinutes
             plannedCount += 1
             plannedMinutes += planned
@@ -116,32 +114,19 @@ nonisolated enum EstimateAccuracy {
     /// before `day`. The reviewed day itself comes from the draft (see
     /// `window`), so its stored blocks are left out even when they carry an
     /// actual time. Precondition: `days > 0`.
-    static func earlierSample(endingOn day: Date, days: Int, history: [Block]) -> Sample {
+    static func earlierSample(endingOn day: CalendarDay, days: Int, history: [Block]) -> Sample {
         precondition(days > 0, "A window covers at least the reviewed day")
-        let calendar = Calendar.current
-        let end = calendar.startOfDay(for: day)
-        guard let start = calendar.date(byAdding: .day, value: -(days - 1), to: end),
-              let looseStart = calendar.date(byAdding: .day, value: -1, to: start),
-              let looseEnd = calendar.date(byAdding: .day, value: 1, to: end)
-        else {
-            logger.fault(
-                "No \(days, privacy: .public)-day window before \(day, privacy: .public) (\(String(describing: calendar.identifier), privacy: .public))"
-            )
-            return Sample()
-        }
+        let end = day
+        let start = day.adding(days: -(days - 1))
         var sample = Sample()
         for block in history where block.outcome == .done {
-            guard let stored = block.actualMinutes,
-                  // Stored days are already a start of day; a day's margin
-                  // keeps blocks from another time zone for the exact check.
-                  block.day > looseStart, block.day < looseEnd
-            else { continue }
-            let blockDay = calendar.startOfDay(for: block.day)
+            guard let stored = block.actualMinutes else { continue }
+            let blockDay = block.day
             guard blockDay >= start, blockDay < end, block.todo != nil else { continue }
             let planned = block.clampedPlannedMinutes
             let actual = ReviewChoice.clamped(stored)
             sample.add(planned: planned, actual: actual, wasClamped: planned != block.plannedMinutes || actual != stored)
-            let daysBack = calendar.dateComponents([.day], from: blockDay, to: end).day ?? 0
+            let daysBack = blockDay.distance(to: end)
             sample.earliestDaysBack = max(sample.earliestDaysBack ?? 0, daysBack)
         }
         return sample

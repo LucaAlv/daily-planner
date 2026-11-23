@@ -12,7 +12,7 @@ import UniformTypeIdentifiers
 /// Not named `TimelineView`, which is SwiftUI's periodic-update view.
 struct DayTimeline: View {
     /// The day shown; a new day scrolls to now again.
-    let day: Date
+    let day: CalendarDay
     let hours: TimelineHours
     /// The Settings range `hours` widens. A start change that comes with a
     /// new start here is drawn at once; one from the blocks alone keeps the
@@ -126,7 +126,7 @@ struct TimelineDrop {
 /// its `@ScaledMetric`s read the capped Dynamic Type size, and the scroll
 /// math uses the same values as the drawing.
 private struct TimelineScroller: View {
-    let day: Date
+    let day: CalendarDay
     /// The range asked for; `drawn` is the one on screen.
     let hours: TimelineHours
     let settings: TimelineHours?
@@ -159,7 +159,7 @@ private struct TimelineScroller: View {
     @State private var viewport = Viewport()
     /// The day the user last scrolled by hand. Until then the timeline keeps
     /// aiming at now as its layout settles; after that, their scrolling wins.
-    @State private var userScrolledDay: Date?
+    @State private var userScrolledDay: CalendarDay?
     @State private var isNowVisible = true
     /// A block is lifted, so the finger or pointer moves it instead of the
     /// timeline, which then scrolls only by itself near its edges.
@@ -181,7 +181,7 @@ private struct TimelineScroller: View {
     /// What moves the view when it changes: a new day aims at now again, and a
     /// new start hour moves every time on the grid by whole hours.
     struct Anchor: Equatable {
-        var day: Date
+        var day: CalendarDay
         var startHour: Int
     }
 
@@ -440,7 +440,7 @@ private struct TimelineScroller: View {
 /// The scroll content: hour grid, block and event fills, now-line, then block
 /// and event content.
 private struct TimelineContent: View {
-    let day: Date
+    let day: CalendarDay
     let geometry: TimelineGeometry
     let gutterWidth: CGFloat
     let verticalInset: CGFloat
@@ -1373,7 +1373,7 @@ private struct TimelineContent: View {
 /// math; only the inset, which that view includes, comes off.
 private struct TimelineDropDelegate: DropDelegate {
     let drop: TimelineDrop
-    let day: Date
+    let day: CalendarDay
     let geometry: TimelineGeometry
     /// The caller's range, which a held start (R9) doesn't widen.
     let placementHours: TimelineHours
@@ -1801,16 +1801,16 @@ private struct HourGrid: View {
 }
 
 #Preview("6–24") {
-    DayTimeline(day: .now, hours: .default)
+    DayTimeline(day: .today(), hours: .default)
 }
 
 #Preview("9–17") {
-    DayTimeline(day: .now, hours: TimelineHours(start: 9, end: 17))
+    DayTimeline(day: .today(), hours: TimelineHours(start: 9, end: 17))
 }
 
 /// A drop waiting on its estimate: the ghost and pill, with nothing written.
 #Preview("Pending drop") {
-    DayTimeline(day: .now, hours: .default, drop: TimelineDrop(
+    DayTimeline(day: .today(), hours: .default, drop: TimelineDrop(
         pending: (TimelineDrop.Ghost(title: "Renew passport", minutes: 45), 10 * 60 + 15),
         perform: { _ in }
     ))

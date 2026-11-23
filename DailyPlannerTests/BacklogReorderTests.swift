@@ -17,7 +17,7 @@ struct BacklogReorderTests {
     }
 
     func visible() throws -> [Todo] {
-        Todo.backlog(from: try store.fetch(Todo.openDescriptor), today: store.now)
+        Todo.backlog(from: try store.fetch(Todo.openDescriptor), today: store.today)
     }
 
     func backlogTitles() throws -> [String] { try visible().map(\.title) }
@@ -31,7 +31,7 @@ struct BacklogReorderTests {
     func move(_ source: [Int], to destination: Int, rendered: [UUID]? = nil) throws {
         try Todo.moveBacklog(
             fromOffsets: IndexSet(source), toOffset: destination,
-            rendered: try rendered ?? visible().map(\.id), today: store.now, in: store.context
+            rendered: try rendered ?? visible().map(\.id), today: store.today, in: store.context
         )
     }
 
@@ -326,7 +326,7 @@ struct BacklogReorderTests {
     @Test func reopenedCompletedTodoComesBackWithItsStaleIndex() throws {
         let todos = seed(["A", "B", "C", "D"])
         let block = store.block(todos[3], day: -1)
-        block.markDone(at: store.day(-1))
+        block.markDone(at: store.instant(-1))
         try move([1], to: 0)
         #expect(try backlogTitles() == ["B", "A", "C"])
 

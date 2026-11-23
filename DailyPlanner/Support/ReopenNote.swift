@@ -8,15 +8,15 @@ nonisolated enum ReopenNote {
     /// the Plan tab.", then "Cleared the confirmed time of Sunday (45
     /// minutes)." when a real session lost its time.
     static func reopened(
-        title: String, reopening: Todo.Reopening, today: Date,
+        title: String, reopening: Todo.Reopening, today: CalendarDay,
         calendar: Calendar = .current, locale: Locale = .current
     ) -> String {
-        let start = calendar.startOfDay(for: today)
+        let start = today
         let place: String = switch reopening.plannedDay {
         case nil: "is back in the backlog."
         case start?: "is back on Today."
         case let day?:
-            if day == calendar.date(byAdding: .day, value: 1, to: start) {
+            if day == start.next {
                 "is open again, planned for tomorrow."
             } else {
                 "is open again, planned for \(dayText(day, today: start, calendar: calendar, locale: locale))."
@@ -40,10 +40,9 @@ nonisolated enum ReopenNote {
     }
 
     /// The weekday within a week of today, else the weekday and the date.
-    private static func dayText(_ day: Date, today: Date, calendar: Calendar, locale: Locale) -> String {
+    private static func dayText(_ day: CalendarDay, today: CalendarDay, calendar: Calendar, locale: Locale) -> String {
         var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).weekday(.wide)
-        let days = calendar.dateComponents([.day], from: today, to: day).day ?? 0
-        if abs(days) >= 7 { style = style.day().month(.wide) }
-        return day.formatted(style)
+        if abs(today.distance(to: day)) >= 7 { style = style.day().month(.wide) }
+        return day.start(in: calendar).formatted(style)
     }
 }

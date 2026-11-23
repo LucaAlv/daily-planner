@@ -9,7 +9,7 @@ struct TodayBlocksTests {
     init() throws { store = try Store() }
 
     func timelineTitles() throws -> [String] {
-        Block.timeline(on: store.now, from: try store.fetch()).compactMap(\.todo?.title)
+        Block.timeline(on: store.today, from: try store.fetch()).compactMap(\.todo?.title)
     }
 
     @Test func timelineKeepsTodaysTimedOpenAndDoneBlocksByStart() throws {
@@ -85,21 +85,21 @@ struct TodayBlocksTests {
         block.outcomeRaw = test.outcomeRaw
         if !test.hasTodo { block.todo = nil }
         let blocks: [Block] = try store.fetch()
-        #expect(Block.timeline(on: store.now, from: blocks).contains(block) == (test.expected == .timeline))
-        #expect(Block.anytime(on: store.now, from: blocks).contains(block) == (test.expected == .anytime))
+        #expect(Block.timeline(on: store.today, from: blocks).contains(block) == (test.expected == .timeline))
+        #expect(Block.anytime(on: store.today, from: blocks).contains(block) == (test.expected == .anytime))
     }
 
     @Test func anytimeFollowsBacklogOrderAndTickingDoesntReorder() throws {
         func titles() throws -> [String] {
-            Block.anytime(on: store.now, from: try store.fetch()).compactMap(\.todo?.title)
+            Block.anytime(on: store.today, from: try store.fetch()).compactMap(\.todo?.title)
         }
         store.block(store.todo("Third", sortIndex: 2), day: 0, startMinute: nil)
         // Tied on the index, so the older todo comes first.
-        store.block(store.todo("Second", sortIndex: 1, createdAt: store.day(0)), day: 0, startMinute: nil)
-        store.block(store.todo("First", sortIndex: 1, createdAt: store.day(-1)), day: 0, startMinute: nil)
+        store.block(store.todo("Second", sortIndex: 1, createdAt: store.instant(0)), day: 0, startMinute: nil)
+        store.block(store.todo("First", sortIndex: 1, createdAt: store.instant(-1)), day: 0, startMinute: nil)
         #expect(try titles() == ["First", "Second", "Third"])
 
-        let first = try #require(Block.anytime(on: store.now, from: try store.fetch()).first)
+        let first = try #require(Block.anytime(on: store.today, from: try store.fetch()).first)
         first.markDone(at: store.now)
         #expect(try titles() == ["First", "Second", "Third"])
     }
@@ -107,7 +107,7 @@ struct TodayBlocksTests {
     /// D10: Plan lists open rows first, then done ones, each in backlog order.
     @Test func anytimeOpenFirstPutsDoneRowsAfterOpenOnes() throws {
         func titles(openFirst: Bool) throws -> [String] {
-            Block.anytime(on: store.now, from: try store.fetch(), openFirst: openFirst).compactMap(\.todo?.title)
+            Block.anytime(on: store.today, from: try store.fetch(), openFirst: openFirst).compactMap(\.todo?.title)
         }
         store.block(store.todo("A", sortIndex: 0), day: 0, startMinute: nil, outcome: .done)
         store.block(store.todo("B", sortIndex: 1), day: 0, startMinute: nil)
@@ -119,13 +119,13 @@ struct TodayBlocksTests {
 
     /// The real creation path: `plan` with no start lands in the strip.
     @Test func plannedAnytimeBlockShowsInTheStripNotOnTheTimeline() throws {
-        let today = Calendar.current.startOfDay(for: store.now)
+        let today = store.today
         let block = try #require(
             try store.todo("Anytime").plan(on: today, startMinute: nil, minutes: 30, today: today, in: store.context)
         )
         let blocks: [Block] = try store.fetch()
-        #expect(Block.anytime(on: store.now, from: blocks) == [block])
-        #expect(Block.timeline(on: store.now, from: blocks).isEmpty)
+        #expect(Block.anytime(on: store.today, from: blocks) == [block])
+        #expect(Block.timeline(on: store.today, from: blocks).isEmpty)
     }
 
     // MARK: Anytime ↔ timed (anytime-blocks E4)
@@ -139,8 +139,8 @@ struct TodayBlocksTests {
         #expect(block.startMinute == nil)
         #expect(block.plannedMinutes == 50)
         let blocks: [Block] = try store.fetch()
-        #expect(Block.anytime(on: store.now, from: blocks) == [block])
-        #expect(Block.timeline(on: store.now, from: blocks).isEmpty)
+        #expect(Block.anytime(on: store.today, from: blocks) == [block])
+        #expect(Block.timeline(on: store.today, from: blocks).isEmpty)
     }
 
     @Test(arguments: [Block.Outcome.done, .moved, .backlog, .dropped])
@@ -189,9 +189,9 @@ struct TodayBlocksTests {
     /// R8: an under-way block sent to anytime counts in full again.
     @Test func remainingCountsAnUnderWayBlockMadeAnytimeInFull() throws {
         let block = store.block(store.todo(), day: 0, startMinute: 11 * 60 + 30, plannedMinutes: 60)
-        #expect(Block.remaining(on: store.now, nowMinute: 12 * 60, from: try store.fetch()) == [30])
+        #expect(Block.remaining(on: store.today, nowMinute: 12 * 60, from: try store.fetch()) == [30])
         block.makeAnytime()
-        #expect(Block.remaining(on: store.now, nowMinute: 12 * 60, from: try store.fetch()) == [60])
+        #expect(Block.remaining(on: store.today, nowMinute: 12 * 60, from: try store.fetch()) == [60])
     }
 
 
@@ -242,7 +242,7 @@ struct TodayBlocksTests {
 
     @Test func markDoneKeepsAnEarlierTodoCompletion() {
         let todo = store.todo()
-        let earlier = store.day(-1)
+        let earlier = store.instant(-1)
         todo.completedAt = earlier
         let block = store.block(todo, day: 0)
         block.markDone(at: store.now)
@@ -265,10 +265,10 @@ struct TodayBlocksTests {
         let todo = store.todo()
         let first = store.block(todo, day: 0, startMinute: 540)
         let second = store.block(todo, day: 0, startMinute: 600)
-        first.markDone(at: store.day(0))
+        first.markDone(at: store.today.start())
         second.markDone(at: store.now)
         second.reopen()
-        #expect(todo.completedAt == store.day(0))
+        #expect(todo.completedAt == store.today.start())
         #expect(first.outcome == .done)
     }
 
@@ -278,7 +278,7 @@ struct TodayBlocksTests {
         let todo = store.todo("Gym")
         let block = store.block(todo, day: 0)
         func backlog() throws -> [String] {
-            Todo.backlog(from: try store.fetch(Todo.openDescriptor), today: store.now).map(\.title)
+            Todo.backlog(from: try store.fetch(Todo.openDescriptor), today: store.today).map(\.title)
         }
         #expect(try backlog().isEmpty)
 
@@ -394,10 +394,10 @@ struct SampleEventsTests {
     func drawAtAnyHour(hour: Int) {
         let now = Calendar.current.date(bySettingHour: hour, minute: 50, second: 0, of: store.now)!
         let samples = SampleEvents.events(now: now)
-        #expect(DayEvents(events: samples, on: now).allDay.count == 4)
+        #expect(DayEvents(events: samples, on: CalendarDay(now)).allDay.count == 4)
         // The store's default selection hides the birthday, as on a device.
         let shown = samples.filter { CalendarSelection().isShown(calendarID: $0.calendarID, in: SampleEvents.calendars) }
-        let events = DayEvents(events: shown, on: now)
+        let events = DayEvents(events: shown, on: CalendarDay(now))
         #expect(events.allDay.count == 3)
         #expect(events.timed.count == 5)
         #expect(EventLane(events: events.timed, hours: .default).isReserved)
@@ -410,7 +410,7 @@ struct SampleEventsTests {
     func tomorrowReadsFifteenHoursFree(hour: Int) {
         let calendar = Calendar.current
         let now = calendar.date(bySettingHour: hour, minute: 50, second: 0, of: store.now)!
-        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!
+        let tomorrow = CalendarDay(now, calendar: calendar).next
         let samples = SampleEvents.events(now: now)
         let own = Set(SampleEvents.tomorrowEvents(now: now).map(\.id))
         let shown = samples.filter { CalendarSelection().isShown(calendarID: $0.calendarID, in: SampleEvents.calendars) }

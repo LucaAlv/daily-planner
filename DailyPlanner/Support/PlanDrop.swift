@@ -17,7 +17,7 @@ nonisolated struct Landing: Sendable {
     let item: PlanDragItem?
     /// The unsnapped minute on the timeline; nil on the Anytime strip.
     let minute: Double?
-    let day: Date
+    let day: CalendarDay
 }
 
 /// The drop rules Plan's timeline and its Anytime strip share, apart from
@@ -44,14 +44,12 @@ nonisolated enum PlanDrop {
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Plan")
 
-    /// What a drop should do. Days compare by their start, so neither needs
-    /// to be at midnight. Every payload is a backlog task's id so far.
+    /// What a drop should do. Every payload is a backlog task's id so far.
     static func route(
-        _ landing: Landing, shown: Date, backlogIDs: Set<UUID>, accepts: Set<PlanDragKind>,
-        calendar: Calendar = .current
+        _ landing: Landing, shown: CalendarDay, backlogIDs: Set<UUID>, accepts: Set<PlanDragKind>
     ) -> Route {
         guard let item = landing.item else { return .ignore(.undecodable) }
-        guard calendar.startOfDay(for: landing.day) == calendar.startOfDay(for: shown) else {
+        guard landing.day == shown else {
             return .ignore(.otherDay)
         }
         guard accepts.contains(.task) else { return .ignore(.notAccepted) }
@@ -64,7 +62,7 @@ nonisolated enum PlanDrop {
     /// didn't decode (logged with the error's domain and code), so the
     /// handler can still clean up after a drop it can't act on.
     static func load(
-        _ provider: NSItemProvider, minute: Double?, day: Date, perform: @escaping @MainActor (Landing) -> Void
+        _ provider: NSItemProvider, minute: Double?, day: CalendarDay, perform: @escaping @MainActor (Landing) -> Void
     ) {
         _ = provider.loadTransferable(type: PlanDragItem.self) { result in
             var item: PlanDragItem?

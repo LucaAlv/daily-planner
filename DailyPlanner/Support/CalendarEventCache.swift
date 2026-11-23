@@ -7,8 +7,9 @@ import Foundation
 /// other on every redraw; a dictionary that only grows would refetch every day
 /// ever shown on each `EKEventStoreChanged`.
 ///
-/// Keys are start-of-day instants: the cache knows no calendar, so callers must
-/// pass `Calendar.current.startOfDay(for:)`. An empty day is a hit (`[]`, not
+/// Keys are start-of-day instants, not `CalendarDay`s: the cache knows no
+/// calendar, so callers pass the day's local midnight (`CalendarDay.start(in:)`),
+/// and after a time zone change, which moves that window, a day misses. An empty day is a hit (`[]`, not
 /// nil), so a weekend doesn't fetch on every redraw. Reading marks a day used,
 /// which is why `events(on:)` mutates.
 nonisolated struct CalendarEventCache: Sendable {

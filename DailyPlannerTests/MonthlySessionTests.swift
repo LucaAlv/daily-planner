@@ -15,25 +15,25 @@ struct MonthlySessionTests {
 
     var context: ModelContext { store.context }
 
-    func day(_ day: Int, _ month: Int, _ year: Int = 2026) -> Date {
-        calendar.date(from: DateComponents(year: year, month: month, day: day))!
+    func day(_ day: Int, _ month: Int, _ year: Int = 2026) -> CalendarDay {
+        CalendarDay(year: year, month: month, day: day)
     }
 
-    func week(of day: Date, planningDay: PlanningDay? = nil) -> Range<Date> {
+    func week(of day: CalendarDay, planningDay: PlanningDay? = nil) -> Range<CalendarDay> {
         GoalPeriod.week(containing: day, planningDay: planningDay ?? self.planningDay)
     }
 
-    func month(_ month: Int, _ year: Int = 2026) -> Range<Date> {
+    func month(_ month: Int, _ year: Int = 2026) -> Range<CalendarDay> {
         GoalPeriod.month(containing: day(1, month, year))
     }
 
     /// Sunday 29 November 2026, 20:00: the week starting tomorrow counts
     /// towards December.
     var now: Date { calendar.date(from: DateComponents(year: 2026, month: 11, day: 29, hour: 20))! }
-    var decemberWeek: Range<Date> { week(of: day(30, 11)) }
+    var decemberWeek: Range<CalendarDay> { week(of: day(30, 11)) }
 
     @discardableResult
-    func goal(_ title: String, _ horizon: Horizon, start: Date? = nil, parent: Goal? = nil) throws -> Goal {
+    func goal(_ title: String, _ horizon: Horizon, start: CalendarDay? = nil, parent: Goal? = nil) throws -> Goal {
         try #require(try Goal.create(title: title, horizon: horizon, periodStart: start, parent: parent, in: context))
     }
 
@@ -47,7 +47,7 @@ struct MonthlySessionTests {
 
     func plans() throws -> [PeriodPlan] { try context.fetch(FetchDescriptor<PeriodPlan>()) }
 
-    func dueMonth(planning weekStart: Date, planningDay: PlanningDay? = nil) throws -> Range<Date>? {
+    func dueMonth(planning weekStart: CalendarDay, planningDay: PlanningDay? = nil) throws -> Range<CalendarDay>? {
         WeeklySession.dueMonth(week: week(of: weekStart, planningDay: planningDay), plans: try plans())
     }
 
@@ -95,7 +95,7 @@ struct MonthlySessionTests {
         try WeeklySession.finish(month: month(12), now: now, in: context)
         #expect(try plans().count == 1)
         #expect(try plans().first?.horizonRaw == "month")
-        #expect(try plans().first.map { PeriodDay.local($0.periodStart) } == day(1, 12))
+        #expect(try plans().first?.periodStart == day(1, 12))
         #expect(try dueMonth(planning: day(30, 11)) == nil)
         #expect(try dueMonth(planning: day(14, 12)) == nil)
         #expect(try dueMonth(planning: day(4, 1, 2027)) == month(1, 2027))

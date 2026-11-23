@@ -102,7 +102,7 @@ nonisolated struct DayEvents: Equatable, Sendable {
     /// All-day events are never turned into minutes, so EventKit's end-date
     /// convention for them (next midnight or 23:59:59) doesn't matter; the
     /// overlap test holds for both.
-    init(events: [CalendarEvent], on day: Date, calendar: Calendar = .current) {
+    init(events: [CalendarEvent], on day: CalendarDay, calendar: Calendar = .current) {
         let interval = Self.interval(of: day, calendar: calendar)
         let dayStart = interval.start
         let nextStart = interval.end
@@ -149,10 +149,7 @@ nonisolated struct DayEvents: Equatable, Sendable {
     /// `day`'s local midnight to the next one: 23 or 25 hours on a DST day.
     /// Also the EventKit fetch window, and the one place calendar events turn
     /// a day into instants.
-    static func interval(of day: Date, calendar: Calendar = .current) -> DateInterval {
-        let start = calendar.startOfDay(for: day)
-        // By calendar day, never `+ 86400` (see `DayClock.day(after:)`).
-        let end = calendar.date(byAdding: .day, value: 1, to: start)!
-        return DateInterval(start: start, end: end)
+    static func interval(of day: CalendarDay, calendar: Calendar = .current) -> DateInterval {
+        DateInterval(start: day.start(in: calendar), end: day.next.start(in: calendar))
     }
 }

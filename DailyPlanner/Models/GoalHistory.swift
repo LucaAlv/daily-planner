@@ -8,13 +8,13 @@ nonisolated struct GoalPeriodKey: Hashable, Sendable {
     /// The period's first day, as `GoalPeriod` gave it when the key was
     /// made. Read as a day inside the period: once the planning day changes,
     /// the period holding it under the new setting is the one meant.
-    let start: Date
+    let start: CalendarDay
 }
 
 /// The goals of one week or month, with how it went.
 struct GoalPeriodRecord: Identifiable {
     let key: GoalPeriodKey
-    let period: Range<Date>
+    let period: Range<CalendarDay>
     /// In the goals' order, open ones first.
     let goals: [Goal]
 
@@ -33,9 +33,9 @@ struct GoalHistory {
 
     var isEmpty: Bool { periods.isEmpty && projects.isEmpty }
 
-    init(goals: [Goal], today: Date, planningDay: PlanningDay, calendar: Calendar = .current) {
-        let past = goals.filter { $0.timing(today: today, planningDay: planningDay, calendar: calendar) == .past }
-        periods = Self.records(of: past, planningDay: planningDay, calendar: calendar)
+    init(goals: [Goal], today: CalendarDay, planningDay: PlanningDay) {
+        let past = goals.filter { $0.timing(today: today, planningDay: planningDay) == .past }
+        periods = Self.records(of: past, planningDay: planningDay)
             .filter { record in record.goals.contains { !$0.isOpen } }
         projects = goals
             .filter { $0.horizon == .project && !$0.isOpen }
@@ -44,10 +44,10 @@ struct GoalHistory {
 
     /// `goals` grouped by their week or month, newest first. Projects are
     /// left out.
-    static func records(of goals: [Goal], planningDay: PlanningDay, calendar: Calendar = .current) -> [GoalPeriodRecord] {
-        var groups: [GoalPeriodKey: (period: Range<Date>, goals: [Goal])] = [:]
+    static func records(of goals: [Goal], planningDay: PlanningDay) -> [GoalPeriodRecord] {
+        var groups: [GoalPeriodKey: (period: Range<CalendarDay>, goals: [Goal])] = [:]
         for goal in goals {
-            guard let period = goal.period(planningDay: planningDay, calendar: calendar) else { continue }
+            guard let period = goal.period(planningDay: planningDay) else { continue }
             let key = GoalPeriodKey(horizon: goal.horizon, start: period.lowerBound)
             groups[key, default: (period, [])].goals.append(goal)
         }
@@ -66,16 +66,16 @@ struct GoalHistory {
 
     /// The goals of one week or month, open ones first, for its page.
     static func record(
-        of key: GoalPeriodKey, from goals: [Goal], planningDay: PlanningDay, calendar: Calendar = .current
+        of key: GoalPeriodKey, from goals: [Goal], planningDay: PlanningDay
     ) -> GoalPeriodRecord? {
         guard let period = GoalPeriod.period(
-            of: key.horizon, containing: key.start, planningDay: planningDay, calendar: calendar
+            of: key.horizon, containing: key.start, planningDay: planningDay
         ) else { return nil }
         let own = goals.filter { goal in
             goal.horizon == key.horizon
-                && goal.period(planningDay: planningDay, calendar: calendar)?.lowerBound == period.lowerBound
+                && goal.period(planningDay: planningDay)?.lowerBound == period.lowerBound
         }
-        return records(of: own, planningDay: planningDay, calendar: calendar).first
+        return records(of: own, planningDay: planningDay).first
     }
 
     /// Open goals first, then the goals' order, as the Goals tab lists them.
@@ -89,9 +89,9 @@ extension Goal {
     /// The weeks that worked on this goal: every weekly goal under it, at any
     /// depth, grouped by week, newest first. Each record holds only this
     /// goal's weekly goals, not the rest of that week's.
-    @MainActor func weeks(planningDay: PlanningDay, calendar: Calendar = .current) -> [GoalPeriodRecord] {
+    @MainActor func weeks(planningDay: PlanningDay) -> [GoalPeriodRecord] {
         let weekly = family.filter { $0 !== self && $0.horizon == .week }
-        return GoalHistory.records(of: weekly, planningDay: planningDay, calendar: calendar)
+        return GoalHistory.records(of: weekly, planningDay: planningDay)
     }
 
     /// The goal that continued this one: the one whose `continuesID` names

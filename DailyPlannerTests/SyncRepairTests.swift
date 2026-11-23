@@ -215,7 +215,7 @@ struct SyncRepairTests {
         carried(from: source, day: keeperOnLabel ? 0 : 1, copyID: ids[1])
         try store.context.save()
         try SyncRepair.run(in: store.context)
-        #expect(Calendar.current.isDate(keeper.day, inSameDayAs: store.day(1)))
+        #expect(keeper.day == store.day(1))
     }
 
     // Value: protects=with three devices' copies, a tick on any one of them survives the merge and only one copy stays; fails_when=the merge looks only at the next copy for a decision, or deletes only one duplicate; why_new=every merge test has two copies; seam=none; no_claim=which closed copy wins when two disagree
@@ -258,7 +258,7 @@ struct SyncRepairTests {
             let todo = Todo(title: "Seed", backlogSortIndex: 0)
             todo.cancelledAt = .now
             $0.insert(todo)
-            $0.insert(Block(todo: todo, day: .now, startMinute: 600, plannedMinutes: 30))
+            $0.insert(Block(todo: todo, day: .today(), startMinute: 600, plannedMinutes: 30))
         }
         defer { store.remove() }
         let block = try #require(try store.fetch(FetchDescriptor<Block>()).first)

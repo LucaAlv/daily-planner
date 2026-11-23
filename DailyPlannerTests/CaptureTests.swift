@@ -76,7 +76,7 @@ struct CaptureTests {
         store.todo("A", sortIndex: 0, createdAt: .distantFuture)
         store.todo("B", sortIndex: 2, createdAt: .distantFuture)
         try capture("New")
-        let backlog = Todo.backlog(from: try store.fetch(Todo.openDescriptor), today: store.now)
+        let backlog = Todo.backlog(from: try store.fetch(Todo.openDescriptor), today: store.today)
         #expect(backlog.map(\.title) == ["A", "B", "New"])
     }
 }

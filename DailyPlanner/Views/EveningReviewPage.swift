@@ -9,7 +9,7 @@ import SwiftUI
 /// live in `PlanView` until Next or Skip applies them.
 struct EveningReviewPage: View {
     /// The unreviewed days, oldest first.
-    let days: [Date]
+    let days: [CalendarDay]
     let choices: EveningChoices
     let words: EveningWords
     /// The rows left to decide across the days, from the same rows the list
@@ -58,7 +58,7 @@ struct EveningReviewPage: View {
     }
 
     /// "Today · 21 November", "Yesterday · 20 November", "Tuesday · 17 November".
-    private func header(for day: Date) -> String {
+    private func header(for day: CalendarDay) -> String {
         "\(words.name(of: day).capitalizedFirstLetter) · \(day.formatted(.dateTime.day().month(.wide)))"
     }
 
