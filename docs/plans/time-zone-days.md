@@ -107,12 +107,26 @@ and no "not migrated" marker:
      the conversion inside the stage removes the need for one.
 2. **V2 → V3, lightweight.** Drops the old `Date` attributes.
 
+Changed while building: the fill moved to the start of V2 → V3. V1 → V2 is
+lightweight and only adds the `Int` attributes; V2 → V3 is the custom stage,
+whose `willMigrate` fills them (`DayNumberMigration.fill`, the same rules as
+above) before the `Date` attributes are dropped. Filled in V1 → V2's
+`didMigrate`, a crash or throw would have left a V2 store with every number at
+its default, which V2 → V3 would then make permanent; now it leaves a V2 store
+with its dates, and the next launch fills it again. V1 was rebuilt from `main`
+at d7217b5, since the `v0.1.0` tag didn't exist yet.
+
 Found while building: a staged migration refuses a store that matches none
 of its versions, and both Mac stores were older than V1 (the Debug one
 before `Block.copyID`, the Release one before goals). `StoreUpgrade` first
 opens such a store with the V1 models, unversioned, as every earlier build
 did, then the plan runs. Checked on copies of both stores: same counts and
 days before and after; without the step the container fails to load.
+A store from a newer schema matches no version either, so every store a build
+with the plan opens is marked in its metadata (`StoreUpgrade.versionedKey`; a
+new store on its first launch). A marked store that matches no version is
+refused (`StoreUpgrade.Refusal`) and left as it was, never opened with the V1
+models, which would drop its day numbers.
 
 They go in this release: nothing has synced, so no CloudKit schema has them
 yet, while a field that reaches CloudKit's production schema can never be
@@ -137,6 +151,10 @@ session's target are all `CalendarDay`. `DayClock.refresh()` also runs on
 zone, which fixes the TODO's second half: today's date can stay the same
 across a zone change while past days' grouping depended on the zone. With
 dates stored as dates, that grouping no longer depends on the zone at all.
+The clock also publishes the zone it read `today` in (`DayClock.timeZone`),
+assigned only when it changes: Recently Completed turns a day into an instant
+for its 14-day window, so it builds the window in that zone and rebuilds it
+when the zone changes on the same date.
 
 ### D4: Goal periods
 
