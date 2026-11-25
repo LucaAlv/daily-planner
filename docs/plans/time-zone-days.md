@@ -196,7 +196,7 @@ device until its Sync todo lands (see Risks).
   like the evening start was. Two devices with different planning days would
   file the same week's goals under different `periodStart`s. It has its own
   Sync todo (sync it through `EveningStartSync`, generalised to a list of
-  keys) before the switch.
+  keys) before the switch. Done: `SettingsSync`.
 
 ## Decided
 

@@ -89,7 +89,9 @@ struct RecentlyCompletedView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .navigationDestination(for: Todo.self) { TodoDetailView(todo: $0, showsBacklogActions: true) }
+        .navigationDestination(for: Todo.self) { todo in
+            WhileStored(todo) { TodoDetailView(todo: todo, showsBacklogActions: true) }
+        }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Done") { dismiss() }

@@ -60,6 +60,7 @@ struct GoalDetailView: View {
                 Section("Goals") {
                     ForEach(subGoals) { child in
                         NavigationLink(value: child) { GoalRow(goal: child, period: periodLabel(of: child)) }
+                            .stackLinkRow()
                     }
                     if goal.isOpen {
                         Button("New Goal", systemImage: "plus") { addingGoal = true }
@@ -70,6 +71,7 @@ struct GoalDetailView: View {
                 Section("Tasks") {
                     ForEach(todos.open) { todo in
                         NavigationLink(value: todo) { GoalTaskRow(todo: todo, today: clock.today) }
+                            .stackLinkRow()
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 Button("Remove", systemImage: "minus.circle") { remove(todo) }
                             }
@@ -92,6 +94,7 @@ struct GoalDetailView: View {
                 Section("Done") {
                     ForEach(todos.done) { todo in
                         NavigationLink(value: todo) { GoalTaskRow(todo: todo, today: clock.today) }
+                            .stackLinkRow()
                     }
                 }
             }
@@ -101,6 +104,7 @@ struct GoalDetailView: View {
                     Section("Weeks") {
                         ForEach(weeks) { record in
                             NavigationLink(value: record.key) { GoalPeriodRow(record: record, showsTitles: true) }
+                                .stackLinkRow()
                         }
                     }
                 }
@@ -223,6 +227,7 @@ struct GoalDetailView: View {
         NavigationLink(value: other) {
             LabeledContent(title, value: periodLabel(of: other) ?? other.title)
         }
+        .stackLinkRow()
     }
 
     /// A project's goals under it, without its closed weeks, which Weeks
@@ -237,7 +242,7 @@ struct GoalDetailView: View {
         Binding {
             goal.parent?.id
         } set: { id in
-            guard id != goal.parent?.id else { return }
+            guard !goal.isGone, id != goal.parent?.id else { return }
             goal.setParent(goals.first { $0.id == id })
             save("parent")
         }
@@ -313,15 +318,13 @@ struct GoalDetailView: View {
         }
     }
 
-    /// A deleted goal still reads its last values, so this view can close
-    /// after it.
+    /// `WhileStored` closes this view once the goal is gone.
     private func delete() {
         do {
-            guard try goal.delete(now: clock.currentDate, in: modelContext) == .deleted else { return }
+            _ = try goal.delete(now: clock.currentDate, in: modelContext)
         } catch {
             Self.logger.error("Deleting a goal failed: \(error.localizedDescription, privacy: .public)")
         }
-        dismiss()
     }
 
     /// Keeps the field focused for the next task; return on a blank field
@@ -342,19 +345,22 @@ struct GoalDetailView: View {
         save("task removal")
     }
 
+    /// Neither draft is written to a goal deleted meanwhile: this runs as the
+    /// view closes, also when that's why it closes.
     private func commitDrafts() {
         commitTitle()
         commitNotes()
     }
 
     private func commitTitle() {
-        guard titleDraft != goal.title else { return }
+        guard !goal.isGone, titleDraft != goal.title else { return }
         goal.rename(to: titleDraft)
         titleDraft = goal.title
         save("title")
     }
 
     private func commitNotes() {
+        guard !goal.isGone else { return }
         if goal.notes != notesDraft { goal.notes = notesDraft }
         save("notes")
     }

@@ -81,7 +81,7 @@ struct TimelineTab: View {
                 .overlay(alignment: .topTrailing) { bubbleLayer }
         }
         .navigationDestination(item: $openedBlock) { block in
-            OpenedBlockDetail(block: block, actions: detailActions(for:))
+            OpenedBlockDetail(block: block, actions: detailActions(for:), close: { openedBlock = nil })
         }
         .navigationTitle(dayTitle.title)
         #if os(iOS)
@@ -344,7 +344,7 @@ struct TimelineTab: View {
         return [TodoDetailView.BlockAction(title: "Move to Anytime") {
             let name = block.todo?.title ?? ""
             // Read again: another window may have moved or deleted it since.
-            guard !block.isDeleted, block.modelContext != nil, block.isReschedulable else { return }
+            guard !block.isGone, block.isReschedulable else { return }
             guard !TimelineGeometry.clockIsBehind(day: block.day, today: clock.today, now: clock.currentDate) else {
                 Self.logger.debug("Move to Anytime refused: the clock hasn't caught up with midnight")
                 return
@@ -369,22 +369,6 @@ struct DragEndReader: ViewModifier {
             }
         } else {
             content
-        }
-    }
-}
-
-/// The task a tapped block opened. A view of its own, so reading the block
-/// here is observed: the detail's block actions follow the block as it
-/// changes (Move to Anytime goes once it's anytime), and a block deleted
-/// elsewhere shows nothing rather than a stale task.
-private struct OpenedBlockDetail: View {
-    let block: Block
-    let actions: (Block) -> [TodoDetailView.BlockAction]
-
-    var body: some View {
-        if !block.isDeleted, block.modelContext != nil, let todo = block.todo {
-            // Keyed by the todo, so a second open never reuses the first's drafts.
-            TodoDetailView(todo: todo, blockActions: actions(block)).id(todo.persistentModelID)
         }
     }
 }

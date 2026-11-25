@@ -61,6 +61,7 @@ struct GoalsView: View {
                     NavigationLink(value: goal) {
                         GoalRow(goal: goal, period: showsPeriod ? periodLabel(of: goal) : nil)
                     }
+                    .stackLinkRow()
                 }
             } header: {
                 HStack(alignment: .firstTextBaseline) {
@@ -83,6 +84,7 @@ struct GoalsView: View {
             Section("Earlier") {
                 ForEach(history.periods) { record in
                     NavigationLink(value: record.key) { GoalPeriodRow(record: record) }
+                        .stackLinkRow()
                 }
             }
         }

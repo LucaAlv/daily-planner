@@ -100,16 +100,22 @@ extension Goal {
     var continuation: Goal? {
         guard let modelContext else { return nil }
         let own: UUID? = id
-        var descriptor = FetchDescriptor<Goal>(predicate: #Predicate { $0.continuesID == own })
-        descriptor.fetchLimit = 1
-        return try? modelContext.fetch(descriptor).first
+        let descriptor = FetchDescriptor<Goal>(predicate: #Predicate { $0.continuesID == own })
+        return Self.firstLeft(descriptor, in: modelContext)
     }
 
     /// The goal this one continues, while it's still in the store.
     var predecessor: Goal? {
         guard let modelContext, let previous = continuesID else { return nil }
-        var descriptor = FetchDescriptor<Goal>(predicate: #Predicate { $0.id == previous })
-        descriptor.fetchLimit = 1
-        return try? modelContext.fetch(descriptor).first
+        let descriptor = FetchDescriptor<Goal>(predicate: #Predicate { $0.id == previous })
+        return Self.firstLeft(descriptor, in: modelContext)
+    }
+
+    /// The first made of the goals fetched, for lookups that also run while
+    /// `SyncRepair` merges copies. Not a limited fetch: its one row can be a
+    /// copy deleted but not saved yet, and the goal that stays is missed.
+    private static func firstLeft(_ descriptor: FetchDescriptor<Goal>, in context: ModelContext) -> Goal? {
+        let found = try? context.fetch(descriptor)
+        return found?.filter { !$0.isDeleted }.min { $0.createdAt < $1.createdAt }
     }
 }

@@ -18,6 +18,7 @@ struct GoalPeriodView: View {
                 Section {
                     ForEach(record.goals) { goal in
                         NavigationLink(value: goal) { GoalRow(goal: goal) }
+                            .stackLinkRow()
                     }
                 } header: {
                     Text(record.result.line)
@@ -80,14 +81,47 @@ struct GoalPeriodRow: View {
 extension View {
     /// Where the goals' lists lead: a goal, a task, and a past week or month.
     /// For every stack that shows goals, so each opens the same way.
-    func goalDestinations() -> some View {
-        navigationDestination(for: Goal.self) { GoalDetailView(goal: $0).id($0.persistentModelID) }
+    func goalDestinations() -> some View { modifier(GoalDestinations()) }
+
+    /// For every `NavigationLink(value:)` row of a list that `goalDestinations`
+    /// leads on from. On the Mac (seen on macOS 26.6) such a row breaks the
+    /// stack: Back or `dismiss()` from a later screen pops it and then adds
+    /// the rest of the path again, so `[1, 2]` becomes `[1, 1]`. A one-file
+    /// app does it too. Without the row's selection it doesn't happen; on the
+    /// `List` the modifier has no effect. No test can hold this, since the
+    /// test bundle has no views.
+    func stackLinkRow() -> some View {
+        #if os(macOS)
+        selectionDisabled()
+        #else
+        self
+        #endif
+    }
+}
+
+private struct GoalDestinations: ViewModifier {
+    /// A goal opens tasks, other goals and weeks over itself.
+    @State private var screens = ScreenOrder()
+
+    func body(content: Content) -> some View {
+        content
+            .navigationDestination(for: Goal.self) { goal in
+                WhileStored(goal) { GoalDetailView(goal: goal).id(goal.persistentModelID) }
+                    .environment(screens)
+            }
             // With the Backlog's actions, which the detail shows only while
             // they apply: a task captured into a goal can be completed or
             // deleted from here, and a done one reopened.
-            .navigationDestination(for: Todo.self) {
-                TodoDetailView(todo: $0, showsBacklogActions: true).id($0.persistentModelID)
+            .navigationDestination(for: Todo.self) { todo in
+                WhileStored(todo) {
+                    TodoDetailView(todo: todo, showsBacklogActions: true).id(todo.persistentModelID)
+                }
+                .environment(screens)
             }
-            .navigationDestination(for: GoalPeriodKey.self) { GoalPeriodView(key: $0) }
+            .navigationDestination(for: GoalPeriodKey.self) { key in
+                GoalPeriodView(key: key)
+                    .countsAsScreen()
+                    .environment(screens)
+            }
     }
 }

@@ -238,17 +238,19 @@ struct TodoDetailView: View {
         }
     }
 
-    /// See `Todo.delete`. A deleted todo still reads its last values and
-    /// ignores writes, so this view can close after it.
+    /// See `Todo.delete`. `WhileStored` closes this view once the todo is
+    /// gone; a cancelled one is still there, so that closes it here.
     private func delete() {
         do {
             guard try todo.delete(today: clock.today, now: clock.currentDate, in: modelContext) != .refused else { return }
         } catch {
             Self.logger.error("Deleting a todo failed: \(error.localizedDescription, privacy: .public)")
         }
-        dismiss()
+        if !todo.isGone { dismiss() }
     }
 
+    /// Neither draft is written to a todo deleted meanwhile: this runs as the
+    /// view closes, also when that's why it closes.
     private func commitDrafts() {
         commitTitle()
         commitNotes()
@@ -257,18 +259,20 @@ struct TodoDetailView: View {
     /// A blank title reverts; either way the field shows what's stored. An
     /// untouched draft writes nothing, so it can't clobber another window.
     private func commitTitle() {
-        guard titleDraft != todo.title else { return }
+        guard !todo.isGone, titleDraft != todo.title else { return }
         todo.rename(to: titleDraft)
         titleDraft = todo.title
         save("title")
     }
 
     private func commitNotes() {
+        guard !todo.isGone else { return }
         if todo.notes != notesDraft { todo.notes = notesDraft }
         save("notes")
     }
 
     private func setEstimate(_ new: EstimateChoice) {
+        guard !todo.isGone else { return }
         withAnimation(BacklogStyle.choiceAnimation(reduceMotion: reduceMotion)) { choice = new }
         todo.setEstimate(minutes: new.minutes)
         save("estimate")
@@ -276,7 +280,7 @@ struct TodoDetailView: View {
 
     /// Keeps the field focused for the next item; return on a blank field ends adding.
     private func addItem() {
-        guard todo.addChecklistItem(title: newItemDraft, in: modelContext) != nil else {
+        guard !todo.isGone, todo.addChecklistItem(title: newItemDraft, in: modelContext) != nil else {
             newItemDraft = ""
             return
         }
@@ -286,22 +290,25 @@ struct TodoDetailView: View {
     }
 
     private func toggle(_ item: ChecklistItem) {
+        guard !item.isGone else { return }
         withAnimation(BacklogStyle.choiceAnimation(reduceMotion: reduceMotion)) { item.isDone.toggle() }
         save("checklist tick")
     }
 
     private func moveItems(from source: IndexSet, to destination: Int) {
+        guard !todo.isGone else { return }
         todo.moveChecklistItems(fromOffsets: source, toOffset: destination)
         save("checklist order")
     }
 
     private func deleteItems(at offsets: IndexSet) {
+        guard !todo.isGone else { return }
         todo.deleteChecklistItems(atOffsets: offsets, in: modelContext)
         save("checklist delete")
     }
 
     private func delete(_ item: ChecklistItem) {
-        guard let offset = todo.sortedChecklist.firstIndex(where: { $0 === item }) else { return }
+        guard !todo.isGone, let offset = todo.sortedChecklist.firstIndex(where: { $0 === item }) else { return }
         deleteItems(at: IndexSet(integer: offset))
     }
 

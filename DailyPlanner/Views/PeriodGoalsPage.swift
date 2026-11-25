@@ -119,8 +119,10 @@ private struct PeriodGoalSection: View {
     var body: some View {
         Section {
             NavigationLink(value: goal) { GoalRow(goal: goal) }
+                .stackLinkRow()
             ForEach(goal.sortedTodos.open) { todo in
                 NavigationLink(value: todo) { GoalTaskRow(todo: todo, today: clock.today) }
+                    .stackLinkRow()
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button("Remove", systemImage: "minus.circle") { remove(todo) }
                     }

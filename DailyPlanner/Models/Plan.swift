@@ -19,7 +19,7 @@ extension Todo {
     ///
     /// Returns nil and changes nothing when the todo isn't plannable on
     /// `today` (it already has an open block, e.g. from Review's Tomorrow, or
-    /// it's closed), `day` is before `today` (a drop decoded after midnight
+    /// it's closed), it was deleted meanwhile, `day` is before `today` (a drop decoded after midnight
     /// that targets what is now yesterday), `minutes` isn't positive, or the
     /// block wouldn't fit `0..<1440` (an anytime block: `minutes` is over a
     /// day). The start isn't checked against now: a drop may put a block on
@@ -35,7 +35,7 @@ extension Todo {
     func plan(
         on day: CalendarDay, startMinute: Int?, minutes: Int, today: CalendarDay, in context: ModelContext
     ) throws -> Block? {
-        guard isPlannable(today: today), day >= today, minutes > 0 else { return nil }
+        guard !isGone, isPlannable(today: today), day >= today, minutes > 0 else { return nil }
         if let startMinute {
             // Subtracted, not added: a corrupt synced estimate can be huge.
             guard startMinute >= 0, minutes <= 24 * 60 - startMinute else { return nil }

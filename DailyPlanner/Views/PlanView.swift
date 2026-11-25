@@ -156,7 +156,7 @@ struct PlanView: View {
                     case .plan:
                         PlanningPage(
                             day: plannedDay, markedTitle: "For \(words.carryTitle)", dayName: words.carryTitle,
-                            onOpen: open
+                            planningDay: weekly.planningDay, onOpen: open
                         )
                     case .result:
                         PlanResultPage(day: plannedDay, onOpen: open)
@@ -173,10 +173,7 @@ struct PlanView: View {
         #endif
         .toolbar { toolbar(step: step, week: week, pages: pages) }
         .navigationDestination(item: $openedBlock) { block in
-            if let todo = block.todo {
-                // Keyed by the todo, so a second open never reuses the first's drafts.
-                TodoDetailView(todo: todo, blockActions: detailActions(for: block)).id(todo.persistentModelID)
-            }
+            OpenedBlockDetail(block: block, actions: detailActions(for:), close: { openedBlock = nil })
         }
         // The goals pages open a goal, and a goal its tasks, as the Goals
         // tab does.
@@ -516,7 +513,9 @@ struct PlanView: View {
         var actions: [TodoDetailView.BlockAction] = []
         if block.isReschedulable {
             actions.append(TodoDetailView.BlockAction(title: "Move to Anytime") {
-                guard !TimelineGeometry.clockIsBehind(day: block.day, today: clock.today, now: clock.currentDate)
+                // Read again: another window or device may have deleted it since.
+                guard !block.isGone,
+                      !TimelineGeometry.clockIsBehind(day: block.day, today: clock.today, now: clock.currentDate)
                 else { return }
                 if let message = editing.makeAnytime(block).announcement("\(name) moved to anytime") {
                     announceEdit(message)
@@ -526,7 +525,7 @@ struct PlanView: View {
         if block.isRemovableFromPlan(today: clock.today, now: clock.currentDate) {
             let dayName = DayTitle(day: block.day, today: clock.today).title
             actions.append(TodoDetailView.BlockAction(title: "Remove from \(dayName)", role: .destructive) {
-                guard block.isRemovableFromPlan(today: clock.today, now: clock.currentDate) else {
+                guard !block.isGone, block.isRemovableFromPlan(today: clock.today, now: clock.currentDate) else {
                     return announceEdit("\(name) can't be removed any more")
                 }
                 openedBlock = nil

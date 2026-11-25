@@ -5,9 +5,9 @@ import Foundation
 /// reminder, the notification fires). Any minute from 12:00 to 23:59, 18:00 by
 /// default.
 ///
-/// Stored per device in `UserDefaults` under `key` and edited in Settings. Like
-/// `TimelineHours` it's deliberately not in SwiftData, so it adds no field to
-/// the synced schema.
+/// Stored in `UserDefaults` under `key`, edited in Settings and kept the same on
+/// every device by `SettingsSync`. Like `TimelineHours` it's deliberately not in
+/// SwiftData, so it adds no field to the synced schema.
 ///
 /// The range keeps the start inside one calendar day: it's also the instant
 /// Plan turns to tomorrow, and a start after midnight would make Plan open on

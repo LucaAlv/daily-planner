@@ -122,7 +122,9 @@ struct BacklogView: View {
             }
         }
         .navigationTitle("Backlog")
-        .navigationDestination(for: Todo.self) { TodoDetailView(todo: $0, showsBacklogActions: true) }
+        .navigationDestination(for: Todo.self) { todo in
+            WhileStored(todo) { TodoDetailView(todo: todo, showsBacklogActions: true) }
+        }
         .modifier(RecentlyCompletedEntry(today: clock.today, timeZone: clock.timeZone))
     }
 
@@ -174,7 +176,7 @@ struct BacklogView: View {
             guard completing[id] == token else { return }
             completing[id] = nil
             // Deleted elsewhere during the hold (another window, a sync).
-            guard todo.modelContext != nil, !todo.isDeleted else { return }
+            guard !todo.isGone else { return }
             complete(todo)
         }
     }

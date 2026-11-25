@@ -326,7 +326,8 @@ extension Todo {
     /// stepper's range is only a UI limit. If the save fails, the todo is
     /// removed from the context again and the error is rethrown, so the caller
     /// can keep the typed text. `goal`, when given, is the goal it was
-    /// captured into.
+    /// captured into; one deleted meanwhile is left out, as its other tasks
+    /// stay without a goal, so nothing typed is lost.
     @discardableResult
     static func capture(
         title rawTitle: String, estimateMinutes: Int? = nil, goal: Goal? = nil, in context: ModelContext
@@ -342,7 +343,7 @@ extension Todo {
         let estimate = estimateMinutes.flatMap { $0 > 0 ? $0 : nil }
         let todo = Todo(title: title, estimateMinutes: estimate, backlogSortIndex: sortIndex)
         context.insert(todo)
-        todo.goal = goal
+        if let goal, !goal.isGone { todo.goal = goal }
         do {
             try context.save()
         } catch {
@@ -402,7 +403,7 @@ extension Todo {
     /// discard every other pending edit in the shared context.
     @discardableResult
     func complete(today: CalendarDay, now: Date, in context: ModelContext) throws -> Bool {
-        guard isPlannable(today: today) else { return false }
+        guard !isGone, isPlannable(today: today) else { return false }
         completedAt = now
         try context.save()
         return true
@@ -417,10 +418,11 @@ extension Todo {
     /// task never keeps an open block (`DayReview.finish`'s drops).
     ///
     /// Returns `.refused` and changes nothing unless the todo is in the
-    /// backlog on `today`. Saves, and fails as `complete(today:now:in:)` does.
+    /// backlog on `today`, or when it was deleted meanwhile. Saves, and fails
+    /// as `complete(today:now:in:)` does.
     @discardableResult
     func delete(today: CalendarDay, now: Date, in context: ModelContext) throws -> Deletion {
-        guard isPlannable(today: today) else { return .refused }
+        guard !isGone, isPlannable(today: today) else { return .refused }
         let blocks = blocks ?? []
         if blocks.isEmpty {
             context.delete(self)
@@ -484,7 +486,7 @@ extension Todo {
     /// fails as `complete(today:now:in:)` does: the change stays pending.
     @discardableResult
     func reopen(today: CalendarDay, in context: ModelContext) throws -> Reopening? {
-        guard isReopenable else { return nil }
+        guard !isGone, isReopenable else { return nil }
         let done = (blocks ?? []).filter { $0.outcome == .done }
         let latest = done.max { ($0.completedAt ?? .distantPast) < ($1.completedAt ?? .distantPast) }
         let clearedTimes = done

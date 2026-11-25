@@ -5,7 +5,8 @@ of Things 3 with the time-based day view of Apple Calendar, and is built around
 one habit: review today and plan tomorrow, every evening.
 
 Built with SwiftUI and SwiftData. The store is local-only: there is no server,
-no account and no sync in v0.1.0 except the evening start, through iCloud.
+no account and no sync in v0.1.0 except the evening start and the weekly
+planning day, through iCloud.
 
 ## Requirements
 

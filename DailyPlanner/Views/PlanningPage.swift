@@ -16,6 +16,9 @@ struct PlanningPage: View {
     let markedTitle: String
     /// "Tomorrow" or "Today", for the rows' Add to … actions.
     let dayName: String
+    /// The applied one, not the stored one: a planning day another device
+    /// changed mustn't regroup the tasks of a session under way.
+    let planningDay: PlanningDay
     /// Opens a block's task, on the Plan tab's stack.
     let onOpen: (Block) -> Void
 
@@ -23,7 +26,6 @@ struct PlanningPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // Every open todo: the backlog is all of them, whatever their age.
     @Query(Todo.openDescriptor) private var openTodos: [Todo]
-    @AppStorage(PlanningDay.key) private var planningWeekday = PlanningDay.default.weekday
 
     /// The backlog task being dragged, for the day's timeline and strip.
     @State private var dragged: TimelineDrop.Ghost?
@@ -52,7 +54,7 @@ struct PlanningPage: View {
 
     var body: some View {
         let sections = Todo.planningSections(
-            backlog, for: day, today: clock.today, planningDay: PlanningDay(weekday: planningWeekday)
+            backlog, for: day, today: clock.today, planningDay: planningDay
         )
         layout(sections: sections, count: sections.count)
     }

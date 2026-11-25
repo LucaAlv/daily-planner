@@ -72,6 +72,7 @@ struct BlockEditing {
     /// edits here.
     @discardableResult
     func remove(_ block: Block, today: CalendarDay, now: Date) -> EditResult {
+        guard !block.isGone else { return .unchanged }
         // Read first: a deleted block can't be asked afterwards.
         let description = Self.describe(block)
         do {
@@ -84,10 +85,12 @@ struct BlockEditing {
         }
     }
 
-    /// Applies `change` animated and saves it, unless it reports no change.
+    /// Applies `change` animated and saves it, unless it reports no change or
+    /// the block was deleted meanwhile (by another window or device, under a
+    /// drag or a menu).
     @discardableResult
     private func commit(_ name: String, _ block: Block, animation: Animation, _ change: () -> Bool) -> EditResult {
-        guard withAnimation(self.animation(animation), change) else { return .unchanged }
+        guard !block.isGone, withAnimation(self.animation(animation), change) else { return .unchanged }
         do {
             try context.save()
             return .saved
