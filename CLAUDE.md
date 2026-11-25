@@ -13,6 +13,10 @@ For the simulator, use `-destination 'platform=iOS Simulator,name=iPhone 18 Pro'
 
 Judge the run by its exit code: simulator runs that pass still print `error: the following command failed with exit code 0`. A summary with `"result" : "unknown"` and no tests means the build failed; the compile errors are in the output above it.
 
+## Project settings
+
+Change targets, build settings, schemes and Info.plist keys in `project.yml`, then run `xcodegen generate`. It rewrites `DailyPlanner.xcodeproj` and `DailyPlanner/Info.plist`, so what Xcode's tools (`UpdateTargetBuildSetting`, `AddInfoPlist`, `XcodeNewTarget`) write there is lost. Entitlements go straight into `DailyPlanner/DailyPlanner.entitlements`, which is not generated.
+
 ## Agent skills
 
 ### Issue tracker
