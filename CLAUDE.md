@@ -1,3 +1,22 @@
+## Build and test
+
+Run the tests quietly: a full `xcodebuild` log is 300 to 560 KB. This builds the app too, prints the reason for each failing test, and exits non-zero on any failure:
+
+```sh
+R=$(mktemp -d)/tests.xcresult
+xcodegen generate --quiet &&
+xcodebuild test -scheme DailyPlanner -destination 'platform=macOS' -quiet -resultBundlePath "$R" CODE_SIGNING_ALLOWED=NO ||
+{ xcrun xcresulttool get test-results summary --path "$R"; false; }
+```
+
+For the simulator, use `-destination 'platform=iOS Simulator,name=iPhone 18 Pro'`.
+
+Judge the run by its exit code: simulator runs that pass still print `error: the following command failed with exit code 0`. A summary with `"result" : "unknown"` and no tests means the build failed; the compile errors are in the output above it.
+
+## Project settings
+
+Change targets, build settings, schemes and Info.plist keys in `project.yml`, then run `xcodegen generate`. It rewrites `DailyPlanner.xcodeproj` and `DailyPlanner/Info.plist`, so what Xcode's tools (`UpdateTargetBuildSetting`, `AddInfoPlist`, `XcodeNewTarget`) write there is lost. Entitlements go straight into `DailyPlanner/DailyPlanner.entitlements`, which is not generated.
+
 ## Agent skills
 
 ### Issue tracker
