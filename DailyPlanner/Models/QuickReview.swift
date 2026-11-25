@@ -192,7 +192,7 @@ final class EveningChoices {
 
     private func watch(_ block: Block, on day: CalendarDay) {
         let id = block.id
-        guard !Self.isGone(block) else { return forget(id, on: day) }
+        guard !block.isGone else { return forget(id, on: day) }
         let token = UUID()
         watches[id] = Watch(day: day, block: block, token: token, isOpen: block.isOpen, completedAt: block.completedAt)
         withObservationTracking {
@@ -206,7 +206,9 @@ final class EveningChoices {
 
     private func blockChanged(_ id: UUID, token: UUID) {
         guard let watched = watches[id], watched.token == token else { return }
-        guard !Self.isGone(watched.block) else { return forget(id, on: watched.day) }
+        // Deleted meanwhile: Remove can take a block off its day while the
+        // session lives on. Checked before any other read, which would trap.
+        guard !watched.block.isGone else { return forget(id, on: watched.day) }
         if watched.block.isOpen == watched.isOpen, watched.block.completedAt == watched.completedAt {
             // Nothing that a choice depends on changed.
             watch(watched.block, on: watched.day)
@@ -218,13 +220,6 @@ final class EveningChoices {
     private func forget(_ id: UUID, on day: CalendarDay) {
         watches[id] = nil
         reviews[day]?.forget(id)
-    }
-
-    /// Deleted meanwhile: Remove can take a block off its day while the
-    /// questionnaire lives on. Checked before any other read of a watched
-    /// block, which would trap.
-    private static func isGone(_ block: Block) -> Bool {
-        block.isDeleted || block.modelContext == nil
     }
 }
 

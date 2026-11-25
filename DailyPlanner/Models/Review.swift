@@ -417,7 +417,7 @@ final class ReviewSession {
 
     private func watch(_ block: Block, id: UUID? = nil) {
         let id = id ?? block.id
-        guard !Self.isGone(block) else { return forget(id) }
+        guard !block.isGone else { return forget(id) }
         let token = UUID()
         watches[id] = (block, token)
         withObservationTracking {
@@ -430,20 +430,15 @@ final class ReviewSession {
 
     private func outcomeChanged(_ id: UUID, token: UUID) {
         guard let watched = watches[id], watched.token == token, markedDone.contains(id) else { return }
-        guard !Self.isGone(watched.block) else { return forget(id) }
+        // Deleted meanwhile: Remove can take a block off its day while the
+        // session lives on. Checked before any other read, which would trap.
+        guard !watched.block.isGone else { return forget(id) }
         if watched.block.isOpen {
             // Changed back already, e.g. refetched after a failed Finish.
             watch(watched.block, id: id)
             return
         }
         forget(id)
-    }
-
-    /// Deleted meanwhile: Plan's Remove can take a marked block off today
-    /// while the session lives on. Checked before any other read of a
-    /// watched block, which would trap.
-    private static func isGone(_ block: Block) -> Bool {
-        block.isDeleted || block.modelContext == nil
     }
 
     /// Ends a mark: the block was ticked elsewhere, or is gone.

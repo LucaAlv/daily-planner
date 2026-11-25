@@ -2,7 +2,7 @@ import Foundation
 import os
 import SwiftData
 
-/// Puts back two rules that sync between devices can break, since each
+/// Puts back four rules that sync between devices can break, since each
 /// device writes on its own and CloudKit only merges records:
 /// - A dropped task never keeps an open block. One device drops the task
 ///   while another plans it: the block arrives open on a cancelled task.
@@ -14,8 +14,18 @@ import SwiftData
 ///   and a done copy's confirmed time, else, all still open, what the
 ///   others changed since the carry (`takeEdits`), and the others are
 ///   deleted. `copyID` never changes, so every device keeps the same copy.
+/// - One goal per `id`. Continue on two devices adds the same goal
+///   (`Goal.continuationID(from:)`) on each. The copy made first
+///   (`createdAt`, never changed) stays, with every copy's tasks and goals
+///   under it. As with blocks it takes the strongest decision any copy holds,
+///   else, all still open, what the others changed since (`takeEdits`). One
+///   limit: a task added offline to the copy that goes, after another device
+///   merged it, loses its goal when that device's deletion arrives. The task
+///   itself stays.
+/// - A closed goal never keeps open work, whether a merge or another device's
+///   edit left it there (`moveOpenWorkOffClosedGoals`).
 ///
-/// Both changes come out the same on every device, so running it on several
+/// The changes come out the same on every device, so running it on several
 /// at once is safe. The app runs it at launch and after store changes.
 /// It saves only its own changes: with other unsaved changes in the context
 /// it does nothing (`Result.skipped`) and the app runs it after the next
@@ -24,10 +34,14 @@ import SwiftData
 nonisolated enum SyncRepair {
     struct Result: Equatable {
         var closed = 0
+        /// Blocks.
         var merged = 0
+        var mergedGoals = 0
+        /// Open tasks and goals taken off a closed goal (`SyncRepairGoals`).
+        var movedOffClosedGoals = 0
         /// Not run: the context had unsaved changes.
         var skipped = false
-        var changed: Bool { closed + merged > 0 }
+        var changed: Bool { closed + merged + mergedGoals + movedOffClosedGoals > 0 }
     }
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "SyncRepair")
@@ -44,13 +58,16 @@ nonisolated enum SyncRepair {
         do {
             result.closed = try closeOpenBlocksOfDroppedTasks(in: context)
             result.merged = try mergeDuplicateBlocks(in: context)
+            result.mergedGoals = try mergeDuplicateGoals(in: context)
+            // After the merge: a copy of a closed goal can bring open work.
+            result.movedOffClosedGoals = try moveOpenWorkOffClosedGoals(in: context)
             guard result.changed else { return result }
             try context.save()
         } catch {
             context.rollback()
             throw error
         }
-        logger.info("Closed \(result.closed, privacy: .public) blocks of dropped tasks, merged \(result.merged, privacy: .public) duplicate blocks")
+        logger.info("Closed \(result.closed, privacy: .public) blocks of dropped tasks, merged \(result.merged, privacy: .public) duplicate blocks and \(result.mergedGoals, privacy: .public) duplicate goals, moved \(result.movedOffClosedGoals, privacy: .public) off closed goals")
         return result
     }
 
@@ -102,6 +119,118 @@ nonisolated enum SyncRepair {
             }
         }
         return merged
+    }
+
+    /// How far apart the first two copies of a goal must have been made for
+    /// `createdAt` to order them the same on every device: sync may round it
+    /// (CloudKit keeps milliseconds). Closer ones stay, since two devices
+    /// that order them differently would delete both.
+    static let minimumCopyGap: TimeInterval = 1
+
+    /// The groups of copies, each after the group of the goal it continues:
+    /// `takeEdits` compares with that goal, which must be down to one copy
+    /// by then or any of them might be the one compared with.
+    private static func earliestInChainFirst(_ byID: [UUID: [Goal]]) -> [[Goal]] {
+        var left = byID
+        var ordered: [[Goal]] = []
+        // Taken out before its source is looked up, so a loop in synced data
+        // ends.
+        func add(_ id: UUID) {
+            guard let copies = left.removeValue(forKey: id) else { return }
+            if let source = copies.lazy.compactMap(\.continuesID).first { add(source) }
+            ordered.append(copies)
+        }
+        for id in byID.keys { add(id) }
+        return ordered
+    }
+
+    private static func mergeDuplicateGoals(in context: ModelContext) throws -> Int {
+        var light = FetchDescriptor<Goal>()
+        light.propertiesToFetch = [\.id, \.createdAt]
+        let byID = Dictionary(grouping: try context.fetch(light), by: \.id).filter { $0.value.count > 1 }
+        var merged = 0
+        for copies in earliestInChainFirst(byID) {
+            let sorted = copies.sorted { $0.createdAt < $1.createdAt }
+            let keeper = sorted[0]
+            let others = Array(sorted.dropFirst())
+            guard others[0].createdAt.timeIntervalSince(keeper.createdAt) >= minimumCopyGap else { continue }
+            // As for blocks: the strongest decision any copy holds, the
+            // first made on a tie.
+            let topRank = sorted.map(\.mergeRank).max() ?? 0
+            let decided = topRank > 0 ? sorted.first { $0.mergeRank == topRank } : nil
+            if let decided {
+                if decided !== keeper { keeper.take(decided) }
+            } else {
+                keeper.takeEdits(from: others, continuing: keeper.predecessor)
+            }
+            for copy in others {
+                for todo in copy.todos ?? [] { todo.goal = keeper }
+                for child in copy.children ?? [] { child.parent = keeper }
+                copy.parent = nil
+                context.delete(copy)
+                merged += 1
+            }
+        }
+        return merged
+    }
+}
+
+private extension Goal {
+    /// How strongly a copy's state wins a merge, as `Block.mergeRank`: any
+    /// decision beats open, achieved beats sent back, which beats dropped.
+    /// Continued beats them all, since the goal that took over is there and
+    /// holds the work: any other outcome would leave it open behind a goal
+    /// that says it's finished. An outcome from a newer build beats all.
+    var mergeRank: Int {
+        guard let outcomeRaw else { return 0 }
+        return switch Outcome(rawValue: outcomeRaw) {
+        case .dropped: 1
+        case .returned: 2
+        case .achieved: 3
+        case .continued: 4
+        case nil: 5
+        }
+    }
+
+    /// A copy's decision, for a merge into a copy without it. A missing
+    /// parent isn't taken: it may only not be on this device yet.
+    func take(_ other: Goal) {
+        title = other.title
+        notes = other.notes
+        horizonRaw = other.horizonRaw
+        periodStartNumber = other.periodStartNumber
+        sortIndex = other.sortIndex
+        outcomeRaw = other.outcomeRaw
+        closedAt = other.closedAt
+        if let parent = other.parent { self.parent = parent }
+    }
+
+    /// For a merge of open copies: what another copy changed since the goal
+    /// was continued, so a rename on the copy that goes isn't lost. A field
+    /// this copy still has as continued (from `source`) takes the first other
+    /// copy's changed value. Copies continued into different periods end in
+    /// the later one, the last one it was planned for. Without the source on
+    /// this device, only the period is taken.
+    func takeEdits(from others: [Goal], continuing source: Goal?) {
+        if let own = periodStartNumber, let latest = others.compactMap(\.periodStartNumber).max(), latest > own {
+            periodStartNumber = latest
+        }
+        guard let source else { return }
+        if title == source.title, let edited = others.first(where: { $0.title != source.title }) {
+            title = edited.title
+        }
+        if notes == source.notes, let edited = others.first(where: { $0.notes != source.notes }) {
+            notes = edited.notes
+        }
+        if sortIndex == source.sortIndex, let edited = others.first(where: { $0.sortIndex != source.sortIndex }) {
+            sortIndex = edited.sortIndex
+        }
+        // By id, which copies of one parent share. A missing one isn't
+        // taken, as in `take`.
+        if parent?.id == source.parent?.id,
+           let moved = others.first(where: { $0.parent != nil && $0.parent?.id != source.parent?.id }) {
+            parent = moved.parent
+        }
     }
 }
 

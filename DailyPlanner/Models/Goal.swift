@@ -38,6 +38,13 @@ final class Goal {
     @Relationship(deleteRule: .nullify, inverse: \Todo.goal)
     var todos: [Todo]? = []
 
+    /// The id of the goal Continue adds for `source`: derived from its id, so
+    /// two devices continuing the same goal add the same goal, which
+    /// `SyncRepair` then merges, instead of listing it twice.
+    nonisolated static func continuationID(from source: UUID) -> UUID {
+        UUID(derivedFrom: "continue:\(source.uuidString)")
+    }
+
     /// `periodStart` is the period's first day; ignored for a project.
     init(title: String, horizon: Horizon, periodStart: CalendarDay?, sortIndex: Double = 0) {
         self.title = title
@@ -285,7 +292,9 @@ extension Goal {
     func markClosed(
         _ outcome: Outcome, continuingAt nextStart: CalendarDay? = nil, now: Date, in context: ModelContext
     ) -> Closing {
-        guard isOpen else { return .refused }
+        // Deleted elsewhere under an open detail: Continue would bring it
+        // back as a goal of its own.
+        guard !isGone, isOpen else { return .refused }
         var successor: Goal?
         let destination: Goal?
         switch outcome {
@@ -300,6 +309,12 @@ extension Goal {
             guard horizon != .project, let nextStart else { return .refused }
             let next = Goal(title: title, horizon: horizon, periodStart: nextStart, sortIndex: sortIndex)
             next.notes = notes
+            // A goal continues once, so the derived id is free, or an open
+            // copy another device added has it and the two merge. Closed, it
+            // would take this one's tasks in that merge: it keeps its own id.
+            // (Continued on one device, closed another way on a second,
+            // reopened here.)
+            if continuation?.isOpen != false { next.id = Self.continuationID(from: id) }
             next.continuesID = id
             context.insert(next)
             next.parent = parent
@@ -311,29 +326,6 @@ extension Goal {
         self.outcome = outcome
         closedAt = now
         return successor.map(Closing.continued) ?? .closed
-    }
-
-    /// The open goal that holds this goal's unfinished work now: itself while
-    /// open; else where its open tasks went when it closed, followed until an
-    /// open goal is reached. That's the goal that continued it, or its parent
-    /// (achieved, sent back, or a continuation no longer in the store). Nil
-    /// for none: it was dropped, the trail ends at a goal without a parent,
-    /// or it loops.
-    var heir: Goal? {
-        var seen: Set<UUID> = []
-        var current = self
-        while !current.isOpen {
-            guard seen.insert(current.id).inserted else { return nil }
-            let next: Goal? = switch current.outcome {
-            case .continued: current.continuation ?? current.parent
-            case .achieved, .returned: current.parent
-            // An outcome this build doesn't know moves nothing.
-            case .dropped, nil: nil
-            }
-            guard let next else { return nil }
-            current = next
-        }
-        return current
     }
 
     /// Whether Reopen applies: closed, and not continued, since the goal
@@ -359,9 +351,10 @@ extension Goal {
         case deleted
         /// It has finished tasks or sub-goals, so it was dropped instead and
         /// past weeks keep their record, as `Todo.delete` cancels a planned
-        /// task.
+        /// task. Or a goal still to come from sync needs it
+        /// (`endsAnUnseenTrail`).
         case dropped
-        /// Already closed with a record: nothing changed.
+        /// Already closed, and kept for either reason: nothing changed.
         case refused
     }
 
@@ -371,18 +364,64 @@ extension Goal {
         (todos ?? []).contains { $0.completedAt != nil } || !(children ?? []).isEmpty
     }
 
-    /// Removes a goal that holds no record (`hasRecord`). Any other open goal
-    /// is dropped instead. Saves, and fails as `close` does.
+    /// Removes a goal that holds no record (`hasRecord`) and that no goal
+    /// still to come needs (`endsAnUnseenTrail`). Any other open goal is
+    /// dropped instead. Saves, and fails as `close` does.
     @discardableResult
     func delete(now: Date, in context: ModelContext) throws -> Deletion {
-        guard hasRecord else {
+        guard !isGone else { return .refused }
+        if !hasRecord, try !endsAnUnseenTrail(in: context) {
             for todo in todos ?? [] { todo.goal = nil }
+            try leaveChain(in: context)
             context.delete(self)
             try context.save()
             return .deleted
         }
         guard isOpen else { return .refused }
         return try close(.dropped, now: now, in: context) == .closed ? .dropped : .refused
+    }
+
+    /// Whether this is the last goal of a chain whose goal before it isn't
+    /// here yet, or is but still reads as open, its Continue on its way.
+    /// Deleting it would leave nothing to drop that goal by when it comes in
+    /// as continued, and it would wait for ever for a goal to continue it.
+    /// Kept as dropped, this one ends its trail.
+    private func endsAnUnseenTrail(in context: ModelContext) throws -> Bool {
+        guard let previous = continuesID, try isOnlyCopy(in: context), try continuations(of: id, in: context).isEmpty,
+              try continuations(of: previous, in: context).allSatisfy({ $0 === self })
+        else { return false }
+        return try context.fetch(FetchDescriptor<Goal>(predicate: #Predicate { $0.id == previous })).allSatisfy(\.isOpen)
+    }
+
+    /// Before this goal is deleted: the goals that continue it continue the
+    /// one before it instead. With none, the one before was given up after
+    /// all, so it's dropped, as this goal's tasks end up without a goal. A
+    /// goal that reads as continued then always has the goal that continued
+    /// it, in the store or on its way here, which is what `SyncRepair` waits
+    /// for. Doesn't save.
+    private func leaveChain(in context: ModelContext) throws {
+        // Another copy of this goal (from sync) keeps its place.
+        guard try isOnlyCopy(in: context) else { return }
+        let next = try continuations(of: id, in: context)
+        for goal in next where goal !== self { goal.continuesID = continuesID }
+        guard next.isEmpty, let previous = continuesID,
+              try continuations(of: previous, in: context).allSatisfy({ $0 === self })
+        else { return }
+        for goal in try context.fetch(FetchDescriptor<Goal>(predicate: #Predicate { $0.id == previous }))
+        where goal.outcome == .continued {
+            goal.outcome = .dropped
+        }
+    }
+
+    private func isOnlyCopy(in context: ModelContext) throws -> Bool {
+        let own = id
+        return try context.fetchCount(FetchDescriptor<Goal>(predicate: #Predicate { $0.id == own })) < 2
+    }
+
+    /// The goals that continue the goal with `id`.
+    private func continuations(of id: UUID, in context: ModelContext) throws -> [Goal] {
+        let link: UUID? = id
+        return try context.fetch(FetchDescriptor<Goal>(predicate: #Predicate { $0.continuesID == link }))
     }
 }
 
@@ -451,18 +490,24 @@ extension Todo {
 
     /// For a task that is open again (reopened, a block unticked, a Complete
     /// undone): a closed goal holds only finished tasks, so the task moves to
-    /// the goal that holds that goal's unfinished work now (`Goal.heir`), or
-    /// to no goal. An open task on an open goal stays. Doesn't save.
+    /// the goal that holds that goal's unfinished work now
+    /// (`Goal.openWorkEnd`), or to no goal. While that isn't known yet it
+    /// stays, and `SyncRepair` moves it later. An open task on an open goal
+    /// stays too. Doesn't save.
     func leaveClosedGoal() {
-        guard isOpen, let goal, !goal.isOpen else { return }
-        self.goal = goal.heir
+        guard isOpen, let goal, !goal.isOpen, let modelContext,
+              // A failed fetch waits too.
+              let end = try? goal.openWorkEnd(in: modelContext)
+        else { return }
+        self.goal = end.goal
     }
 
     /// Attaches the task to `new`, or to no goal with nil. Returns whether
-    /// anything changed. Doesn't save.
+    /// anything changed: not for a task or a goal deleted meanwhile. Doesn't
+    /// save.
     @discardableResult
     func setGoal(_ new: Goal?) -> Bool {
-        guard goal !== new else { return false }
+        guard !isGone, new?.isGone != true, goal !== new else { return false }
         goal = new
         return true
     }

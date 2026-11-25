@@ -145,7 +145,20 @@ struct DailyPlannerApp: App {
         TipsSetup.configure(datastoreDirectory: tipsDirectory)
         repairRunner = SyncRepairRunner(container: container)
         repairRunner.start()
-        EveningStartSync.start(onPull: { service.reconcile() })
+        // A Debug Mac app has its own store but shares iCloud's key-value store
+        // with the Release one, so a planning day set to test something would
+        // move the goal weeks on the owner's devices. `-syncSettings` syncs
+        // anyway. A Debug iPhone app is the one in use, so it syncs.
+        #if os(macOS) && DEBUG
+        let syncsSettings = ProcessInfo.processInfo.arguments.contains("-syncSettings")
+        #else
+        let syncsSettings = true
+        #endif
+        if syncsSettings {
+            SettingsSync.start(onPull: { keys in
+                if keys.contains(EveningTime.key) { service.reconcile() }
+            })
+        }
     }
 
     var body: some Scene {

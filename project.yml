@@ -43,7 +43,8 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
-        # iCloud key-value store, for the evening start (EveningStartSync).
+        # iCloud key-value store, for the evening start and the planning day
+        # (SettingsSync).
         # CloudKit's entitlements join it at the switch.
         CODE_SIGN_ENTITLEMENTS: DailyPlanner/DailyPlanner.entitlements
         ENABLE_HARDENED_RUNTIME: YES

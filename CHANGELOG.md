@@ -3,7 +3,8 @@
 ## 0.1.0 (unreleased)
 
 The first release. The store is local-only on every device: there is no sync
-and no account. Only the evening start syncs, through iCloud.
+and no account. Only the evening start and the weekly planning day sync,
+through iCloud.
 
 ### Backlog
 - Quick entry with duration buttons (15m, 30m, 1h, 2h, custom); Tab steps the estimate on a hardware keyboard.
@@ -67,5 +68,5 @@ and no account. Only the evening start syncs, through iCloud.
 
 ### Settings
 - Timeline hour range, evening start, and an optional evening reminder with its weekdays.
-- The evening start is the same on all your devices, through iCloud; the reminder stays per device.
+- The evening start and the weekly planning day (or Off) are the same on all your devices, through iCloud; the reminder stays per device.
 - Calendar access status and which calendars show.

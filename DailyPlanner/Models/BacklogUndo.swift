@@ -29,16 +29,18 @@ nonisolated enum BacklogUndo {
         }
     }
 
-    /// Undoes the action and saves. Throws, with the context rolled back, if
-    /// the save fails.
+    /// Undoes the action and saves. A task deleted since (by another device)
+    /// stays deleted. Throws, with the context rolled back, if the save fails.
     func perform(in context: ModelContext) throws {
         switch self {
         case .complete(let todo):
+            guard !todo.isGone else { return }
             todo.completedAt = nil
             todo.leaveClosedGoal()
         case .cancel(let todo, let reopened):
+            guard !todo.isGone else { return }
             todo.cancelledAt = nil
-            for item in reopened where item.block.outcome == .dropped {
+            for item in reopened where !item.block.isGone && item.block.outcome == .dropped {
                 item.block.outcome = nil
                 item.block.actualMinutes = item.actualMinutes
             }
@@ -113,6 +115,7 @@ extension Todo {
     /// `delete(today:now:in:)`, returning how to undo it; nil when it was
     /// refused.
     func deleteUndoably(today: CalendarDay, now: Date, in context: ModelContext) throws -> BacklogUndo? {
+        guard !isGone else { return nil }
         let snapshot = Snapshot(self)
         let reopened = (blocks ?? []).filter(\.isOpen).map {
             BacklogUndo.ReopenedBlock(block: $0, actualMinutes: $0.actualMinutes)

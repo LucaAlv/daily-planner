@@ -233,10 +233,22 @@ for. Second in the navigation, after the Backlog.
     cancels a task.
   A finished task opened again later (Reopen Task, an unticked block, an
   undone Complete) follows the same trail: it leaves the closed goal for the
-  one that holds its unfinished work now, or for no goal.
+  one that holds its unfinished work now, or for no goal. So does open work
+  that sync leaves on a closed goal (closed on one device while another added
+  a task or a goal to it): `SyncRepair` moves it along the trail. Either
+  waits on the closed goal while the goal that continues it hasn't arrived.
   Reopen Goal undoes a close picked by mistake, except Continue. Delete Goal
   shows only while nothing was achieved under it (no finished task, no goal
-  under it); such a goal's tasks stay, without a goal.
+  under it); such a goal's tasks stay, without a goal. When the deleted goal
+  continued another, that one reads as Dropped from then on, and can be
+  reopened; if the deleted goal was itself continued, the goals before and
+  after it are linked instead. While the goal it continues hasn't come in from
+  sync as continued yet, Delete drops it instead.
+- **Deleted meanwhile:** a goal, task or block deleted while its detail is
+  open (in another window, by another device or by `SyncRepair`) closes the
+  detail, without writing what was being edited. A detail under another
+  screen closes when it's back in front. A task typed into a goal that's gone
+  is kept, without a goal.
 - **The goal week** runs from the day after the planning day through the
   planning day: Monday to Sunday while the planning day is Sunday, the
   default. On that day the evening session closes the week's goals and sets
@@ -256,8 +268,10 @@ tab. A new evening start applies when you leave it.
   session.
 - **Weekly Goals:** the planning day (Sunday by default), on which the
   evening session also closes the week and sets the next one's goals, or
-  Off. The goal week runs from the day after it. Per device; Plan takes a
-  new day when you leave Settings.
+  Off. The goal week runs from the day after it. The day, or Off, syncs to
+  your other devices through iCloud, as the evening start does; Plan takes a
+  new day when you leave Settings, and one from another device at the next
+  activation.
 - Timeline hour range.
 - Calendar events: access, and which calendars show.
 
@@ -334,7 +348,7 @@ Goal
   horizonRaw: String = "week"         // week | month | project
   periodStart: CalendarDay?           // first day of its week or month; nil for a project
   sortIndex: Double = 0
-  createdAt: Date
+  createdAt: Date                     // never changed: picks the copy that stays (SyncRepair)
   outcomeRaw: String?                 // nil (open) | achieved | continued | returned | dropped
   closedAt: Date?
   continuesID: UUID?                  // the goal this one continues
@@ -380,8 +394,8 @@ Derived state:
 
 - **SwiftUI** multiplatform app with one target for iOS, iPadOS and macOS.
 - **SwiftData** for storage. In v0.1.0 the store is local-only and nothing
-  in it syncs (only the evening start does, through iCloud's key-value
-  store); CloudKit private-database sync is planned. There is no server and no
+  in it syncs (only the evening start and the weekly planning day do, through
+  iCloud's key-value store); CloudKit private-database sync is planned. There is no server and no
   account system.
 - **EventKit** (read-only) for calendar events.
 - **UserNotifications** for the evening reminder.
@@ -397,7 +411,8 @@ Derived state:
   `project.yml`). The SwiftData store stays local-only
   (`cloudKitDatabase: .none`) until the Sync todos that must come first are
   done; then switch to `.automatic` and add the CloudKit entitlements. The
-  iCloud key-value store entitlement is already on, for the evening start.
+  iCloud key-value store entitlement is already on, for the evening start and
+  the weekly planning day.
 - The Xcode project is generated with **XcodeGen** from `project.yml`.
   `DailyPlanner.xcodeproj` is git-ignored. Run `xcodegen generate` after
   cloning or after adding files.

@@ -396,7 +396,7 @@ struct GoalTests {
             Issue.record("Expected two continued goals")
             return
         }
-        #expect(first.heir === third)
+        #expect(try first.openWorkEnd(in: context)?.goal === third)
 
         try #require(try task.reopen(today: today, in: context))
         // Not the goal that continued it first, which is closed too.
@@ -450,18 +450,19 @@ struct GoalTests {
         #expect(task.goal == nil)
     }
 
-    @Test func theHeirOfAnOpenGoalIsItself() throws {
+    @Test func openWorkOfAnOpenGoalStaysWithIt() throws {
         let week = try goal()
-        #expect(week.heir === week)
+        #expect(try week.openWorkEnd(in: context)?.goal === week)
         // Achieved under a parent that closed too: the trail goes on up.
         let project = try goal("Project", .project)
         let month = try goal("Month", .month, parent: project)
         let inner = try goal("Inner", .week, parent: month)
         try inner.close(.achieved, now: store.now, in: context)
         try month.close(.achieved, now: store.now, in: context)
-        #expect(inner.heir === project)
+        #expect(try inner.openWorkEnd(in: context)?.goal === project)
         try project.close(.achieved, now: store.now, in: context)
-        #expect(inner.heir == nil)
+        let end = try #require(try inner.openWorkEnd(in: context))
+        #expect(end.goal == nil)
     }
 
     // MARK: Delete

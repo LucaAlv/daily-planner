@@ -41,7 +41,7 @@ A goal with no end date. Not a separate kind of thing: weekly and monthly goals 
 _Avoid_: Area (an area never ends and isn't a goal), epic
 
 **Planning day**:
-The weekday on which the week's goals are set, Sunday by default. The weekly session can be turned off; the planning day stays, since the goal week runs from it.
+The weekday on which the week's goals are set, Sunday by default. The weekly session can be turned off; the planning day stays, since the goal week runs from it. Both are the same on every device (synced through iCloud).
 _Avoid_: Weekly day, review day
 
 **Weekly session**:

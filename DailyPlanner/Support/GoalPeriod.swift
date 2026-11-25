@@ -28,16 +28,18 @@ nonisolated enum Horizon: String, CaseIterable, Sendable {
 
 /// The weekday the evening session also sets the week's goals on, as
 /// `Calendar`'s weekday (1 is Sunday). The **goal week** starts the day after
-/// it: Monday to Sunday by default. Per device, like the evening start.
+/// it: Monday to Sunday by default. The same on every device (`SettingsSync`),
+/// since goals are filed by their week.
 nonisolated struct PlanningDay: Equatable, Sendable {
     static let key = "goalPlanningWeekday"
+    static let range = 1...7
     static let `default` = PlanningDay(weekday: 1)
 
-    /// 1...7; anything else reads as Sunday.
+    /// In `range`; anything else reads as Sunday.
     let weekday: Int
 
     init(weekday: Int) {
-        self.weekday = (1...7).contains(weekday) ? weekday : 1
+        self.weekday = Self.range.contains(weekday) ? weekday : 1
     }
 
     static func stored(in defaults: UserDefaults = .standard) -> PlanningDay {
@@ -51,8 +53,8 @@ nonisolated struct PlanningDay: Equatable, Sendable {
 
 /// The Weekly Goals setting: the planning day, and whether the evening session
 /// sets the week's goals at all. Off keeps the planning day, since the goal
-/// week still runs from it. Per device, like the evening start, and applied
-/// to Plan with it (`PlanActivation`).
+/// week still runs from it. Synced between devices like the evening start
+/// (`SettingsSync`), and applied to Plan with it (`PlanActivation`).
 nonisolated struct WeeklyPlanning: Equatable, Sendable {
     /// True when the weekly session is off. Stored this way round so no
     /// stored value reads as on.

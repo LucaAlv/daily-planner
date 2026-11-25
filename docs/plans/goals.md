@@ -25,7 +25,7 @@ What PR 1 changed against this plan:
 - **`-sampleGoals`** (Debug) fills a store without goals, for the simulator.
 - **After review:** a task opened from a goal has the Backlog's actions in
   its detail; a finished task opened again leaves a goal that closed
-  meanwhile (`Todo.leaveClosedGoal`, `Goal.heir`); period starts are
+  meanwhile (`Todo.leaveClosedGoal`, `Goal.openWorkEnd`); period starts are
   time-zone-proof (`PeriodDay`). 919 tests.
 - **Found on iPad:** on the iPad mini in portrait the floating tab bar
   doesn't fit five tabs, and Settings sits behind its scroll chevron (R2).
@@ -332,8 +332,9 @@ tomorrow. After a missed one it is still true the next morning and every
 session after, until the pages are finished or skipped (P8).
 
 **Settings:** a **Weekly Goals** section with the planning day (a weekday
-picker, P5) and Off. Per device, applied when Settings closes, together
-with the evening start (`PlanActivation`).
+picker, P5) and Off. Per device (since synced, both of them:
+`SettingsSync`), applied when Settings closes, together with the evening
+start (`PlanActivation`).
 
 **Pages.** `PlanView.Page` gains `closeGoals` and `weekGoals`. A pure
 `SessionPages` decides which pages a session has and their order (P7), and
