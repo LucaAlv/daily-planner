@@ -351,9 +351,10 @@ extension Goal {
         case deleted
         /// It has finished tasks or sub-goals, so it was dropped instead and
         /// past weeks keep their record, as `Todo.delete` cancels a planned
-        /// task.
+        /// task. Or a goal still to come from sync needs it
+        /// (`endsAnUnseenTrail`).
         case dropped
-        /// Already closed with a record: nothing changed.
+        /// Already closed, and kept for either reason: nothing changed.
         case refused
     }
 
@@ -363,12 +364,13 @@ extension Goal {
         (todos ?? []).contains { $0.completedAt != nil } || !(children ?? []).isEmpty
     }
 
-    /// Removes a goal that holds no record (`hasRecord`). Any other open goal
-    /// is dropped instead. Saves, and fails as `close` does.
+    /// Removes a goal that holds no record (`hasRecord`) and that no goal
+    /// still to come needs (`endsAnUnseenTrail`). Any other open goal is
+    /// dropped instead. Saves, and fails as `close` does.
     @discardableResult
     func delete(now: Date, in context: ModelContext) throws -> Deletion {
         guard !isGone else { return .refused }
-        guard hasRecord else {
+        if !hasRecord, try !endsAnUnseenTrail(in: context) {
             for todo in todos ?? [] { todo.goal = nil }
             try leaveChain(in: context)
             context.delete(self)
@@ -379,6 +381,18 @@ extension Goal {
         return try close(.dropped, now: now, in: context) == .closed ? .dropped : .refused
     }
 
+    /// Whether this is the last goal of a chain whose goal before it isn't
+    /// here yet, or is but still reads as open, its Continue on its way.
+    /// Deleting it would leave nothing to drop that goal by when it comes in
+    /// as continued, and it would wait for ever for a goal to continue it.
+    /// Kept as dropped, this one ends its trail.
+    private func endsAnUnseenTrail(in context: ModelContext) throws -> Bool {
+        guard let previous = continuesID, try isOnlyCopy(in: context), try continuations(of: id, in: context).isEmpty,
+              try continuations(of: previous, in: context).allSatisfy({ $0 === self })
+        else { return false }
+        return try context.fetch(FetchDescriptor<Goal>(predicate: #Predicate { $0.id == previous })).allSatisfy(\.isOpen)
+    }
+
     /// Before this goal is deleted: the goals that continue it continue the
     /// one before it instead. With none, the one before was given up after
     /// all, so it's dropped, as this goal's tasks end up without a goal. A
@@ -386,20 +400,28 @@ extension Goal {
     /// it, in the store or on its way here, which is what `SyncRepair` waits
     /// for. Doesn't save.
     private func leaveChain(in context: ModelContext) throws {
-        let own = id
         // Another copy of this goal (from sync) keeps its place.
-        guard try context.fetchCount(FetchDescriptor<Goal>(predicate: #Predicate { $0.id == own })) < 2 else { return }
-        let ownLink: UUID? = own
-        let next = try context.fetch(FetchDescriptor<Goal>(predicate: #Predicate { $0.continuesID == ownLink }))
+        guard try isOnlyCopy(in: context) else { return }
+        let next = try continuations(of: id, in: context)
         for goal in next where goal !== self { goal.continuesID = continuesID }
-        guard next.isEmpty, let previous = continuesID else { return }
-        let link: UUID? = previous
-        let siblings = try context.fetch(FetchDescriptor<Goal>(predicate: #Predicate { $0.continuesID == link }))
-        guard siblings.allSatisfy({ $0 === self }) else { return }
+        guard next.isEmpty, let previous = continuesID,
+              try continuations(of: previous, in: context).allSatisfy({ $0 === self })
+        else { return }
         for goal in try context.fetch(FetchDescriptor<Goal>(predicate: #Predicate { $0.id == previous }))
         where goal.outcome == .continued {
             goal.outcome = .dropped
         }
+    }
+
+    private func isOnlyCopy(in context: ModelContext) throws -> Bool {
+        let own = id
+        return try context.fetchCount(FetchDescriptor<Goal>(predicate: #Predicate { $0.id == own })) < 2
+    }
+
+    /// The goals that continue the goal with `id`.
+    private func continuations(of id: UUID, in context: ModelContext) throws -> [Goal] {
+        let link: UUID? = id
+        return try context.fetch(FetchDescriptor<Goal>(predicate: #Predicate { $0.continuesID == link }))
     }
 }
 

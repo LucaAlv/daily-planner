@@ -242,7 +242,8 @@ for. Second in the navigation, after the Backlog.
   under it); such a goal's tasks stay, without a goal. When the deleted goal
   continued another, that one reads as Dropped from then on, and can be
   reopened; if the deleted goal was itself continued, the goals before and
-  after it are linked instead.
+  after it are linked instead. While the goal it continues hasn't come in from
+  sync as continued yet, Delete drops it instead.
 - **Deleted meanwhile:** a goal, task or block deleted while its detail is
   open (in another window, by another device or by `SyncRepair`) closes the
   detail, without writing what was being edited. A detail under another

@@ -362,6 +362,53 @@ struct SyncRepairGoalsTests {
         #expect(first.outcome == .achieved)
     }
 
+    /// Deleted before the goal it continues arrived: kept as dropped, so the
+    /// trail ends there once that goal comes in as continued, and a task
+    /// added to it doesn't wait for ever.
+    @Test func aContinuationIsKeptWhileTheGoalBeforeItHasNotArrived() throws {
+        let previous = UUID()
+        let second = goal("Second", continuing: previous)
+        let task = todo(on: second)
+        try context.save()
+        #expect(try second.delete(now: store.now, in: context) == .dropped)
+        #expect(second.outcome == .dropped && second.continuesID == previous)
+        #expect(task.goal == nil && task.isOpen)
+
+        let first = goal("First", outcome: .continued, parent: goal("Month", .month))
+        first.id = previous
+        let late = todo(on: first)
+        #expect(try repair() == 1)
+        #expect(late.goal == nil && late.isOpen)
+
+        // Both are here now, so it can go, and the first can be reopened.
+        #expect(try second.delete(now: store.now, in: context) == .deleted)
+        #expect(first.outcome == .dropped && first.isReopenable)
+    }
+
+    /// The same while the goal before it is here but its Continue isn't: it
+    /// still reads as open.
+    @Test func aContinuationIsKeptWhileTheContinueHasNotArrived() throws {
+        let first = goal("First")
+        let second = goal("Second", continuing: first.id)
+        try context.save()
+        #expect(try second.delete(now: store.now, in: context) == .dropped)
+
+        first.outcome = .continued
+        let late = todo(on: first)
+        #expect(try repair() == 1)
+        #expect(late.goal == nil && late.isOpen)
+    }
+
+    /// Already closed, it has nothing to drop and stays as it is until the
+    /// goal before it arrives.
+    @Test func aClosedContinuationIsNotDeletedBeforeTheGoalItContinues() throws {
+        let second = goal("Second", outcome: .achieved, continuing: UUID())
+        try context.save()
+        #expect(try second.delete(now: store.now, in: context) == .refused)
+        #expect(second.outcome == .achieved && !second.isGone)
+        #expect(!context.hasChanges)
+    }
+
     // MARK: The run
 
     @Test func unsavedChangesSkipTheRun() throws {
