@@ -25,6 +25,15 @@ import Foundation
 ///   speed but counts as at that edge, so what it drags stays in view.
 /// - Scrolling stops at the content's ends, and once what's dragged can't
 ///   follow (`canScroll(from:maxOffset:stuck:)`).
+///
+/// Those are a block drag's rules. A backlog task's system drag
+/// (`backlogDrag(atContentY:offset:visibleHeight:)`) differs on the Mac,
+/// where the system scrolls a drag at the bottom edge but not at the top
+/// (spike S6, docs/plans/plan-tomorrow.md):
+///
+/// - It never scrolls down, so the bottom edge doesn't scroll twice.
+/// - It comes from outside the timeline, so its top zone is at full depth
+///   from the first sample. With no history, each drop update makes a new one.
 nonisolated struct EdgeAutoScroll: Equatable {
     /// How far each zone reaches in from its edge, in points: a touch target.
     static let zoneDepth: CGFloat = 44
@@ -49,12 +58,23 @@ nonisolated struct EdgeAutoScroll: Equatable {
     /// capped at the zone depth: where that zone's boundary is for now.
     private var topReach: CGFloat = 0
     private var bottomReach: CGFloat = 0
+    /// Off for a backlog drag, whose bottom edge the system scrolls.
+    private var scrollsDown = true
 
     /// Starts tracking a drag at `pointerY`.
     init(pointerY: CGFloat, visibleHeight: CGFloat) {
         self.pointerY = pointerY
         self.visibleHeight = visibleHeight
         recordReach()
+    }
+
+    /// A backlog task's system drag, over the grid at content y `y` (as a
+    /// drop reports it) with the view's top at `offset`. Scrolls up only.
+    static func backlogDrag(atContentY y: CGFloat, offset: CGFloat, visibleHeight: CGFloat) -> EdgeAutoScroll {
+        var scroll = EdgeAutoScroll(pointerY: y - offset, visibleHeight: visibleHeight)
+        scroll.topReach = scroll.zone
+        scroll.scrollsDown = false
+        return scroll
     }
 
     /// Follows the pointer to `pointerY`; the visible height may have changed too.
@@ -79,7 +99,7 @@ nonisolated struct EdgeAutoScroll: Equatable {
         if fromTop < topReach {
             return -speed(depth: (topReach - fromTop) / zone)
         }
-        if fromBottom < bottomReach {
+        if scrollsDown, fromBottom < bottomReach {
             return speed(depth: (bottomReach - fromBottom) / zone)
         }
         return 0
@@ -95,6 +115,13 @@ nonisolated struct EdgeAutoScroll: Equatable {
     /// pointer, plus however far the view has scrolled under it.
     func travel(from startY: CGFloat, offset: CGFloat) -> CGFloat {
         heldPointerY + offset - startY
+    }
+
+    /// Where a still pointer is over the content, in content y, with the
+    /// view's top now at `offset`. Not held inside the visible area, unlike
+    /// `travel`: a backlog drag lands where the pointer is.
+    func contentY(atOffset offset: CGFloat) -> CGFloat {
+        pointerY + offset
     }
 
     /// The same travel for a pointer event at content y `y`, read with the
@@ -150,5 +177,35 @@ nonisolated struct EdgeAutoScroll: Equatable {
         let zone = zone
         topReach = min(max(topReach, pointerY), zone)
         bottomReach = min(max(bottomReach, visibleHeight - pointerY), zone)
+    }
+}
+
+/// Which of a backlog drag's drop callbacks its auto-scroll listens to.
+/// SwiftUI sends one more update after a drop, while the task is still set as
+/// dragged (macOS 26), and that one mustn't start the grid scrolling again.
+nonisolated struct BacklogDragScroll: Equatable {
+    /// The pointer and its edge zone while the drag is over the grid.
+    private(set) var edge: EdgeAutoScroll?
+    private var isDropped = false
+
+    /// A drag came over the grid.
+    mutating func enter() {
+        isDropped = false
+    }
+
+    /// The drag is over the grid at content y `y`, with the view's top at `offset`.
+    mutating func move(toContentY y: CGFloat, offset: CGFloat, visibleHeight: CGFloat) {
+        edge = isDropped ? nil : .backlogDrag(atContentY: y, offset: offset, visibleHeight: visibleHeight)
+    }
+
+    /// The drag left the grid, or an update was refused.
+    mutating func leave() {
+        edge = nil
+    }
+
+    /// The task was dropped: nothing moves until the next drag enters.
+    mutating func drop() {
+        edge = nil
+        isDropped = true
     }
 }

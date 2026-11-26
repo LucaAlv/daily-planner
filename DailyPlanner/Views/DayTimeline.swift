@@ -87,7 +87,9 @@ struct TimelineCreate {
 
 /// How a timeline takes tasks dragged in from outside it. A system drag and
 /// drop, unlike a block's own move and resize gestures, so it stays out of
-/// `isDragging`: the scroll view has to keep running to auto-scroll near its edges.
+/// `isDragging`: the scroll view has to keep running to auto-scroll near its
+/// edges. The system does that, except at the Mac's top edge, which the
+/// timeline scrolls itself (`EdgeAutoScroll.backlogDrag`).
 struct TimelineDrop {
     /// A task on its way onto the grid, drawn as a dashed block.
     struct Ghost: Equatable {
@@ -478,15 +480,19 @@ private struct TimelineContent: View {
 
     typealias Lift = BlockLift<ObjectIdentifier>
 
-    /// A block drag's pointer and edge auto-scroll. A class, so following
-    /// every touch sample and scroll frame doesn't redraw the timeline; only
-    /// the preview's grid steps do.
+    /// A drag's pointer and edge auto-scroll, for a lifted block or, on the
+    /// Mac, a backlog task over the grid. A class, so following every touch
+    /// sample and scroll frame doesn't redraw the timeline; only the
+    /// preview's or drop ghost's grid steps do.
     final class DragTracker {
         /// The block whose drag began last and the pointer's scroll-content y
         /// there. Kept past the drag's end, for the Mac's drop rebuild.
         var start: (id: ObjectIdentifier, y: CGFloat)?
         /// The pointer in the visible area and its edge zones, while a block is lifted.
         var edge: EdgeAutoScroll?
+        /// The same for a backlog task over the grid, which scrolls only while
+        /// no block is lifted. Never fed on iOS, where the system scrolls.
+        var backlog = BacklogDragScroll()
         /// The offset auto-scroll last asked for. Frames build on it rather
         /// than on `ScrollOffset.y`, which may not have caught up yet, unless
         /// something else moved the view (`EdgeAutoScroll.frameBase`).
@@ -527,8 +533,8 @@ private struct TimelineContent: View {
     /// Where a task dragged over the grid would land.
     @State private var hoverStart: Int?
     @State private var tracker = DragTracker()
-    /// The lifted block's pointer holds in an edge zone, and the view can
-    /// still scroll that way, so a frame clock runs.
+    /// The lifted block's or backlog drag's pointer holds in an edge zone, and
+    /// the view can still scroll that way, so a frame clock runs.
     @State private var isAutoScrolling = false
     /// A hold on empty grid that's making a new task: the ghost's start, and
     /// how far above the finger it sits.
@@ -678,7 +684,8 @@ private struct TimelineContent: View {
                         let frame = frame(span: span, slot: BlockLayout.Slot(column: 0, columnCount: 1), in: areas.blocks)
                         TodoGhost(title: ghost.title, size: frame.size)
                             .offset(x: frame.minX, y: frame.minY)
-                            .animation(reduceMotion ? nil : TimelineStyle.stepAnimation, value: frame)
+                            // Not while the grid scrolls under it either.
+                            .animation(reduceMotion || isAutoScrolling ? nil : TimelineStyle.stepAnimation, value: frame)
                             .transition(.opacity)
                     }
 
@@ -773,12 +780,7 @@ private struct TimelineContent: View {
         .frame(minHeight: drop == nil ? nil : viewport.visibleHeight, alignment: .top)
         // Outside the padding, so a drop in the inset still lands: a drag's
         // auto-scroll at the top can carry the first hour line below the pointer.
-        .dropTarget(drop.map { drop in
-            TimelineDropDelegate(
-                drop: drop, day: day, geometry: geometry, placementHours: placementHours,
-                verticalInset: verticalInset, hoverStart: $hoverStart
-            )
-        })
+        .dropTarget(drop.map(dropDelegate))
         .onDisappear { if hoverStart != nil { drop?.onHover(false) } }
     }
 
@@ -787,6 +789,13 @@ private struct TimelineContent: View {
     /// depend on the start.
     private var placementGeometry: TimelineGeometry {
         TimelineGeometry(hours: placementHours, pointsPerHour: geometry.pointsPerHour)
+    }
+
+    private func dropDelegate(_ drop: TimelineDrop) -> TimelineDropDelegate {
+        TimelineDropDelegate(
+            drop: drop, day: day, geometry: geometry, placementHours: placementHours,
+            verticalInset: verticalInset, hoverStart: $hoverStart, report: followDrop
+        )
     }
 
     /// The task over the grid, or the one waiting on its estimate prompt.
@@ -1189,12 +1198,37 @@ private struct TimelineContent: View {
         })
     }
 
-    /// Starts or stops edge auto-scroll for where the pointer is now. Not
-    /// over the strip: the pointer is past the top zone there, on its way to
-    /// drop, and the grid would run away under it.
+    /// Follows a backlog task's system drag over the grid. On the Mac the
+    /// timeline scrolls its top edge from here. The system scrolls the bottom
+    /// one, and on iOS both, so this leaves `isDragging` off: the scroll view
+    /// has to keep running.
+    private func followDrop(_ event: DropEvent) {
+        #if os(macOS)
+        switch event {
+        case .entered:
+            tracker.backlog.enter()
+        case .moved(let y):
+            tracker.backlog.move(toContentY: y, offset: scrollOffset.y, visibleHeight: viewport.visibleHeight)
+        case .left:
+            tracker.backlog.leave()
+        case .dropped:
+            tracker.backlog.drop()
+        }
+        followEdge()
+        #endif
+    }
+
+    /// Starts or stops edge auto-scroll for where the pointer is now: the
+    /// lifted block's, or else a backlog drag's. Not over the strip: a lifted
+    /// block's pointer is past the top zone there, on its way to drop, and the
+    /// grid would run away under it.
     private func followEdge() {
-        let canScroll = !isOverAnytime
-            && (tracker.edge?.canScroll(from: scrollOffset.y, maxOffset: viewport.maxY, stuck: stuckSpan) ?? false)
+        let canScroll = if lift.liftedID != nil {
+            !isOverAnytime
+                && (tracker.edge?.canScroll(from: scrollOffset.y, maxOffset: viewport.maxY, stuck: stuckSpan) ?? false)
+        } else {
+            tracker.backlog.edge?.canScroll(from: scrollOffset.y, maxOffset: viewport.maxY) ?? false
+        }
         guard canScroll != isAutoScrolling else { return }
         if canScroll {
             tracker.scrollY = scrollOffset.y
@@ -1203,26 +1237,58 @@ private struct TimelineContent: View {
         isAutoScrolling = canScroll
     }
 
-    /// One frame of edge auto-scroll: scrolls at the pointer's speed for the
-    /// time since the last frame, then moves the preview to the time now
+    /// One frame of edge auto-scroll, for whichever drag `followEdge` runs
+    /// the clock for.
+    private func autoScrollFrame(at date: Date) {
+        if lift.liftedID != nil {
+            blockScrollFrame(at: date)
+        } else {
+            dropScrollFrame(at: date)
+        }
+    }
+
+    /// Scrolls for a lifted block, then moves the preview to the time now
     /// under the pointer, which stays put while the grid slides under it.
     /// Stops at the content's ends, once the pointer leaves its zone, or once
     /// the preview can't follow.
-    private func autoScrollFrame(at date: Date) {
-        let base = EdgeAutoScroll.frameBase(requested: tracker.scrollY, actual: scrollOffset.y)
-        guard let edge = tracker.edge, let start = tracker.start, let id = lift.liftedID, start.id == id,
-              edge.canScroll(from: base, maxOffset: viewport.maxY, stuck: stuckSpan)
-        else {
+    private func blockScrollFrame(at date: Date) {
+        guard let edge = tracker.edge, let start = tracker.start, let id = lift.liftedID, start.id == id else {
             isAutoScrolling = false
             return
+        }
+        guard let y = scroll(edge, at: date, stuck: stuckSpan) else { return }
+        changeLift { $0.update(id: id, translation: edge.travel(from: start.y, offset: y), geometry: placementGeometry) }
+    }
+
+    /// The same for a backlog task over the grid: scrolls, then moves the drop
+    /// ghost to where the still pointer now is. Stops at the top, and once the
+    /// drag has left or ended (`hover` clears where the system reports a
+    /// cancel, `DragEndReader`).
+    private func dropScrollFrame(at date: Date) {
+        guard let edge = tracker.backlog.edge, let drop, let hover = drop.hover else {
+            isAutoScrolling = false
+            return
+        }
+        guard let y = scroll(edge, at: date) else { return }
+        hoverStart = dropDelegate(drop).start(of: hover, atContentY: edge.contentY(atOffset: y))
+    }
+
+    /// Scrolls at `edge`'s speed for the time since the last frame, and
+    /// returns the new offset, or nil when the view didn't move. Stops the
+    /// clock once `edge` can't scroll.
+    private func scroll(_ edge: EdgeAutoScroll, at date: Date, stuck: ClosedRange<CGFloat>? = nil) -> CGFloat? {
+        let base = EdgeAutoScroll.frameBase(requested: tracker.scrollY, actual: scrollOffset.y)
+        guard edge.canScroll(from: base, maxOffset: viewport.maxY, stuck: stuck) else {
+            isAutoScrolling = false
+            return nil
         }
         let elapsed = tracker.lastFrame.map { date.timeIntervalSince($0) } ?? 0
         tracker.lastFrame = date
         let y = edge.offset(after: elapsed, from: base, maxOffset: viewport.maxY)
         tracker.scrollY = y
-        guard y != base else { return }
+        guard y != base else { return nil }
         onAutoScroll(y)
-        changeLift { $0.update(id: id, translation: edge.travel(from: start.y, offset: y), geometry: placementGeometry) }
+        return y
     }
 
     /// Writes a drop, provided its block is still on the timeline (by
@@ -1369,8 +1435,10 @@ private struct TimelineContent: View {
 }
 
 /// Takes system drags of `PlanDragItem`s. A drop location is in the modified
-/// view's own space, which is the scroll content, so it needs no scroll-offset
-/// math; only the inset, which that view includes, comes off.
+/// view's own space, which is the scroll content, so placing it needs no
+/// scroll-offset math; only the inset, which that view includes, comes off.
+/// `report` tells the view where the drag is, for the Mac's top-edge
+/// auto-scroll, which does take the offset off.
 private struct TimelineDropDelegate: DropDelegate {
     let drop: TimelineDrop
     let day: CalendarDay
@@ -1379,9 +1447,15 @@ private struct TimelineDropDelegate: DropDelegate {
     let placementHours: TimelineHours
     let verticalInset: CGFloat
     @Binding var hoverStart: Int?
+    let report: (DropEvent) -> Void
 
-    private func minute(of info: DropInfo) -> Double {
-        geometry.minute(forY: info.location.y - verticalInset)
+    private func minute(atContentY y: CGFloat) -> Double {
+        geometry.minute(forY: y - verticalInset)
+    }
+
+    /// Where `ghost` would start with the pointer at content y `y`.
+    func start(of ghost: TimelineDrop.Ghost, atContentY y: CGFloat) -> Int {
+        BlockDrag.placedStart(atMinute: minute(atContentY: y), minutes: ghost.drawingMinutes, hours: placementHours)
     }
 
     private var accepts: Bool {
@@ -1392,17 +1466,26 @@ private struct TimelineDropDelegate: DropDelegate {
         accepts && info.hasItemsConforming(to: [.planDragItem])
     }
 
+    func dropEntered(info: DropInfo) {
+        report(.entered)
+    }
+
     /// A copy, never a move, even for our own drag: `hover` can outlive a
     /// cancelled one, and a source app takes a move to mean it should delete
     /// what was dragged. TextEdit does.
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        guard let hover = drop.hover, accepts else { return DropProposal(operation: .forbidden) }
-        hoverStart = BlockDrag.placedStart(atMinute: minute(of: info), minutes: hover.drawingMinutes, hours: placementHours)
+        guard let hover = drop.hover, accepts else {
+            report(.left)
+            return DropProposal(operation: .forbidden)
+        }
+        hoverStart = start(of: hover, atContentY: info.location.y)
         drop.onHover(true)
+        report(.moved(contentY: info.location.y))
         return DropProposal(operation: .copy)
     }
 
     func dropExited(info: DropInfo) {
+        report(.left)
         hoverStart = nil
         drop.onHover(false)
     }
@@ -1410,7 +1493,8 @@ private struct TimelineDropDelegate: DropDelegate {
     /// Returns before the payload decodes, so the minute and the day are
     /// captured here. `perform` runs later and re-validates against the store.
     func performDrop(info: DropInfo) -> Bool {
-        let minute = minute(of: info)
+        let minute = minute(atContentY: info.location.y)
+        report(.dropped)
         hoverStart = nil
         guard accepts, let provider = info.itemProviders(for: [.planDragItem]).first else {
             drop.onHover(false)
@@ -1419,6 +1503,16 @@ private struct TimelineDropDelegate: DropDelegate {
         PlanDrop.load(provider, minute: minute, day: day, perform: drop.perform)
         return true
     }
+}
+
+/// A backlog drag's drop callbacks, as its auto-scroll hears them.
+private enum DropEvent {
+    case entered
+    /// An accepted update, with the pointer's y in the scroll content.
+    case moved(contentY: CGFloat)
+    /// It left the grid, or an update was refused.
+    case left
+    case dropped
 }
 
 /// A block drag's events, with the pointer's location in the "timeline"
