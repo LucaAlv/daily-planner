@@ -23,7 +23,7 @@ struct PlanSessionEndTests {
     }
 
     @Test func aRelaunchTheSameEveningKeepsTheSessionEnded() {
-        // Done on tomorrow at 19:00; the relaunch's state starts on today
+        // Done on tomorrow; relaunched at 20:00, the state starts on today
         // (`RootView`), and its first activation applies tomorrow.
         let launched = PlanActivation(planDay: day(0))
         let activated = launched.applying(.activate, stored: .default, weekly: .default, now: date(20), calendar: calendar)
