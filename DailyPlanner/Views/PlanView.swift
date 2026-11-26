@@ -209,7 +209,13 @@ struct PlanView: View {
 
     private func intro(words: EveningWords, plannedDay: CalendarDay, pages: SessionPages) -> some View {
         let isEnded = endedOn == plannedDay
-        return VStack(spacing: Spacing.l) {
+        return CenteredScroll {
+            introStack(words: words, pages: pages, isEnded: isEnded)
+        }
+    }
+
+    private func introStack(words: EveningWords, pages: SessionPages, isEnded: Bool) -> some View {
+        VStack(spacing: Spacing.l) {
             Spacer(minLength: Spacing.xl)
             Image(systemName: isEnded ? "checkmark.circle" : "moon.stars")
                 .font(TypeScale.glyphLarge)
@@ -235,6 +241,12 @@ struct PlanView: View {
             }
             .controlSize(.large)
             .padding(.top, Spacing.s)
+            if isEnded {
+                // 24 pt under Plan Again, like the gap above it: an optional
+                // offer, apart from the screen's own control.
+                EveningReminderOfferRow()
+                    .padding(.top, Spacing.s)
+            }
             Spacer(minLength: Spacing.xl)
         }
         .padding(.horizontal, Spacing.xl)
@@ -592,6 +604,23 @@ struct PlanView: View {
 enum PlanViewStyle {
     /// The intro's text column on wide layouts.
     static let introMaxWidth: CGFloat = 520
+}
+
+/// Content centred in the available height that scrolls only once it's
+/// taller, as the intro is at the largest text sizes, in a short window, or
+/// with the reminder offer under Plan Again.
+private struct CenteredScroll<Content: View>: View {
+    @ViewBuilder let content: Content
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        ScrollView {
+            content
+                .frame(maxWidth: .infinity, minHeight: height)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+    }
 }
 
 // MARK: - Previews
