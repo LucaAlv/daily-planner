@@ -36,6 +36,23 @@ nonisolated enum StoreSync {
         #endif
     }
 
+    /// The DEBUG launch arguments that write sample data or shift the clock,
+    /// which writes days under the wrong date. A Debug iPhone or iPad app
+    /// syncs, so they would reach the owner's data on every device: a fresh
+    /// install's store is empty until the first import, so even the samples
+    /// that need an empty store would go in. The calendar's sample events
+    /// (`-seedEvents`) never reach the store.
+    static let testDataArguments: Set<String> = [
+        "-sampleBacklog", "-sampleBlocks", "-sampleGoals",
+        "-clockOffsetDays", "-clockOffsetMinutes", "-clockTime",
+    ]
+
+    /// The test data arguments to ignore: all of them in a build that
+    /// syncs, none in one that stays local.
+    static func ignoredTestArguments(_ arguments: [String], syncs: Bool) -> [String] {
+        syncs ? arguments.filter(testDataArguments.contains) : []
+    }
+
     #if os(macOS)
     /// Whether this process is signed for the container.
     static var isEntitled: Bool {

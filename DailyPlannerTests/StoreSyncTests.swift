@@ -38,6 +38,22 @@ struct StoreSyncTests {
         #endif
     }
 
+    /// A Debug iPhone or iPad app syncs, so sample data and a shifted clock
+    /// would reach the owner's other devices.
+    @Test func testDataStaysOutOfABuildThatSyncs() {
+        let arguments = ["-sampleBacklog", "20", "-clockTime", "21:00", "-seedEvents", "-eveningReminderTest", "5"]
+        #expect(StoreSync.ignoredTestArguments(arguments, syncs: true) == ["-sampleBacklog", "-clockTime"])
+        #expect(StoreSync.ignoredTestArguments(arguments, syncs: false).isEmpty)
+    }
+
+    /// A sample added later must be listed too, or it would sync.
+    @Test func everySampleThatWritesTheStoreIsListed() {
+        #expect(StoreSync.testDataArguments.isSuperset(of: [
+            SampleBacklog.launchArgument, SampleBlocks.launchArgument, SampleGoals.launchArgument,
+        ]))
+        #expect(!StoreSync.testDataArguments.contains(SampleEvents.launchArgument))
+    }
+
     #if os(macOS) || targetEnvironment(simulator)
     /// A container the code asks for and the app isn't signed for traps on a
     /// device and leaves the Mac local.

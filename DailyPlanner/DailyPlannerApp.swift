@@ -95,9 +95,20 @@ struct DailyPlannerApp: App {
         // without the day offset (not for midnight checks: the shifted
         // midnight posts no day change, so relaunch with the offset). One
         // clock for all three.
-        let offsetDays = UserDefaults.standard.integer(forKey: "clockOffsetDays")
-        var offsetMinutes = UserDefaults.standard.integer(forKey: "clockOffsetMinutes")
-        let clockTime = UserDefaults.standard.string(forKey: "clockTime").flatMap(DayClock.clockTime(parsing:))
+        //
+        // They and the samples below are ignored in a build that syncs
+        // (`StoreSync.testDataArguments`).
+        let allowsTestData = !StoreSync.syncs
+        let ignoredTestArguments = StoreSync.ignoredTestArguments(
+            ProcessInfo.processInfo.arguments, syncs: !allowsTestData
+        )
+        if !ignoredTestArguments.isEmpty {
+            print("Ignored in a build that syncs through iCloud: \(ignoredTestArguments.joined(separator: " "))")
+        }
+        let offsetDays = allowsTestData ? UserDefaults.standard.integer(forKey: "clockOffsetDays") : 0
+        var offsetMinutes = allowsTestData ? UserDefaults.standard.integer(forKey: "clockOffsetMinutes") : 0
+        let clockTime = allowsTestData
+            ? UserDefaults.standard.string(forKey: "clockTime").flatMap(DayClock.clockTime(parsing:)) : nil
         if let clockTime {
             let launch = DayClock.shifted(.now, days: offsetDays, minutes: 0, calendar: .current)
             offsetMinutes = DayClock.minutes(toClockTime: clockTime, from: launch, calendar: .current)
@@ -109,7 +120,7 @@ struct DailyPlannerApp: App {
         }
         // `-sampleBacklog N`: on a store without tasks, N backlog tasks with
         // mixed estimates. Before the blocks, whose tasks would count.
-        if ProcessInfo.processInfo.arguments.contains(SampleBacklog.launchArgument) {
+        if allowsTestData, ProcessInfo.processInfo.arguments.contains(SampleBacklog.launchArgument) {
             let count = UserDefaults.standard.integer(forKey: String(SampleBacklog.launchArgument.dropFirst()))
             do {
                 try SampleBacklog.insert(count: count, into: container.mainContext)
@@ -119,7 +130,7 @@ struct DailyPlannerApp: App {
         }
         // `-sampleBlocks N`: on a store without blocks, N reviewed days of
         // history and open blocks today and tomorrow, by the clock above.
-        if ProcessInfo.processInfo.arguments.contains(SampleBlocks.launchArgument) {
+        if allowsTestData, ProcessInfo.processInfo.arguments.contains(SampleBlocks.launchArgument) {
             let now = DayClock.shifted(.now, days: offsetDays, minutes: offsetMinutes, calendar: .current)
             let days = UserDefaults.standard.integer(forKey: String(SampleBlocks.launchArgument.dropFirst()))
             do {
@@ -130,7 +141,7 @@ struct DailyPlannerApp: App {
         }
         // `-sampleGoals`: on a store without goals, goals three levels deep
         // with their own tasks, by the clock above.
-        if ProcessInfo.processInfo.arguments.contains(SampleGoals.launchArgument) {
+        if allowsTestData, ProcessInfo.processInfo.arguments.contains(SampleGoals.launchArgument) {
             let now = DayClock.shifted(.now, days: offsetDays, minutes: offsetMinutes, calendar: .current)
             do {
                 try SampleGoals.insert(now: now, planningDay: .stored(), into: container.mainContext)
