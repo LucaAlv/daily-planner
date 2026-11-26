@@ -500,19 +500,65 @@ struct PlanTests {
         #expect(anytime.isRemovableFromPlan(today: today, now: store.now))
     }
 
-    @Test func remainingCountsOnlyWhatsLeftOfOpenBlocks() throws {
-        let now = 12 * 60
+    func capacity(
+        on day: CalendarDay, timeline: TimelineHours = .default, working: WorkingHours = .default,
+        busy: [Range<Int>] = []
+    ) throws -> DayCapacity {
+        Block.capacity(
+            on: day, from: try store.fetch(), today: today, now: store.now, timeline: timeline, working: working,
+            busy: busy, calendar: .localGregorian
+        )
+    }
+
+    /// On today (it's 12:00) open blocks count what's left of them inside
+    /// the working hours, from now. Done blocks are work already behind.
+    @Test func capacityOnTodayCountsWhatsLeftOfOpenBlocks() throws {
         store.block(store.todo("Spans now"), day: 0, startMinute: 11 * 60 + 30, plannedMinutes: 60)
         store.block(store.todo("Ended"), day: 0, startMinute: 9 * 60, plannedMinutes: 60)
         store.block(store.todo("Ends at now"), day: 0, startMinute: 11 * 60, plannedMinutes: 60)
         store.block(store.todo("Later"), day: 0, startMinute: 15 * 60, plannedMinutes: 45)
+        store.block(store.todo("Evening"), day: 0, startMinute: 19 * 60, plannedMinutes: 60)
         store.block(store.todo("Anytime"), day: 0, startMinute: nil, plannedMinutes: 20)
         store.block(store.todo("Done"), day: 0, startMinute: 14 * 60, plannedMinutes: 30, outcome: .done)
         store.block(store.todo("Moved"), day: 0, startMinute: 14 * 60, outcome: .moved)
         store.block(store.todo("Backlog"), day: 0, startMinute: 14 * 60, outcome: .backlog)
         store.block(store.todo("Dropped"), day: 0, startMinute: nil, outcome: .dropped)
         store.block(store.todo("Tomorrow"), day: 1, startMinute: 14 * 60)
-        let remaining = Block.remaining(on: today, nowMinute: now, from: try store.fetch())
-        #expect(remaining.sorted() == [20, 30, 45])
+        let capacity = try capacity(on: today)
+        #expect(capacity.plannedMinutes == 30 + 45 + 20)
+        #expect(capacity.freeMinutes == 6 * 60)
+    }
+
+    /// Another day counts every committed block, done ones too, inside the
+    /// working hours, and the whole working day as free.
+    @Test func capacityOnAnotherDayCountsEveryCommittedBlock() throws {
+        store.block(store.todo("Morning"), day: 1, startMinute: 10 * 60, plannedMinutes: 60)
+        store.block(store.todo("Done"), day: 1, startMinute: 14 * 60, plannedMinutes: 30, outcome: .done)
+        store.block(store.todo("Across the end"), day: 1, startMinute: 17 * 60 + 30, plannedMinutes: 60)
+        store.block(store.todo("Evening"), day: 1, startMinute: 19 * 60, plannedMinutes: 60)
+        store.block(store.todo("Anytime"), day: 1, startMinute: nil, plannedMinutes: 20)
+        store.block(store.todo("Moved"), day: 1, startMinute: 11 * 60, outcome: .moved)
+        store.block(store.todo("Today"), day: 0, startMinute: 15 * 60)
+        let capacity = try capacity(on: tomorrow, busy: [12 * 60..<13 * 60])
+        #expect(capacity.plannedMinutes == 60 + 30 + 30 + 20)
+        #expect(capacity.freeMinutes == 8 * 60)
+    }
+
+    /// Only the working hours the timeline shows count.
+    @Test func capacityCountsTheWorkingHoursOnTheTimeline() throws {
+        store.block(store.todo("Early"), day: 1, startMinute: 9 * 60, plannedMinutes: 60)
+        let capacity = try capacity(on: tomorrow, timeline: TimelineHours(start: 10, end: 16))
+        #expect(capacity.plannedMinutes == 0)
+        #expect(capacity.freeMinutes == 6 * 60)
+        #expect(try self.capacity(on: tomorrow, timeline: TimelineHours(start: 19, end: 24)).hours == .hidden)
+    }
+
+    /// Past the working hours on today, before the evening start.
+    @Test func capacityAfterTheWorkingHoursOnToday() throws {
+        store.block(store.todo("Anytime"), day: 0, startMinute: nil, plannedMinutes: 20)
+        let capacity = try capacity(on: today, working: WorkingHours(start: 8, end: 12))
+        #expect(capacity.hours == .over)
+        #expect(capacity.plannedMinutes == 20)
+        #expect(!capacity.isOver)
     }
 }

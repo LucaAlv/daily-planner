@@ -307,15 +307,15 @@ struct CalendarEventTests {
     }
 
     @Test func eventsReduceFreeTime() {
-        let all = DayCapacity(planned: [], hours: .default, busy: sampleDay.busy)
+        let all = DayCapacity(planned: [], counting: 6 * 60..<24 * 60, busy: sampleDay.busy)
         #expect(all.freeMinutes == 15 * 60)
-        let working = DayCapacity(planned: [], hours: TimelineHours(start: 9, end: 18), busy: sampleDay.busy)
+        let working = DayCapacity(planned: [], counting: WorkingHours.default.counted(within: .default), busy: sampleDay.busy)
         #expect(working.freeMinutes == 6 * 60)
     }
 
     @Test func onTodayOnlyTheRestOfAMeetingCounts() {
         let meeting = day(30, event("a", date(30, 13, 30), date(30, 14, 30)))
-        let capacity = DayCapacity(planned: [], hours: .default, busy: meeting.busy, from: 14 * 60)
+        let capacity = DayCapacity(planned: [], counting: 6 * 60..<24 * 60, busy: meeting.busy, from: 14 * 60)
         #expect(capacity.freeMinutes == 10 * 60 - 30)
     }
 }

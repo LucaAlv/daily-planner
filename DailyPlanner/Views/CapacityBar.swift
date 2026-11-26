@@ -90,12 +90,14 @@ struct CapacityBar: View {
 }
 
 #Preview("Capacity") {
+    let workday = WorkingHours.default.counted(within: .default)
     VStack(spacing: 24) {
-        CapacityBar(capacity: DayCapacity(planned: [], hours: .default))
-        CapacityBar(capacity: DayCapacity(planned: [390], hours: .default, busy: [9 * 60..<18 * 60]))
-        CapacityBar(capacity: DayCapacity(planned: [600], hours: TimelineHours(start: 9, end: 17)))
+        CapacityBar(capacity: DayCapacity(planned: [], counting: workday))
+        CapacityBar(capacity: DayCapacity(planned: [.anytime(390)], counting: workday, busy: [10 * 60..<12 * 60]))
+        CapacityBar(capacity: DayCapacity(planned: [.anytime(600)], counting: workday))
+        CapacityBar(capacity: DayCapacity(planned: [.anytime(30)], counting: workday, from: 19 * 60))
         CapacityBar(
-            capacity: DayCapacity(planned: [600], hours: TimelineHours(start: 9, end: 17)),
+            capacity: DayCapacity(planned: [.anytime(600)], counting: workday),
             note: CalendarAccess.unavailable(.denied).capacityNote
         )
     }

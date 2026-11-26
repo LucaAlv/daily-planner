@@ -189,9 +189,15 @@ struct TodayBlocksTests {
     /// R8: an under-way block sent to anytime counts in full again.
     @Test func remainingCountsAnUnderWayBlockMadeAnytimeInFull() throws {
         let block = store.block(store.todo(), day: 0, startMinute: 11 * 60 + 30, plannedMinutes: 60)
-        #expect(Block.remaining(on: store.today, nowMinute: 12 * 60, from: try store.fetch()) == [30])
+        func planned() throws -> Int {
+            Block.capacity(
+                on: store.today, from: try store.fetch(), today: store.today, now: store.now, timeline: .default,
+                working: .default, busy: [], calendar: .localGregorian
+            ).plannedMinutes
+        }
+        #expect(try planned() == 30)
         block.makeAnytime()
-        #expect(Block.remaining(on: store.today, nowMinute: 12 * 60, from: try store.fetch()) == [60])
+        #expect(try planned() == 60)
     }
 
 
@@ -418,7 +424,7 @@ struct SampleEventsTests {
         #expect(day.timed.filter { own.contains($0.id) }.count == 5)
         #expect(day.allDay.filter { own.contains($0.id) }.count == 2)
         #expect(day.busy.count >= 4)
-        #expect(DayCapacity(planned: [], hours: .default, busy: day.busy).freeMinutes == 15 * 60)
+        #expect(DayCapacity(planned: [], counting: 6 * 60..<24 * 60, busy: day.busy).freeMinutes == 15 * 60)
         #expect(Set(samples.map(\.id)).count == samples.count)
     }
 }

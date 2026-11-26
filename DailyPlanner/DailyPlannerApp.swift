@@ -21,6 +21,7 @@ struct DailyPlannerApp: App {
     init() {
         // Before any view reads the stored days.
         StoredDay.migrate()
+        WorkingHours.migrate(.standard)
         let schema = AppSchema.schema
         #if os(macOS)
         // The Mac app is unsandboxed, so the default URLs are in the shared

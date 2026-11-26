@@ -23,6 +23,8 @@ struct PlanResultPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(TimelineHours.startKey) private var startHour = TimelineHours.defaultStart
     @AppStorage(TimelineHours.endKey) private var endHour = TimelineHours.defaultEnd
+    @AppStorage(WorkingHours.startKey) private var workStartHour = WorkingHours.defaultStart
+    @AppStorage(WorkingHours.endKey) private var workEndHour = WorkingHours.defaultEnd
     @AppStorage("planResultMode") private var mode = Mode.timeline
     @State private var isExpanded = false
 
@@ -38,7 +40,11 @@ struct PlanResultPage: View {
         let settings = TimelineHours(start: startHour, end: endHour)
         let dayEvents = DayEvents(events: calendarEvents?.events(on: day) ?? [], on: day)
         let committed = Block.committed(on: day, from: dayBlocks)
-        let capacity = DayCapacity(planned: committed.map(\.plannedMinutes), hours: settings, busy: dayEvents.busy)
+        // As Plan's bar counts it, so the two agree on today.
+        let capacity = Block.capacity(
+            on: day, from: dayBlocks, today: clock.today, now: clock.currentDate, timeline: settings,
+            working: WorkingHours(start: workStartHour, end: workEndHour), busy: dayEvents.busy
+        )
         return VStack(alignment: .leading, spacing: Spacing.m) {
             if !isExpanded {
                 Picker("Show", selection: $mode) {
