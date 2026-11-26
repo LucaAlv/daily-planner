@@ -74,9 +74,24 @@ final class Goal {
     /// which has no period to get wrong.
     var horizon: Horizon { Horizon(rawValue: horizonRaw) ?? .project }
 
+    /// As stored: the close that synced last. How the goal ended is
+    /// `effectiveOutcome`.
     var outcome: Outcome? {
         get { outcomeRaw.flatMap(Outcome.init(rawValue:)) }
         set { outcomeRaw = newValue?.rawValue }
+    }
+
+    /// How the goal ended: its outcome, or continued while a goal continues
+    /// it. Closed one way on one device and continued on another, the close
+    /// that synced last is the stored one, and the goal that took over is
+    /// there either way. Worked out when read rather than written by
+    /// `SyncRepair`, so deleting that goal, here or on a device not heard from
+    /// yet, can't leave this one continued with no goal continuing it.
+    /// Fetches for a closed goal. Nil while open, and for an outcome this
+    /// build doesn't know.
+    var effectiveOutcome: Outcome? {
+        guard let outcome, outcome != .continued, continuation != nil else { return outcome }
+        return .continued
     }
 
     /// No outcome yet. Checks the raw value, so an outcome this build doesn't
@@ -312,8 +327,8 @@ extension Goal {
             // A goal continues once, so the derived id is free, or an open
             // copy another device added has it and the two merge. Closed, it
             // would take this one's tasks in that merge: it keeps its own id.
-            // (Continued on one device, closed another way on a second,
-            // reopened here.)
+            // (Continued on one device, closed and reopened on a second before
+            // the continuation arrived there.)
             if continuation?.isOpen != false { next.id = Self.continuationID(from: id) }
             next.continuesID = id
             context.insert(next)
@@ -330,7 +345,7 @@ extension Goal {
 
     /// Whether Reopen applies: closed, and not continued, since the goal
     /// that took over is the open one now.
-    var isReopenable: Bool { !isOpen && outcome != .continued }
+    var isReopenable: Bool { !isOpen && effectiveOutcome != .continued }
 
     /// Opens a closed goal again, for an outcome picked by mistake. The tasks
     /// that left it stay where they went. Returns false and changes nothing

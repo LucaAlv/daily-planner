@@ -23,7 +23,8 @@ targets:
       - path: DailyPlanner
     # Generated, and merged with the INFOPLIST_KEY_* settings below because
     # GENERATE_INFOPLIST_FILE stays on. Only for what those settings can't
-    # express: the backlog row's private drag type (PlanDragItem).
+    # express: the backlog row's private drag type (PlanDragItem), and the
+    # background mode in which CloudKit's silent pushes bring changes in.
     info:
       path: DailyPlanner/Info.plist
       properties:
@@ -31,6 +32,7 @@ targets:
           - UTTypeIdentifier: de.lucaveh.DailyPlanner.plan-drag-item
             UTTypeDescription: Daily Planner task
             UTTypeConformsTo: [public.data]
+        UIBackgroundModes: [remote-notification]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.lucaveh.DailyPlanner
@@ -43,9 +45,9 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
-        # iCloud key-value store, for the evening start and the planning day
-        # (SettingsSync).
-        # CloudKit's entitlements join it at the switch.
+        # CloudKit for the store (StoreSync), with the pushes that announce
+        # changes, and iCloud's key-value store for the evening start and the
+        # planning day (SettingsSync).
         CODE_SIGN_ENTITLEMENTS: DailyPlanner/DailyPlanner.entitlements
         ENABLE_HARDENED_RUNTIME: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

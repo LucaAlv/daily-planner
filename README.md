@@ -4,9 +4,10 @@ A personal day planner for Mac, iPad and iPhone. It combines the fast capture
 of Things 3 with the time-based day view of Apple Calendar, and is built around
 one habit: review today and plan tomorrow, every evening.
 
-Built with SwiftUI and SwiftData. The store is local-only: there is no server,
-no account and no sync in v0.1.0 except the evening start and the weekly
-planning day, through iCloud.
+Built with SwiftUI and SwiftData. Your data, the evening start and the weekly
+planning day sync between your devices through your own iCloud; there is no
+other server and no account to make. Simulators, Debug Mac builds and builds
+without the iCloud entitlement keep the store local (`StoreSync`).
 
 ## Requirements
 

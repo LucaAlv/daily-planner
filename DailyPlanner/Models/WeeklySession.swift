@@ -263,7 +263,7 @@ struct WeekResult: Equatable {
     init(goals: [Goal], closing: WeekClosing = WeekClosing()) {
         for goal in goals {
             self.goals += 1
-            let outcome = goal.outcome ?? closing.choice(for: goal)
+            let outcome = goal.effectiveOutcome ?? closing.choice(for: goal)
             if outcome == .achieved { achieved += 1 }
             tasksDone += (goal.todos ?? []).count { $0.completedAt != nil && $0.cancelledAt == nil }
         }
@@ -277,7 +277,7 @@ struct WeekResult: Equatable {
         var counted: Set<PersistentIdentifier> = []
         for goal in goals {
             self.goals += 1
-            if goal.outcome == .achieved { achieved += 1 }
+            if goal.effectiveOutcome == .achieved { achieved += 1 }
             for member in goal.family {
                 for todo in member.todos ?? [] where todo.completedAt != nil && todo.cancelledAt == nil {
                     if counted.insert(todo.persistentModelID).inserted { tasksDone += 1 }
