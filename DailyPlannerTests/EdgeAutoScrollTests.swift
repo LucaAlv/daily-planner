@@ -168,6 +168,86 @@ struct EdgeAutoScrollTests {
         #expect(!dragged(to: height).canScroll(from: 1000, maxOffset: 1000, stuck: 2000...2100))
     }
 
+    // MARK: A backlog drag
+
+    /// A backlog drag first seen at visible y `y`, with the view's top at
+    /// `offset`, given as the drop reports it: in content y.
+    func backlog(at y: CGFloat, offset: CGFloat = 300) -> Scroll {
+        Scroll.backlogDrag(atContentY: offset + y, offset: offset, visibleHeight: height)
+    }
+
+    @Test func aBacklogDragScrollsUpFromItsFirstSample() {
+        // It came from outside the timeline, so no waiting for the edge, as
+        // a block lifted there would.
+        #expect(backlog(at: 10).velocity == dragged(to: 10).velocity)
+        #expect(backlog(at: 10).velocity < 0)
+        #expect(backlog(at: 300).velocity == 0)
+    }
+
+    /// The Mac's own drag and drop scrolls there, so doing it too would
+    /// scroll twice.
+    @Test(arguments: [580.0, 600.0, 680.0])
+    func aBacklogDragNeverScrollsDown(y: Double) {
+        let drag = backlog(at: CGFloat(y))
+        #expect(drag.velocity == 0)
+        #expect(!drag.canScroll(from: 300, maxOffset: 1000))
+        #expect(drag.offset(after: 0.1, from: 300, maxOffset: 1000) == 300)
+    }
+
+    @Test func aBacklogDragsZoneFollowsTheVisibleArea() {
+        // The same content y: in the top zone, or far below it.
+        #expect(Scroll.backlogDrag(atContentY: 310, offset: 300, visibleHeight: height).velocity < 0)
+        #expect(Scroll.backlogDrag(atContentY: 310, offset: 0, visibleHeight: height).velocity == 0)
+    }
+
+    @Test func aBacklogDragStopsAtTheTopOfTheContent() {
+        let drag = backlog(at: 10, offset: 0)
+        #expect(!drag.canScroll(from: 0, maxOffset: 1000))
+        #expect(drag.offset(after: 0.1, from: 0, maxOffset: 1000) == 0)
+    }
+
+    @Test func aStillBacklogDragMovesThroughTheContentAsTheViewScrolls() {
+        let drag = backlog(at: 10, offset: 300)
+        #expect(drag.contentY(atOffset: 300) == 310)
+        #expect(drag.contentY(atOffset: 240) == 250)
+        // Not held inside the visible area, unlike a block's travel: a
+        // release above it would land there.
+        #expect(backlog(at: -8, offset: 300).contentY(atOffset: 240) == 232)
+    }
+
+    /// SwiftUI sends one more drop update after a drop, while the task is
+    /// still set as dragged.
+    @Test func anUpdateAfterTheDropDoesNotStartItScrollingAgain() {
+        var drag = BacklogDragScroll()
+        drag.move(toContentY: 310, offset: 300, visibleHeight: height)
+        #expect(drag.edge == backlog(at: 10))
+        drag.drop()
+        drag.move(toContentY: 310, offset: 300, visibleHeight: height)
+        #expect(drag.edge == nil)
+        // The next drag to enter scrolls as usual.
+        drag.enter()
+        drag.move(toContentY: 310, offset: 300, visibleHeight: height)
+        #expect(drag.edge == backlog(at: 10))
+    }
+
+    @Test func aDragThatLeftScrollsAgainOnItsNextUpdate() {
+        var drag = BacklogDragScroll()
+        drag.move(toContentY: 310, offset: 300, visibleHeight: height)
+        // It left, or an update was refused.
+        drag.leave()
+        #expect(drag.edge == nil)
+        drag.move(toContentY: 310, offset: 300, visibleHeight: height)
+        #expect(drag.edge == backlog(at: 10))
+    }
+
+    /// A drag cancelled over the grid may never say it left.
+    @Test func aNewDragStartsWithoutTheLastOnesPointer() {
+        var drag = BacklogDragScroll()
+        drag.move(toContentY: 310, offset: 300, visibleHeight: height)
+        drag.enter()
+        #expect(drag.edge == nil)
+    }
+
     // MARK: Frames
 
     @Test func framesBuildOnTheRequestedOffset() {
