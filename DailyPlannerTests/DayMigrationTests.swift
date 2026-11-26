@@ -65,12 +65,12 @@ struct DayMigrationTests {
         _ = container
         let todo = SchemaV2.Todo()
         let block = SchemaV2.Block()
-        block.day = midnight(2026, 11, 24, in: .current)
+        block.day = midnight(2026, 11, 24, in: .localGregorian)
         let project = SchemaV2.Goal()
         project.horizonRaw = "project"
         insert([todo, block, project], into: context)
 
-        try DayNumberMigration.fill(context, calendar: .current)
+        try DayNumberMigration.fill(context, calendar: .localGregorian)
 
         #expect(block.movedToNumber == nil)
         #expect(todo.preferredDayNumber == nil)
@@ -122,7 +122,7 @@ struct DayMigrationTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("v1.store")
-        let local = Calendar.current
+        let local = Calendar.localGregorian
         let reviewed = midnight(2026, 11, 23, in: local)
         let planned = midnight(2026, 11, 24, in: local)
 
@@ -200,7 +200,7 @@ struct DayMigrationTests {
     @Test func aStoreOlderThanV1IsBroughtUpFirst() throws {
         let url = try temporaryStore("v0")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let planned = midnight(2026, 11, 24, in: .current)
+        let planned = midnight(2026, 11, 24, in: .localGregorian)
         do {
             let container = try ModelContainer(for: Schema(SchemaV0.models), configurations: ModelConfiguration(url: url))
             let todo = SchemaV0.Todo()
@@ -231,8 +231,8 @@ struct DayMigrationTests {
     @Test func aStoreFromTheFirstReleaseOpensWithItsDays() throws {
         let url = try temporaryStore("v0.1")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let reviewed = midnight(2026, 11, 23, in: .current)
-        let planned = midnight(2026, 11, 24, in: .current)
+        let reviewed = midnight(2026, 11, 23, in: .localGregorian)
+        let planned = midnight(2026, 11, 24, in: .localGregorian)
         do {
             let container = try ModelContainer(
                 for: Schema(SchemaFirstRelease.models), configurations: ModelConfiguration(url: url)
@@ -352,7 +352,7 @@ struct DayMigrationTests {
     @Test func aV2StoreWithUnfilledNumbersOpensOnItsDates() throws {
         let url = try temporaryStore("v2")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let planned = midnight(2026, 11, 24, in: .current)
+        let planned = midnight(2026, 11, 24, in: .localGregorian)
         do {
             let container = try ModelContainer(
                 for: Schema(versionedSchema: SchemaV2.self), configurations: ModelConfiguration(url: url)
@@ -447,7 +447,7 @@ struct DayMigrationTests {
         let defaults = try defaults()
         let newer = CalendarDay(year: 2026, month: 11, day: 30)
         defaults.set(StoredDay.number(newer), forKey: StoredDay.morningGateKey)
-        defaults.set(midnight(2026, 11, 24, in: .current).timeIntervalSinceReferenceDate, forKey: "morningGateDay")
+        defaults.set(midnight(2026, 11, 24, in: .localGregorian).timeIntervalSinceReferenceDate, forKey: "morningGateDay")
 
         StoredDay.migrate(in: defaults)
 

@@ -29,7 +29,7 @@ struct PlanTests {
 
     /// Today at `hour:minute`.
     func at(_ hour: Int, _ minute: Int = 0) -> Date {
-        Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: today.start())!
+        Calendar.localGregorian.date(bySettingHour: hour, minute: minute, second: 0, of: today.start())!
     }
 
     // MARK: isPlannable
@@ -233,7 +233,7 @@ struct PlanTests {
 
     @Test func anOpenAnytimeBlockTodayHoldsTheTodo() throws {
         let todo = store.todo()
-        try #require(try planAnytime(todo, day: today))
+        _ = try #require(try planAnytime(todo, day: today))
         #expect(!todo.isPlannable(today: today))
         #expect(try plan(todo, day: today) == nil)
         #expect(try planAnytime(todo, day: today) == nil)
@@ -476,7 +476,7 @@ struct PlanTests {
     /// now can be before it.
     @Test func todaysAnytimeBlockStaysWhenTheClockIsBehind() {
         let anytime = store.block(store.todo(), day: 0, startMinute: nil)
-        let calendar = Calendar.current
+        let calendar = Calendar.localGregorian
         let nextDay = calendar.date(byAdding: .minute, value: 5, to: tomorrow.start(in: calendar))!
         let dayBefore = calendar.date(byAdding: .minute, value: -5, to: today.start(in: calendar))!
         #expect(!anytime.isRemovableFromPlan(today: today, now: nextDay))

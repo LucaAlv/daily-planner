@@ -72,8 +72,11 @@ struct PlanBacklogList: View {
             .contentShape(Rectangle())
             .onDrag {
                 onDragStart(todo)
+                // Built here so the provider's `@Sendable` closure captures
+                // the Sendable item, not the model.
+                let item = PlanDragItem(todoID: todo.id)
                 let provider = NSItemProvider()
-                provider.register(PlanDragItem(todoID: todo.id))
+                provider.register(item)
                 return provider
             } preview: {
                 BacklogRow(todo: todo, showsGoal: showsGoal)

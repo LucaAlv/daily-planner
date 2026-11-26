@@ -11,7 +11,7 @@ struct DayClockTests {
         init(_ date: Date) { self.date = date }
     }
 
-    let fakeNow = FakeNow(Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 28, hour: 12))!)
+    let fakeNow = FakeNow(Calendar.localGregorian.date(from: DateComponents(year: 2026, month: 3, day: 28, hour: 12))!)
     /// Per-test center, so posting doesn't reach clocks in parallel tests.
     let center = NotificationCenter()
     let clock: DayClock
@@ -22,7 +22,7 @@ struct DayClockTests {
 
     /// `fakeNow` moved by whole calendar days (crosses the 2026-03-29 DST change).
     func advance(days: Int = 0, hours: Int = 0) {
-        let calendar = Calendar.current
+        let calendar = Calendar.localGregorian
         fakeNow.date = calendar.date(byAdding: DateComponents(day: days, hour: hours), to: fakeNow.date)!
     }
 
@@ -98,7 +98,7 @@ struct DayClockTests {
     /// 28 → 29 March 2026 is the EU DST change: today and tomorrow step by
     /// date across it, and tomorrow's midnight is still a midnight.
     @Test func tomorrowFollowsRefreshAcrossTheDstChange() {
-        let calendar = Calendar.current
+        let calendar = Calendar.localGregorian
         advance(days: 1)
         clock.refresh()
         #expect(clock.today == CalendarDay(year: 2026, month: 3, day: 29))

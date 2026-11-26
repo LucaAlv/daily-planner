@@ -8,7 +8,7 @@ import Testing
 @Suite("Weekly session")
 struct WeeklySessionTests {
     let store: Store
-    let calendar = Calendar.current
+    let calendar = Calendar.localGregorian
     let weekly = WeeklyPlanning.default
     let planningDay = PlanningDay.default
 

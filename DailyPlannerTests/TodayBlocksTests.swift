@@ -392,7 +392,7 @@ struct SampleEventsTests {
     /// visual check depends on the all-day row and the lane both showing.
     @Test(arguments: [0, 12, 23])
     func drawAtAnyHour(hour: Int) {
-        let now = Calendar.current.date(bySettingHour: hour, minute: 50, second: 0, of: store.now)!
+        let now = Calendar.localGregorian.date(bySettingHour: hour, minute: 50, second: 0, of: store.now)!
         let samples = SampleEvents.events(now: now)
         #expect(DayEvents(events: samples, on: CalendarDay(now)).allDay.count == 4)
         // The store's default selection hides the birthday, as on a device.
@@ -408,7 +408,7 @@ struct SampleEventsTests {
     /// "Lunch with Sam" can spill past midnight at 23:50 but doesn't count.
     @Test(arguments: [0, 12, 23])
     func tomorrowReadsFifteenHoursFree(hour: Int) {
-        let calendar = Calendar.current
+        let calendar = Calendar.localGregorian
         let now = calendar.date(bySettingHour: hour, minute: 50, second: 0, of: store.now)!
         let tomorrow = CalendarDay(now, calendar: calendar).next
         let samples = SampleEvents.events(now: now)
