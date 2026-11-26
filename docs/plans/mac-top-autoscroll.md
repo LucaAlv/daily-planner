@@ -169,7 +169,8 @@ issues beyond the outside voice's R3 and R4.
 
 Code quality, both folded into the wiring above:
 - [INFORMATIONAL] (9/10) `DayTimeline.swift:484` a `tracker.drop` field would
-  read like the view's `drop` property; named `dropEdge`.
+  read like the view's `drop` property; named `dropEdge` (built as
+  `tracker.backlog`, a `BacklogDragScroll`).
 - [INFORMATIONAL] (9/10) `DayTimeline.swift:1219` `let elapsed = tracker.lastFrame...`
   would be copied into the backlog branch; one shared frame step.
 

@@ -32,8 +32,10 @@ import Foundation
 /// (spike S6, docs/plans/plan-tomorrow.md):
 ///
 /// - It never scrolls down, so the bottom edge doesn't scroll twice.
-/// - It comes from outside the timeline, so its top zone is at full depth
-///   from the first sample. With no history, each drop update makes a new one.
+/// - It starts in the backlog, not with a lift on the grid, so its top zone
+///   is at full depth from the first sample, even where the Timeline's backlog
+///   bubble lay over that zone. With no history, each drop update makes a new
+///   one.
 nonisolated struct EdgeAutoScroll: Equatable {
     /// How far each zone reaches in from its edge, in points: a touch target.
     static let zoneDepth: CGFloat = 44
@@ -188,8 +190,10 @@ nonisolated struct BacklogDragScroll: Equatable {
     private(set) var edge: EdgeAutoScroll?
     private var isDropped = false
 
-    /// A drag came over the grid.
+    /// A drag came over the grid. An earlier one may never have said it left,
+    /// so its pointer is let go.
     mutating func enter() {
+        edge = nil
         isDropped = false
     }
 

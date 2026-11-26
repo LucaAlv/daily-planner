@@ -194,6 +194,18 @@ struct EdgeAutoScrollTests {
         #expect(drag.offset(after: 0.1, from: 300, maxOffset: 1000) == 300)
     }
 
+    @Test func aBacklogDragsZoneFollowsTheVisibleArea() {
+        // The same content y: in the top zone, or far below it.
+        #expect(Scroll.backlogDrag(atContentY: 310, offset: 300, visibleHeight: height).velocity < 0)
+        #expect(Scroll.backlogDrag(atContentY: 310, offset: 0, visibleHeight: height).velocity == 0)
+    }
+
+    @Test func aBacklogDragStopsAtTheTopOfTheContent() {
+        let drag = backlog(at: 10, offset: 0)
+        #expect(!drag.canScroll(from: 0, maxOffset: 1000))
+        #expect(drag.offset(after: 0.1, from: 0, maxOffset: 1000) == 0)
+    }
+
     @Test func aStillBacklogDragMovesThroughTheContentAsTheViewScrolls() {
         let drag = backlog(at: 10, offset: 300)
         #expect(drag.contentY(atOffset: 300) == 310)
@@ -226,6 +238,14 @@ struct EdgeAutoScrollTests {
         #expect(drag.edge == nil)
         drag.move(toContentY: 310, offset: 300, visibleHeight: height)
         #expect(drag.edge == backlog(at: 10))
+    }
+
+    /// A drag cancelled over the grid may never say it left.
+    @Test func aNewDragStartsWithoutTheLastOnesPointer() {
+        var drag = BacklogDragScroll()
+        drag.move(toContentY: 310, offset: 300, visibleHeight: height)
+        drag.enter()
+        #expect(drag.edge == nil)
     }
 
     // MARK: Frames
