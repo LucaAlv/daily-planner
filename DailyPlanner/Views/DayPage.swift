@@ -62,6 +62,8 @@ struct DayPage: View {
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     @AppStorage(TimelineHours.startKey) private var startHour = TimelineHours.defaultStart
     @AppStorage(TimelineHours.endKey) private var endHour = TimelineHours.defaultEnd
+    @AppStorage(WorkingHours.startKey) private var workStartHour = WorkingHours.defaultStart
+    @AppStorage(WorkingHours.endKey) private var workEndHour = WorkingHours.defaultEnd
     /// A timeline block held over the strip, which lights for it.
     @State private var liftedOverStrip: TimelineDrop.Ghost?
     /// The block Move to Timeline just placed, which the timeline scrolls to.
@@ -355,18 +357,14 @@ struct DayPage: View {
         )
     }
 
-    /// On today, the planned time still ahead against the free time from now.
-    /// Otherwise everything committed, anytime blocks too. Free time is the
-    /// Settings range minus the day's busy events.
+    /// On today, the planned time still ahead against the free time from now;
+    /// otherwise everything committed. Free time is the working hours on the
+    /// Settings range minus the day's busy events (`Block.capacity`).
     private func capacity(dayBlocks: [Block], settings: TimelineHours, busy: [Range<Int>]) -> DayCapacity {
-        if isToday, let nowMinute = TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today) {
-            return DayCapacity(
-                planned: Block.remaining(on: day, nowMinute: nowMinute, from: dayBlocks), hours: settings,
-                busy: busy, from: nowMinute
-            )
-        }
-        let committed = Block.committed(on: day, from: dayBlocks)
-        return DayCapacity(planned: committed.map(\.plannedMinutes), hours: settings, busy: busy)
+        Block.capacity(
+            on: day, from: dayBlocks, today: clock.today, now: clock.currentDate, timeline: settings,
+            working: WorkingHours(start: workStartHour, end: workEndHour), busy: busy
+        )
     }
 
     // MARK: Planning from the backlog bubble
@@ -599,7 +597,8 @@ private struct TodayPreview: View {
 
     init(
         day: DateComponents = DateComponents(year: 2026, month: 10, day: 30),
-        hour: Int, minute: Int = 0, hours: TimelineHours = .default, blocks: [Sample],
+        hour: Int, minute: Int = 0, hours: TimelineHours = .default, working: WorkingHours = .default,
+        blocks: [Sample],
         decorate: ([Todo]) -> Void = { _ in },
         events: (Date) -> [CalendarEvent] = { _ in [] }
     ) {
@@ -621,9 +620,11 @@ private struct TodayPreview: View {
         let samples = events(now)
         calendarEvents = samples.isEmpty ? nil : CalendarEventStore(fixedEvents: samples)
         clock = DayClock(now: { now })
-        defaults = UserDefaults(suiteName: "TodayPreview.\(hours.start)-\(hours.end)")!
+        defaults = UserDefaults(suiteName: "TodayPreview.\(hours.start)-\(hours.end).\(working.start)-\(working.end)")!
         defaults.set(hours.start, forKey: TimelineHours.startKey)
         defaults.set(hours.end, forKey: TimelineHours.endKey)
+        defaults.set(working.start, forKey: WorkingHours.startKey)
+        defaults.set(working.end, forKey: WorkingHours.endKey)
     }
 
     var body: some View {

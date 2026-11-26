@@ -164,19 +164,24 @@ extension Block {
         return startMinute >= nowMinute
     }
 
-    /// The planned minutes still ahead on today, for the capacity bar: each
-    /// open timed block that hasn't ended counts only its minutes after
-    /// `nowMinute`, and open anytime blocks count in full. Done blocks are
-    /// work already behind, and moved, backlog and dropped blocks live
-    /// elsewhere (`committed(on:from:)`).
-    static func remaining(on day: CalendarDay, nowMinute: Int, from blocks: [Block]) -> [Int] {
-        committed(on: day, from: blocks).compactMap { block in
-            guard block.isOpen else { return nil }
-            guard let startMinute = block.startMinute, let endMinute = block.endMinute else {
-                return block.plannedMinutes
-            }
-            guard endMinute > nowMinute else { return nil }
-            return endMinute - max(startMinute, nowMinute)
-        }
+    /// The capacity of `day`'s plan, as Plan's bar and the "Your plan"
+    /// summary show it, so the two agree. Free time is the working hours
+    /// within `timeline` (the Settings range, unwidened) minus `busy`.
+    ///
+    /// On today it counts from now: only open blocks count, and of a timed
+    /// one only what's still ahead, since done blocks are work already
+    /// behind. On another day every committed block counts, done ones too.
+    /// Moved, backlog and dropped blocks live elsewhere
+    /// (`committed(on:from:)`). With `today` stale after midnight, today is
+    /// counted as another day.
+    static func capacity(
+        on day: CalendarDay, from blocks: [Block], today: CalendarDay, now: Date, timeline: TimelineHours,
+        working: WorkingHours, busy: [Range<Int>], calendar: Calendar = .current
+    ) -> DayCapacity {
+        let nowMinute = day == today ? TimelineGeometry.minuteIfToday(now: now, today: today, calendar: calendar) : nil
+        let planned = committed(on: day, from: blocks)
+            .filter { nowMinute == nil || $0.isOpen }
+            .map { block in block.minuteSpan.map(DayCapacity.Planned.timed) ?? .anytime(block.plannedMinutes) }
+        return DayCapacity(planned: planned, counting: working.counted(within: timeline), busy: busy, from: nowMinute)
     }
 }

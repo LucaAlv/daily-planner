@@ -40,6 +40,9 @@ but only in `TimelineScroller`, far from that branch's one hunk there
 - Settings sync. The range stays per device in `UserDefaults`, as
   `TimelineHours` already says.
 
+*Since then the capacity bar no longer counts this range: it counts the
+working hours, within it (`docs/plans/capacity-hours.md`).*
+
 ## Decisions
 
 - **D1: Where Settings lives.** On the Mac it's a `Settings` scene, so it's

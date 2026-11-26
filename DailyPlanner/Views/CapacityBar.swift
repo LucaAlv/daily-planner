@@ -2,7 +2,10 @@ import SwiftUI
 
 /// "6h 30m planned · 9h free" over a thin bar filled to the planned share. Past
 /// the free time the fill and label turn amber and VoiceOver also reads the
-/// overrun. The label and bar are one accessibility element.
+/// overrun. With no working hours left to count (past them on today, or none
+/// on the timeline) the label says so in place of the free time, the bar
+/// stays empty and nothing turns amber (`DayCapacity.hours`). The label and
+/// bar are one accessibility element.
 ///
 /// `note`, when set, goes on its own line below the bar and after the spoken
 /// value: why calendar events aren't counted, never amber, even over
@@ -90,12 +93,14 @@ struct CapacityBar: View {
 }
 
 #Preview("Capacity") {
+    let workday = WorkingHours.default.counted(within: .default)
     VStack(spacing: 24) {
-        CapacityBar(capacity: DayCapacity(planned: [], hours: .default))
-        CapacityBar(capacity: DayCapacity(planned: [390], hours: .default, busy: [9 * 60..<18 * 60]))
-        CapacityBar(capacity: DayCapacity(planned: [600], hours: TimelineHours(start: 9, end: 17)))
+        CapacityBar(capacity: DayCapacity(planned: [], counting: workday))
+        CapacityBar(capacity: DayCapacity(planned: [.anytime(390)], counting: workday, busy: [10 * 60..<12 * 60]))
+        CapacityBar(capacity: DayCapacity(planned: [.anytime(600)], counting: workday))
+        CapacityBar(capacity: DayCapacity(planned: [.anytime(30)], counting: workday, from: 19 * 60))
         CapacityBar(
-            capacity: DayCapacity(planned: [600], hours: TimelineHours(start: 9, end: 17)),
+            capacity: DayCapacity(planned: [.anytime(600)], counting: workday),
             note: CalendarAccess.unavailable(.denied).capacityNote
         )
     }
