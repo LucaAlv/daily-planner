@@ -291,6 +291,9 @@ The weekly session's goals pages: a system grouped list with the week's dates (o
 ### Your plan
 The evening session's last page: a segmented Timeline · List switch, the day's summary line (blocks, planned, free) and a card (26 pt corners, the system background on the grouped canvas, a hairline) holding the day's timeline or its blocks as a list, title over time. The card's header has the day and date and an expand button (icon only) that grows the card to nearly the whole page with Settle, hiding the switch and the summary.
 
+### Session end and the reminder offer
+The evening session's intro after Done: a secondary `checkmark.circle`, "Tomorrow is planned." (Large Title), "It's on the Timeline. Change it there any time." (Subhead, secondary) and a bordered Plan Again, centred; it scrolls only when it doesn't fit (the largest text sizes). Once per device, for someone who never set the evening reminder there, a system tip sits 24 pt under Plan Again, the column's full width: a secondary `bell` (decoration, so no accent), "Get a reminder each evening?", a line naming the evening start, and one action, Turn On, on `AccentFill`; TipKit's ✕ declines it for good. It enters with Standard. After Turn On, one centred Footnote line takes its place (secondary, or `Palette.error` for a failure) saying what happened, and VoiceOver announces it. Unlike the block-move tip it shows under VoiceOver: it offers a setting, not a gesture.
+
 ### Evening cue
 The Timeline's bar above the tab bar from the evening start while a day waits for review or the week's goals wait to be set: a secondary `moon.stars`, "Evening session" (Heading) over what's next (Footnote, secondary), and a prominent Start that opens Plan. Glyph and detail drop at accessibility sizes. Plan's tab carries the system badge with the number of days waiting, all day.
 
