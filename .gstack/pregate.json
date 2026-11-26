@@ -7,12 +7,14 @@
     "DailyPlanner/Views/**": [],
     "DailyPlanner/Models/**": [],
     "DailyPlanner/Support/**": [],
+    "DailyPlanner/Intents/**": [],
+    "DailyPlannerWidgets/**": [],
     "DailyPlannerTests/**": []
   },
   "guards": [
     {
       "id": "xcodebuild-macos-tests",
-      "when": ["DailyPlanner/**", "DailyPlannerTests/**", "project.yml"],
+      "when": ["DailyPlanner/**", "DailyPlannerTests/**", "DailyPlannerWidgets/**", "project.yml"],
       "command": "xcodegen generate --quiet && xcodebuild test -scheme DailyPlanner -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO",
       "fix": "run the command locally (outside the Claude sandbox) and fix the failing test or build error",
       "timeout_s": 900
