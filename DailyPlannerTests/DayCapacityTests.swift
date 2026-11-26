@@ -46,6 +46,16 @@ struct DayCapacityTests {
         #expect(capacity.label == "48h 31m planned · 8h free")
     }
 
+    /// A corrupt synced start far outside the day must count nothing, not
+    /// overflow clipping the span to the counted range.
+    @Test func corruptStartsDontOverflow() {
+        let planned: [DayCapacity.Planned] = [
+            .timed(Int.min..<(Int.min + 30)), .timed((Int.max - 30)..<Int.max), .timed(Int.min..<Int.max),
+        ]
+        let capacity = DayCapacity(planned: planned, counting: 9 * 60..<17 * 60)
+        #expect(capacity.plannedMinutes == 8 * 60)
+    }
+
     @Test func manyHugeBlocksDontOverflow() {
         let planned = Array(repeating: DayCapacity.Planned.anytime(.max), count: 100_000)
         #expect(DayCapacity(planned: planned, counting: hours).plannedMinutes == 100_000 * 24 * 60)

@@ -53,9 +53,13 @@ nonisolated struct DayCapacity: Equatable, Sendable {
     private static func minutes(of planned: Planned, within range: Range<Int>) -> Int {
         switch planned {
         case .anytime(let minutes):
-            BlockLength.clamped(minutes)
+            return BlockLength.clamped(minutes)
         case .timed(let span):
-            max(min(span.upperBound, range.upperBound) - max(span.lowerBound, range.lowerBound), 0)
+            let lower = max(span.lowerBound, range.lowerBound)
+            let upper = min(span.upperBound, range.upperBound)
+            // Compared before subtracting: a corrupt synced start far outside
+            // the day would overflow the difference.
+            return upper > lower ? upper - lower : 0
         }
     }
 
