@@ -60,6 +60,37 @@ struct DayMigrationTests {
         #expect(todo.preferredDayNumber == CalendarDay(year: 2026, month: 11, day: 25).number)
     }
 
+    /// The app fills with `Calendar.current`, which on a Mac set to the
+    /// Buddhist or Japanese calendar isn't Gregorian: the days still come out
+    /// as their Gregorian dates in that calendar's zone. Instants near both
+    /// ends of the day, in zones at both ends of the clock
+    /// (`CalendarDayTests.edgeZones`), so the machine's zone would give
+    /// another date.
+    @Test(arguments: [Calendar.Identifier.buddhist, .japanese], CalendarDayTests.edgeZones)
+    func anyCalendarFillsTheGregorianDates(_ identifier: Calendar.Identifier, zone: String) throws {
+        let gregorian = calendar(zone)
+        var local = Calendar(identifier: identifier)
+        local.timeZone = gregorian.timeZone
+        let (container, context) = try v2Context()
+        _ = container
+        let todo = SchemaV2.Todo()
+        todo.preferredDay = gregorian.date(from: DateComponents(year: 2026, month: 11, day: 25, hour: 23, minute: 30))
+        let block = SchemaV2.Block()
+        block.day = gregorian.date(from: DateComponents(year: 2026, month: 11, day: 24, minute: 30))!
+        block.movedTo = todo.preferredDay
+        block.todo = todo
+        let review = SchemaV2.DayReview()
+        review.day = gregorian.date(from: DateComponents(year: 2026, month: 11, day: 24, hour: 23, minute: 30))!
+        insert([todo, block, review], into: context)
+
+        try DayNumberMigration.fill(context, calendar: local)
+
+        #expect(block.dayNumber == CalendarDay(year: 2026, month: 11, day: 24).number)
+        #expect(block.movedToNumber == CalendarDay(year: 2026, month: 11, day: 25).number)
+        #expect(review.dayNumber == CalendarDay(year: 2026, month: 11, day: 24).number)
+        #expect(todo.preferredDayNumber == CalendarDay(year: 2026, month: 11, day: 25).number)
+    }
+
     @Test func emptyOptionalDaysStayEmpty() throws {
         let (container, context) = try v2Context()
         _ = container
