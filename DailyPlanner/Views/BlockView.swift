@@ -131,6 +131,13 @@ struct BlockContent: View {
     /// Opens the block's task, as VoiceOver's default action. Nil leaves the
     /// block with no default action, button trait or hint.
     var onOpen: (() -> Void)?
+    /// The touch selection (a hold selects, `DayTimeline.selectedID`). A
+    /// selected block too narrow for its title draws the title in place of
+    /// its checkbox, and a tap anywhere on it opens it (`BlockTap`).
+    var isSelected = false
+    /// The timeline opens a tapped block. A selected narrow block keeps its
+    /// checkbox without it, so a tap still does something.
+    var opens = false
 
     struct Reschedule {
         /// The drawn hour range, which a step never leaves.
@@ -156,7 +163,8 @@ struct BlockContent: View {
         case compact
         /// Checkbox only; the title is in the VoiceOver label and the Mac tooltip.
         case checkboxOnly
-        /// No checkbox (tomorrow), so the room it would take shows the title:
+        /// No checkbox (Plan, or a selected narrow block), so the room it
+        /// would take shows the title:
         /// one line in the small font, cut off at the trailing edge rather
         /// than truncated, so the few letters that fit aren't spent on an
         /// ellipsis. Shares a narrow calendar event's font and trailing
@@ -164,8 +172,17 @@ struct BlockContent: View {
         case clippedTitle
     }
 
+    /// What the block draws and where a tap ticks, from one rule.
+    private var zones: BlockTap.Zones {
+        BlockTap.zones(
+            blockWidth: size.width, titleMinWidth: titleMinWidth,
+            checkboxHitWidth: TimelineStyle.checkboxHitWidth,
+            hasCheckbox: onToggle != nil, isSelected: isSelected, opens: opens
+        )
+    }
+
     private var layout: Layout {
-        if size.width < titleMinWidth { return onToggle == nil ? .clippedTitle : .checkboxOnly }
+        if size.width < titleMinWidth { return zones.showsCheckbox ? .checkboxOnly : .clippedTitle }
         if size.height >= fullContentMinHeight, size.width >= fullContentMinWidth {
             return .full
         }
@@ -186,7 +203,7 @@ struct BlockContent: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: TimelineStyle.contentSpacing) {
-            if onToggle != nil {
+            if zones.showsCheckbox {
                 Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
                     .font(isShort ? TimelineStyle.shortCheckboxFont : TimelineStyle.checkboxFont)
                     .foregroundStyle(BlockLook.checkbox(state))
@@ -230,10 +247,10 @@ struct BlockContent: View {
         // The whole block, not just its text, takes the move gesture.
         .contentShape(TimelineStyle.shape)
         .overlay(alignment: .leading) {
-            if let onToggle {
+            if let onToggle, zones.tickWidth > 0 {
                 Button(action: onToggle) {
                     Color.clear
-                        .frame(width: min(TimelineStyle.checkboxHitWidth, size.width), height: size.height)
+                        .frame(width: zones.tickWidth, height: size.height)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -260,8 +277,10 @@ struct BlockContent: View {
         .accessibilityOpen(onOpen)
         #if os(macOS)
         // Not on iOS, where a long press would compete with the 0.3 s hold
-        // that lifts the block; VoiceOver has the same action there. Open is
-        // for a block too narrow to tap past its checkbox (under 64 pt).
+        // that lifts the block; VoiceOver has the same action there, and
+        // touch opens a narrow block with a tap once a hold has selected it.
+        // Open is for a block too narrow to click past its checkbox (under
+        // 64 pt), since the Mac has no selection.
         .contextMenu {
             if let onOpen {
                 Button("Open", action: onOpen)

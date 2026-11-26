@@ -226,7 +226,7 @@ The spacing unit is **4 pt**, tied to the timeline: a 15-minute slot is 4 units 
 
 Navigation is the system's: a tab bar on iPhone, a sidebar-adaptable tab view on iPad and Mac. Today's title is inline on iPhone, with the date under it, so the timeline starts high; on iPad, whose floating tab bar holds the bar's centre, the title and date sit in a fixed row above the all-day and Anytime rows (the system large title collapsed out of sight on an empty day, when the scroll to now moved the grid). Plan's planning page shows the backlog beside the timeline on wide layouts (a pane with a "Backlog" header, the count and quick entry pinned below) and in a pull-up drawer on iPhone: a rounded panel that floats above the tab bar with quick entry's 16 pt side margins, while the timeline scrolls on under it and the tab bar, as on Today (decided 2026-11-20; edge to edge, it ended abruptly above the tab bar). Only its header drags it. The evening session's Back sits at the bar's leading edge and Next (Skip beside it on Review, Done on the last page) at its trailing edge, so every page moves on from the same place; the planning page's drawer keeps the bottom free. The timeline is a 58 pt hour gutter (scaled with Caption 1), an 8 pt gap, the block area, and an event lane at its trailing edge; overlapping blocks sit side by side in columns, never covering each other.
 
-Hit targets are 44 pt, with the dense timeline as a documented exception: a short block's checkbox is as tall as the block, and the Mac's resize zone is the bottom 6 pt.
+Hit targets are 44 pt, with the dense timeline as a documented exception: a short block's checkbox is as tall as the block, the Mac's resize zone is the bottom 6 pt, and a short selected block opens only above its grabber's target (about 8 pt on a 15-minute block), since a tap on the grabber does nothing.
 
 ## Elevation & Depth
 
@@ -247,7 +247,7 @@ The signature component: a task placed in time, which should read as clearly fin
 - **Current:** accent fill at 24% (42% dark), accent bar, 1.5 pt accent outline (2 pt under Increased Contrast).
 - **Missed:** almost no fill (grey 3%, 6% dark), orange bar, 1 pt grey outline (45%; 80% and 1.5 pt under Increased Contrast). An empty box: the time passed with nothing in it.
 - **Done:** grey fill at 9% (16% dark), grey bar, filled grey check, secondary title.
-- **Lifted or selected:** the fill a step stronger; selected adds the 1.5 pt accent outline and a resize grabber.
+- **Lifted or selected:** the fill a step stronger; selected adds the 1.5 pt accent outline and, on an open block, a resize grabber (a done block can be selected but not resized). A selected block too narrow for its title shows the clipped title in place of its checkbox, since a tap on it now opens it.
 - **Goal:** a task's goal follows the time on the same line ("14:00 – 16:00 · Flight-ready airframe"), in the time's style and only where the time shows. A line of its own would cost an hour-long block its title's second line; on a narrow block the goal is cut short, never the time.
 - Increased Contrast adds 8% (10% dark) to every fill. The opaque background under the tint keeps hour lines from striking through the title.
 

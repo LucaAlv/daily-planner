@@ -513,13 +513,20 @@ private struct TimelineContent: View {
     /// when the drag is cancelled, which `onEnded` doesn't report.
     @GestureState private var isMacDragging = false
     #else
-    /// The block that shows its resize grabber, like a selected event in
-    /// Calendar: the last one a hold lifted, kept after the drop. A block
-    /// too short for the 12 pt resize zone is held, let go and then resized
-    /// by its grabber. A tap anywhere on the timeline clears it, and so does
-    /// the block leaving the movable blocks (ticked, removed, a new day).
-    /// The Mac's pointer has resize zones on every block, so it has none.
+    /// The selected block, like a selected event in Calendar: the last one
+    /// a hold lifted, kept after the drop, or a done block a hold selected
+    /// without lifting. An open one shows its resize grabber, so a block too
+    /// short for the 12 pt resize zone is held, let go and then resized by
+    /// it. A selected block too narrow for its title shows the title in
+    /// place of its checkbox, and a tap opens it (`BlockTap`). A tap anywhere
+    /// on the timeline clears it, and so does the block leaving the drawn
+    /// blocks or being ticked or unticked (`BlockTap.keepsSelection`). The
+    /// Mac's pointer has resize zones on every block and a context menu with
+    /// Open, so it has none.
     @State private var selectedID: ObjectIdentifier?
+    /// Counts holds that selected a done block without lifting it, for the
+    /// selection haptic.
+    @State private var doneSelections = 0
     #endif
     /// The block just dropped: it lands at its new frame without animating,
     /// while the other blocks' columns settle around it.
@@ -668,7 +675,8 @@ private struct TimelineContent: View {
                         BlockGhost(
                             block: ghost.block, kind: preview.kind, state: ghost.state,
                             size: ghost.frame.size, minutes: ghost.minutes,
-                            span: preview.startMinute..<preview.endMinute, hasCheckbox: onToggle != nil
+                            span: preview.startMinute..<preview.endMinute, hasCheckbox: onToggle != nil,
+                            opens: onOpen != nil
                         )
                         .offset(x: ghost.frame.minX, y: ghost.frame.minY)
                         .opacity(isOverAnytime ? 0 : 1)
@@ -738,10 +746,13 @@ private struct TimelineContent: View {
         // unscrollable and turn every other hold down.
         .onChange(of: movableIDs) { _, ids in
             changeLift(animation: TimelineStyle.cancelAnimation) { $0.release(unlessAmong: ids) }
-            #if os(iOS)
-            if let selectedID, !ids.contains(selectedID) { select(nil) }
-            #endif
         }
+        #if os(iOS)
+        .onChange(of: drawnReschedulability) { was, now in
+            if let selectedID, !BlockTap.keepsSelection(selectedID, was: was, now: now) { select(nil) }
+        }
+        .sensoryFeedback(.selection, trigger: doneSelections)
+        #endif
         // A held key's lift drops on key up, which never comes once focus
         // or the window has gone elsewhere: drop it then instead.
         .onChange(of: focusedBlock) { _, id in
@@ -902,7 +913,11 @@ private struct TimelineContent: View {
             reschedule: reschedule,
             removal: removal.flatMap { block.isOpen && $0.allows(block) ? $0 : nil },
             anytimeMove: anytimeMove.flatMap { $0.allows(block) ? $0 : nil },
-            onOpen: openAction
+            onOpen: openAction,
+            // Not while lifted: its content is hidden then, and dropping the
+            // checkbox mid-hold would change the view the hold runs on.
+            isSelected: isSelected(block) && !isDragged(block),
+            opens: openAction != nil
         )
         // Only a block that moves or opens takes focus: not a done block when `onOpen` is nil.
         .blockFocus(block.isReschedulable || openAction != nil)
@@ -912,7 +927,8 @@ private struct TimelineContent: View {
         }
         #if os(iOS)
         content
-            .gesture(BlockHoldDrag(isEnabled: block.isReschedulable) { phase in
+            // A done block's hold selects it, so a narrow one can be opened.
+            .gesture(BlockHoldDrag(isEnabled: block.isReschedulable || openAction != nil) { phase in
                 handle(phase, for: placement)
             })
             // Outside the gated drag, so done blocks open too. The checkbox
@@ -1069,6 +1085,19 @@ private struct TimelineContent: View {
         return abs(edge - minute) <= TimelineStyle.nowLabelClearance
     }
 
+    /// Each drawn block's reschedulability, which the touch selection
+    /// follows: it ends when its block goes or is ticked or unticked.
+    private var drawnReschedulability: [ObjectIdentifier: Bool] {
+        var drawn: [ObjectIdentifier: Bool] = [:]
+        for block in blocks {
+            guard let start = block.startMinute,
+                  geometry.visibleSpan(start: start, minutes: block.plannedMinutes) != nil
+            else { continue }
+            drawn[ObjectIdentifier(block)] = block.isReschedulable
+        }
+        return drawn
+    }
+
     /// Blocks a drag may be lifting: drawn and reschedulable.
     private var movableIDs: [ObjectIdentifier] {
         blocks.compactMap { block in
@@ -1090,6 +1119,16 @@ private struct TimelineContent: View {
         let id = ObjectIdentifier(block)
         switch phase {
         case .began(let location):
+            #if os(iOS)
+            // A done block doesn't lift; the hold selects it, so a tap opens
+            // it even where it's too narrow to tap past its checkbox.
+            if !block.isReschedulable {
+                guard lift.liftedID == nil else { return false }
+                if selectedID != id { doneSelections += 1 }
+                select(id)
+                return false
+            }
+            #endif
             guard let start = block.startMinute else { return false }
             var new = lift
             let kind = fixedKind ?? kind(at: location, in: placement)
@@ -1632,6 +1671,16 @@ private struct BlockGhost: View {
     let span: Range<Int>
     /// Matches the blocks it stands in for.
     let hasCheckbox: Bool
+    /// The timeline opens a tapped block. On touch the lifted block is
+    /// about to be the selected one, so a narrow ghost already draws its
+    /// title in place of the checkbox; the Mac has no selection.
+    let opens: Bool
+
+    #if os(iOS)
+    private static let liftSelects = true
+    #else
+    private static let liftSelects = false
+    #endif
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1643,7 +1692,8 @@ private struct BlockGhost: View {
             BlockFill(state: state, isLifted: true)
             BlockContent(
                 block: block, state: state, size: size, minutes: minutes, span: span,
-                onToggle: hasCheckbox ? {} : nil
+                onToggle: hasCheckbox ? {} : nil,
+                isSelected: Self.liftSelects, opens: opens
             )
         }
         .frame(width: size.width, height: size.height)
