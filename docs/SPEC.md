@@ -237,6 +237,8 @@ for. Second in the navigation, after the Backlog.
   that sync leaves on a closed goal (closed on one device while another added
   a task or a goal to it): `SyncRepair` moves it along the trail. Either
   waits on the closed goal while the goal that continues it hasn't arrived.
+  A goal closed on one device and continued on another counts as continued
+  while the goal that continues it exists (`Goal.effectiveOutcome`).
   Reopen Goal undoes a close picked by mistake, except Continue. Delete Goal
   shows only while nothing was achieved under it (no finished task, no goal
   under it); such a goal's tasks stay, without a goal. When the deleted goal
@@ -285,8 +287,8 @@ tab. A new evening start applies when you leave it.
 
 ## Data model
 
-SwiftData, local-only in v0.1.0 and planned to sync through CloudKit's private
-database. CloudKit imposes these rules from day one:
+SwiftData, synced through CloudKit's private database (§ Tech stack). CloudKit
+imposes these rules (`StoreSyncTests`):
 - every attribute is optional or has a default
 - no `@Attribute(.unique)`
 - every relationship is optional
@@ -393,10 +395,17 @@ Derived state:
 ## Tech stack
 
 - **SwiftUI** multiplatform app with one target for iOS, iPadOS and macOS.
-- **SwiftData** for storage. In v0.1.0 the store is local-only and nothing
-  in it syncs (only the evening start and the weekly planning day do, through
-  iCloud's key-value store); CloudKit private-database sync is planned. There is no server and no
-  account system.
+- **SwiftData** for storage, synced through CloudKit's private database
+  (container `iCloud.de.lucaveh.DailyPlanner`); the evening start and the
+  weekly planning day sync through iCloud's key-value store. There is no other
+  server and no account system. `StoreSync` decides which builds sync: never a
+  simulator or a Debug Mac app, whose sample data would reach the owner's
+  devices, and never a build without the entitlement, where CloudKit traps. A
+  Debug iPhone or iPad app syncs. Without an iCloud account the store stays on
+  the device. CloudKit's silent pushes can come minutes late, so while the app
+  is in front it asks for changes itself every 20 seconds, and every minute
+  while a Mac window is visible behind another app (`StoreSyncRefresh`); there
+  is no refresh button.
 - **EventKit** (read-only) for calendar events.
 - **UserNotifications** for the evening reminder.
 - **TipKit** for the one-time hint on moving and resizing blocks.
@@ -408,11 +417,9 @@ Derived state:
     unless the Mac is upgraded.
   - **iOS/iPadOS 26**.
 - Signed with the paid Apple Developer team (`DEVELOPMENT_TEAM` in
-  `project.yml`). The SwiftData store stays local-only
-  (`cloudKitDatabase: .none`) until the Sync todos that must come first are
-  done; then switch to `.automatic` and add the CloudKit entitlements. The
-  iCloud key-value store entitlement is already on, for the evening start and
-  the weekly planning day.
+  `project.yml`). Development-signed builds use CloudKit's Development environment,
+  TestFlight and App Store builds Production, whose schema is deployed from
+  Development by hand and can only grow after that.
 - The Xcode project is generated with **XcodeGen** from `project.yml`.
   `DailyPlanner.xcodeproj` is git-ignored. Run `xcodegen generate` after
   cloning or after adding files.

@@ -107,7 +107,16 @@ struct GoalsView: View {
 struct GoalRow: View {
     let goal: Goal
     /// The goal's own dates, where the section doesn't give them.
-    var period: String?
+    let period: String?
+    /// Read when the list builds the row, not in `body`: it changes when
+    /// another goal arrives, which a row for this one wouldn't notice.
+    private let outcome: Goal.Outcome?
+
+    init(goal: Goal, period: String? = nil) {
+        self.goal = goal
+        self.period = period
+        outcome = goal.effectiveOutcome
+    }
 
     var body: some View {
         let progress = goal.progress
@@ -140,7 +149,7 @@ struct GoalRow: View {
     /// as there are any.
     @ViewBuilder
     private var caption: some View {
-        if let outcome = goal.outcome {
+        if let outcome {
             GoalOutcomeLabel(outcome: outcome)
         } else if let line = captionLine {
             Text(line)
@@ -154,7 +163,7 @@ struct GoalRow: View {
 
     private func accessibilityLabel(_ progress: GoalProgress) -> String {
         var parts = [goal.title, progress.spoken]
-        if let outcome = goal.outcome { parts.append(outcome.title) }
+        if let outcome { parts.append(outcome.title) }
         if goal.isOpen, let parent = goal.parent { parts.append("part of \(parent.title)") }
         if let period { parts.append(period) }
         return parts.joined(separator: ", ")
