@@ -195,7 +195,7 @@ Planned in `docs/plans/goals.md`, one PR per piece.
 - [ ] Add `PrivacyInfo.xcprivacy` (UserDefaults, reason CA92.1) before any App Store or TestFlight distribution
 - [ ] Turn on App Sandbox for the Mac before Mac App Store distribution
 - [ ] Tell the user when Complete, Delete, reorder or a checklist edit fails to save; today only quick entry and review Finish do, the others log
-- [ ] CI that runs the macOS test guard from `.gstack/pregate.json`
+- [x] CI that runs the macOS test guard from `.gstack/pregate.json`
 - [ ] A String Catalog, if the app is ever localised
 - [ ] Evening reminder weekday buttons are 30 pt circles, under the 44 pt touch target
 - [ ] A Debug-only bundle ID, so Debug and Release stop sharing UserDefaults (settings, the morning-gate day) and scheduled reminders on the Mac; today only the store and tips are separate. It makes a Debug build a second app on a device, with its own data and its own calendar permission

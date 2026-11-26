@@ -1,0 +1,99 @@
+# The two guards from .gstack/pregate.json, on GitHub: the macOS tests
+# (xcodebuild-macos-tests) and the UserNotifications grep
+# (no-usernotifications-in-hostless-code). Keep the commands in step with it.
+name: Tests
+
+on:
+  pull_request:
+    paths:
+      - "DailyPlanner/**"
+      - "DailyPlannerTests/**"
+      - "project.yml"
+      - ".gstack/pregate.json"
+      - ".github/workflows/tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "DailyPlanner/**"
+      - "DailyPlannerTests/**"
+      - "project.yml"
+      - ".gstack/pregate.json"
+      - ".github/workflows/tests.yml"
+
+concurrency:
+  group: tests-${{ github.ref }}
+  # Only a newer push to the same PR cancels. On main every merge is tested.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  macos-tests:
+    # The iOS 27 SDK is needed (`#available(iOS 27.0, …)` in TimelineTab).
+    # `xcode-27` is the macOS image that carries it.
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      # Pinned to the Xcode the project is developed with, not the image's default.
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+
+      # Cheap, so it runs first: Support and Models are compiled into the
+      # hostless test bundle, which can't use UserNotifications.
+      # Passes only when grep finds nothing (1). A match (0) fails, and so does
+      # an error (2), such as a folder that was moved or renamed.
+      - name: No UserNotifications in hostless code
+        run: |
+          status=0
+          matches=$(grep -rlE '^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*import([[:space:]]+(struct|class|enum|protocol|func|var|let|typealias))?[[:space:]]+UserNotifications' DailyPlanner/Support DailyPlanner/Models) || status=$?
+          case $status in
+            1) echo "No UserNotifications import in DailyPlanner/Support or DailyPlanner/Models." ;;
+            0) echo "::error::UserNotifications is imported in hostless code. Move the framework mapping to DailyPlanner/Services:"
+               echo "$matches"
+               exit 1 ;;
+            *) echo "::error::grep failed with exit status $status. Do DailyPlanner/Support and DailyPlanner/Models still exist?"
+               exit 1 ;;
+          esac
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          xcodegen --version
+
+      # CODE_SIGNING_ALLOWED=NO: nothing is signed, so the build needs no team,
+      # certificate or provisioning profile, and the entitlements file (iCloud
+      # key-value store, later CloudKit) is never applied. The test bundle is
+      # hostless, so the unsigned app is built but never launched.
+      - name: Test (macOS)
+        run: |
+          xcodegen generate --quiet
+          xcodebuild test \
+            -scheme DailyPlanner \
+            -destination 'platform=macOS' \
+            -quiet \
+            -resultBundlePath "$RUNNER_TEMP/tests.xcresult" \
+            CODE_SIGNING_ALLOWED=NO
+
+      # Every run, so a green one shows how many tests ran too (-quiet hides it).
+      - name: Test summary
+        if: always()
+        run: |
+          if [ -d "$RUNNER_TEMP/tests.xcresult" ]; then
+            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/tests.xcresult"
+          else
+            echo "No result bundle: xcodebuild test didn't run (see the steps above)."
+          fi
+
+      - name: Upload result bundle
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests-xcresult
+          path: ${{ runner.temp }}/tests.xcresult
+          if-no-files-found: ignore
+          retention-days: 14
