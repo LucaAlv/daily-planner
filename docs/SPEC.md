@@ -136,10 +136,16 @@ plans today. The evening reminder opens it too.
    onto the timeline or the strip (an estimate is asked for when it has
    none), hold on empty space to make a new one, and tap a block to open its
    task, whose detail can remove it from the plan.
-   - Free time is the visible hour range minus calendar events: timed events
-     count unless shown as Free, all-day events don't, and overlapping events
-     count once. On today it counts from now. Without calendar access the bar
-     says events aren't counted, with Show Calendar or Open Settings.
+   - Free time is the working hours set in Settings (09:00–18:00 by
+     default), as far as the timeline's hours show them, minus calendar
+     events: timed events count unless shown as Free, all-day events don't,
+     and overlapping events count once. A timed block counts only its minutes
+     inside those hours, so an evening block doesn't use up working time;
+     anytime blocks count in full. On today it counts from now; past the
+     working hours the bar says they're over instead of showing free time,
+     and nothing turns orange. Without calendar access the bar says events
+     aren't counted, with Show Calendar or Open Settings. The Your plan
+     summary counts the same way.
    - Add to Tomorrow (VoiceOver, the Mac's menu) starts after the day's last
      block, past any busy event, and is announced.
 4. **Your plan:** a Timeline · List switch, then a large card with the day's
@@ -274,7 +280,12 @@ tab. A new evening start applies when you leave it.
   your other devices through iCloud, as the evening start does; Plan takes a
   new day when you leave Settings, and one from another device at the next
   activation.
-- Timeline hour range.
+- Timeline hour range (default 06:00–24:00).
+- **Working hours** (default 09:00–18:00): the hours the capacity bar counts
+  free time in. Only the part the timeline shows counts, which the footer
+  says. Per device, like the hour range. On first launch with this setting,
+  a timeline range changed from the default is copied in, so the bar keeps
+  counting the same hours.
 - Calendar events: access, and which calendars show.
 
 ## Device layout

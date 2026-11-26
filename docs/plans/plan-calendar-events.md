@@ -1046,6 +1046,8 @@ facts log's extra query doesn't skew the times):
   number meaningful (a block outside the range still shows). Separating
   capacity hours from visible hours is a TODO for a later slice: you chose
   it at the gate (uc1b), and nothing in this slice changes for it.
+  *Done since: the bar counts working hours of their own, 09:00–18:00 by
+  default (`docs/plans/capacity-hours.md`).*
 
 ## Docs
 

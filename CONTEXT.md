@@ -20,6 +20,10 @@ _Avoid_: Evening review (that's only its second page), nightly routine
 The time of day, set in Settings, from which it's the evening: the standard day is tomorrow and today can be reviewed. Any minute from 12:00 to 23:59, 18:00 by default. The same on every device (synced through iCloud).
 _Avoid_: Evening hour, cutoff, reminder time (the optional reminder fires at it, but it exists without one)
 
+**Working hours**:
+The hours of the day, set in Settings, in which the capacity bar counts free time: 09:00–18:00 by default, and only as far as the timeline's hours show them. Apart from the timeline's hour range, which can be wider. Per device.
+_Avoid_: Capacity hours, office hours, visible hours (those are the timeline's)
+
 **Standard day**:
 The day the evening session plans: today before the evening start, tomorrow from it. It's applied when the app becomes active, when the evening reminder is tapped and when Settings closes, so it never changes under an open session; a new one starts the session over.
 _Avoid_: Default day, planned day
