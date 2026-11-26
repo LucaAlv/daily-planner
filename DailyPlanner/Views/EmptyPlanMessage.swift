@@ -49,6 +49,7 @@ private struct EmptyPlanContent: View {
             message
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.leading, TimelineStyle.leadingInset + gutterWidth + TimelineStyle.gutterSpacing)
+                .padding(.trailing, TimelineStyle.trailingInset)
         }
     }
 

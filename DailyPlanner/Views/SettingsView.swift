@@ -211,10 +211,10 @@ private struct ReminderWeekdayPicker: View {
 
     /// The visible circle: seven fit an iPhone SE row with room between.
     private static let circleSide: CGFloat = 30
-    /// The iOS tap target around each circle. The row gives each button an
-    /// equal share of its width (about 44 pt on an iPhone SE), and the height
-    /// beyond the circle is taken back out of the layout, so the row keeps
-    /// its height and the hit area reaches into its padding.
+    /// The iOS tap target around each circle: 44 pt square, or the button's
+    /// equal share of the row where that is narrower (43 pt on an iPhone
+    /// SE). The height beyond the circle is taken back out of the layout, so
+    /// the row keeps its height and the hit area reaches into its padding.
     private static let hitSide: CGFloat = 44
 
     private let calendar = Calendar.current
@@ -247,7 +247,10 @@ private struct ReminderWeekdayPicker: View {
                             }
                         }
                         #if os(iOS)
-                        .frame(maxWidth: .infinity, minHeight: Self.hitSide)
+                        // At most 44 pt wide, narrower where the row's share
+                        // is less, so on an iPad's wide row a tap far from
+                        // the circle doesn't count.
+                        .frame(maxWidth: Self.hitSide, minHeight: Self.hitSide)
                         .contentShape(Rectangle())
                         #else
                         .contentShape(Circle())
@@ -256,6 +259,8 @@ private struct ReminderWeekdayPicker: View {
                 .buttonStyle(.plain)
                 #if os(iOS)
                 .padding(.vertical, -(Self.hitSide - Self.circleSide) / 2)
+                // Equal cells across the row, each target centred in its own.
+                .frame(maxWidth: .infinity)
                 #endif
                 .accessibilityLabel(calendar.weekdaySymbols[weekday - 1])
                 .accessibilityAddTraits(isOn ? .isSelected : [])
