@@ -7,7 +7,8 @@ import AppKit
 #endif
 
 /// The app's settings: when the evening session starts, the hour range Timeline
-/// and Plan show, and which calendar events Timeline shows.
+/// and Plan show, the working hours the capacity bar counts, and which
+/// calendar events Timeline shows.
 ///
 /// A window of its own on the Mac (Daily Planner › Settings…, ⌘,), with a
 /// General and a Calendars tab. On iPhone and iPad it's the Settings tab;
@@ -23,6 +24,7 @@ struct SettingsView: View {
                 EveningSettingsSection()
                 WeeklyGoalsSettingsSection()
                 TimelineSettingsSection()
+                WorkingHoursSettingsSection()
             }
             .formStyle(.grouped)
                 .tabItem { Label("General", systemImage: "gearshape") }
@@ -43,6 +45,7 @@ struct SettingsView: View {
             EveningSettingsSection()
             WeeklyGoalsSettingsSection()
             TimelineSettingsSection()
+            WorkingHoursSettingsSection()
             if let calendarEvents {
                 CalendarAccessSection(store: calendarEvents, header: "Calendar Events") {
                     if calendarEvents.access == .granted {
@@ -365,7 +368,7 @@ private struct TimelineSettingsSection: View {
         } header: {
             Text("Timeline")
         } footer: {
-            Text("The hours Timeline and Plan show, and the hours the capacity bar counts as free. A block outside them still shows: the timeline grows to fit it.")
+            Text("The hours Timeline and Plan show. A block outside them still shows: the timeline grows to fit it.")
         }
     }
 
@@ -373,6 +376,59 @@ private struct TimelineSettingsSection: View {
     /// instead of snapping back to the default. The start goes first: with a
     /// valid stored pair, every pair in between is then valid too.
     private func save(_ new: TimelineHours) {
+        startHour = new.start
+        endHour = new.end
+    }
+}
+
+/// The hours Plan's capacity bar counts free time in, apart from the hours
+/// the timeline shows. Only the part the timeline shows counts
+/// (`WorkingHours.counted(within:)`), which the footer says when it isn't
+/// all of them.
+private struct WorkingHoursSettingsSection: View {
+    @AppStorage(WorkingHours.startKey) private var startHour = WorkingHours.defaultStart
+    @AppStorage(WorkingHours.endKey) private var endHour = WorkingHours.defaultEnd
+    @AppStorage(TimelineHours.startKey) private var timelineStart = TimelineHours.defaultStart
+    @AppStorage(TimelineHours.endKey) private var timelineEnd = TimelineHours.defaultEnd
+
+    /// The hours the bar uses: a corrupt stored pair reads as the default.
+    private var hours: WorkingHours {
+        WorkingHours(start: startHour, end: endHour)
+    }
+
+    var body: some View {
+        Section {
+            // Valid pairs only, as Timeline's pickers. The labels repeat
+            // Timeline's, so VoiceOver gets ones that say which hours.
+            Picker("Starts", selection: Binding(get: { hours.start }, set: { save(hours.with(start: $0)) })) {
+                ForEach(hours.startChoices, id: \.self) { Text(TimelineHours.label(forHour: $0)).tag($0) }
+            }
+            .accessibilityLabel("Working hours start")
+            Picker("Ends", selection: Binding(get: { hours.end }, set: { save(hours.with(end: $0)) })) {
+                ForEach(hours.endChoices, id: \.self) { Text(TimelineHours.endLabel(forHour: $0)).tag($0) }
+            }
+            .accessibilityLabel("Working hours end")
+        } header: {
+            Text("Working Hours")
+        } footer: {
+            Text(footer)
+        }
+    }
+
+    private var footer: String {
+        let lead = "Plan's capacity bar counts free time in these hours, less calendar events."
+        let counted = hours.counted(within: TimelineHours(start: timelineStart, end: timelineEnd))
+        if counted.isEmpty {
+            return "\(lead) The timeline shows none of them, so no time counts as free."
+        }
+        guard counted != hours.start * 60..<hours.end * 60 else { return lead }
+        let start = TimelineHours.label(forMinute: counted.lowerBound)
+        let end = counted.upperBound == 24 * 60 ? "midnight" : TimelineHours.label(forMinute: counted.upperBound)
+        return "\(lead) Only \(start) to \(end) counts: the timeline doesn't show the rest."
+    }
+
+    /// Writes both keys, start first, as Timeline's section does.
+    private func save(_ new: WorkingHours) {
         startHour = new.start
         endHour = new.end
     }
@@ -504,16 +560,18 @@ private struct SettingsPreview: View {
     let reminder: EveningReminder
 
     init(
-        hours: TimelineHours = .default, evening: EveningTime = .default,
+        hours: TimelineHours = .default, working: WorkingHours = .default, evening: EveningTime = .default,
         access: NotificationAccess = .notDetermined, request: EveningReminderMachine.RequestState = .idle,
         schedule: EveningReminderMachine.ScheduleState = .ok, reminderOn: Bool = false,
         weekdays: EveningReminderWeekdays = .all
     ) {
         defaults = UserDefaults(
-            suiteName: "SettingsPreview.\(hours.start)-\(hours.end).\(evening.minuteOfDay).\(access).\(request).\(schedule).\(reminderOn).\(weekdays.rawValue)"
+            suiteName: "SettingsPreview.\(hours.start)-\(hours.end).\(working.start)-\(working.end).\(evening.minuteOfDay).\(access).\(request).\(schedule).\(reminderOn).\(weekdays.rawValue)"
         )!
         defaults.set(hours.start, forKey: TimelineHours.startKey)
         defaults.set(hours.end, forKey: TimelineHours.endKey)
+        defaults.set(working.start, forKey: WorkingHours.startKey)
+        defaults.set(working.end, forKey: WorkingHours.endKey)
         defaults.set(evening.minuteOfDay, forKey: EveningTime.key)
         defaults.set(reminderOn, forKey: EveningReminderRequest.isOnKey)
         defaults.set(weekdays.rawValue, forKey: EveningReminderWeekdays.key)
@@ -542,6 +600,14 @@ private struct SettingsPreview: View {
 
 #Preview("Workday") {
     SettingsPreview(hours: TimelineHours(start: 9, end: 17))
+}
+
+#Preview("Working hours past the timeline") {
+    SettingsPreview(hours: TimelineHours(start: 10, end: 16))
+}
+
+#Preview("Working hours off the timeline") {
+    SettingsPreview(hours: TimelineHours(start: 19, end: 24))
 }
 
 // The daily reminder, one preview per row of the status table. "Asking" reads

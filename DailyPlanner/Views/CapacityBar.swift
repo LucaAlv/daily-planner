@@ -2,7 +2,10 @@ import SwiftUI
 
 /// "6h 30m planned · 9h free" over a thin bar filled to the planned share. Past
 /// the free time the fill and label turn amber and VoiceOver also reads the
-/// overrun. The label and bar are one accessibility element.
+/// overrun. With no working hours left to count (past them on today, or none
+/// on the timeline) the label says so in place of the free time, the bar
+/// stays empty and nothing turns amber (`DayCapacity.hours`). The label and
+/// bar are one accessibility element.
 ///
 /// `note`, when set, goes on its own line below the bar and after the spoken
 /// value: why calendar events aren't counted, never amber, even over
