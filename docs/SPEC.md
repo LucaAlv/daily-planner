@@ -277,7 +277,10 @@ tab. A new evening start applies when you leave it.
   Plan plans tomorrow and reviews today. The start syncs to your other
   devices through iCloud; the reminder stays per device. An optional reminder at that time
   (off by default; every day, or the weekdays you choose) opens the evening
-  session.
+  session. Plan offers it once on each device, in a tip under Plan Again the
+  first time the finished session's screen shows ("Tomorrow is planned."), to
+  someone who has never set it there and whose notifications aren't off;
+  Turn On asks for permission as the Settings toggle does.
 - **Weekly Goals:** the planning day (Sunday by default), on which the
   evening session also closes the week and sets the next one's goals, or
   Off. The goal week runs from the day after it. The day, or Off, syncs to
@@ -423,7 +426,8 @@ Derived state:
   is no refresh button.
 - **EventKit** (read-only) for calendar events.
 - **UserNotifications** for the evening reminder.
-- **TipKit** for the one-time hint on moving and resizing blocks.
+- **TipKit** for one-time hints: moving and resizing blocks, and the offer of
+  the evening reminder.
 - The Mac app is unsandboxed. Its store is
   `~/Library/Application Support/de.lucaveh.DailyPlanner/DailyPlanner.store`;
   Debug builds use `de.lucaveh.DailyPlanner.debug` in the same place.

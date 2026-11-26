@@ -19,6 +19,17 @@ closing, on a scratch-bundle build driven through accessibility (the red
 button and File ▸ Close, which ⌘W runs, both apply the start). Not checked by
 hand: typing into the Mac Starts field (D2's clamping), iPad, iPhone SE width.
 
+**Follow-up (2026-11-26): offered from Plan.** The "Offering the reminder
+from the Plan tab" item below is done. The ended intro ("Tomorrow is
+planned.") shows a TipKit tip under Plan Again, once per device
+(`EveningReminderTip`, `Tips.MaxDisplayCount(1)`), to someone who never set
+the reminder there (the on/off key never stored), while notifications aren't
+denied, no request is up and some weekday is chosen
+(`EveningReminderOffer.isDue`). Turn On calls `setOn(true)`, so it goes
+through the same permission flow and Settings shows the result; one line then
+says what happened (`EveningReminderOffer.outcome`, reusing Settings' wording
+where it fits Plan) and is announced. The ✕ declines it for good.
+
 **Follow-up (2026-11-17): weekdays.** The reminder now fires on the weekdays
 you choose (all seven by default, so nothing changes for an existing user):
 one repeating request per chosen weekday (`UNCalendarNotificationTrigger` on
