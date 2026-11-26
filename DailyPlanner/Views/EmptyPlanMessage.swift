@@ -1,8 +1,10 @@
 import SwiftUI
 
 /// Shown over the planning page's grid when the planned day has no committed
-/// blocks. With events in the lane it centres in the blocks column beside it,
-/// which is empty whenever this shows, so it never runs into an event.
+/// blocks. It centres in the blocks column, right of the hour gutter, so the
+/// patch behind it never covers an hour label or the now pill. With events in
+/// the lane it takes the part of the column beside them, which is empty
+/// whenever this shows, so it never runs into an event.
 ///
 /// Follows the timeline's Dynamic Type cap, like `AllDayEventsRow`: the cap
 /// sits above `EmptyPlanContent`, whose gutter is a `@ScaledMetric` and must
@@ -43,7 +45,11 @@ private struct EmptyPlanContent: View {
                     .padding(.leading, TimelineStyle.leadingInset + gutterWidth + TimelineStyle.gutterSpacing + blocks.x)
             }
         } else {
+            // Beside the hour gutter, as on the Timeline (`EmptyDayMessage`).
             message
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.leading, TimelineStyle.leadingInset + gutterWidth + TimelineStyle.gutterSpacing)
+                .padding(.trailing, TimelineStyle.trailingInset)
         }
     }
 
