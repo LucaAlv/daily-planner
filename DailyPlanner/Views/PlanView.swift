@@ -189,10 +189,18 @@ struct PlanView: View {
             Text("Your choices are kept. Try Next again.")
         }
         // A new planned day starts the session over: the evening flip, or
-        // the morning after. So does a new planning day from Settings, which
-        // moves the goal week.
-        .onChange(of: plannedDay) { restart() }
-        .onChange(of: weekly) { restart() }
+        // the morning after. A launch's first activation, which moves P to
+        // the day just finished, keeps it ended (`PlanSessionEnd`). A new
+        // planning day from Settings, which moves the goal week, starts over
+        // too.
+        .onChange(of: plannedDay) { _, newDay in
+            restart()
+            endedOn = PlanSessionEnd.after(newPlannedDay: newDay, endedOn: endedOn)
+        }
+        .onChange(of: weekly) {
+            restart()
+            endedOn = nil
+        }
         .onChange(of: sessionOpenedAt) {
             if endedOn != nil {
                 endedOn = nil
@@ -493,7 +501,6 @@ struct PlanView: View {
         closedGoalIDs = []
         finishedWeek = nil
         finishedMonth = nil
-        endedOn = nil
         openedBlock = nil
     }
 
