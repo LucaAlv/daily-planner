@@ -40,6 +40,8 @@ struct RootView: View {
     /// Plan's badge and Today's evening cue (`EveningStatusReader`).
     @State private var evening = EveningStatus()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The Lock Screen's Backlog button asks for a tab here.
+    private let screenRequest = ScreenRequest.shared
 
     /// Timeline, or in Debug builds the tab `-openTab backlog|goals|timeline|plan|settings`
     /// names ("today" still opens Timeline). The Mac has no Settings tab, so
@@ -117,6 +119,10 @@ struct RootView: View {
             activate()
         }
         #endif
+        // The Lock Screen button's intent can run after the activation.
+        .onChange(of: screenRequest.pending) { _, pending in
+            if pending != nil { openRequestedScreen() }
+        }
         .eveningSessionHandling(selection: $selection, plan: $plan, host: host)
         .background(HostWindowReader(host: host))
         // Every window hears the post; it names the one to act in.
@@ -140,7 +146,23 @@ struct RootView: View {
     private func activate() {
         clock.refresh()
         plan = plan.applying(.activate, stored: .stored(), weekly: .stored(), now: clock.currentDate)
+        // A screen asked for wins over the gate, which stays due for the
+        // next activation.
+        if openRequestedScreen() { return }
         openPlanIfGateIsDue()
+    }
+
+    /// Opens the screen the Lock Screen button asked for, if any.
+    @discardableResult
+    private func openRequestedScreen() -> Bool {
+        switch screenRequest.take() {
+        case .backlog:
+            selection = .backlog
+            backlogPath.removeAll()
+            return true
+        case nil:
+            return false
+        }
     }
 
     /// The morning gate: selects the Plan tab and nothing more. Fetched here
