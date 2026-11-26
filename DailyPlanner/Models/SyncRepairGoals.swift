@@ -61,6 +61,8 @@ nonisolated extension Goal {
     /// in any order, and work sent to the wrong goal looks like any other work
     /// of that goal, so nothing could correct it later. Once the step arrives,
     /// `SyncRepair` moves what waited.
+    /// - **A goal continues it:** that goal, whatever the outcome says
+    ///   (`effectiveOutcome`).
     /// - **Continued, and no goal continues it:** waits. Deleting a
     ///   continuation drops the goal before it (`delete`), so a goal that
     ///   still reads as continued has one.
@@ -74,10 +76,16 @@ nonisolated extension Goal {
         while !current.isOpen {
             // A loop in synced data leads nowhere.
             guard seen.insert(current.persistentModelID).inserted else { return OpenWorkEnd(goal: nil) }
-            switch current.outcome {
-            case .continued:
-                guard let next = try current.openWorkContinuation(in: context) else { return nil }
+            guard let outcome = current.outcome else { return nil }
+            // Whatever the outcome: one that synced over the Continue doesn't
+            // take the work back from the goal that has it (`effectiveOutcome`).
+            if let next = try current.openWorkContinuation(in: context) {
                 current = next
+                continue
+            }
+            switch outcome {
+            case .continued:
+                return nil
             case .returned:
                 guard let parent = current.parent else { return nil }
                 current = parent
@@ -86,8 +94,6 @@ nonisolated extension Goal {
                 current = parent
             case .dropped:
                 return OpenWorkEnd(goal: nil)
-            case nil:
-                return nil
             }
         }
         return OpenWorkEnd(goal: current)

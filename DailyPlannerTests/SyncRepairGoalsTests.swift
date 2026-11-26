@@ -409,6 +409,92 @@ struct SyncRepairGoalsTests {
         #expect(!context.hasChanges)
     }
 
+    // MARK: Closed on one device, continued on another
+
+    /// A goal continued here, whose close on another device synced last: its
+    /// outcome is that device's, and the goal that continues it is here.
+    func closedElsewhere(
+        _ outcome: Goal.Outcome, parent: Goal? = nil
+    ) throws -> (goal: Goal, next: Goal) {
+        let first = goal(parent: parent)
+        guard case .continued(let next) = try first.close(
+            .continued, continuingAt: store.day(7), now: store.now, in: context
+        ) else { throw CocoaError(.validationMissingMandatoryProperty) }
+        first.outcome = outcome
+        try context.save()
+        return (first, next)
+    }
+
+    /// Continued wins, as in a merge of copies: the goal that took over is
+    /// there.
+    @Test(arguments: [Goal.Outcome.achieved, .returned, .dropped])
+    func aClosedGoalWithAContinuationReadsAsContinued(outcome: Goal.Outcome) throws {
+        let (first, next) = try closedElsewhere(outcome, parent: goal("Month", .month))
+        #expect(first.effectiveOutcome == .continued)
+        #expect(first.continuation === next && next.isOpen)
+        #expect(!first.isReopenable)
+        #expect(try !first.reopen(in: context))
+        // Nothing is written, so nothing is left wrong if the continuation goes.
+        try repair()
+        #expect(first.outcome == outcome)
+    }
+
+    /// Whether the goal that took over is still open makes no difference.
+    @Test func itStillReadsAsContinuedOnceTheContinuationCloses() throws {
+        let (first, next) = try closedElsewhere(.achieved)
+        try next.close(.achieved, now: store.now, in: context)
+        #expect(first.effectiveOutcome == .continued)
+        #expect(next.effectiveOutcome == .achieved)
+    }
+
+    @Test(arguments: [Goal.Outcome.achieved, .returned, .dropped])
+    func itsOpenWorkGoesToTheContinuation(outcome: Goal.Outcome) throws {
+        let month = goal("Month", .month)
+        let (first, next) = try closedElsewhere(outcome, parent: month)
+        let late = todo(on: first)
+        #expect(try repair() == 1)
+        #expect(late.goal === next)
+
+        let reopened = todo(on: first)
+        reopened.leaveClosedGoal()
+        #expect(reopened.goal === next)
+    }
+
+    /// Deleting the continuation gives the other device's close back, also
+    /// where the goal's record and the deletion arrive apart.
+    @Test(arguments: [Goal.Outcome.achieved, .returned, .dropped])
+    func withTheContinuationDeletedTheCloseCounts(outcome: Goal.Outcome) throws {
+        let (first, next) = try closedElsewhere(outcome, parent: goal("Month", .month))
+        try repair()
+        // As sync deletes it: without `leaveChain`.
+        context.delete(next)
+        try context.save()
+        #expect(first.effectiveOutcome == outcome)
+        #expect(first.isReopenable)
+        let late = todo(on: first)
+        #expect(try repair() == 1)
+        #expect(late.goal === (outcome == .dropped ? nil : first.parent))
+    }
+
+    @Test func anAchievedGoalThatWasContinuedIsNotCountedAsAchieved() throws {
+        let (first, _) = try closedElsewhere(.achieved)
+        let other = goal(outcome: .achieved)
+        #expect(WeekResult(goals: [first, other]).achieved == 1)
+        #expect(WeekResult(history: [first, other]).achieved == 1)
+    }
+
+    /// An open goal and an outcome from a newer build are left as they are.
+    @Test func onlyAKnownCloseGivesWay() throws {
+        let (first, _) = try closedElsewhere(.achieved)
+        first.outcomeRaw = nil
+        #expect(first.effectiveOutcome == nil && first.isOpen)
+        first.outcomeRaw = "fromANewerBuild"
+        #expect(first.effectiveOutcome == nil && !first.isOpen)
+        let late = todo(on: first)
+        #expect(try repair() == 0)
+        #expect(late.goal === first)
+    }
+
     // MARK: The run
 
     @Test func unsavedChangesSkipTheRun() throws {
