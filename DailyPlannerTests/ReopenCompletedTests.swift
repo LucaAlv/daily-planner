@@ -272,7 +272,7 @@ struct ReopenCompletedTests {
         let edge = store.todo("13 days ago")
         edge.completedAt = startOfDay(-13)
         let old = store.todo("14 days ago")
-        old.completedAt = Calendar.current.date(byAdding: .second, value: -1, to: startOfDay(-13))
+        old.completedAt = Calendar.localGregorian.date(byAdding: .second, value: -1, to: startOfDay(-13))
         let newest = store.todo("Today")
         newest.completedAt = store.now
         let middle = store.todo("Last week")

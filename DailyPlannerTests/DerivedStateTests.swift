@@ -8,7 +8,7 @@ struct Store {
     let container: ModelContainer
     let context: ModelContext
     /// Noon on the day EU daylight saving starts, so day steps cross a DST change.
-    let now = Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: 12))!
+    let now = Calendar.localGregorian.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: 12))!
 
     init() throws {
         container = try AppSchema.inMemoryContainer()
@@ -26,7 +26,7 @@ struct Store {
     /// `now` shifted by whole calendar days, an instant on that day; never
     /// ±86400, which breaks across DST.
     func instant(_ offset: Int) -> Date {
-        Calendar.current.date(byAdding: .day, value: offset, to: now)!
+        Calendar.localGregorian.date(byAdding: .day, value: offset, to: now)!
     }
 
     @discardableResult

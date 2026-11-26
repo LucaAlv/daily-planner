@@ -84,12 +84,23 @@ struct CalendarDayTests {
         #expect(CalendarDay(noonUTC, calendar: calendar("Pacific/Pago_Pago")) == CalendarDay(year: 2026, month: 11, day: 23))
     }
 
-    @Test func otherCalendarsGiveTheSameDay() {
-        let date = instant("Asia/Tokyo", 2026, 11, 24, hour: 9)
-        let expected = CalendarDay(year: 2026, month: 11, day: 24)
-        #expect(CalendarDay(date, calendar: calendar("Asia/Tokyo", .japanese)) == expected)
-        #expect(CalendarDay(date, calendar: calendar("Asia/Tokyo", .buddhist)) == expected)
-        #expect(CalendarDay(date, calendar: calendar("Asia/Tokyo", .hebrew)) == expected)
+    /// The zones at both ends of the clock: 00:30 on the 24th in Kiritimati
+    /// (UTC+14) is the 23rd everywhere west of it, and 23:30 on the 24th in
+    /// Pago Pago (UTC−11) is the 25th everywhere east of it. Whatever the
+    /// machine's zone, one of the two lands on another date there, so a day
+    /// read in the machine's zone instead of the calendar's fails.
+    nonisolated static let edgeZones = ["Pacific/Kiritimati", "Pacific/Pago_Pago"]
+
+    /// What the app passes is `Calendar.current`, which on a Mac set to the
+    /// Buddhist or Japanese calendar isn't Gregorian: only its zone counts,
+    /// one way in and the other way out.
+    @Test(arguments: [Calendar.Identifier.gregorian, .buddhist, .japanese, .hebrew], edgeZones)
+    func otherCalendarsGiveTheSameDay(_ identifier: Calendar.Identifier, zone: String) {
+        let local = calendar(zone, identifier)
+        let day = CalendarDay(year: 2026, month: 11, day: 24)
+        #expect(CalendarDay(instant(zone, 2026, 11, 24, minute: 30), calendar: local) == day)
+        #expect(CalendarDay(instant(zone, 2026, 11, 24, hour: 23, minute: 30), calendar: local) == day)
+        #expect(day.start(in: local) == instant(zone, 2026, 11, 24))
     }
 
     // MARK: To an instant
@@ -101,11 +112,6 @@ struct CalendarDayTests {
             #expect(start == instant(zone, 2026, 11, 24))
             #expect(CalendarDay(start, calendar: calendar(zone)) == day)
         }
-    }
-
-    @Test func startInAnotherCalendarIsTheSameInstant() {
-        let day = CalendarDay(year: 2026, month: 11, day: 24)
-        #expect(day.start(in: calendar("Asia/Tokyo", .japanese)) == instant("Asia/Tokyo", 2026, 11, 24))
     }
 
     @Test func daysAcrossADaylightSavingChange() {

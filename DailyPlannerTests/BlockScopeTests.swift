@@ -12,7 +12,7 @@ struct BlockScopeTests {
 
     init() throws { store = try Store() }
 
-    var calendar: Calendar { .current }
+    var calendar: Calendar { .localGregorian }
 
     func fetch(_ predicate: Predicate<Block>) throws -> [Block] {
         try store.fetch(FetchDescriptor(predicate: predicate))

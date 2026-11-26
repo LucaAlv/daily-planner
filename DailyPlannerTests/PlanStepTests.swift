@@ -10,7 +10,7 @@ struct PlanStepTests {
 
     /// `store.day(day)` at `hour:minute`.
     func at(_ hour: Int, _ minute: Int = 0, day: Int = 0) -> Date {
-        Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: store.instant(day))!
+        Calendar.localGregorian.date(bySettingHour: hour, minute: minute, second: 0, of: store.instant(day))!
     }
 
     /// `today` is the offset of the clock's today from `store.day(0)`, and
@@ -76,7 +76,7 @@ struct PlanStepTests {
 
     @Test func aSkipFromYesterdayDoesNotCount() throws {
         store.block(store.todo(), day: -1)
-        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: at(21))!
+        let yesterday = Calendar.localGregorian.date(byAdding: .day, value: -1, to: at(21))!
         #expect(try step(planDay: 0, hour: 9, skippedAt: yesterday).reviewDay == store.day(-1))
     }
 
