@@ -209,6 +209,14 @@ private struct ReminderWeekdayPicker: View {
     let weekdays: EveningReminderWeekdays
     let set: (_ weekday: Int, _ isOn: Bool) -> Void
 
+    /// The visible circle: seven fit an iPhone SE row with room between.
+    private static let circleSide: CGFloat = 30
+    /// The iOS tap target around each circle: 44 pt square, or the button's
+    /// equal share of the row where that is narrower (43 pt on an iPhone
+    /// SE). The height beyond the circle is taken back out of the layout, so
+    /// the row keeps its height and the hit area reaches into its padding.
+    private static let hitSide: CGFloat = 44
+
     private let calendar = Calendar.current
     @Environment(\.colorScheme) private var colorScheme
 
@@ -222,14 +230,14 @@ private struct ReminderWeekdayPicker: View {
     }
 
     private var buttons: some View {
-        HStack(spacing: Spacing.xs) {
+        HStack(spacing: buttonSpacing) {
             ForEach(EveningReminderWeekdays.ordered(firstWeekday: calendar.firstWeekday), id: \.self) { weekday in
                 let isOn = weekdays.contains(weekday)
                 Button { set(weekday, !isOn) } label: {
                     Text(calendar.veryShortWeekdaySymbols[weekday - 1])
                         .font(TypeScale.footnote.weight(isOn ? .bold : .regular))
                         .foregroundStyle(.primary)
-                        .frame(width: 30, height: 30)
+                        .frame(width: Self.circleSide, height: Self.circleSide)
                         .background {
                             if isOn {
                                 Circle().fill(Palette.accentWash(in: colorScheme))
@@ -238,10 +246,20 @@ private struct ReminderWeekdayPicker: View {
                                 Circle().strokeBorder(.secondary.opacity(0.5), lineWidth: 1)
                             }
                         }
+                        #if os(iOS)
+                        // At most 44 pt wide, narrower where the row's share
+                        // is less, so on an iPad's wide row a tap far from
+                        // the circle doesn't count.
+                        .frame(maxWidth: Self.hitSide, minHeight: Self.hitSide)
+                        .contentShape(Rectangle())
+                        #else
                         .contentShape(Circle())
+                        #endif
                 }
                 .buttonStyle(.plain)
                 #if os(iOS)
+                .padding(.vertical, -(Self.hitSide - Self.circleSide) / 2)
+                // Equal cells across the row, each target centred in its own.
                 .frame(maxWidth: .infinity)
                 #endif
                 .accessibilityLabel(calendar.weekdaySymbols[weekday - 1])
@@ -253,6 +271,16 @@ private struct ReminderWeekdayPicker: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Reminder days")
+    }
+
+    /// None on iOS, where the buttons' hit areas meet and the circles keep
+    /// their gaps; the Mac's pointer needs only the circles.
+    private var buttonSpacing: CGFloat {
+        #if os(iOS)
+        0
+        #else
+        Spacing.xs
+        #endif
     }
 }
 
