@@ -40,11 +40,6 @@ struct PlanResultPage: View {
         let settings = TimelineHours(start: startHour, end: endHour)
         let dayEvents = DayEvents(events: calendarEvents?.events(on: day) ?? [], on: day)
         let committed = Block.committed(on: day, from: dayBlocks)
-        // As Plan's bar counts it, so the two agree on today.
-        let capacity = Block.capacity(
-            on: day, from: dayBlocks, today: clock.today, now: clock.currentDate, timeline: settings,
-            working: WorkingHours(start: workStartHour, end: workEndHour), busy: dayEvents.busy
-        )
         return VStack(alignment: .leading, spacing: Spacing.m) {
             if !isExpanded {
                 Picker("Show", selection: $mode) {
@@ -52,10 +47,18 @@ struct PlanResultPage: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                Text(summary(committed: committed, capacity: capacity))
-                    .font(PlanStyle.capacityFont)
-                    .foregroundStyle(capacity.isOver ? AnyShapeStyle(PlanStyle.overColor) : AnyShapeStyle(.secondary))
-                    .transition(.opacity)
+                // Every minute, as Plan's bar: on today free time counts from now.
+                TimelineView(.everyMinute) { _ in
+                    // As Plan's bar counts it, so the two agree on today.
+                    let capacity = Block.capacity(
+                        on: day, from: dayBlocks, today: clock.today, now: clock.currentDate, timeline: settings,
+                        working: WorkingHours(start: workStartHour, end: workEndHour), busy: dayEvents.busy
+                    )
+                    Text(summary(committed: committed, capacity: capacity))
+                        .font(PlanStyle.capacityFont)
+                        .foregroundStyle(capacity.isOver ? AnyShapeStyle(PlanStyle.overColor) : AnyShapeStyle(.secondary))
+                }
+                .transition(.opacity)
             }
             card(dayBlocks: dayBlocks, settings: settings, events: dayEvents)
         }
