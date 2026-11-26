@@ -1,0 +1,55 @@
+import CoreData
+import Foundation
+import SwiftData
+import Testing
+
+/// What CloudKit sync needs of the schema and the project: breaking one of
+/// these fails at launch on a device or leaves a build silently local.
+@Suite("Store sync")
+struct StoreSyncTests {
+    /// CloudKit refuses to open a store that breaks these, with a crash at
+    /// launch in the builds that sync, which tests and simulators never are.
+    @Test func theSchemaFollowsCloudKitsRules() throws {
+        let model = try #require(NSManagedObjectModel.makeManagedObjectModel(for: AppSchema.models))
+        #expect(model.entities.count == AppSchema.models.count)
+        for entity in model.entities {
+            let name = entity.name ?? "?"
+            #expect(entity.uniquenessConstraints.isEmpty, "\(name) has a unique constraint")
+            for (key, attribute) in entity.attributesByName {
+                #expect(attribute.isOptional || attribute.defaultValue != nil, "\(name).\(key) needs a default")
+            }
+            for (key, relationship) in entity.relationshipsByName {
+                #expect(relationship.isOptional, "\(name).\(key) must be optional")
+                #expect(relationship.inverseRelationship != nil, "\(name).\(key) needs an inverse")
+                #expect(relationship.deleteRule != .denyDeleteRule, "\(name).\(key) must not deny deletes")
+                #expect(!relationship.isOrdered, "\(name).\(key) must not be ordered")
+            }
+        }
+    }
+
+    /// The test process has no entitlements, as an unsigned build has none:
+    /// CloudKit would trap.
+    @Test func aBuildWithoutTheEntitlementStaysLocal() {
+        #if os(macOS)
+        #expect(!StoreSync.isEntitled)
+        #endif
+        #if os(macOS) || targetEnvironment(simulator)
+        #expect(!StoreSync.syncs)
+        #endif
+    }
+
+    #if os(macOS) || targetEnvironment(simulator)
+    /// A container the code asks for and the app isn't signed for traps on a
+    /// device and leaves the Mac local.
+    @Test func theEntitlementsNameTheContainer() throws {
+        let file = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "DailyPlanner/DailyPlanner.entitlements")
+        let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil)
+        let entitlements = try #require(plist as? [String: Any])
+        #expect(
+            entitlements["com.apple.developer.icloud-container-identifiers"] as? [String] == [StoreSync.containerID]
+        )
+        #expect(entitlements["com.apple.developer.icloud-services"] as? [String] == ["CloudKit"])
+    }
+    #endif
+}

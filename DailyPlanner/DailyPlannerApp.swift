@@ -14,6 +14,9 @@ struct DailyPlannerApp: App {
     @Environment(\.scenePhase) private var scenePhase
     /// Lives as long as the app: its observers hold it.
     private let repairRunner: SyncRepairRunner
+    /// Asks CloudKit for changes while the app is on screen, in builds that
+    /// sync; nil in the others.
+    private let syncRefresher: StoreSyncRefresher?
 
     init() {
         // Before any view reads the stored days.
@@ -39,18 +42,20 @@ struct DailyPlannerApp: App {
         #else
         let tipsDirectory: URL? = nil
         #endif
-        // Local-only until the Apple Developer account exists; then switch to
-        // `.automatic` and add the iCloud/CloudKit entitlements.
+        // Synced through CloudKit's private database in the builds that may
+        // (`StoreSync`), local-only in the others.
+        // Before the container, whose first sync event comes as it opens.
+        StoreSyncLog.start()
         do {
             #if os(macOS)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let config = ModelConfiguration(
                 schema: schema,
                 url: directory.appending(path: "DailyPlanner.store"),
-                cloudKitDatabase: .none
+                cloudKitDatabase: StoreSync.database
             )
             #else
-            let config = ModelConfiguration(schema: schema, cloudKitDatabase: .none)
+            let config = ModelConfiguration(schema: schema, cloudKitDatabase: StoreSync.database)
             #endif
             // A store written by an older schema converts here, once
             // (`AppMigrationPlan`), before any view reads it. One older
@@ -145,6 +150,8 @@ struct DailyPlannerApp: App {
         TipsSetup.configure(datastoreDirectory: tipsDirectory)
         repairRunner = SyncRepairRunner(container: container)
         repairRunner.start()
+        syncRefresher = StoreSync.syncs ? StoreSyncRefresher() : nil
+        syncRefresher?.start()
         // A Debug Mac app has its own store but shares iCloud's key-value store
         // with the Release one, so a planning day set to test something would
         // move the goal weeks on the owner's devices. `-syncSettings` syncs
@@ -198,8 +205,38 @@ struct DailyPlannerApp: App {
     }
 }
 
+/// Logs how CloudKit sync goes, which nothing in the app shows: each import
+/// and export that failed, with its error's codes (never its records), and a
+/// setup that worked.
+enum StoreSyncLog {
+    private nonisolated static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "StoreSync")
+
+    /// For the app's lifetime. Call once, at launch.
+    static func start() {
+        logger.info("Store syncs through CloudKit: \(StoreSync.syncs, privacy: .public)")
+        NotificationCenter.default.addObserver(
+            forName: NSPersistentCloudKitContainer.eventChangedNotification, object: nil, queue: nil
+        ) { note in
+            let key = NSPersistentCloudKitContainer.eventNotificationUserInfoKey
+            guard let event = note.userInfo?[key] as? NSPersistentCloudKitContainer.Event, event.endDate != nil
+            else { return }
+            let type = switch event.type {
+            case .setup: "setup"
+            case .import: "import"
+            case .export: "export"
+            @unknown default: "event"
+            }
+            if let error = event.error as? NSError {
+                logger.error("CloudKit \(type, privacy: .public) failed: \(error.domain, privacy: .public) \(error.code, privacy: .public)")
+            } else if event.type == .setup {
+                logger.info("CloudKit setup done")
+            }
+        }
+    }
+}
+
 /// Runs `SyncRepair` on the main context at launch, after imports from
-/// iCloud (once CloudKit sync is on), and, when a run was skipped for unsaved
+/// iCloud (`StoreSync`), and, when a run was skipped for unsaved
 /// changes, after the next save. Bursts of notifications run it once, after
 /// a short pause; a failure is logged and tried again at the next one.
 final class SyncRepairRunner {
