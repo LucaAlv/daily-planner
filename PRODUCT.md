@@ -46,7 +46,7 @@ Most task apps stop at the list and most calendars stop at the schedule. Daily P
 - The timeline reads like Calendar's day view: a red now-line, overlapping blocks side by side and never covering each other, muted styling for past blocks that aren't done, greyed read-only calendar events.
 - Actual time is confirmed by hand in Review, not inferred.
 
-**Technical constraints:** SwiftUI and SwiftData; local-only store with no server, account or sync in 0.1.0; CloudKit private-database sync is planned, so the schema follows CloudKit's rules. EventKit read-only, UserNotifications, TipKit. macOS 15 and iOS/iPadOS 26 deployment targets; APIs that need macOS 26 are off-limits. The Apple Developer account is not set up yet.
+**Technical constraints:** SwiftUI and SwiftData; the store syncs through CloudKit's private database, with no server or account of its own, so the schema follows CloudKit's rules. EventKit read-only, UserNotifications, TipKit. macOS 15 and iOS/iPadOS 26 deployment targets; APIs that need macOS 26 are off-limits.
 
 **Terminology** (`CONTEXT.md` is the glossary): Task (`Todo` in code), Backlog, Block, Anytime, Review, Evening session, Evening start, Standard day, Plan, Capacity bar. Use these words in UI and docs.
 

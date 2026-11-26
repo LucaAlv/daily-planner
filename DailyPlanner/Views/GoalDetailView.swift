@@ -177,7 +177,7 @@ struct GoalDetailView: View {
             .font(GoalStyle.summaryFont)
             .foregroundStyle(.secondary)
             GoalProgressBar(progress: progress, isClosed: !goal.isOpen)
-            if let outcome = goal.outcome {
+            if let outcome = goal.effectiveOutcome {
                 GoalOutcomeLabel(outcome: outcome)
                     .font(GoalStyle.captionFont)
                     .foregroundStyle(.secondary)
@@ -214,7 +214,7 @@ struct GoalDetailView: View {
     @ViewBuilder
     private var continuity: some View {
         let previous = goal.predecessor
-        let next = goal.outcome == .continued ? goal.continuation : nil
+        let next = goal.effectiveOutcome == .continued ? goal.continuation : nil
         if previous != nil || next != nil {
             Section {
                 if let previous { continuityLink("Continues", previous) }

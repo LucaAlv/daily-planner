@@ -355,14 +355,14 @@ struct SyncRepairTests {
         #expect(Goal.continuationID(from: source).uuidString == "4CA262B1-D862-5601-9ABC-9D147F0E5267")
     }
 
-    /// A goal continued again after its closed continuation came from another
-    /// device keeps its own id, so the merge can't close it.
+    /// A goal continued on another device and reopened here, where the reopen
+    /// synced last and the continuation has closed since: continued again,
+    /// the new goal keeps its own id, so the merge can't close it.
     @Test func continuingAgainKeepsApartFromAClosedContinuation() throws {
         let source = goal()
         let first = try #require(continuedCopies(of: source, copies: 1).first)
         first.outcome = .achieved
-        source.outcome = .achieved
-        try source.reopen(in: store.context)
+        source.outcome = nil
         let open = todo("Open", in: source)
         try source.close(.continued, continuingAt: store.day(7), now: store.now, in: store.context)
         let next = try #require(open.goal)
