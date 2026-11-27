@@ -53,15 +53,23 @@ struct CreatePlannedTests {
         #expect(backlog.isEmpty)
     }
 
-    @Test("A block cut short at midnight keeps the picked length as its estimate")
+    @Test("A block cut short at the day's end keeps the picked length as its estimate")
     func keepsPickedEstimate() throws {
         let block = try Todo.createPlanned(
-            title: "Late", on: today, startMinute: 23 * 60, minutes: 60, estimateMinutes: 120, today: today,
+            title: "Late", on: today, startMinute: 29 * 60, minutes: 60, estimateMinutes: 120, today: today,
             in: store.context
         )
         let created = try #require(block)
         #expect(created.plannedMinutes == 60)
         #expect(created.todo?.estimateMinutes == 120)
+    }
+
+    @Test("A task can be made in the night after midnight, on the evening's day")
+    func createsPastMidnight() throws {
+        let block = try Todo.createPlanned(
+            title: "Film", on: today, startMinute: 24 * 60 + 30, minutes: 90, today: today, in: store.context
+        )
+        #expect(try #require(block).startMinute == 24 * 60 + 30)
     }
 
     @Test("Goes last in backlog order, after the open tasks")
@@ -81,7 +89,7 @@ struct CreatePlannedTests {
             ("   ", today, 9 * 60, 30),
             ("Past", yesterday, 9 * 60, 30),
             ("No length", today, 9 * 60, 0),
-            ("Too late", today, 23 * 60 + 45, 30),
+            ("Too late", today, 47 * 60 + 45, 30),
         ]
         for (title, day, start, minutes) in cases {
             let block = try Todo.createPlanned(

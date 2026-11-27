@@ -8,15 +8,25 @@ import Observation
 /// `@Query` only re-runs when the store changes, not when the date does.
 ///
 /// `refresh()` runs on `NSCalendarDayChanged` (midnight while running, and once
-/// on wake if the device slept through it), on `NSSystemTimeZoneDidChange`, and
-/// when the app returns to the foreground (see `DailyPlannerApp`), because a
-/// suspended app gets no notifications and they come with no timeliness
-/// guarantee. There's deliberately no timer: timers stop while the device sleeps.
+/// on wake if the device slept through it), on `NSSystemTimeZoneDidChange`, on
+/// a defaults change (a new day start), when the app returns to the
+/// foreground (see `DailyPlannerApp`), because a suspended app gets no
+/// notifications and they come with no timeliness guarantee, and at the day
+/// start, for `timelineToday`, from a sleeping task rather than a timer,
+/// since timers stop while the device sleeps.
 @Observable
 final class DayClock {
     /// The current day in `Calendar.current`'s time zone. A `CalendarDay`,
     /// like `Block.day`, so the two compare as dates whatever the zone.
     private(set) var today: CalendarDay
+
+    /// The Timeline's today: the day whose 24 hours (`TimelineHours`, from
+    /// the day start in Settings) hold now. Until the day start the night
+    /// still belongs to the day before, so at 00:30 the Timeline stays on
+    /// the evening's day, with the now-line in its late hours. Only the
+    /// timeline follows it: Plan, Review and the reminders turn at midnight
+    /// (`today`).
+    private(set) var timelineToday: CalendarDay
 
     /// The day after `today`: where the evening session plans, and where
     /// Review's Tomorrow outcome puts blocks. Derived from `today`, so it
@@ -30,6 +40,11 @@ final class DayClock {
 
     private let now: () -> Date
     private let calendar: () -> Calendar
+    private let dayStartHour: () -> Int
+    /// Wakes `refresh` at the next day start, when `timelineToday` turns
+    /// without a calendar-day notification. `Task.sleep` counts time asleep,
+    /// so after a night in sleep it fires right away on wake.
+    private var rollover: Task<Void, Never>?
 
     /// The current instant from the same injectable clock as `today`, so the
     /// now-line and "past" styling agree with the day in previews and tests.
@@ -39,15 +54,20 @@ final class DayClock {
     init(
         now: @escaping () -> Date = { .now },
         calendar: @escaping () -> Calendar = { .current },
+        dayStartHour: @escaping () -> Int = { TimelineHours.stored().start },
         notificationCenter: NotificationCenter = .default
     ) {
         self.now = now
         self.calendar = calendar
+        self.dayStartHour = dayStartHour
         let current = calendar()
         today = CalendarDay(now(), calendar: current)
+        timelineToday = TimelineHours.day(startingAt: dayStartHour()).day(containing: now(), calendar: current)
         timeZone = current.timeZone
+        scheduleRollover()
         // The clock lives as long as the app, so the observers are never removed.
-        for name in [Notification.Name.NSCalendarDayChanged, .NSSystemTimeZoneDidChange] {
+        // `UserDefaults.didChangeNotification` brings in a new day start from Settings.
+        for name in [Notification.Name.NSCalendarDayChanged, .NSSystemTimeZoneDidChange, UserDefaults.didChangeNotification] {
             _ = notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 // `queue: .main` guarantees the main thread, whoever posted.
                 MainActor.assumeIsolated { self?.refresh() }
@@ -65,6 +85,31 @@ final class DayClock {
         let day = CalendarDay(now(), calendar: current)
         if current.timeZone != timeZone { timeZone = current.timeZone }
         if day != today { today = day }
+        let timelineDay = TimelineHours.day(startingAt: dayStartHour()).day(containing: now(), calendar: current)
+        if timelineDay != timelineToday {
+            timelineToday = timelineDay
+            scheduleRollover()
+        }
+    }
+
+    /// Sleeps until the next day start, then refreshes. A second's slack, so
+    /// it wakes after the boundary, not just before it.
+    private func scheduleRollover() {
+        rollover?.cancel()
+        let current = calendar()
+        let hours = TimelineHours.day(startingAt: dayStartHour())
+        let date = now()
+        let nextDay = hours.day(containing: date, calendar: current).next
+        guard let boundary = current.date(
+            bySettingHour: hours.start, minute: 0, second: 1, of: nextDay.start(in: current)
+        ) else { return }
+        let wait = boundary.timeIntervalSince(date)
+        guard wait > 0 else { return }
+        rollover = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled else { return }
+            self?.refresh()
+        }
     }
 }
 

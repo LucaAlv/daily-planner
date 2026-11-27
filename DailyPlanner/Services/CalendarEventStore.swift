@@ -34,7 +34,7 @@ extension CalendarAccess {
 /// Settings) resets the store once, because a store queried before the first
 /// grant can keep returning nothing.
 ///
-/// `events(on:)` is synchronous and cached for the last two days asked for
+/// `events(on:)` is synchronous and cached for the last four dates asked for
 /// (`CalendarEventCache`: today and the planned day), so a view can call it
 /// from `body` and have events at the first render. `revision` goes up when
 /// the cached events change: on `EKEventStoreChanged`, and on `refresh()` when
@@ -128,7 +128,7 @@ final class CalendarEventStore {
 
     /// `day`'s events, all-day ones included, or none without full access.
     /// Cancelled events, declined invitations and calendars turned off in
-    /// Settings are left out. Cached for the last two days asked for, so
+    /// Settings are left out. Cached for the last four dates asked for, so
     /// calling it from `body` is cheap; a day not cached is fetched here,
     /// synchronously.
     func events(on day: CalendarDay) -> [CalendarEvent] {
@@ -142,6 +142,20 @@ final class CalendarEventStore {
         if let cached = cache.events(on: start) { return cached }
         let events = fetch(start)
         cache.store(events, on: start)
+        return events
+    }
+
+    /// The events of `day`'s `hours`, which run on into the next morning:
+    /// each date they touch through `events(on:)`, an event over midnight
+    /// once. Pass them to `DayEvents` with the same `hours`.
+    func events(on day: CalendarDay, hours: TimelineHours) -> [CalendarEvent] {
+        var seen = Set<String>()
+        var events: [CalendarEvent] = []
+        for offset in (hours.start / 24)...((hours.end - 1) / 24) {
+            for event in self.events(on: day.adding(days: offset)) where seen.insert(event.id).inserted {
+                events.append(event)
+            }
+        }
         return events
     }
 

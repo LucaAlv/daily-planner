@@ -23,7 +23,8 @@ struct CorruptBlockLengthTests {
     @Test func theTimelineRangeWidensWithoutTrapping() {
         let block = store.block(store.todo(), day: 1, startMinute: 9 * 60, plannedMinutes: .max)
         let hours = TimelineHours(start: 8, end: 20).widened(toFit: [block.minuteSpan].compactMap(\.self))
-        #expect(hours == TimelineHours(start: 8, end: 24))
+        // Counted as a day: 9:00 to 9:00 the next morning.
+        #expect(hours == TimelineHours(start: 8, end: 33))
     }
 
     @Test func visibleSpanClampsTheLength() {
@@ -34,7 +35,7 @@ struct CorruptBlockLengthTests {
 
     @Test func movingAHugeBlockFailsWithoutTrapping() {
         let block = store.block(store.todo(), day: 1, startMinute: 9 * 60, plannedMinutes: .max)
-        #expect(!block.move(toStartMinute: 10 * 60))
+        #expect(!block.move(toStartMinute: 24 * 60 + 1))
         #expect(block.move(toStartMinute: 0))
     }
 

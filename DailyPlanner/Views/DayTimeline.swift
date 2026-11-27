@@ -60,18 +60,39 @@ struct DayTimeline: View {
     /// id. Once it's drawn, the timeline scrolls just enough to show it,
     /// and sets this back to nil.
     var revealing: Binding<UUID?> = .constant(nil)
+    /// Pulling past either end flows into the day before or after
+    /// (`DayFlow`). Only the Timeline tab passes one.
+    var flow: TimelineFlow?
 
     var body: some View {
         TimelineScroller(
             day: day, hours: hours, settings: settings, blocks: blocks, events: events, nowMinute: nowMinute,
             onToggle: onToggle, onMove: onMove, onResize: onResize, onOpen: onOpen, removal: removal,
             anytimeMove: anytimeMove, drop: drop, onBlockDrag: onBlockDrag, opensEvents: opensEvents,
-            create: create, showsNowButton: showsNowButton, revealing: revealing
+            create: create, showsNowButton: showsNowButton, revealing: revealing, flow: flow
         )
             // Everything inside scales with the labels, so it shares their cap;
             // otherwise the gutter would outgrow the capped labels.
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
+}
+
+/// The dynamic timeline flow (`DayFlow`): pulling past the top and letting
+/// go turns to the day before, past the bottom to the day after.
+struct TimelineFlow {
+    /// How a page was reached by a flow. The page starts at the end the pull
+    /// came through: the top of the day after, the bottom of the day before.
+    struct Landing: Equatable {
+        var turn: DayFlow.Turn
+        /// Tells two landings the same way apart.
+        var id = UUID()
+    }
+
+    /// "Yesterday", "Tomorrow" or the weekday, for the hint.
+    var previousName: String
+    var nextName: String
+    var landing: Landing?
+    var onTurn: (DayFlow.Turn) -> Void
 }
 
 /// How a timeline creates a task in empty space, as Calendar creates an
@@ -147,6 +168,7 @@ private struct TimelineScroller: View {
     let create: TimelineCreate?
     let showsNowButton: Bool
     @Binding var revealing: UUID?
+    let flow: TimelineFlow?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .caption) private var gutterWidth = TimelineStyle.gutterWidth
@@ -173,6 +195,16 @@ private struct TimelineScroller: View {
     /// change can still see what was drawn before it (`TimelineHold`).
     /// Nil until the view first appears.
     @State private var shown: TimelineHold.Shown?
+    /// A pull past an end while the finger or trackpad holds the view, for
+    /// the flow's hint. Nil inside the day, and without a flow.
+    @State private var pull: DayFlow.Pull?
+    @State private var isInteracting = false
+    /// Slides a page a flow reached in from the end it came through.
+    @State private var landingShift: CGFloat = 0
+    /// The end a flow landed this page at, aimed at again as the layout
+    /// settles (a page never shown yet drops its first scroll) until the
+    /// user scrolls.
+    @State private var landedEdge: DayFlow.Turn?
 
     /// The content's y at the top of the visible area, as `scrollTo(y:)`
     /// measures it. A class, so writing it invalidates nothing.
@@ -270,6 +302,14 @@ private struct TimelineScroller: View {
                 $0.animation = nil
                 $0.disablesAnimations = true
             }
+            // Just past the content's ends, so a hint rides into the space a
+            // pull opens, clear of bars and insets over the scroll view.
+            .overlay(alignment: .top) {
+                flowHint(.previous).alignmentGuide(VerticalAlignment.top) { $0[VerticalAlignment.bottom] }
+            }
+            .overlay(alignment: .bottom) {
+                flowHint(.next).alignmentGuide(VerticalAlignment.bottom) { $0[VerticalAlignment.top] }
+            }
         }
         .scrollDisabled(isDragging)
         .onChange(of: isDragging) { _, dragging in
@@ -289,6 +329,9 @@ private struct TimelineScroller: View {
             )
         } action: { old, new in
             viewport = new
+            // A flow's landing aims again on every pass until the user
+            // scrolls, its bottom edge on content changes too.
+            if let landedEdge, new != old { return scrollToLandedEdge(landedEdge) }
             // The height settles over several passes as the bars and the
             // all-day row arrive, and a scroll fired earlier (e.g. in onAppear)
             // can be dropped, so each aims again. Not on a content change: a
@@ -300,10 +343,33 @@ private struct TimelineScroller: View {
         } action: { [offset] _, y in
             offset.y = y
         }
-        .onScrollPhaseChange { _, phase in
-            if phase == .interacting { userScrolledDay = day }
+        .onScrollPhaseChange { old, phase in
+            if phase == .interacting {
+                userScrolledDay = day
+                landedEdge = nil
+            }
             if phase == .idle { letGoOfHiddenHours() }
+            isInteracting = phase == .interacting
+            // Let go past an end, far enough: flow into the next day.
+            if old == .interacting, phase != .interacting, let flow, !isDragging,
+               let turn = DayFlow.turn(lettingGoAt: offset.y, maxY: viewport.maxY) {
+                pull = nil
+                flow.onTurn(turn)
+            }
         }
+        .onScrollGeometryChange(for: DayFlow.Pull?.self) { [hasFlow = flow != nil] scroll in
+            guard hasFlow else { return nil }
+            let maxY = max(0, scroll.contentSize.height - scroll.containerSize.height)
+            return DayFlow.pull(y: scroll.contentOffset.y + scroll.contentInsets.top, maxY: maxY)
+        } action: { _, new in
+            pull = new
+        }
+        #if os(iOS)
+        .sensoryFeedback(.impact(weight: .light), trigger: isInteracting && pull?.isArmed == true) { _, armed in armed }
+        #endif
+        .offset(y: landingShift)
+        .onAppear { land(flow?.landing) }
+        .onChange(of: flow?.landing) { _, landing in land(landing) }
         .onScrollGeometryChange(for: Bool.self) { [visibleNowMinute] scroll in
             guard let visibleNowMinute else { return true }
             let y = contentY(forMinute: visibleNowMinute)
@@ -350,6 +416,52 @@ private struct TimelineScroller: View {
                     }
                 }
             }
+        }
+    }
+
+    /// "Pull for Tomorrow", then "Release for Tomorrow" once letting go
+    /// turns, just past the end the pull is on.
+    @ViewBuilder
+    private func flowHint(_ turn: DayFlow.Turn) -> some View {
+        if let flow, isInteracting, let pull, pull.turn == turn {
+            let name = turn == .previous ? flow.previousName : flow.nextName
+            let arrow = turn == .previous ? "arrow.up" : "arrow.down"
+            Label(pull.isArmed ? "Release for \(name)" : "Pull for \(name)", systemImage: pull.isArmed ? "\(arrow).circle.fill" : arrow)
+                .font(TypeScale.footnote.weight(.medium))
+                .foregroundStyle(pull.isArmed ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                .padding(.vertical, Spacing.m)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .transition(.opacity)
+        }
+    }
+
+    /// A page a flow reached starts at the end the pull came through, and
+    /// slides in from it (not under Reduce Motion). Counts as the user's
+    /// scrolling, so a late layout pass doesn't aim at now instead.
+    private func land(_ landing: TimelineFlow.Landing?) {
+        guard let landing else { return }
+        userScrolledDay = day
+        landedEdge = landing.turn
+        scrollToLandedEdge(landing.turn)
+        if !reduceMotion {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { landingShift = landing.turn == .next ? 48 : -48 }
+        }
+        guard !reduceMotion else { return }
+        Task { @MainActor in
+            withAnimation(Motion.settle) { landingShift = 0 }
+        }
+    }
+
+    /// The top of the day after a pull from the day before's bottom, the
+    /// bottom of the day before after a pull from the day after's top.
+    private func scrollToLandedEdge(_ turn: DayFlow.Turn) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            position.scrollTo(y: turn == .next ? 0 : maxOffset)
         }
     }
 
@@ -585,7 +697,7 @@ private struct TimelineContent: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            HourGrid(geometry: geometry, gutterWidth: gutterWidth, nowMinute: nowLineMinute, dragMinute: pillPosition)
+            HourGrid(day: day, geometry: geometry, gutterWidth: gutterWidth, nowMinute: nowLineMinute, dragMinute: pillPosition)
             // The content height is fixed, so reading the width here has no
             // layout feedback.
             GeometryReader { proxy in
@@ -1895,7 +2007,11 @@ private struct NowLine: View {
 
 /// Hour lines with their labels in a leading gutter. Decorative, so VoiceOver
 /// gets one summary element instead of stepping through every hour.
+///
+/// Midnight, where the day runs on into the next morning, gets a firmer line
+/// with the next day's weekday on it, so 0:00–6:00 reads as that night.
 private struct HourGrid: View {
+    let day: CalendarDay
     let geometry: TimelineGeometry
     let gutterWidth: CGFloat
     let nowMinute: Int?
@@ -1917,8 +2033,19 @@ private struct HourGrid: View {
                         // Make room for the now and drag pills.
                         .opacity(isNear(hour, nowMinute) || isNear(hour, dragMinute) ? 0 : 1)
                     Rectangle()
-                        .fill(.separator)
+                        .fill(isMidnight(hour) ? AnyShapeStyle(.secondary) : AnyShapeStyle(.separator))
                         .frame(height: 1 / displayScale)
+                        .overlay(alignment: .topLeading) {
+                            if isMidnight(hour) {
+                                Text(weekday(after: hour))
+                                    .font(TimelineStyle.hourLabelFont)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .padding(.top, Spacing.half)
+                                    .padding(.leading, Spacing.xs)
+                                    .fixedSize()
+                            }
+                        }
                 }
                 // Centre the label on its line, as Calendar does.
                 .alignmentGuide(VerticalAlignment.top) { $0[VerticalAlignment.center] }
@@ -1929,6 +2056,16 @@ private struct HourGrid: View {
         .accessibilityLabel(summary)
         // Before the blocks, which are ordered by start time.
         .accessibilitySortPriority(Double(24 * 60 + 1))
+    }
+
+    /// A midnight inside the drawn hours: the day running on into the next.
+    private func isMidnight(_ hour: Int) -> Bool {
+        hour > 0 && hour % 24 == 0 && hour < geometry.hours.end
+    }
+
+    /// The weekday that starts at midnight `hour`, e.g. "Saturday".
+    private func weekday(after hour: Int) -> String {
+        day.adding(days: hour / 24).start(in: .current).formatted(.dateTime.weekday(.wide))
     }
 
     private func isNear(_ hour: Int, _ minute: Int?) -> Bool {
@@ -1944,7 +2081,7 @@ private struct HourGrid: View {
     }
 }
 
-#Preview("6–24") {
+#Preview("6:00 to 6:00") {
     DayTimeline(day: .today(), hours: .default)
 }
 

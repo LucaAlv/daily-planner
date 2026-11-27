@@ -38,6 +38,19 @@ struct WorkingHoursTests {
         #expect(WorkingHours(start: 14, end: 20).counted(within: timeline) == 14 * 60..<16 * 60)
     }
 
+    /// On a day that starts after work ends, the working hours fall in the
+    /// next morning, which the day runs on into.
+    @Test func countsTheNextMorningOnADayThatStartsAfterWork() {
+        #expect(WorkingHours.default.counted(within: .day(startingAt: 19)) == (24 + 9) * 60..<(24 + 18) * 60)
+    }
+
+    /// A day starting at noon holds 12–18 today and 9–12 tomorrow; one range
+    /// counts, the longer.
+    @Test func countsTheLongerPartWhenTheDayStartsDuringWork() {
+        #expect(WorkingHours.default.counted(within: .day(startingAt: 12)) == 12 * 60..<18 * 60)
+        #expect(WorkingHours.default.counted(within: .day(startingAt: 16)) == (24 + 9) * 60..<(24 + 16) * 60)
+    }
+
     /// Building the overlap naively would trap on a backwards range.
     @Test(arguments: [(6, 9), (18, 24), (16, 20)])
     func hoursTheTimelineDoesntShowCountNothing(start: Int, end: Int) {
@@ -59,7 +72,7 @@ struct WorkingHoursMigrationTests {
 
     private func setTimeline(_ start: Int, _ end: Int) {
         defaults.set(start, forKey: TimelineHours.startKey)
-        defaults.set(end, forKey: TimelineHours.endKey)
+        defaults.set(end, forKey: TimelineHours.legacyEndKey)
     }
 
     @Test func aNewInstallGetsTheDefault() {

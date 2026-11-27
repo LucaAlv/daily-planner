@@ -38,6 +38,28 @@ struct DayClockTests {
         #expect(clock.today == CalendarDay(year: 2026, month: 3, day: 28))
     }
 
+    /// The Timeline's today holds on to the evening until the day start:
+    /// at 00:30 it's still yesterday, while `today` has moved on.
+    @Test func theTimelinesTodayRollsOverAtTheDayStart() {
+        final class Start { var hour = 6 }
+        let start = Start()
+        let clock = DayClock(now: { [fakeNow] in fakeNow.date }, dayStartHour: { start.hour }, notificationCenter: center)
+        let saturday = CalendarDay(year: 2026, month: 3, day: 28)
+        #expect(clock.timelineToday == saturday)
+        let calendar = Calendar.localGregorian
+        // Wall-clock times set outright: 2026-03-29 has the DST change.
+        fakeNow.date = calendar.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: 0, minute: 30))!
+        clock.refresh()
+        #expect(clock.today == saturday.next)
+        #expect(clock.timelineToday == saturday)
+        fakeNow.date = calendar.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: 6))!
+        clock.refresh()
+        #expect(clock.timelineToday == saturday.next)
+        start.hour = 7
+        clock.refresh()
+        #expect(clock.timelineToday == saturday)
+    }
+
     @Test func refreshOnSameDayDoesNotInvalidate() {
         let before = clock.today
         advance(hours: 6)

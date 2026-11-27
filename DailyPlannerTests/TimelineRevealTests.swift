@@ -70,8 +70,9 @@ struct TimelineRevealReadyTests {
         #expect(span(start: 9 * 60, visibleHeight: 0) == nil)
     }
 
-    @Test func aBlockPastMidnightIsRevealedUpToMidnight() {
-        #expect(span(start: 23 * 60 + 30) == (23 * 60 + 30)..<(24 * 60))
+    /// The default day runs on to 6:00, so a block across midnight is revealed whole.
+    @Test func aBlockAcrossMidnightIsRevealedWhole() {
+        #expect(span(start: 23 * 60 + 30, drawn: .default) == (23 * 60 + 30)..<(24 * 60 + 30))
     }
 
         @Test func aZeroLengthBlockStillHasAMinute() {

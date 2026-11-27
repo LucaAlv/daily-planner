@@ -56,7 +56,8 @@ nonisolated struct CalendarEvent: Equatable, Sendable, Identifiable {
 nonisolated struct DayEvents: Equatable, Sendable {
     struct Timed: Equatable, Sendable, Identifiable {
         let event: CalendarEvent
-        /// Wall-clock minutes within the day: 0 ≤ start < end ≤ 1440.
+        /// Wall-clock minutes of the day, within its hours: 1440 and over
+        /// are the next morning.
         let startMinute: Int
         let endMinute: Int
 
@@ -97,43 +98,46 @@ nonisolated struct DayEvents: Equatable, Sendable {
         self.allDay = allDay
     }
 
-    /// Classifies `events` against `day`, dropping those that don't overlap it.
+    /// Classifies `events` against `day`'s `hours` (its day from the day
+    /// start, into the next morning), dropping those that don't overlap them.
+    /// Timed minutes count from `day`'s midnight, so an event at 00:30 the
+    /// next morning is 1470, as a block there is.
     ///
-    /// All-day events are never turned into minutes, so EventKit's end-date
-    /// convention for them (next midnight or 23:59:59) doesn't matter; the
-    /// overlap test holds for both.
-    init(events: [CalendarEvent], on day: CalendarDay, calendar: Calendar = .current) {
-        let interval = Self.interval(of: day, calendar: calendar)
-        let dayStart = interval.start
-        let nextStart = interval.end
-        let dayMinutes = 24 * 60
+    /// The all-day row is the date's: all-day events overlapping `day`'s own
+    /// midnight to midnight, and timed events covering all of `hours`.
+    /// EventKit's end-date convention for all-day events (next midnight or
+    /// 23:59:59) doesn't matter; the overlap test holds for both.
+    init(events: [CalendarEvent], on day: CalendarDay, hours: TimelineHours, calendar: Calendar = .current) {
+        let window = Self.interval(of: day, hours: hours, calendar: calendar)
+        let date = Self.interval(of: day, calendar: calendar)
         var timed: [Timed] = []
         var allDay: [CalendarEvent] = []
 
         for event in events {
-            // A zero-length event belongs to the day containing its start;
-            // otherwise one at exactly 00:00 would overlap neither day.
-            let overlaps = event.end <= event.start
-                ? dayStart <= event.start && event.start < nextStart
-                : event.start < nextStart && event.end > dayStart
-            guard overlaps else { continue }
+            if event.isAllDay {
+                if Self.overlaps(event, date) { allDay.append(event) }
+                continue
+            }
+            guard Self.overlaps(event, window) else { continue }
 
             // A timed event covering the whole day (a conference's middle day)
             // would take a column over the whole range, so it joins the row.
-            if event.isAllDay || (event.start <= dayStart && event.end >= nextStart) {
+            if event.start <= window.start && event.end >= window.end {
                 allDay.append(event)
                 continue
             }
 
-            let start = event.start < dayStart ? 0 : TimelineGeometry.minute(of: event.start, calendar: calendar)
-            // `>=`: the next midnight's `minute(of:)` is 0.
-            var end = event.end >= nextStart ? dayMinutes : TimelineGeometry.minute(of: event.end, calendar: calendar)
+            let start = event.start < window.start
+                ? hours.startMinute : Self.wallMinute(of: event.start, on: day, calendar: calendar)
+            // `>=`: the window's own end reads as its end, not a minute of the next day.
+            var end = event.end >= window.end
+                ? hours.endMinute : Self.wallMinute(of: event.end, on: day, calendar: calendar)
             // Zero-length events, and the repeated hour on the fall-back day
             // (02:30 CEST → 02:15 CET runs backwards on the wall clock), fall
             // back to the real duration, at least one minute like `Block`.
             if end <= start {
                 let realMinutes = Int(event.end.timeIntervalSince(event.start) / 60)
-                end = min(dayMinutes, start + max(1, realMinutes))
+                end = min(hours.endMinute, start + max(1, realMinutes))
             }
             timed.append(Timed(event: event, startMinute: start, endMinute: end))
         }
@@ -147,9 +151,42 @@ nonisolated struct DayEvents: Equatable, Sendable {
     }
 
     /// `day`'s local midnight to the next one: 23 or 25 hours on a DST day.
-    /// Also the EventKit fetch window, and the one place calendar events turn
-    /// a day into instants.
+    /// Also the EventKit fetch window.
     static func interval(of day: CalendarDay, calendar: Calendar = .current) -> DateInterval {
         DateInterval(start: day.start(in: calendar), end: day.next.start(in: calendar))
+    }
+
+    /// The instants `day`'s `hours` run between: 6:00 to 6:00 the next
+    /// morning for the default day.
+    static func interval(of day: CalendarDay, hours: TimelineHours, calendar: Calendar = .current) -> DateInterval {
+        let start = instant(minute: hours.startMinute, on: day, calendar: calendar)
+        let end = instant(minute: hours.endMinute, on: day, calendar: calendar)
+        return DateInterval(start: start, end: max(start, end))
+    }
+
+    /// The instant at wall-clock `minute` of `day` (1440 and over are the
+    /// days after). An hour a DST change skips moves on to the next that
+    /// exists.
+    static func instant(minute: Int, on day: CalendarDay, calendar: Calendar = .current) -> Date {
+        let date = day.adding(days: minute / (24 * 60)).start(in: calendar)
+        let rest = minute % (24 * 60)
+        guard rest > 0 else { return date }
+        return calendar.date(bySettingHour: rest / 60, minute: rest % 60, second: 0, of: date, matchingPolicy: .nextTime)
+            ?? date.addingTimeInterval(TimeInterval(rest) * 60)
+    }
+
+    /// `date`'s wall-clock minute counted from `day`'s midnight, through
+    /// `TimelineGeometry.minute(of:)`, never `date - midnight`, so on a DST
+    /// day it lines up with the hour grid and with blocks.
+    private static func wallMinute(of date: Date, on day: CalendarDay, calendar: Calendar) -> Int {
+        day.distance(to: CalendarDay(date, calendar: calendar)) * 24 * 60 + TimelineGeometry.minute(of: date, calendar: calendar)
+    }
+
+    /// A zero-length event belongs to the interval containing its start;
+    /// otherwise one exactly at the boundary would overlap neither.
+    private static func overlaps(_ event: CalendarEvent, _ interval: DateInterval) -> Bool {
+        event.end <= event.start
+            ? interval.start <= event.start && event.start < interval.end
+            : event.start < interval.end && event.end > interval.start
     }
 }

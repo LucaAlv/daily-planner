@@ -2,7 +2,8 @@ import Foundation
 import Testing
 
 /// 06:00–24:00 at 60 pt per hour, so one point is one minute.
-private let geometry = TimelineGeometry(hours: .default, pointsPerHour: 60)
+/// A range ending at midnight, for its end; `TimelineHours.default` runs on to 6:00.
+private let geometry = TimelineGeometry(hours: TimelineHours(start: 6, end: 24), pointsPerHour: 60)
 
 struct BlockLiftTests {
     typealias Lift = BlockLift<Int>
@@ -138,7 +139,7 @@ struct BlockLiftTests {
     }
 
     @Test func translationScalesWithPointsPerHour() {
-        let doubled = TimelineGeometry(hours: .default, pointsPerHour: 120)
+        let doubled = TimelineGeometry(hours: TimelineHours(start: 6, end: 24), pointsPerHour: 120)
         #expect(Lift.drop(id: 1, kind: .move, start: 540, minutes: 30, translation: 60, geometry: doubled)
             == Lift.Drop(id: 1, kind: .move, value: 570))
     }

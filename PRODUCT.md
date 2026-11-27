@@ -36,9 +36,9 @@ Most task apps stop at the list and most calendars stop at the schedule. Daily P
 
 **Shipped in 0.1.0** (see `CHANGELOG.md`, `docs/SPEC.md`):
 - Backlog: always-visible quick entry, optional estimate chips (15m · 30m · 1h · 2h · custom), task detail with notes and a reorderable checklist, drag to reorder, complete, delete, Recently Completed with Reopen.
-- Today: vertical timeline over a configurable hour range (default 06:00–24:00), red now-line, blocks sized to their length, overlaps side by side in columns, Anytime strip, tick/move/resize/open, read-only calendar events.
+- Today: vertical timeline of a 24-hour day from a configurable day start (default 06:00 to 06:00), so a late night stays on the evening's day, red now-line, pull past either end to flow into the next day, blocks sized to their length, overlaps side by side in columns, Anytime strip, tick/move/resize/open, read-only calendar events.
 - Evening session: Review (outcomes Tomorrow, Backlog, Drop; actual time on done blocks; day summary with estimate accuracy and a 14-day average) then Plan (Today · Tomorrow switch, backlog beside or under the timeline, capacity bar).
-- Settings: hour range, evening start, evening reminder and its weekdays, calendar access and which calendars show.
+- Settings: day start, evening start, evening reminder and its weekdays, calendar access and which calendars show.
 
 **Product rules that bind the interface** (from `docs/SPEC.md`):
 - Capture never requires a date, time or duration.

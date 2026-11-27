@@ -46,6 +46,8 @@ struct DayPage: View {
     var onPromptChange: (Bool) -> Void = { _ in }
     /// Set on Plan's planning page.
     var planning: Planning? = nil
+    /// The Timeline tab's flow into the neighbouring days.
+    var flow: TimelineFlow? = nil
 
     /// What Plan's planning page adds to the day.
     struct Planning: Equatable {
@@ -61,7 +63,6 @@ struct DayPage: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     @AppStorage(TimelineHours.startKey) private var startHour = TimelineHours.defaultStart
-    @AppStorage(TimelineHours.endKey) private var endHour = TimelineHours.defaultEnd
     @AppStorage(WorkingHours.startKey) private var workStartHour = WorkingHours.defaultStart
     @AppStorage(WorkingHours.endKey) private var workEndHour = WorkingHours.defaultEnd
     /// A timeline block held over the strip, which lights for it.
@@ -129,11 +130,17 @@ struct DayPage: View {
         BlockEditing(context: modelContext, reduceMotion: reduceMotion, logger: Self.logger)
     }
 
-    private var isToday: Bool { day == clock.today }
+    /// Today as this page reads it: on the Timeline, the day whose hours
+    /// hold now (`DayClock.timelineToday`), so at 00:30 the evening's day is
+    /// still today, with its now-line and checkboxes. Plan turns at
+    /// midnight, as Review and the evening session do.
+    private var today: CalendarDay { planning == nil ? clock.timelineToday : clock.today }
+
+    private var isToday: Bool { day == today }
 
     /// Ticks on today and past days; nil on a later day, which draws no checkboxes.
     private var toggle: ((Block) -> Void)? {
-        guard day <= clock.today else { return nil }
+        guard day <= today else { return nil }
         return { editing.toggle($0, at: clock.currentDate) }
     }
 
@@ -151,11 +158,11 @@ struct DayPage: View {
         // Plan lists what's still to do first, as it never ticks ahead.
         let anytime = Block.anytime(on: day, from: dayBlocks, openFirst: planning != nil)
         // Widened so a block outside the Settings range is never hidden.
-        let settings = TimelineHours(start: startHour, end: endHour)
+        let settings = TimelineHours.day(startingAt: startHour)
         let hours = settings.widened(toFit: blocks.compactMap(\.minuteSpan))
         // Fetched here, not in `.task`: an all-day row arriving after the first
         // layout would push the now-line down after the scroll to now.
-        let dayEvents = DayEvents(events: calendarEvents?.events(on: day) ?? [], on: day)
+        let dayEvents = DayEvents(events: calendarEvents?.events(on: day, hours: settings) ?? [], on: day, hours: settings)
         // A stack, not `.safeAreaInset`: over a scroll view that reaches the nav
         // bar, iOS 26 draws the title under the content, so the inset's bar blurs
         // it, and the grid scrolls up between the title and the inset. Here the
@@ -214,9 +221,10 @@ struct DayPage: View {
             }
             TimelineView(.everyMinute) { _ in
                 // `clock.currentDate`, not the context's date, so a fixed preview
-                // clock agrees with `clock.today`. Nil on any other day.
+                // clock agrees with `today`. Nil on any other day; past
+                // midnight it counts on (1470 is 00:30).
                 let nowMinute = isToday
-                    ? TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today) : nil
+                    ? TimelineGeometry.minute(of: clock.currentDate, on: today) : nil
                 let missed = isToday ? Block.firstMissed(in: blocks, nowMinute: nowMinute) : nil
                 DayTimeline(
                     day: day, hours: hours, settings: settings, blocks: blocks, events: dayEvents.timed,
@@ -242,7 +250,8 @@ struct DayPage: View {
                     create: create,
                     // The Timeline's: Plan's planning page has neither.
                     showsNowButton: isShown && planning == nil,
-                    revealing: $revealedID
+                    revealing: $revealedID,
+                    flow: flow
                 )
                 .environment(\.blockMoveTipAnchor, BlockMoveTipAnchor(blockID: showsMoveTip ? missed?.id : nil))
                 // A plain action rather than the hold, which VoiceOver can't
@@ -254,7 +263,7 @@ struct DayPage: View {
                             let start = timelineStart(
                                 minutes: HoldCreate.defaultMinutes, hours: hours, blocks: blocks, events: dayEvents
                             )
-                            if let start { beginNewTask(at: start) } else { announceEdit("No room left before midnight") }
+                            if let start { beginNewTask(at: start) } else { announceEdit("No room left before the day ends") }
                         }
                     }
                 }
@@ -283,8 +292,9 @@ struct DayPage: View {
         .sheet(isPresented: Binding(get: { newTask != nil }, set: { if !$0 { newTask = nil } })) {
             if let slot = newTask {
                 NewTimelineTaskSheet(
-                    dayName: DayTitle(day: slot.day, today: clock.today).title,
+                    dayName: DayTitle(day: slot.day, today: today).title,
                     start: slot.start,
+                    dayEnd: dayEnd,
                     minutes: Binding(get: { newTask?.minutes ?? slot.minutes }, set: { newTask?.minutes = $0 }),
                     onAdd: { addNewTask(titled: $0) }
                 )
@@ -304,7 +314,7 @@ struct DayPage: View {
         // A prompt for a day that's now in the past can't land; one for
         // tomorrow at 23:59 is today's at 00:00, which can still be planned.
         // An add says it didn't happen once the prompt has closed.
-        .onChange(of: clock.today) { _, today in
+        .onChange(of: today) { _, today in
             guard let drop = pendingDrop, drop.day < today else { return }
             if drop.placement.isAction {
                 pendingAnnouncement = PlanAnnouncement.couldntAdd(title: drop.todo.title, stillInBacklog: true)
@@ -322,7 +332,7 @@ struct DayPage: View {
         #endif
         // A new task for a day that's now past can't be made (`createPlanned`);
         // one for tomorrow at 23:59 is today's at 00:00, which still can.
-        .onChange(of: clock.today) { _, today in
+        .onChange(of: today) { _, today in
             if let slot = newTask, slot.day < today { newTask = nil }
         }
         // The timeline's `onHover` is nil once the strip is hidden, so a block
@@ -341,7 +351,7 @@ struct DayPage: View {
     // MARK: Plan's planning page
 
     /// "Today", "Tomorrow" or the weekday, for Remove from … and the hints.
-    private var dayName: String { DayTitle(day: day, today: clock.today).title }
+    private var dayName: String { DayTitle(day: day, today: today).title }
 
     private var stripHint: String {
         guard let planning else { return "Drop here to do it anytime" }
@@ -352,8 +362,8 @@ struct DayPage: View {
     private var removal: BlockRemoval {
         BlockRemoval(
             title: "Remove from \(dayName)",
-            allows: { $0.isRemovableFromPlan(today: clock.today, now: clock.currentDate) },
-            perform: { editing.remove($0, today: clock.today, now: clock.currentDate) }
+            allows: { $0.isRemovableFromPlan(today: today, now: clock.currentDate) },
+            perform: { editing.remove($0, today: today, now: clock.currentDate) }
         )
     }
 
@@ -362,7 +372,7 @@ struct DayPage: View {
     /// Settings range minus the day's busy events (`Block.capacity`).
     private func capacity(dayBlocks: [Block], settings: TimelineHours, busy: [Range<Int>]) -> DayCapacity {
         Block.capacity(
-            on: day, from: dayBlocks, today: clock.today, now: clock.currentDate, timeline: settings,
+            on: day, from: dayBlocks, today: today, now: clock.currentDate, timeline: settings,
             working: WorkingHours(start: workStartHour, end: workEndHour), busy: busy
         )
     }
@@ -373,7 +383,7 @@ struct DayPage: View {
     @State private var plannedCount = 0
 
     /// Drops land on today and later days, on the front page only.
-    private var acceptsDrops: Bool { isShown && day >= clock.today }
+    private var acceptsDrops: Bool { isShown && day >= today }
 
     /// The empty strip shows while a task is dragged, so it can be dropped
     /// there, and while one dropped there waits on its estimate.
@@ -399,7 +409,7 @@ struct DayPage: View {
 
     private func currentBacklog() -> [Todo] {
         do {
-            return Todo.backlog(from: try modelContext.fetch(Todo.openDescriptor), today: clock.today)
+            return Todo.backlog(from: try modelContext.fetch(Todo.openDescriptor), today: today)
         } catch {
             Self.logger.error("Fetching the backlog for a drop failed: \(error, privacy: .public)")
             return []
@@ -442,15 +452,16 @@ struct DayPage: View {
     /// went through it (`viaPrompt`).
     private func place(_ todo: Todo, _ placement: Placement, on day: CalendarDay, minutes: Int, viaPrompt: Bool) {
         let blocks = Block.timeline(on: day, from: fetchedBlocks(on: day))
-        let hours = TimelineHours(start: startHour, end: endHour).widened(toFit: blocks.compactMap(\.minuteSpan))
-        let events = DayEvents(events: calendarEvents?.events(on: day) ?? [], on: day)
+        let settings = TimelineHours.day(startingAt: startHour)
+        let hours = settings.widened(toFit: blocks.compactMap(\.minuteSpan))
+        let events = DayEvents(events: calendarEvents?.events(on: day, hours: settings) ?? [], on: day, hours: settings)
         let start: Int? = switch placement {
         case .at(let minute): BlockDrag.placedStart(atMinute: minute, minutes: minutes, hours: hours)
         case .append: appendedStart(on: day, minutes: minutes, hours: hours, blocks: blocks, events: events)
         case .anytime: nil
         }
-        let id = TimelineGeometry.clockIsBehind(day: day, today: clock.today, now: clock.currentDate)
-            ? nil : editing.plan(todo, on: day, startMinute: start, minutes: minutes, today: clock.today)
+        let id = TimelineGeometry.clockIsBehind(day: day, today: today, now: clock.currentDate)
+            ? nil : editing.plan(todo, on: day, startMinute: start, minutes: minutes, today: today)
         if let id {
             plannedCount += 1
             switch placement {
@@ -461,7 +472,7 @@ struct DayPage: View {
             }
         }
         guard placement.isAction else { return }
-        let dayName = DayTitle(day: day, today: clock.today).title
+        let dayName = DayTitle(day: day, today: today).title
         let text: String = if id == nil {
             PlanAnnouncement.couldntAdd(title: todo.title, stillInBacklog: currentBacklog().contains { $0.id == todo.id })
         } else if let start {
@@ -487,8 +498,8 @@ struct DayPage: View {
     private func appendedStart(
         on day: CalendarDay, minutes: Int, hours: TimelineHours, blocks: [Block], events: DayEvents
     ) -> Int {
-        let earliest = day == clock.today
-            ? TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today).map(BlockDrag.firstLine(atOrAfter:))
+        let earliest = day == today
+            ? TimelineGeometry.minute(of: clock.currentDate, on: today).map(BlockDrag.firstLine(atOrAfter:))
             : nil
         return BlockDrag.appendedStart(
             after: blocks.compactMap(\.minuteSpan), avoiding: events.busy, minutes: minutes, hours: hours,
@@ -503,11 +514,15 @@ struct DayPage: View {
     /// Making tasks in empty space, on today and later days. Not on a past
     /// day: a task can't be planned before today (`Todo.plan`).
     private var create: TimelineCreate? {
-        guard day >= clock.today else { return nil }
+        guard day >= today else { return nil }
         // The ghost only on the page whose day the slot is for.
         let pending = newTask.flatMap { $0.day == day ? ($0.start, $0.minutes) : nil }
         return TimelineCreate(pending: pending, begin: beginNewTask(at:))
     }
+
+    /// Where the day in Settings ends, 6:00 the next morning by default: a
+    /// new task's block stops there.
+    private var dayEnd: Int { TimelineHours.day(startingAt: startHour).endMinute }
 
     private func beginNewTask(at start: Int) {
         newTask = NewTaskSlot(day: day, start: start, minutes: HoldCreate.defaultMinutes)
@@ -519,19 +534,19 @@ struct DayPage: View {
     /// a retry may fix.
     private func addNewTask(titled title: String) -> Bool {
         guard let slot = newTask else { return true }
-        // The block stops at midnight; the estimate keeps the picked length.
-        let minutes = min(slot.minutes, 24 * 60 - slot.start)
+        // The block stops at the day's end; the estimate keeps the picked length.
+        let minutes = max(1, min(slot.minutes, dayEnd - slot.start))
         do {
             let block = try withAnimation(reduceMotion ? nil : TimelineStyle.dropAnimation) {
                 try Todo.createPlanned(
                     title: title, on: slot.day, startMinute: slot.start, minutes: minutes,
-                    estimateMinutes: slot.minutes, today: clock.today, in: modelContext
+                    estimateMinutes: slot.minutes, today: today, in: modelContext
                 )
             }
             guard let block else {
                 Self.logger.debug("A task made on the timeline was refused: its day passed or it didn't fit")
                 newTask = nil
-                announceEdit("Couldn't add \(title): its day has passed or there's no room before midnight")
+                announceEdit("Couldn't add \(title): its day has passed or there's no room before the day ends")
                 return true
             }
             if slot.day == day { revealedID = block.id }
@@ -552,7 +567,7 @@ struct DayPage: View {
 
     /// Sends an open timed block to the strip, which shows it landing.
     private func moveToAnytime(_ block: Block) -> EditResult {
-        guard !TimelineGeometry.clockIsBehind(day: day, today: clock.today, now: clock.currentDate) else {
+        guard !TimelineGeometry.clockIsBehind(day: day, today: today, now: clock.currentDate) else {
             Self.logger.debug("Move to Anytime refused: the clock hasn't caught up with midnight")
             return .unchanged
         }
@@ -569,11 +584,11 @@ struct DayPage: View {
     }
 
     private func timelineStart(minutes: Int, hours: TimelineHours, blocks: [Block], events: DayEvents) -> Int? {
-        guard !TimelineGeometry.clockIsBehind(day: day, today: clock.today, now: clock.currentDate) else {
+        guard !TimelineGeometry.clockIsBehind(day: day, today: today, now: clock.currentDate) else {
             return nil
         }
         let earliest = isToday
-            ? TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today).map(BlockDrag.firstLine(atOrAfter:))
+            ? TimelineGeometry.minute(of: clock.currentDate, on: today).map(BlockDrag.firstLine(atOrAfter:))
             : nil
         return BlockDrag.appendedStartIfFits(
             after: blocks.compactMap(\.minuteSpan), avoiding: events.busy, minutes: minutes,
@@ -622,7 +637,6 @@ private struct TodayPreview: View {
         clock = DayClock(now: { now })
         defaults = UserDefaults(suiteName: "TodayPreview.\(hours.start)-\(hours.end).\(working.start)-\(working.end)")!
         defaults.set(hours.start, forKey: TimelineHours.startKey)
-        defaults.set(hours.end, forKey: TimelineHours.endKey)
         defaults.set(working.start, forKey: WorkingHours.startKey)
         defaults.set(working.end, forKey: WorkingHours.endKey)
     }
@@ -720,9 +734,9 @@ private struct TodayPreview: View {
     ])
 }
 
-/// Settings say 9–17, but blocks at 8:30 and 16:45–17:15 widen it to 8–18.
+/// The day starts at 9:00, but a block at 8:30 widens it to start at 8:00.
 #Preview("Edge of range") {
-    TodayPreview(hour: 12, hours: TimelineHours(start: 9, end: 17), blocks: [
+    TodayPreview(hour: 12, hours: .day(startingAt: 9), blocks: [
         ("Early swim", 8 * 60 + 30, 45, nil),
         ("Wrap up", 16 * 60 + 45, 30, nil),
     ])

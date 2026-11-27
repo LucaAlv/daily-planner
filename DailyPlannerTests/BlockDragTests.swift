@@ -45,9 +45,10 @@ struct BlockDragMoveTests {
         #expect(BlockDrag.movedStart(start: 1380, minutes: 0, deltaMinutes: 180, bounds: day) == 1439)
     }
 
-    @Test func boundsNeverExceedTheDay() {
-        let wide = -60..<1500
-        #expect(BlockDrag.movedStart(start: 1380, minutes: 60, deltaMinutes: 180, bounds: wide) == 1380)
+    /// Never before midnight or past the end of the day after (`TimelineHours.latestMinute`).
+    @Test func boundsNeverExceedTheDayAndTheNightAfter() {
+        let wide = -60..<3000
+        #expect(BlockDrag.movedStart(start: 2760, minutes: 60, deltaMinutes: 180, bounds: wide) == 2820)
         #expect(BlockDrag.movedStart(start: 60, minutes: 60, deltaMinutes: -180, bounds: wide) == 0)
     }
 }
@@ -82,7 +83,7 @@ struct BlockDragResizeTests {
 
     @Test func clampsAtTheRangeEnd() {
         #expect(BlockDrag.resizedMinutes(start: 1380, minutes: 30, deltaMinutes: 120, bounds: day) == 60)
-        #expect(BlockDrag.resizedMinutes(start: 1380, minutes: 30, deltaMinutes: 120, bounds: -60..<1500) == 60)
+        #expect(BlockDrag.resizedMinutes(start: 2820, minutes: 30, deltaMinutes: 120, bounds: -60..<3000) == 60)
     }
 
     @Test func theRangeEndWinsOverTheMinimum() {
@@ -160,9 +161,11 @@ struct BlockDragPlaceTests {
         #expect(BlockDrag.placedStart(atMinute: 1410, minutes: 120, bounds: day) == 1320)
     }
 
-    @Test func blockLongerThanTheRangeStartsAtTheLowerBound() {
+    /// A new block longer than the range ends at the range's end, where the
+    /// day's page ends, and the timeline widens above to show it.
+    @Test func blockLongerThanTheRangeEndsAtItsEnd() {
         let workday = 540..<1020
-        #expect(BlockDrag.placedStart(atMinute: 700, minutes: 600, bounds: workday) == 540)
+        #expect(BlockDrag.placedStart(atMinute: 700, minutes: 600, bounds: workday) == 420)
     }
 
     @Test func blockLongerThanALateRangeEndsAtMidnight() {
@@ -179,9 +182,9 @@ struct BlockDragPlaceTests {
         #expect(BlockDrag.placedStart(atMinute: 700, minutes: 1500, bounds: day) == 0)
     }
 
-    @Test func boundsNeverExceedTheDay() {
-        let wide = -60..<1500
-        #expect(BlockDrag.placedStart(atMinute: 1430, minutes: 60, bounds: wide) == 1380)
+    @Test func boundsNeverExceedTheDayAndTheNightAfter() {
+        let wide = -60..<3000
+        #expect(BlockDrag.placedStart(atMinute: 2870, minutes: 60, bounds: wide) == 2820)
         #expect(BlockDrag.placedStart(atMinute: -50, minutes: 60, bounds: wide) == 0)
     }
 
@@ -280,7 +283,7 @@ struct BlockDragAppendOverBusyTests {
     }
 
     @Test func onTodayItNeverStartsBeforeNow() {
-        let bounds = BlockDrag.placementBounds(hours: .default, earliest: BlockDrag.firstLine(atOrAfter: 14 * 60 + 7))
+        let bounds = BlockDrag.placementBounds(hours: TimelineHours(start: 6, end: 24), earliest: BlockDrag.firstLine(atOrAfter: 14 * 60 + 7))
         #expect(bounds == 855..<1440)
         #expect(start(after: [540..<600], busy: [840..<900], bounds: bounds) == 900)
     }
@@ -301,9 +304,44 @@ struct BlockDragAppendOverBusyTests {
     }
 }
 
+/// The default day runs from 6:00 to 6:00 the next morning, so blocks are
+/// placed, moved and resized past midnight, up to the day's end.
+struct BlockDragPastMidnightTests {
+    let night = TimelineHours.default
+
+    @Test func aDropAfterMidnightLandsInTheNight() {
+        #expect(BlockDrag.placedStart(atMinute: 24 * 60 + 35, minutes: 30, hours: night) == 24 * 60 + 30)
+    }
+
+    @Test func aMoveCrossesMidnight() {
+        #expect(BlockDrag.movedStart(start: 23 * 60, minutes: 60, deltaMinutes: 120, bounds: night.startMinute..<night.endMinute) == 25 * 60)
+    }
+
+    @Test func aResizeCrossesMidnightButNotTheDaysEnd() {
+        let bounds = night.startMinute..<night.endMinute
+        #expect(BlockDrag.resizedMinutes(start: 23 * 60, minutes: 60, deltaMinutes: 90, bounds: bounds) == 150)
+        #expect(BlockDrag.resizedMinutes(start: 29 * 60, minutes: 30, deltaMinutes: 120, bounds: bounds) == 60)
+    }
+
+    @Test func appendingRunsOnPastMidnight() {
+        let start = BlockDrag.appendedStart(after: [22 * 60..<24 * 60 + 20], avoiding: [], minutes: 30, hours: night, earliest: nil)
+        #expect(start == 24 * 60 + 30)
+    }
+
+    /// Late in the night a task that can't fit before 6:00 ends there.
+    @Test func aTaskThatCantFitBeforeTheDaysEndEndsThere() {
+        let earliest = BlockDrag.firstLine(atOrAfter: 29 * 60 + 30)
+        #expect(BlockDrag.placedStart(atMinute: 9 * 60, minutes: 120, hours: night, earliest: earliest) == 28 * 60)
+        let last = BlockDrag.firstLine(atOrAfter: 29 * 60 + 58)
+        let start = BlockDrag.placedStart(atMinute: 9 * 60, minutes: 30, hours: night, earliest: last)
+        #expect(start + 30 <= night.endMinute)
+    }
+}
+
 /// D7: new blocks on today start no earlier than the first grid line after now.
 struct BlockDragPlacementBoundsTests {
-    let hours = TimelineHours.default
+    /// A range ending at midnight, for its end; `TimelineHours.default` runs on to 6:00.
+    let hours = TimelineHours(start: 6, end: 24)
 
     func bounds(now: Int, hours: TimelineHours? = nil) -> Range<Int> {
         BlockDrag.placementBounds(hours: hours ?? self.hours, earliest: BlockDrag.firstLine(atOrAfter: now))
@@ -327,11 +365,12 @@ struct BlockDragPlacementBoundsTests {
         #expect(bounds(now: 5 * 60) == 360..<1440)
     }
 
-    @Test func nowPastTheRangeEndLandsPastIt() {
+    /// Past the range's end is the next day's page, so a block stays before it.
+    @Test func nowPastTheRangeEndKeepsTheBlockBeforeIt() {
         let workday = TimelineHours(start: 6, end: 17)
         let bounds = bounds(now: 18 * 60 + 10, hours: workday)
-        #expect(!bounds.isEmpty)
-        #expect(BlockDrag.placedStart(atMinute: 9 * 60, minutes: 60, bounds: bounds) == 18 * 60 + 15)
+        #expect(bounds == 16 * 60 + 45..<17 * 60)
+        #expect(BlockDrag.placedStart(atMinute: 9 * 60, minutes: 60, bounds: bounds) == 16 * 60)
     }
 
     /// settings-hour-range D3 wins: a 2h task at 23:30 ends at midnight.
@@ -358,7 +397,7 @@ struct BlockDragPlacementBoundsTests {
 /// Anytime → timed (anytime-blocks E11): placement with the view's hours and
 /// earliest line, and a fits check that never places a block before either.
 struct BlockDragFitsTests {
-    let hours = TimelineHours.default
+    let hours = TimelineHours(start: 6, end: 24)
 
     @Test func wrappersPassHoursAndEarliestThrough() {
         let earliest = 14 * 60 + 15

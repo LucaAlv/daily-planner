@@ -39,6 +39,8 @@ enum SampleBlocks {
         _ = plan("Today: buy stamps", on: 0, start: nil, minutes: 15)
         // Still ahead at the evening start: "Later today" in review.
         _ = plan("Today: read before bed", on: 0, start: 22 * 60, minutes: 30)
+        // Past midnight, in the night that still belongs to today.
+        _ = plan("Today: late film", on: 0, start: 24 * 60 + 30, minutes: 90)
         _ = plan("Tomorrow: dentist", on: 1, start: 9 * 60, minutes: 45)
         _ = plan("Tomorrow: call the bank", on: 1, start: nil, minutes: 15)
         try context.save()

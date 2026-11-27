@@ -3,10 +3,12 @@ import SwiftData
 import SwiftUI
 
 /// The Timeline tab: one day at a time, like Calendar's day view. Swipe left
-/// for the next day and right for the one before, or use the chevrons beside
-/// the title. Today, the default, follows midnight: the pager holds an offset
-/// from today, not a date. Any other day stays the day it was: at midnight
-/// its offset shifts by the days that passed.
+/// for the next day and right for the one before, use the chevrons beside
+/// the title, or pull past either end of the timeline (`DayFlow`). Today,
+/// the default, is the Timeline's today (`DayClock.timelineToday`), which
+/// turns at the day start, not midnight: the pager holds an offset from it,
+/// not a date. Any other day stays the day it was: when today turns, its
+/// offset shifts by the days that passed.
 ///
 /// The pages are `DayPage`s in a horizontal paging scroll view, so a page
 /// follows the finger. Paging stops while a block is lifted, so a block drag
@@ -39,6 +41,14 @@ struct TimelineTab: View {
     /// Which drag `dragged` belongs to: a drag's delayed end only clears
     /// its own drag, never one begun since.
     @State private var dragID = UUID()
+    /// The page a flow turned to, and how, so it starts at the end the pull
+    /// came through. Gone once another page is in front.
+    @State private var flowLanding: FlowLanding?
+
+    struct FlowLanding: Equatable {
+        var page: Int
+        var landing: TimelineFlow.Landing
+    }
 
     /// The backlog bubble. While a task is dragged out of it, it's hidden but
     /// kept, so the drag's source stays in the hierarchy.
@@ -52,23 +62,23 @@ struct TimelineTab: View {
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Timeline")
 
     private func day(_ offset: Int) -> CalendarDay {
-        clock.today.adding(days: offset)
+        clock.timelineToday.adding(days: offset)
     }
 
-    private var dayTitle: DayTitle { DayTitle(day: day(offset), today: clock.today) }
+    private var dayTitle: DayTitle { DayTitle(day: day(offset), today: clock.timelineToday) }
 
     /// The bubble's rows: tasks the evening review marked for a day first,
     /// then the goals of the shown day's week.
     private var backlog: PlanningSections {
         Todo.bubbleSections(
-            Todo.backlog(from: openTodos, today: clock.today), for: day(offset), today: clock.today,
+            Todo.backlog(from: openTodos, today: clock.timelineToday), for: day(offset), today: clock.timelineToday,
             planningDay: PlanningDay(weekday: planningWeekday)
         )
     }
 
     /// A task can be planned on the shown day: today or later
     /// (`Todo.plan`). A past day offers no backlog to drag or add from.
-    private var plansShownDay: Bool { day(offset) >= clock.today }
+    private var plansShownDay: Bool { day(offset) >= clock.timelineToday }
 
     private var editing: BlockEditing {
         BlockEditing(context: modelContext, reduceMotion: reduceMotion, logger: Self.logger)
@@ -129,7 +139,8 @@ struct TimelineTab: View {
                         onLand: { landingID = $0 }, onOpen: open, onBlockLift: { blockLifted = $0 },
                         dragged: page == offset ? dragged : nil,
                         addRequest: page == offset ? addRequest : nil,
-                        onPlanned: endDrag
+                        onPlanned: endDrag,
+                        flow: flow(for: page)
                     )
                     .containerRelativeFrame([.horizontal, .vertical])
                 }
@@ -149,6 +160,7 @@ struct TimelineTab: View {
         // A page that went while a block was lifted can't say it was let go,
         // and a drag cancelled outside the timeline never says it ended.
         .onChange(of: offset) {
+            if let flowLanding, flowLanding.page != offset { self.flowLanding = nil }
             blockLifted = false
             endDrag()
             if !plansShownDay, bubble == .open { withAnimation(bubbleAnimation) { bubble = .closed } }
@@ -159,7 +171,7 @@ struct TimelineTab: View {
         }
         // Today follows midnight; any other day keeps its date, so its offset
         // moves by the days that passed.
-        .onChange(of: clock.today) { old, new in
+        .onChange(of: clock.timelineToday) { old, new in
             guard offset != 0 else { return }
             let passed = old.distance(to: new)
             let page = min(max(offset - passed, -Self.reach), Self.reach)
@@ -326,6 +338,25 @@ struct TimelineTab: View {
             .accessibilityHint("Shows today on the timeline")
     }
 
+    /// The flow on `page`: turning moves the pager without its sideways
+    /// slide, since the timeline slides the new day in from the end the pull
+    /// came through (`TimelineScroller.land`).
+    private func flow(for page: Int) -> TimelineFlow {
+        TimelineFlow(
+            previousName: DayTitle(day: day(page - 1), today: clock.timelineToday).title,
+            nextName: DayTitle(day: day(page + 1), today: clock.timelineToday).title,
+            landing: flowLanding?.page == page ? flowLanding?.landing : nil,
+            onTurn: { turn in
+                let target = page + (turn == .next ? 1 : -1)
+                guard page == offset, (-Self.reach...Self.reach).contains(target) else { return }
+                flowLanding = FlowLanding(page: target, landing: TimelineFlow.Landing(turn: turn))
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { position = target }
+            }
+        )
+    }
+
     private func go(to page: Int) {
         guard (-Self.reach...Self.reach).contains(page), page != offset else { return }
         withAnimation(reduceMotion ? nil : Motion.settle) { position = page }
@@ -345,7 +376,7 @@ struct TimelineTab: View {
             let name = block.todo?.title ?? ""
             // Read again: another window may have moved or deleted it since.
             guard !block.isGone, block.isReschedulable else { return }
-            guard !TimelineGeometry.clockIsBehind(day: block.day, today: clock.today, now: clock.currentDate) else {
+            guard !TimelineGeometry.clockIsBehind(day: block.day, today: clock.timelineToday, now: clock.currentDate) else {
                 Self.logger.debug("Move to Anytime refused: the clock hasn't caught up with midnight")
                 return
             }

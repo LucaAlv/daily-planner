@@ -47,12 +47,22 @@ nonisolated struct WorkingHours: Equatable, Sendable {
     }
 
     /// The wall-clock minutes free time counts in: these hours, within the
-    /// hours the timeline shows (pass the Settings range, unwidened), since
+    /// hours the timeline shows (pass the Settings day, unwidened), since
     /// no block can be placed outside them. Empty when the two don't meet.
+    ///
+    /// The day runs on into the next morning, so these hours can fall there
+    /// too (a day starting at 19:00 works 9–18 tomorrow). One range counts:
+    /// today's or the next morning's, whichever is longer, today's on a tie.
     func counted(within visible: TimelineHours) -> Range<Int> {
-        let lower = max(start * 60, visible.startMinute)
+        let today = overlap(start * 60..<end * 60, visible)
+        let nextMorning = overlap((start + 24) * 60..<(end + 24) * 60, visible)
+        return nextMorning.count > today.count ? nextMorning : today
+    }
+
+    private func overlap(_ hours: Range<Int>, _ visible: TimelineHours) -> Range<Int> {
+        let lower = max(hours.lowerBound, visible.startMinute)
         // Never below `lower`: a backwards range traps.
-        return lower..<max(lower, min(end * 60, visible.endMinute))
+        return lower..<max(lower, min(hours.upperBound, visible.endMinute))
     }
 
     /// Stores the working hours once, at launch, when they aren't stored
@@ -63,11 +73,12 @@ nonisolated struct WorkingHours: Equatable, Sendable {
     /// copied.
     static func migrate(_ defaults: UserDefaults) {
         guard defaults.object(forKey: startKey) == nil || defaults.object(forKey: endKey) == nil else { return }
-        let timeline = TimelineHours(
-            start: defaults.object(forKey: TimelineHours.startKey) as? Int ?? TimelineHours.defaultStart,
-            end: defaults.object(forKey: TimelineHours.endKey) as? Int ?? TimelineHours.defaultEnd
-        )
-        let hours = timeline == .default ? .default : WorkingHours(start: timeline.start, end: timeline.end)
+        // The range as builds before the 24-hour day stored it: an end hour
+        // too, 6–24 by default. An invalid pair read as that default.
+        let start = defaults.object(forKey: TimelineHours.startKey) as? Int ?? 6
+        let end = defaults.object(forKey: TimelineHours.legacyEndKey) as? Int ?? 24
+        let isCustom = (0...23).contains(start) && (1...24).contains(end) && end > start && (start, end) != (6, 24)
+        let hours = isCustom ? WorkingHours(start: start, end: end) : .default
         defaults.set(hours.start, forKey: startKey)
         defaults.set(hours.end, forKey: endKey)
     }

@@ -5,15 +5,15 @@ import CoreGraphics
 /// to Timeline), which `DayTimeline.revealing` names.
 nonisolated enum TimelineReveal {
     /// The block's span to reveal, in wall-clock minutes, once it's ready:
-    /// timed (`start`), all of it up to midnight inside the `drawn` range, and a view to
+    /// timed (`start`), all of it inside the `drawn` range, and a view to
     /// scroll (`visibleHeight` above 0). Nil until then: a placed task
     /// reaches the timeline with the next fetch, and a block that widens
     /// the range with the next drawing. Revealing the clipped part would
     /// show half a block and use up the request.
     static func readySpan(start: Int?, minutes: Int, drawn: TimelineHours, visibleHeight: CGFloat) -> Range<Int>? {
         guard let start, visibleHeight > 0 else { return nil }
-        // Past midnight is never drawn, so it can't hold the reveal back.
-        let span = start..<min(BlockLength.end(start: start, minutes: minutes), 24 * 60)
+        // Past the latest minute is never drawn, so it can't hold the reveal back.
+        let span = start..<min(BlockLength.end(start: start, minutes: minutes), TimelineHours.latestMinute)
         guard !span.isEmpty else { return nil }
         guard span.lowerBound >= drawn.startMinute, span.upperBound <= drawn.endMinute else { return nil }
         return span

@@ -25,6 +25,8 @@ button.
 - Tick, move, resize and open blocks; keyboard moves and resizes; auto-scroll at the edges; a Calendar-style grabber for short blocks on touch.
 - Anytime strip, Move to Anytime / Move to Timeline, and a one-time hint on moving blocks. A block dragged up off the top of the timeline onto the strip becomes an anytime task.
 - Apple Calendar events as read-only blocks.
+- Every day runs 24 hours from the day start in Settings (6:00 to 6:00 by default), so you can plan past midnight; until the day start the Timeline stays on the evening's day, now-line included.
+- Pull past the end of a day to flow into the next one, or past the top into the day before.
 
 ### Evening session (Plan)
 - Plan is a short questionnaire with Back and Next: an intro ("Let's review today and plan tomorrow"), the review, planning, and your plan for tomorrow. After a missed evening it reviews yesterday and plans today.

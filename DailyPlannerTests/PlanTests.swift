@@ -159,9 +159,10 @@ struct PlanTests {
         #expect(!todo.isPlannable(today: today))
     }
 
-    /// Start below midnight, a block ending past midnight (23:45), and the
-    /// exact fit (23:30). Typed explicitly: the literal times out type-checking.
-    @Test(arguments: [(-15, 30, false), (1425, 30, false), (1410, 30, true), (0, 30, true)] as [(Int, Int, Bool)])
+    /// Start below midnight, a block past midnight (00:30, the night after),
+    /// one ending past the day after (`TimelineHours.latestMinute`), and the
+    /// exact fit. Typed explicitly: the literal times out type-checking.
+    @Test(arguments: [(-15, 30, false), (1470, 30, true), (2865, 30, false), (2850, 30, true), (0, 30, true)] as [(Int, Int, Bool)])
     func planRequiresTheBlockToFitTheDay(start: Int, minutes: Int, fits: Bool) throws {
         let todo = store.todo()
         #expect((try plan(todo, start: start, minutes: minutes) != nil) == fits)

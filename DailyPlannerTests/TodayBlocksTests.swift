@@ -166,7 +166,7 @@ struct TodayBlocksTests {
     @Test func makeTimedRefusesWhatDoesntFitOrIsntOpenAndAnytime() {
         let anytime = store.block(store.todo(), day: 0, startMinute: nil, plannedMinutes: 60)
         #expect(!anytime.makeTimed(atStartMinute: -15))
-        #expect(!anytime.makeTimed(atStartMinute: 23 * 60 + 30))
+        #expect(!anytime.makeTimed(atStartMinute: 47 * 60 + 30))
         #expect(anytime.isAnytime)
         let timed = store.block(store.todo(), day: 0, startMinute: 540)
         #expect(!timed.makeTimed(atStartMinute: 600))
@@ -180,10 +180,10 @@ struct TodayBlocksTests {
     /// most a day.
     @Test func makeTimedFollowsBlockLengthForACorruptLength() {
         let zero = store.block(store.todo(), day: 0, startMinute: nil, plannedMinutes: 0)
-        #expect(zero.makeTimed(atStartMinute: 1439))
+        #expect(zero.makeTimed(atStartMinute: 2879))
         let huge = store.block(store.todo(), day: 0, startMinute: nil, plannedMinutes: .max)
-        #expect(!huge.makeTimed(atStartMinute: 1))
-        #expect(huge.makeTimed(atStartMinute: 0))
+        #expect(!huge.makeTimed(atStartMinute: 1441))
+        #expect(huge.makeTimed(atStartMinute: 1440))
     }
 
     /// R8: an under-way block sent to anytime counts in full again.
@@ -340,29 +340,45 @@ struct TodayBlocksTests {
         #expect(anytime.plannedMinutes == 30)
     }
 
-    @Test func moveStaysWithinTheDay() {
+    /// A day runs on into the next morning (its `TimelineHours`), so a
+    /// block can sit past midnight, up to the end of the day after.
+    @Test func moveStaysWithinTheDayAndTheNightAfter() {
         let block = store.block(store.todo(), day: 0, startMinute: 540, plannedMinutes: 60)
-        #expect(!block.move(toStartMinute: 1381))
+        #expect(!block.move(toStartMinute: 2821))
         #expect(!block.move(toStartMinute: -15))
         #expect(block.startMinute == 540)
-        #expect(block.move(toStartMinute: 1380))
+        #expect(block.move(toStartMinute: 1470))
+        #expect(block.move(toStartMinute: 2820))
         #expect(block.move(toStartMinute: 0))
+    }
+
+    @Test func resizeRunsOnPastMidnight() {
+        let block = store.block(store.todo(), day: 0, startMinute: 23 * 60, plannedMinutes: 60)
+        #expect(block.resize(toMinutes: 150))
+        #expect(block.endMinute == 25 * 60 + 30)
+    }
+
+    @Test func anAnytimeBlockCanBeTimedPastMidnight() {
+        let block = store.block(store.todo(), day: 0, startMinute: nil, plannedMinutes: 30)
+        #expect(block.makeTimed(atStartMinute: 1470))
+        #expect(block.startMinute == 1470)
     }
 
     @Test func moveCountsNonPositiveDurationsAsOneMinute() {
         let corrupt = store.block(store.todo(), day: 0, startMinute: 540, plannedMinutes: 0)
-        #expect(!corrupt.move(toStartMinute: 1440))
-        #expect(corrupt.move(toStartMinute: 1439))
+        #expect(!corrupt.move(toStartMinute: 2880))
+        #expect(corrupt.move(toStartMinute: 2879))
     }
 
-    @Test func moveRejectsABlockLongerThanTheDay() {
+    /// A length over a day counts as a day, which can't end past the next one.
+    @Test func moveRejectsABlockEndingPastTheNextDay() {
         let block = store.block(store.todo(), day: 0, startMinute: 0, plannedMinutes: 1500)
-        #expect(!block.move(toStartMinute: 60))
+        #expect(!block.move(toStartMinute: 1441))
         #expect(block.startMinute == 0)
     }
 
     @Test func resizeStaysWithinTheDay() {
-        let block = store.block(store.todo(), day: 0, startMinute: 1380, plannedMinutes: 30)
+        let block = store.block(store.todo(), day: 0, startMinute: 2820, plannedMinutes: 30)
         #expect(!block.resize(toMinutes: 0))
         #expect(!block.resize(toMinutes: -15))
         #expect(!block.resize(toMinutes: 61))
@@ -394,16 +410,19 @@ struct SampleEventsTests {
 
     init() throws { store = try Store() }
 
+    /// The samples are laid out on a day from midnight to midnight.
+    static let midnightDay = TimelineHours(start: 0, end: 24)
+
     /// Whatever the time, the sample events stay on the day and draw: the
     /// visual check depends on the all-day row and the lane both showing.
     @Test(arguments: [0, 12, 23])
     func drawAtAnyHour(hour: Int) {
         let now = Calendar.localGregorian.date(bySettingHour: hour, minute: 50, second: 0, of: store.now)!
         let samples = SampleEvents.events(now: now)
-        #expect(DayEvents(events: samples, on: CalendarDay(now)).allDay.count == 4)
+        #expect(DayEvents(events: samples, on: CalendarDay(now), hours: Self.midnightDay).allDay.count == 4)
         // The store's default selection hides the birthday, as on a device.
         let shown = samples.filter { CalendarSelection().isShown(calendarID: $0.calendarID, in: SampleEvents.calendars) }
-        let events = DayEvents(events: shown, on: CalendarDay(now))
+        let events = DayEvents(events: shown, on: CalendarDay(now), hours: Self.midnightDay)
         #expect(events.allDay.count == 3)
         #expect(events.timed.count == 5)
         #expect(EventLane(events: events.timed, hours: .default).isReserved)
@@ -420,7 +439,7 @@ struct SampleEventsTests {
         let samples = SampleEvents.events(now: now)
         let own = Set(SampleEvents.tomorrowEvents(now: now).map(\.id))
         let shown = samples.filter { CalendarSelection().isShown(calendarID: $0.calendarID, in: SampleEvents.calendars) }
-        let day = DayEvents(events: shown, on: tomorrow)
+        let day = DayEvents(events: shown, on: tomorrow, hours: Self.midnightDay)
         #expect(day.timed.filter { own.contains($0.id) }.count == 5)
         #expect(day.allDay.filter { own.contains($0.id) }.count == 2)
         #expect(day.busy.count >= 4)

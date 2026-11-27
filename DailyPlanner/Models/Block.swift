@@ -22,7 +22,9 @@ final class Block {
     /// The calendar day this block belongs to, as a `CalendarDay` number.
     /// Read and set it through `day`; predicates compare the number.
     var dayNumber: Int = 0
-    /// Minutes after midnight; nil means "anytime" on that day.
+    /// Minutes after the day's midnight; nil means "anytime" on that day.
+    /// 1440 and more are the night after, which still belongs to the day
+    /// (`TimelineHours`): 1470 is 00:30 the next morning.
     var startMinute: Int?
     var plannedMinutes: Int = 30
     /// Raw `Outcome`; nil while the block is still open.
@@ -155,12 +157,14 @@ extension Block {
     /// slot, since they record what happened.
     var isReschedulable: Bool { isOpen && !isAnytime }
 
-    /// Sets the start within the day. Returns false and changes nothing when
+    /// Sets the start within the day, which runs on past midnight into the
+    /// next morning (`TimelineHours`). Returns false and changes nothing when
     /// the start is unchanged, the block isn't reschedulable, or the block
-    /// would start before midnight or end after the next one.
+    /// would start before midnight or end after `TimelineHours.latestMinute`.
+    /// The day's own end is the caller's (`BlockDrag`'s bounds).
     @discardableResult func move(toStartMinute start: Int) -> Bool {
         guard isReschedulable, start != startMinute,
-              start >= 0, BlockLength.end(start: start, minutes: plannedMinutes) <= 24 * 60
+              start >= 0, BlockLength.end(start: start, minutes: plannedMinutes) <= TimelineHours.latestMinute
         else { return false }
         startMinute = start
         return true
@@ -169,10 +173,11 @@ extension Block {
     /// Sets the planned length; the todo's estimate is never touched, so
     /// Review can still compare against the original guess. Returns false and
     /// changes nothing when the length is unchanged, the block isn't
-    /// reschedulable, or the length is below one minute or ends past midnight.
+    /// reschedulable, or the length is below one minute or ends past
+    /// `TimelineHours.latestMinute`.
     @discardableResult func resize(toMinutes minutes: Int) -> Bool {
         guard isReschedulable, let startMinute, minutes != plannedMinutes,
-              minutes >= 1, startMinute + minutes <= 24 * 60
+              minutes >= 1, minutes <= TimelineHours.latestMinute - startMinute
         else { return false }
         plannedMinutes = minutes
         return true
@@ -191,9 +196,10 @@ extension Block {
     /// Gives an open anytime block a start, keeping its length. Doesn't
     /// check now: the caller places it (`BlockDrag.appendedStartIfFits`).
     /// Returns false and changes nothing unless the block is open and
-    /// anytime and fits between `start` and midnight.
+    /// anytime and fits between `start` and `TimelineHours.latestMinute`.
     @discardableResult func makeTimed(atStartMinute start: Int) -> Bool {
-        guard isOpen, isAnytime, start >= 0, BlockLength.end(start: start, minutes: plannedMinutes) <= 24 * 60
+        guard isOpen, isAnytime, start >= 0,
+              BlockLength.end(start: start, minutes: plannedMinutes) <= TimelineHours.latestMinute
         else { return false }
         startMinute = start
         return true

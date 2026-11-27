@@ -11,10 +11,10 @@ import Foundation
 /// shrink a block.
 ///
 /// `bounds` is the timeline's drawn hour range, so a block can't be dropped
-/// where it isn't drawn; the one exception is a new block longer than the
-/// range (`endingByMidnight`). It's capped at `0..<1440`, so a block never
-/// crosses midnight. Pass `block.startMinute` and `block.plannedMinutes`, never the
-/// clipped span a timeline draws.
+/// where it isn't drawn: by default the day's 24 hours, 6:00 to 6:00 the next
+/// morning, so a block moves across midnight. It's capped at
+/// `0..<TimelineHours.latestMinute`, as `Block` is. Pass `block.startMinute`
+/// and `block.plannedMinutes`, never the clipped span a timeline draws.
 nonisolated enum BlockDrag {
     /// The shortest a resize makes a block.
     static let minimumMinutes = TimeGrid.step
@@ -60,11 +60,11 @@ nonisolated enum BlockDrag {
 
     /// Start for a new block of `minutes` dropped at `minute` (unsnapped):
     /// the nearest grid line, clamped like a move so the whole block fits
-    /// `bounds`, then kept before midnight (`endingByMidnight`). Unlike
+    /// `bounds`, then kept before the range's end (`endingByRangeEnd`). Unlike
     /// `movedStart`, there's no origin, so even a drop right on an off-grid
     /// minute snaps.
     static func placedStart(atMinute minute: Double, minutes: Int, bounds: Range<Int>) -> Int {
-        endingByMidnight(clampedStart(nearestLine(to: minute), minutes: minutes, bounds: bounds), minutes: minutes)
+        endingByRangeEnd(clampedStart(nearestLine(to: minute), minutes: minutes, bounds: bounds), minutes: minutes, bounds: bounds)
     }
 
     /// Start for a new block of `minutes` added without a drop: the first grid
@@ -91,7 +91,7 @@ nonisolated enum BlockDrag {
             candidate = firstLine(atOrAfter: span.upperBound)
         }
         if candidate + length <= upper { return candidate }
-        return endingByMidnight(clampedStart(afterBlocks, minutes: minutes, bounds: bounds), minutes: minutes)
+        return endingByRangeEnd(clampedStart(afterBlocks, minutes: minutes, bounds: bounds), minutes: minutes, bounds: bounds)
     }
 
     /// `placedStart` into `placementBounds(hours:earliest:)`, the bounds a
@@ -113,7 +113,7 @@ nonisolated enum BlockDrag {
 
     /// `placedStart(atMinute:minutes:hours:earliest:)`, or nil when the block
     /// would start before `earliest`: an anytime block given a time never
-    /// starts missed, so one that doesn't fit before midnight stays anytime.
+    /// starts missed, so one that doesn't fit before the day's end stays anytime.
     static func placedStartIfFits(atMinute minute: Double, minutes: Int, hours: TimelineHours, earliest: Int?) -> Int? {
         let start = placedStart(atMinute: minute, minutes: minutes, hours: hours, earliest: earliest)
         return start >= (earliest ?? .min) ? start : nil
@@ -121,8 +121,7 @@ nonisolated enum BlockDrag {
 
     /// `appendedStart(after:minutes:hours:earliest:)`, or nil when the block
     /// would start before `earliest` or before the end of the last of
-    /// `spans`: `appendedStart` clamps back to fit, onto that block. A range
-    /// ending before midnight stands in for midnight here.
+    /// `spans`: `appendedStart` clamps back to fit, onto that block.
     static func appendedStartIfFits(
         after spans: [Range<Int>], avoiding busy: [Range<Int>], minutes: Int, hours: TimelineHours, earliest: Int?
     ) -> Int? {
@@ -140,25 +139,25 @@ nonisolated enum BlockDrag {
     /// The bounds a new block is placed into (`placedStart`, `appendedStart`)
     /// on `hours`, starting no earlier than `earliest` (a grid line, e.g. the
     /// first one after now on today). Never empty or backwards: an earliest
-    /// start past the range end widens it to one grid step past that start,
-    /// and one at midnight is kept a step before it. A block that can't fit
-    /// before midnight still ends there (`endingByMidnight`), even if it then
-    /// starts before `earliest`.
+    /// start at or past the range end is kept a step before it. A block that
+    /// can't fit before the range's end still ends there (`endingByRangeEnd`),
+    /// even if it then starts before `earliest`.
     static func placementBounds(hours: TimelineHours, earliest: Int?) -> Range<Int> {
         let lower = hours.startMinute, upper = hours.endMinute
         guard let earliest else { return lower..<upper }
         let step = TimeGrid.step
-        let start = min(max(earliest, lower), 24 * 60 - step)
-        return start..<max(upper, start + step)
+        let start = min(max(earliest, lower), upper - step)
+        return start..<upper
     }
 
-    /// A new block longer than `bounds` starts at the lower bound and can then
-    /// run past midnight, which `Todo.plan` refuses, so the drop would create
-    /// nothing (a 6h task on a 20:00–24:00 range). Moved earlier instead, to
-    /// end at midnight; the timeline widens to show it. Not for moves: a
-    /// drawn range always fits the blocks already on it.
-    private static func endingByMidnight(_ start: Int, minutes: Int) -> Int {
-        max(min(start, 24 * 60 - BlockLength.clamped(minutes)), 0)
+    /// A new block longer than what's left of `bounds` starts at the lower
+    /// bound and would run past the day's end (a 2h task at 5:30 in the
+    /// night). Moved earlier instead, to end there; the timeline widens to
+    /// show it. Not for moves: a drawn range always fits the blocks already
+    /// on it.
+    private static func endingByRangeEnd(_ start: Int, minutes: Int, bounds: Range<Int>) -> Int {
+        let upper = min(bounds.upperBound, TimelineHours.latestMinute)
+        return max(min(start, upper - BlockLength.clamped(minutes)), 0)
     }
 
     private static func nearestLine(to minute: Double) -> Int {
@@ -173,7 +172,7 @@ nonisolated enum BlockDrag {
     }
 
     private static func dayBounds(_ bounds: Range<Int>) -> (lower: Int, upper: Int) {
-        (max(bounds.lowerBound, 0), min(bounds.upperBound, 24 * 60))
+        (max(bounds.lowerBound, 0), min(bounds.upperBound, TimelineHours.latestMinute))
     }
 
     /// The length counts as `BlockLength.clamped`, as on the timeline, so a
