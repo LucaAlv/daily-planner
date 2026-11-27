@@ -16,7 +16,7 @@ struct EventLaneTests {
                     start: minute($0.1), end: minute($0.2), isAllDay: false, availability: .busy
                 )
             },
-            on: CalendarDay(year: 2026, month: 10, day: 30), calendar: calendar
+            on: CalendarDay(year: 2026, month: 10, day: 30), hours: TimelineHours(start: 0, end: 24), calendar: calendar
         ).timed
         return EventLane(events: timed, hours: hours)
     }

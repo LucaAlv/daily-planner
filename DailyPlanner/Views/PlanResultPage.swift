@@ -22,7 +22,6 @@ struct PlanResultPage: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(TimelineHours.startKey) private var startHour = TimelineHours.defaultStart
-    @AppStorage(TimelineHours.endKey) private var endHour = TimelineHours.defaultEnd
     @AppStorage(WorkingHours.startKey) private var workStartHour = WorkingHours.defaultStart
     @AppStorage(WorkingHours.endKey) private var workEndHour = WorkingHours.defaultEnd
     @AppStorage("planResultMode") private var mode = Mode.timeline
@@ -37,8 +36,8 @@ struct PlanResultPage: View {
     }
 
     private func content(_ dayBlocks: [Block]) -> some View {
-        let settings = TimelineHours(start: startHour, end: endHour)
-        let dayEvents = DayEvents(events: calendarEvents?.events(on: day) ?? [], on: day)
+        let settings = TimelineHours.day(startingAt: startHour)
+        let dayEvents = DayEvents(events: calendarEvents?.events(on: day, hours: settings) ?? [], on: day, hours: settings)
         let committed = Block.committed(on: day, from: dayBlocks)
         return VStack(alignment: .leading, spacing: Spacing.m) {
             if !isExpanded {
@@ -133,7 +132,7 @@ struct PlanResultPage: View {
                 day: day, hours: settings.widened(toFit: blocks.compactMap(\.minuteSpan)), settings: settings,
                 blocks: blocks, events: events.timed,
                 nowMinute: day == clock.today
-                    ? TimelineGeometry.minuteIfToday(now: clock.currentDate, today: clock.today) : nil,
+                    ? TimelineGeometry.minute(of: clock.currentDate, on: clock.today) : nil,
                 onMove: editing.move, onResize: editing.resize, onOpen: onOpen,
                 opensEvents: true, showsNowButton: false
             )

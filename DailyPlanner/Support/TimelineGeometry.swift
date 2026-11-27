@@ -58,19 +58,25 @@ nonisolated struct TimelineGeometry: Equatable, Sendable {
         return (components.hour ?? 0) * 60 + (components.minute ?? 0)
     }
 
-    /// `minute(of: now)` when `now` falls on `today`, else nil. Just after
-    /// midnight `now` is already tomorrow while `DayClock.today` waits for its
-    /// refresh, and the now-line must not draw tomorrow's time on today.
-    static func minuteIfToday(now: Date, today: CalendarDay, calendar: Calendar = .current) -> Int? {
-        guard CalendarDay(now, calendar: calendar) == today else { return nil }
-        return minute(of: now, calendar: calendar)
+    /// Now's wall-clock minute on `day`'s timeline: `minute(of: now)` when
+    /// `now` falls on `day`, 1440 more when it falls on the day after (the
+    /// night after midnight, which still belongs to `day` until the day
+    /// start), else nil. Whether it's inside the drawn range is up to the
+    /// caller. Just after midnight `now` is already tomorrow while
+    /// `DayClock.today` waits for its refresh, and this keeps the now-line
+    /// in the night of the day shown instead of drawing tomorrow's time on it.
+    static func minute(of now: Date, on day: CalendarDay, calendar: Calendar = .current) -> Int? {
+        let nowDay = CalendarDay(now, calendar: calendar)
+        if nowDay == day { return minute(of: now, calendar: calendar) }
+        if nowDay == day.next { return 24 * 60 + minute(of: now, calendar: calendar) }
+        return nil
     }
 
-    /// True when `day` is `today` but `now` isn't on it: after midnight,
-    /// until `DayClock.refresh` runs, `today` is still yesterday (or `now`
-    /// is before it, after a time-zone change). A plan or a move on that day
-    /// is refused then, since it can't be placed against now.
+    /// True when `day` is `today` but `now` is neither on it nor in the
+    /// night after it (`minute(of:on:)`): a clock that hasn't caught up for
+    /// longer, or `now` before it after a time-zone change. A plan or a move
+    /// on that day is refused then, since it can't be placed against now.
     static func clockIsBehind(day: CalendarDay, today: CalendarDay, now: Date, calendar: Calendar = .current) -> Bool {
-        day == today && minuteIfToday(now: now, today: today, calendar: calendar) == nil
+        day == today && minute(of: now, on: today, calendar: calendar) == nil
     }
 }

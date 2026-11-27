@@ -24,7 +24,7 @@ struct PlanAnnouncementTests {
     }
 
     func busy(_ events: CalendarEvent...) -> [DayEvents.Timed] {
-        DayEvents(events: events, on: CalendarDay(year: 2026, month: 10, day: 30), calendar: berlin).busyTimed
+        DayEvents(events: events, on: CalendarDay(year: 2026, month: 10, day: 30), hours: TimelineHours(start: 0, end: 24), calendar: berlin).busyTimed
     }
 
     func added(at start: Int = 600, minutes: Int = 60, day: String = "Tomorrow", _ busy: [DayEvents.Timed]) -> String {

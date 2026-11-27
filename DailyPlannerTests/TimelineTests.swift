@@ -2,62 +2,49 @@ import Foundation
 import Testing
 
 struct TimelineHoursTests {
-    @Test func defaultRangeIsSixToTwentyFour() {
+    @Test func theDefaultDayRunsFromSixToSixTheNextMorning() {
         #expect(TimelineHours.default.start == 6)
-        #expect(TimelineHours.default.end == 24)
+        #expect(TimelineHours.default.end == 30)
     }
 
-    @Test(arguments: [(0, 24), (23, 24), (6, 7), (9, 17)])
+    /// Every day is a full 24 hours from the hour it starts at: 12:00 runs
+    /// to noon the next day, 0:00 to midnight.
+    @Test(arguments: [(0, 24), (6, 30), (12, 36), (23, 47)])
+    func aDayRunsTwentyFourHoursFromItsStart(start: Int, end: Int) {
+        #expect(TimelineHours.day(startingAt: start) == TimelineHours(start: start, end: end))
+    }
+
+    @Test(arguments: [-1, 24, 99])
+    func anInvalidDayStartFallsBackToTheDefault(start: Int) {
+        #expect(TimelineHours.day(startingAt: start) == .default)
+    }
+
+    @Test func settingsOffersEveryHourAsTheDayStart() {
+        #expect(TimelineHours.dayStartChoices == 0...23)
+    }
+
+    @Test(arguments: [(0, 24), (23, 24), (6, 7), (9, 17), (6, 30), (23, 47), (0, 48)])
     func validPairsAreKept(start: Int, end: Int) {
         let hours = TimelineHours(start: start, end: end)
         #expect(hours.start == start)
         #expect(hours.end == end)
     }
 
-    @Test(arguments: [(10, 10), (12, 8), (-1, 10), (5, 25), (24, 24), (0, 0)])
+    @Test(arguments: [(10, 10), (12, 8), (-1, 10), (5, 49), (48, 48), (0, 0)])
     func invalidPairsFallBackToDefault(start: Int, end: Int) {
         #expect(TimelineHours(start: start, end: end) == .default)
     }
 
     @Test func hourMarksIncludeBothEnds() {
         let marks = TimelineHours.default.hourMarks
-        #expect(marks.count == 19)
+        #expect(marks.count == 25)
         #expect(marks.first == 6)
-        #expect(marks.last == 24)
-    }
-
-    @Test func choicesKeepThePairValid() {
-        let workday = TimelineHours(start: 9, end: 17)
-        #expect(workday.startChoices == 0...16)
-        #expect(workday.endChoices == 10...24)
-        #expect(TimelineHours.default.startChoices == 0...23)
-        #expect(TimelineHours(start: 23, end: 24).endChoices == 24...24)
-        #expect(TimelineHours(start: 0, end: 1).startChoices == 0...0)
-    }
-
-    @Test(arguments: TimelineHours.default.startChoices)
-    func everyStartChoiceIsKept(start: Int) {
-        #expect(TimelineHours.default.with(start: start) == TimelineHours(start: start, end: 24))
-        #expect(TimelineHours.default.with(start: start).start == start)
-    }
-
-    @Test(arguments: TimelineHours(start: 9, end: 17).endChoices)
-    func everyEndChoiceIsKept(end: Int) {
-        #expect(TimelineHours(start: 9, end: 17).with(end: end).end == end)
-    }
-
-    @Test func outOfRangeEditsClampInsteadOfFallingBack() {
-        let workday = TimelineHours(start: 9, end: 17)
-        // Past the end: the latest start that still leaves an hour.
-        #expect(workday.with(start: 20) == TimelineHours(start: 16, end: 17))
-        #expect(workday.with(start: -3) == TimelineHours(start: 0, end: 17))
-        #expect(workday.with(end: 5) == TimelineHours(start: 9, end: 10))
-        #expect(workday.with(end: 30) == TimelineHours(start: 9, end: 24))
+        #expect(marks.last == 30)
     }
 
     @Test func minuteBounds() {
         #expect(TimelineHours.default.startMinute == 360)
-        #expect(TimelineHours.default.endMinute == 1440)
+        #expect(TimelineHours.default.endMinute == 1800)
     }
 
     @Test func labelsFollowTwentyFourHourLocale() {
@@ -71,8 +58,14 @@ struct TimelineHoursTests {
     @Test func endLabelNamesMidnight() {
         let de = Locale(identifier: "de_DE")
         #expect(TimelineHours.endLabel(forHour: 24, locale: de) == "Midnight")
-        #expect(TimelineHours.endLabel(forHour: 24, locale: de) != TimelineHours.label(forHour: 0, locale: de))
         #expect(TimelineHours.endLabel(forHour: 17, locale: de) == TimelineHours.label(forHour: 17, locale: de))
+    }
+
+    /// Hours past midnight read as the next morning's clock time.
+    @Test func hoursPastMidnightReadAsTheNextMorning() {
+        let de = Locale(identifier: "de_DE")
+        #expect(TimelineHours.label(forHour: 26, locale: de) == "2:00")
+        #expect(TimelineHours.label(forMinute: 24 * 60 + 30, locale: de) == "0:30")
     }
 
     @Test func labelsFollowTwelveHourLocale() {
@@ -84,7 +77,7 @@ struct TimelineHoursTests {
 }
 
 struct TimelineGeometryTests {
-    let geometry = TimelineGeometry(hours: .default, pointsPerHour: 60)
+    let geometry = TimelineGeometry(hours: TimelineHours(start: 6, end: 24), pointsPerHour: 60)
 
     @Test func contentHeightSpansTheRange() {
         #expect(geometry.contentHeight == 1080)
@@ -143,11 +136,16 @@ struct TimelineRangeTests {
         #expect(workday.widened(toFit: [510..<540, 1005..<1035]) == TimelineHours(start: 8, end: 18))
     }
 
-    /// 23:30 + 60 min ends at 24:30; the range stops at 24 instead of falling
-    /// back to the 6–24 default, which an end of 25 would trigger.
-    @Test func rangeStopsAtMidnight() {
-        #expect(workday.widened(toFit: [1410..<1470]) == TimelineHours(start: 9, end: 24))
+    /// A block past midnight widens the range into the next morning.
+    @Test func rangeWidensPastMidnight() {
+        #expect(workday.widened(toFit: [1410..<1470]) == TimelineHours(start: 9, end: 25))
         #expect(workday.widened(toFit: [0..<15]) == TimelineHours(start: 0, end: 17))
+    }
+
+    /// Two days at most: a corrupt start far past it can't reset the range
+    /// to the default.
+    @Test func rangeStopsAtTheEndOfTheNextDay() {
+        #expect(workday.widened(toFit: [3000..<3100]) == TimelineHours(start: 9, end: 48))
     }
 
     @Test func minuteLabelsFollowTheLocale() {
@@ -172,30 +170,45 @@ struct TimelineNowTests {
         #expect(TimelineGeometry.minute(of: threeAM, calendar: berlin) == 180)
     }
 
-    @Test func minuteIfTodayIsNilOnAnotherDay() {
+    /// After midnight now is still on the day before, in the next morning's
+    /// hours: 00:01 is minute 1441 of the 28th.
+    @Test func nowsMinuteCountsOnIntoTheNextMorning() {
         let calendar = Calendar.localGregorian
         let today = CalendarDay(year: 2026, month: 3, day: 28)
         let sameDay = calendar.date(from: DateComponents(year: 2026, month: 3, day: 28, hour: 14, minute: 10))!
-        // Just after midnight, before `DayClock.refresh()` has moved `today`.
         let nextDay = calendar.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: 0, minute: 1))!
-        #expect(TimelineGeometry.minuteIfToday(now: sameDay, today: today) == 850)
-        #expect(TimelineGeometry.minuteIfToday(now: nextDay, today: today) == nil)
+        let twoDaysOn = calendar.date(from: DateComponents(year: 2026, month: 3, day: 30, hour: 0, minute: 1))!
+        let dayBefore = calendar.date(from: DateComponents(year: 2026, month: 3, day: 27, hour: 23, minute: 59))!
+        #expect(TimelineGeometry.minute(of: sameDay, on: today) == 850)
+        #expect(TimelineGeometry.minute(of: nextDay, on: today) == 1441)
+        #expect(TimelineGeometry.minute(of: twoDaysOn, on: today) == nil)
+        #expect(TimelineGeometry.minute(of: dayBefore, on: today) == nil)
     }
 
-    /// E22: a plan on today needs now to be on today too.
-    @Test func clockIsBehindWhenNowIsntOnToday() {
+    /// E22: a plan on today needs now to be on today, or in the night after it.
+    @Test func clockIsBehindWhenNowIsntOnTodayOrTheNightAfter() {
         let calendar = Calendar.localGregorian
         let today = CalendarDay(year: 2026, month: 3, day: 28)
         let tomorrow = today.next
         let nextDay = calendar.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: 0, minute: 1))!
+        let twoDaysOn = calendar.date(from: DateComponents(year: 2026, month: 3, day: 30, hour: 0, minute: 1))!
         let dayBefore = calendar.date(from: DateComponents(year: 2026, month: 3, day: 27, hour: 23, minute: 59))!
         let midnight = today.start(in: calendar)
-        let lastMinute = calendar.date(from: DateComponents(year: 2026, month: 3, day: 28, hour: 23, minute: 59))!
-        #expect(TimelineGeometry.clockIsBehind(day: today, today: today, now: nextDay))
+        #expect(TimelineGeometry.clockIsBehind(day: today, today: today, now: twoDaysOn))
         #expect(TimelineGeometry.clockIsBehind(day: today, today: today, now: dayBefore))
         #expect(!TimelineGeometry.clockIsBehind(day: today, today: today, now: midnight))
-        #expect(!TimelineGeometry.clockIsBehind(day: today, today: today, now: lastMinute))
+        #expect(!TimelineGeometry.clockIsBehind(day: today, today: today, now: nextDay))
         #expect(!TimelineGeometry.clockIsBehind(day: tomorrow, today: today, now: nextDay))
+    }
+
+    /// The day whose window holds now: until the day start, the night still
+    /// belongs to the day before.
+    @Test(arguments: [(6, 0, 30, 28), (6, 5, 59, 28), (6, 6, 0, 29), (0, 0, 30, 29), (12, 11, 0, 28), (12, 12, 0, 29)])
+    func theDayHoldingNowRollsOverAtTheDayStart(dayStart: Int, hour: Int, minute: Int, expectedDay: Int) {
+        let calendar = Calendar.localGregorian
+        let now = calendar.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: hour, minute: minute))!
+        #expect(TimelineHours.day(startingAt: dayStart).day(containing: now, calendar: calendar)
+            == CalendarDay(year: 2026, month: 3, day: expectedDay))
     }
 
     @Test func visibleSpanClipsToTheRange() {
@@ -211,8 +224,10 @@ struct TimelineNowTests {
         #expect(workday.visibleSpan(start: 1020, minutes: 30) == nil)
     }
 
-    @Test func visibleSpanClipsAtMidnight() {
-        #expect(geometry.visibleSpan(start: 1410, minutes: 60) == 1410..<1440)
+    /// The default day runs on past midnight, so a late block isn't cut there.
+    @Test func visibleSpanRunsOnPastMidnight() {
+        #expect(geometry.visibleSpan(start: 1410, minutes: 60) == 1410..<1470)
+        #expect(geometry.visibleSpan(start: 1770, minutes: 60) == 1770..<1800)
     }
 
     @Test func visibleSpanCountsNonPositiveDurationsAsOneMinute() {

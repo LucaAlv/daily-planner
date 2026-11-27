@@ -52,9 +52,19 @@ around one habit: **review today and plan tomorrow, every evening.**
   beside the title (⌘← and ⌘→ on the Mac). The title reads Today, Tomorrow,
   Yesterday or the weekday, with the date under it; a **Today** button
   appears on any other day and jumps back. A lifted block never turns the page.
-- A vertical timeline with the hour range set in Settings (default 06:00–24:00).
+- A vertical timeline of the day's 24 hours from the **day start** set in
+  Settings (default 06:00 to 06:00 the next morning), so a late night stays
+  on the evening's day: a block at 00:30 is planned, ticked and reviewed
+  with the day before. Midnight gets a firmer line with the next weekday.
+- Today on the Timeline is the day whose hours hold now: from midnight to the
+  day start it's still the day before, with the now-line in its late hours.
+  Plan, Review and the reminders turn at midnight as before.
 - A **red now-line** on today that moves with the current time. The view
   scrolls to it when opened; another day scrolls to its first block.
+- **Pull past either end** of the day and let go to flow into the day before
+  or after (the dynamic timeline flow): a hint says "Pull for Tomorrow", then
+  "Release for Tomorrow", and the new day slides in from that end, at its top
+  (or, going back, its bottom).
 - Today and past days have checkboxes, so a forgotten tick can still be
   made; later days have none. Blocks move and resize on every day.
 - **Hold on empty space** (today or later) to make a task right there, as in
@@ -287,10 +297,13 @@ tab. A new evening start applies when you leave it.
   your other devices through iCloud, as the evening start does; Plan takes a
   new day when you leave Settings, and one from another device at the next
   activation.
-- Timeline hour range (default 06:00–24:00).
+- **Day start** (default 06:00): each day on Timeline and Plan runs the 24
+  hours from it, into the next morning. Per device. Replaced the start and
+  end of the old hour range (06:00–24:00 by default).
 - **Working hours** (default 09:00–18:00): the hours the capacity bar counts
-  free time in. Only the part the timeline shows counts, which the footer
-  says. Per device, like the hour range. On first launch with this setting,
+  free time in, within the day's 24 hours (the next morning's on a day that
+  starts after work ends); the footer says when only part counts. Per
+  device, like the day start. On first launch with this setting,
   a timeline range changed from the default is copied in, so the bar keeps
   counting the same hours.
 - Calendar events: access, and which calendars show.
@@ -346,7 +359,7 @@ ChecklistItem
 Block                                 // one placement of a task on a day
   id: UUID
   day: CalendarDay                    // the day it's planned on
-  startMinute: Int?                   // minutes after midnight; nil = anytime
+  startMinute: Int?                   // minutes after the day's midnight, 1440+ the night after; nil = anytime
   plannedMinutes: Int = 30            // copied from the estimate, adjustable
   outcome: String?                    // nil (open) | done | moved | backlog | dropped
   actualMinutes: Int?                 // the planned time, set in review (older reviews: entered by hand); cleared when a done block is unticked

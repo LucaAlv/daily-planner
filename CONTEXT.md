@@ -9,8 +9,12 @@ A calendar date, such as Tuesday 24 November, the same in every time zone: the d
 _Avoid_: Start of day, midnight (those are instants, and change with the zone)
 
 **Timeline**:
-The tab that shows one day at a time, today by default, and pages between days. Was called Today.
+The tab that shows one day at a time, today by default, and pages between days. Was called Today. Its today is the day whose 24 hours hold now (see **Day start**), so at 00:30 it still shows the evening's day. Pulling past either end of a day flows into the day before or after.
 _Avoid_: Today (for the tab; today is the day), day view
+
+**Day start**:
+The hour, set in Settings, at which each day on the Timeline and Plan begins: 06:00 by default. A day runs the 24 hours from it, into the next morning, so a block at 00:30 belongs to the evening before (its `startMinute` is 1470). Per device. Plan, Review and the reminders still turn at midnight.
+_Avoid_: Hour range, visible hours (there's no end to set; a day is always 24 hours), cutoff
 
 **Evening session**:
 The Plan tab's questionnaire: an intro, a review of today and any unreviewed past days, planning the standard day, then a look at the finished plan. After a missed evening it runs the next morning, reviewing yesterday and planning today. While the weekly session is due it has two or three more pages.
@@ -21,8 +25,8 @@ The time of day, set in Settings, from which it's the evening: the standard day 
 _Avoid_: Evening hour, cutoff, reminder time (the optional reminder fires at it, but it exists without one)
 
 **Working hours**:
-The hours of the day, set in Settings, in which the capacity bar counts free time: 09:00–18:00 by default, and only as far as the timeline's hours show them. Apart from the timeline's hour range, which can be wider. Per device.
-_Avoid_: Capacity hours, office hours, visible hours (those are the timeline's)
+The hours of the day, set in Settings, in which the capacity bar counts free time: 09:00–18:00 by default, within the day's 24 hours from the **day start** (the next morning's, on a day that starts after work ends). Per device.
+_Avoid_: Capacity hours, office hours, visible hours
 
 **Standard day**:
 The day the evening session plans: today before the evening start, tomorrow from it. It's applied when the app becomes active, when the evening reminder is tapped and when Settings closes, so it never changes under an open session; a new one starts the session over.

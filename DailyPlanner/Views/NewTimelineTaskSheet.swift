@@ -8,6 +8,8 @@ struct NewTimelineTaskSheet: View {
     /// "Today", "Tomorrow" or the weekday, before the times.
     let dayName: String
     let start: Int
+    /// Where the day ends (`TimelineHours.endMinute`), which the block stops at.
+    let dayEnd: Int
     @Binding var minutes: Int
     /// Saves; true when the sheet is done (saved, or refused for good), false
     /// when the save failed, and the sheet stays for a retry.
@@ -21,8 +23,8 @@ struct NewTimelineTaskSheet: View {
 
     private var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// The block's length, kept before midnight.
-    private var fittedMinutes: Int { min(minutes, 24 * 60 - start) }
+    /// The block's length, kept before the day's end.
+    private var fittedMinutes: Int { max(1, min(minutes, dayEnd - start)) }
 
     private var when: String {
         let end = BlockLength.end(start: start, minutes: fittedMinutes)

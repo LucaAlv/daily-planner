@@ -28,6 +28,9 @@ targets:
     info:
       path: DailyPlanner/Info.plist
       properties:
+        CFBundleURLTypes:
+          - CFBundleURLName: de.lucaveh.DailyPlanner.navigation
+            CFBundleURLSchemes: [dailyplanner]
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: de.lucaveh.DailyPlanner.plan-drag-item
             UTTypeDescription: Daily Planner task

@@ -344,40 +344,25 @@ private struct WeeklyGoalsSettingsSection: View {
     }
 }
 
-/// The hour range Today and Plan Tomorrow show.
+/// The day start: each day on Timeline and Plan runs the 24 hours from it,
+/// into the next morning.
 private struct TimelineSettingsSection: View {
     @AppStorage(TimelineHours.startKey) private var startHour = TimelineHours.defaultStart
-    @AppStorage(TimelineHours.endKey) private var endHour = TimelineHours.defaultEnd
 
-    /// The range the timelines use: a corrupt stored pair reads as the
-    /// default, so the pickers never show hours the timelines aren't showing.
-    private var hours: TimelineHours {
-        TimelineHours(start: startHour, end: endHour)
-    }
+    /// The day the timelines use: a corrupt stored start reads as the
+    /// default, so the picker never shows an hour the timelines aren't using.
+    private var hours: TimelineHours { .day(startingAt: startHour) }
 
     var body: some View {
         Section {
-            // Each lists only hours that keep the pair valid, so no pick
-            // can make the timelines fall back to the default.
-            Picker("Starts", selection: Binding(get: { hours.start }, set: { save(hours.with(start: $0)) })) {
-                ForEach(hours.startChoices, id: \.self) { Text(TimelineHours.label(forHour: $0)).tag($0) }
-            }
-            Picker("Ends", selection: Binding(get: { hours.end }, set: { save(hours.with(end: $0)) })) {
-                ForEach(hours.endChoices, id: \.self) { Text(TimelineHours.endLabel(forHour: $0)).tag($0) }
+            Picker("Day Starts", selection: Binding(get: { hours.start }, set: { startHour = $0 })) {
+                ForEach(TimelineHours.dayStartChoices, id: \.self) { Text(TimelineHours.label(forHour: $0)).tag($0) }
             }
         } header: {
             Text("Timeline")
         } footer: {
-            Text("The hours Timeline and Plan show. A block outside them still shows: the timeline grows to fit it.")
+            Text("Each day on Timeline and Plan runs 24 hours from this time, until \(TimelineHours.label(forHour: hours.start)) the next morning, so a late night stays on the evening's day. A block outside it still shows: the timeline grows to fit it.")
         }
-    }
-
-    /// Writes both keys, so a corrupt stored pair heals on the first edit
-    /// instead of snapping back to the default. The start goes first: with a
-    /// valid stored pair, every pair in between is then valid too.
-    private func save(_ new: TimelineHours) {
-        startHour = new.start
-        endHour = new.end
     }
 }
 
@@ -389,7 +374,6 @@ private struct WorkingHoursSettingsSection: View {
     @AppStorage(WorkingHours.startKey) private var startHour = WorkingHours.defaultStart
     @AppStorage(WorkingHours.endKey) private var endHour = WorkingHours.defaultEnd
     @AppStorage(TimelineHours.startKey) private var timelineStart = TimelineHours.defaultStart
-    @AppStorage(TimelineHours.endKey) private var timelineEnd = TimelineHours.defaultEnd
 
     /// The hours the bar uses: a corrupt stored pair reads as the default.
     private var hours: WorkingHours {
@@ -417,13 +401,13 @@ private struct WorkingHoursSettingsSection: View {
 
     private var footer: String {
         let lead = "Plan's capacity bar counts free time in these hours, less calendar events."
-        let counted = hours.counted(within: TimelineHours(start: timelineStart, end: timelineEnd))
+        let counted = hours.counted(within: .day(startingAt: timelineStart))
         if counted.isEmpty {
             return "\(lead) The timeline shows none of them, so no time counts as free."
         }
-        guard counted != hours.start * 60..<hours.end * 60 else { return lead }
+        guard counted.count != (hours.end - hours.start) * 60 else { return lead }
         let start = TimelineHours.label(forMinute: counted.lowerBound)
-        let end = counted.upperBound == 24 * 60 ? "midnight" : TimelineHours.label(forMinute: counted.upperBound)
+        let end = counted.upperBound % (24 * 60) == 0 ? "midnight" : TimelineHours.label(forMinute: counted.upperBound)
         return "\(lead) Only \(start) to \(end) counts: the timeline doesn't show the rest."
     }
 
@@ -566,10 +550,9 @@ private struct SettingsPreview: View {
         weekdays: EveningReminderWeekdays = .all
     ) {
         defaults = UserDefaults(
-            suiteName: "SettingsPreview.\(hours.start)-\(hours.end).\(working.start)-\(working.end).\(evening.minuteOfDay).\(access).\(request).\(schedule).\(reminderOn).\(weekdays.rawValue)"
+            suiteName: "SettingsPreview.\(hours.start).\(working.start)-\(working.end).\(evening.minuteOfDay).\(access).\(request).\(schedule).\(reminderOn).\(weekdays.rawValue)"
         )!
         defaults.set(hours.start, forKey: TimelineHours.startKey)
-        defaults.set(hours.end, forKey: TimelineHours.endKey)
         defaults.set(working.start, forKey: WorkingHours.startKey)
         defaults.set(working.end, forKey: WorkingHours.endKey)
         defaults.set(evening.minuteOfDay, forKey: EveningTime.key)
@@ -598,16 +581,12 @@ private struct SettingsPreview: View {
     SettingsPreview()
 }
 
-#Preview("Workday") {
-    SettingsPreview(hours: TimelineHours(start: 9, end: 17))
+#Preview("Day starting at noon") {
+    SettingsPreview(hours: .day(startingAt: 12))
 }
 
-#Preview("Working hours past the timeline") {
-    SettingsPreview(hours: TimelineHours(start: 10, end: 16))
-}
-
-#Preview("Working hours off the timeline") {
-    SettingsPreview(hours: TimelineHours(start: 19, end: 24))
+#Preview("Working hours the next morning") {
+    SettingsPreview(hours: .day(startingAt: 19))
 }
 
 // The daily reminder, one preview per row of the status table. "Asking" reads

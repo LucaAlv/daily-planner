@@ -21,8 +21,9 @@ extension Todo {
     /// `today` (it already has an open block, e.g. from Review's Tomorrow, or
     /// it's closed), it was deleted meanwhile, `day` is before `today` (a drop decoded after midnight
     /// that targets what is now yesterday), `minutes` isn't positive, or the
-    /// block wouldn't fit `0..<1440` (an anytime block: `minutes` is over a
-    /// day). The start isn't checked against now: a drop may put a block on
+    /// block wouldn't fit `0..<TimelineHours.latestMinute` (an anytime
+    /// block: `minutes` is over a day). A timed block may run past midnight into the night after, up to
+    /// `TimelineHours.latestMinute`. The start isn't checked against now: a drop may put a block on
     /// today in the past, to record something already done, and Add to Today
     /// places after now itself (`BlockDrag.placementBounds`). This re-check is the duplicate guard for
     /// a stale drop, a second window or a sync that landed meanwhile.
@@ -38,7 +39,7 @@ extension Todo {
         guard !isGone, isPlannable(today: today), day >= today, minutes > 0 else { return nil }
         if let startMinute {
             // Subtracted, not added: a corrupt synced estimate can be huge.
-            guard startMinute >= 0, minutes <= 24 * 60 - startMinute else { return nil }
+            guard startMinute >= 0, minutes <= TimelineHours.latestMinute - startMinute else { return nil }
         } else {
             guard minutes <= 24 * 60 else { return nil }
         }
@@ -76,7 +77,7 @@ extension Todo {
     ///
     /// Returns nil and writes nothing for an empty title, a day before
     /// `today` (`plan` refuses those too), a length that isn't positive, or a
-    /// block that wouldn't fit before midnight.
+    /// block ending past `TimelineHours.latestMinute`.
     @discardableResult
     static func createPlanned(
         title rawTitle: String, on day: CalendarDay, startMinute: Int, minutes: Int, estimateMinutes: Int? = nil,
@@ -84,7 +85,7 @@ extension Todo {
     ) throws -> Block? {
         let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, day >= today, minutes > 0,
-              startMinute >= 0, minutes <= 24 * 60 - startMinute
+              startMinute >= 0, minutes <= TimelineHours.latestMinute - startMinute
         else { return nil }
 
         // Ordered as a capture is, so the task sits last if it ever returns
@@ -157,8 +158,10 @@ extension Block {
     func isRemovableFromPlan(today: CalendarDay, now: Date, calendar: Calendar = .current) -> Bool {
         guard isOpen else { return false }
         if day > today { return true }
-        guard day == today,
-              let nowMinute = TimelineGeometry.minuteIfToday(now: now, today: today, calendar: calendar)
+        // Now on today itself: Plan and Review turn at midnight, not at the
+        // timeline's day start.
+        guard day == today, CalendarDay(now, calendar: calendar) == today,
+              let nowMinute = TimelineGeometry.minute(of: now, on: today, calendar: calendar)
         else { return false }
         guard let startMinute else { return true }
         return startMinute >= nowMinute
@@ -178,7 +181,8 @@ extension Block {
         on day: CalendarDay, from blocks: [Block], today: CalendarDay, now: Date, timeline: TimelineHours,
         working: WorkingHours, busy: [Range<Int>], calendar: Calendar = .current
     ) -> DayCapacity {
-        let nowMinute = day == today ? TimelineGeometry.minuteIfToday(now: now, today: today, calendar: calendar) : nil
+        let nowMinute = day == today && CalendarDay(now, calendar: calendar) == today
+            ? TimelineGeometry.minute(of: now, calendar: calendar) : nil
         let planned = committed(on: day, from: blocks)
             .filter { nowMinute == nil || $0.isOpen }
             .map { block in block.minuteSpan.map(DayCapacity.Planned.timed) ?? .anytime(block.plannedMinutes) }

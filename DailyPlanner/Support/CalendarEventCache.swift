@@ -1,11 +1,12 @@
 import Foundation
 
-/// The events of the last two days fetched, least recently used out.
+/// The events of the last few dates fetched, least recently used out.
 ///
-/// The app only ever shows two days at a time: today (the Today tab) and the
-/// planned day (Plan, today or tomorrow). With one day the two would evict each
-/// other on every redraw; a dictionary that only grows would refetch every day
-/// ever shown on each `EKEventStoreChanged`.
+/// The app only ever shows two days at a time: today (the Timeline tab) and
+/// the planned day (Plan, today or tomorrow), and each runs on into the next
+/// morning, so it reads two dates: four by default. Fewer, and the two would
+/// evict each other on every redraw; a dictionary that only grows would
+/// refetch every day ever shown on each `EKEventStoreChanged`.
 ///
 /// Keys are start-of-day instants, not `CalendarDay`s: the cache knows no
 /// calendar, so callers pass the day's local midnight (`CalendarDay.start(in:)`),
@@ -13,11 +14,15 @@ import Foundation
 /// nil), so a weekend doesn't fetch on every redraw. Reading marks a day used,
 /// which is why `events(on:)` mutates.
 nonisolated struct CalendarEventCache: Sendable {
-    static let capacity = 2
+    let capacity: Int
 
     private var entries: [Date: [CalendarEvent]] = [:]
     /// Least recently used first.
     private var usage: [Date] = []
+
+    init(capacity: Int = 4) {
+        self.capacity = capacity
+    }
 
     /// A cached day's events; marks the day used.
     mutating func events(on day: Date) -> [CalendarEvent]? {
@@ -31,7 +36,7 @@ nonisolated struct CalendarEventCache: Sendable {
     mutating func store(_ events: [CalendarEvent], on day: Date) {
         entries[day] = events
         markUsed(day)
-        while usage.count > Self.capacity {
+        while usage.count > capacity {
             entries[usage.removeFirst()] = nil
         }
     }

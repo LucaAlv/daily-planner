@@ -39,8 +39,14 @@ struct CalendarEventTests {
         CalendarDay(year: 2026, month: month, day: day)
     }
 
+    /// The day midnight to midnight, as before the day start existed.
     func day(_ day: Int, month: Int = 10, _ events: CalendarEvent...) -> DayEvents {
-        DayEvents(events: events, on: calendarDay(day, month: month), calendar: berlin)
+        DayEvents(events: events, on: calendarDay(day, month: month), hours: TimelineHours(start: 0, end: 24), calendar: berlin)
+    }
+
+    /// The default day: 6:00 to 6:00 the next morning.
+    func night(_ day: Int, month: Int = 10, _ events: CalendarEvent...) -> DayEvents {
+        DayEvents(events: events, on: calendarDay(day, month: month), hours: .default, calendar: berlin)
     }
 
     func spans(_ events: DayEvents) -> [Range<Int>] {
@@ -160,6 +166,49 @@ struct CalendarEventTests {
             event("4", date(29), date(31), allDay: true, title: "Trip")
         )
         #expect(result.allDay.map(\.id) == ["4", "3", "1", "2"])
+    }
+
+    // MARK: The day from its day start
+
+    @Test func anEventAfterMidnightShowsInTheNightOfTheEveningBefore() {
+        #expect(spans(night(30, event("a", date(31, 0, 30), date(31, 1, 30)))) == [1470..<1530])
+    }
+
+    @Test func anEventBeforeTheDayStartBelongsToTheDayBefore() {
+        #expect(night(30, event("a", date(30, 5), date(30, 5, 30))).isEmpty)
+        #expect(spans(night(29, event("a", date(30, 5), date(30, 5, 30)))) == [1740..<1770])
+    }
+
+    @Test func anEventAcrossTheDayStartIsClippedThere() {
+        #expect(spans(night(30, event("a", date(30, 5), date(30, 7)))) == [360..<420])
+        #expect(spans(night(30, event("b", date(31, 5), date(31, 7)))) == [1740..<1800])
+    }
+
+    /// The all-day row is the date's: the next day's all-day event doesn't
+    /// show in the night before it.
+    @Test func allDayEventsStayOnTheirOwnDate() {
+        let result = night(
+            30, event("today", date(30), date(31), allDay: true), event("tomorrow", date(31), date(1, month: 11), allDay: true)
+        )
+        #expect(result.allDay.map(\.id) == ["today"])
+    }
+
+    @Test func aTimedEventCoveringTheWholeDayGoesToTheRow() {
+        let result = night(30, event("a", date(30, 5), date(31, 7)))
+        #expect(result.timed.isEmpty)
+        #expect(result.allDay.map(\.id) == ["a"])
+    }
+
+    /// 25 October 2026 falls back at 03:00: the night of the 24th still reads
+    /// wall-clock times.
+    @Test func theNightOfTheFallBackReadsWallClock() {
+        #expect(spans(night(24, event("a", date(25, 4), date(25, 5)))) == [1680..<1740])
+    }
+
+    @Test func theDaysIntervalRunsFromItsStartToTheNextMorning() {
+        let interval = DayEvents.interval(of: calendarDay(30), hours: .default, calendar: berlin)
+        #expect(interval.start == date(30, 6))
+        #expect(interval.end == date(31, 6))
     }
 
     // MARK: Day interval

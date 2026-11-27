@@ -15,14 +15,14 @@ struct CalendarEventCacheTests {
     }
 
     @Test func aStoredDayIsReturnedAndAnUnknownOneIsNil() {
-        var cache = CalendarEventCache()
+        var cache = CalendarEventCache(capacity: 2)
         cache.store([event("x")], on: a)
         #expect(cache.events(on: a) == [event("x")])
         #expect(cache.events(on: b) == nil)
     }
 
     @Test func aThirdDayDropsTheLeastRecentlyUsed() {
-        var cache = CalendarEventCache()
+        var cache = CalendarEventCache(capacity: 2)
         cache.store([], on: a)
         cache.store([], on: b)
         _ = cache.events(on: a)
@@ -34,7 +34,7 @@ struct CalendarEventCacheTests {
 
     /// An LRU that queued A twice would drop it instead of B.
     @Test func storingACachedDayAgainKeepsTheOtherDay() {
-        var cache = CalendarEventCache()
+        var cache = CalendarEventCache(capacity: 2)
         cache.store([], on: a)
         cache.store([], on: b)
         cache.store([event("new")], on: a)
@@ -43,7 +43,7 @@ struct CalendarEventCacheTests {
     }
 
     @Test func storingMarksTheDayUsed() {
-        var cache = CalendarEventCache()
+        var cache = CalendarEventCache(capacity: 2)
         cache.store([], on: a)
         cache.store([], on: b)
         cache.store([event("new")], on: a)
@@ -54,7 +54,7 @@ struct CalendarEventCacheTests {
     }
 
     @Test func removeAllEmptiesIt() {
-        var cache = CalendarEventCache()
+        var cache = CalendarEventCache(capacity: 2)
         cache.store([], on: a)
         cache.store([], on: b)
         cache.removeAll()
@@ -63,13 +63,13 @@ struct CalendarEventCacheTests {
     }
 
     @Test func anEmptyDayIsAHit() {
-        var cache = CalendarEventCache()
+        var cache = CalendarEventCache(capacity: 2)
         cache.store([], on: a)
         #expect(cache.events(on: a) == [])
     }
 
     @Test func refetchAllAsksOnlyForCachedDaysAndSaysWhetherAnythingChanged() {
-        var cache = CalendarEventCache()
+        var cache = CalendarEventCache(capacity: 2)
         cache.store([event("x")], on: a)
         cache.store([], on: b)
         var asked: [Date] = []
@@ -88,7 +88,7 @@ struct CalendarEventCacheTests {
 
     /// A refetch isn't a read: B stays the next to go.
     @Test func refetchAllKeepsWhichDayGoesNext() {
-        var cache = CalendarEventCache()
+        var cache = CalendarEventCache(capacity: 2)
         cache.store([], on: a)
         cache.store([], on: b)
         _ = cache.events(on: a)
