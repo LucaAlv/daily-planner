@@ -184,6 +184,10 @@ struct DailyPlannerApp: App {
         WindowGroup {
             RootView()
                 .tint(Palette.accent)
+                .onOpenURL { url in
+                    guard url.scheme == "dailyplanner", url.host == "backlog" else { return }
+                    ScreenRequest.shared.open(.backlog)
+                }
                 .environment(clock)
                 .environment(calendarEvents)
                 .environment(reminder)
