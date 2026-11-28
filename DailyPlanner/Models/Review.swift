@@ -120,7 +120,9 @@ nonisolated enum ReviewChoice: Equatable, Sendable {
 /// but is kept.
 ///
 /// Mark as Not Done lives here too, tied the same way to the tick it was made
-/// against (`toggleNotDoneMark(for:minutes:)`).
+/// against (`toggleNotDoneMark(for:minutes:)`), and so does the effort on a
+/// block that wasn't finished (`setWorked(_:for:)`), which Finish keeps on a
+/// Tomorrow or Backlog block.
 /// `nonisolated` like the models, which apply it in `DayReview.finish`.
 nonisolated struct ReviewDraft: Sendable {
     /// What `toggleNotDoneMark(for:minutes:)` did.
@@ -154,6 +156,9 @@ nonisolated struct ReviewDraft: Sendable {
     /// Done blocks moved into Not done with Mark as Not Done, each with the
     /// tick it was made against and the minutes its row showed.
     private var markedNotDone: [UUID: (basis: Basis, minutes: Int)] = [:]
+    /// Effort on blocks that weren't finished (Worked on It), each with the
+    /// state it was recorded against.
+    private var worked: [UUID: (minutes: Int, basis: Basis)] = [:]
 
     init() {}
 
@@ -218,6 +223,26 @@ nonisolated struct ReviewDraft: Sendable {
     func isMarkedNotDone(_ block: Block) -> Bool {
         guard block.outcome == .done, let mark = markedNotDone[block.id] else { return false }
         return mark.basis == Basis(block)
+    }
+
+    /// Records `minutes` of effort on `block`, kept at Finish if it goes to
+    /// Tomorrow or the backlog; nil clears it. Locked blocks take none.
+    mutating func setWorked(_ minutes: Int?, for block: Block) {
+        guard let minutes, let basis = Basis(block) else {
+            worked[block.id] = nil
+            return
+        }
+        worked[block.id] = (minutes, basis)
+    }
+
+    /// The effort Finish keeps on `block`: recorded against its current
+    /// state, and only while its choice is Tomorrow or Backlog.
+    func workedMinutes(for block: Block) -> Int? {
+        guard let entry = worked[block.id], entry.basis == Basis(block) else { return nil }
+        switch choice(for: block) {
+        case .tomorrow, .backlog: return entry.minutes
+        case .done, .drop, nil: return nil
+        }
     }
 
     /// Clears every carry-over choice (`.tomorrow`). The Plan tab calls it
@@ -481,7 +506,10 @@ extension DayReview {
     /// decided once before anything changes) likewise deletes the task's open
     /// blocks after today (D16), so a task planned for tomorrow and then
     /// finished in review isn't drawn or counted there. Blocks given Tomorrow,
-    /// Backlog or Drop lose their actual time, so only done blocks carry one.
+    /// Backlog or Drop lose their actual time, except that a Tomorrow or
+    /// Backlog block marked Worked on It keeps the draft's effort
+    /// (`ReviewDraft.workedMinutes(for:)`); the copy Tomorrow carries starts
+    /// without one.
     /// `targetDay` is where Tomorrow puts blocks: the session's planned day,
     /// today (the morning gate) or tomorrow (the evening session). The moved
     /// block records it in `movedTo`.
@@ -530,6 +558,11 @@ extension DayReview {
         }
 
         var drops: [Block] = []
+        // Effort to keep on blocks closed below, read before they close.
+        // Keyed by id like the draft, so duplicate copies (`SyncRepair`) share one.
+        let effort = Dictionary(decided.compactMap { row in
+            draft.workedMinutes(for: row.block).map { (row.block.id, $0) }
+        }, uniquingKeysWith: { first, _ in first })
         // Blocks this call adds or moves for the carry-over outcome.
         var carried: [Block] = []
         for (block, todo, choice, category, _) in decided {
@@ -568,6 +601,9 @@ extension DayReview {
             case .drop:
                 drops.append(block)
             }
+            // `close` cleared the actual time; Worked on It puts the effort
+            // back. A carried copy starts without one.
+            if let minutes = effort[block.id] { block.actualMinutes = ReviewChoice.clamped(minutes) }
         }
         for (block, _, choice, _, isChosen) in decided {
             guard case .done(let actualMinutes) = choice else { continue }

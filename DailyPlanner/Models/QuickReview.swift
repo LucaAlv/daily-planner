@@ -5,8 +5,10 @@ import SwiftData
 /// The evening questionnaire's review of one day (timeline-redesign D2): each
 /// of the day's todos is ticked, sent to Tomorrow, sent to the Backlog, or
 /// dropped. There's no actual-time step: a done block's planned time counts
-/// as its actual time. Held in memory until the page's Next or Skip, then
-/// turned into a `ReviewDraft` for `DayReview.finish`.
+/// as its actual time. A row that isn't done can be marked Worked on It,
+/// which keeps its planned length as effort if it goes to Tomorrow or the
+/// backlog. Held in memory until the page's Next or Skip, then turned into a
+/// `ReviewDraft` for `DayReview.finish`.
 ///
 /// A done block counts as ticked until the row says otherwise. Each choice
 /// remembers the state its block was in when it was made (open, or done with
@@ -30,11 +32,14 @@ nonisolated struct QuickReview: Equatable, Sendable {
 
     /// Nil `choice`: a done block unticked here, which now needs a choice.
     private var entries: [UUID: (choice: Choice?, basis: Basis)] = [:]
+    /// Rows marked Worked on It, each tied to its block's state as a choice
+    /// is.
+    private var worked: [UUID: Basis] = [:]
 
     init() {}
 
     static func == (lhs: QuickReview, rhs: QuickReview) -> Bool {
-        lhs.entries.count == rhs.entries.count && lhs.entries.allSatisfy { id, entry in
+        lhs.worked == rhs.worked && lhs.entries.count == rhs.entries.count && lhs.entries.allSatisfy { id, entry in
             rhs.entries[id].map { $0.choice == entry.choice && $0.basis == entry.basis } ?? false
         }
     }
@@ -50,15 +55,32 @@ nonisolated struct QuickReview: Equatable, Sendable {
     }
 
     /// Records `choice` against the block's current state; nil clears it,
-    /// which for a done block means it now asks for a choice. Locked blocks
-    /// take none.
+    /// which for a done block means it now asks for a choice. Drop erases
+    /// Worked on It: a cancelled task keeps no effort, and Don't Drop starts
+    /// clean. Locked blocks take none.
     mutating func setChoice(_ choice: Choice?, for block: Block) {
         guard let basis = Basis(block) else { return }
+        if choice == .drop { worked[block.id] = nil }
         if choice == nil, block.isOpen {
             entries[block.id] = nil
         } else {
             entries[block.id] = (choice, basis)
         }
+    }
+
+    /// Whether Worked on It holds `block`: marked here while the block was
+    /// in its current state.
+    func isWorked(_ block: Block) -> Bool {
+        guard let basis = Basis(block) else { return false }
+        return worked[block.id] == basis
+    }
+
+    /// Worked on It, or its removal: the row's planned length is kept as
+    /// effort if the block goes to Tomorrow or the backlog. Locked blocks
+    /// take no mark.
+    mutating func toggleWorked(_ block: Block) {
+        guard let basis = Basis(block) else { return }
+        worked[block.id] = isWorked(block) ? nil : basis
     }
 
     /// The circle: ticks a row that isn't done, and unticks a done one, which
@@ -67,12 +89,16 @@ nonisolated struct QuickReview: Equatable, Sendable {
         setChoice(choice(for: block) == .done ? nil : .done, for: block)
     }
 
-    /// Whether a choice made here is held for the block, current or not.
-    func holdsChoice(for id: UUID) -> Bool { entries[id] != nil }
+    /// Whether a choice or Worked on It made here is held for the block,
+    /// current or not.
+    func holdsChoice(for id: UUID) -> Bool { entries[id] != nil || worked[id] != nil }
 
-    /// Ends the choice made here for the block: it was ticked or unticked
-    /// elsewhere (`EveningChoices`), or is gone.
-    mutating func forget(_ id: UUID) { entries[id] = nil }
+    /// Ends the choice and Worked on It made here for the block: it was
+    /// ticked or unticked elsewhere (`EveningChoices`), or is gone.
+    mutating func forget(_ id: UUID) {
+        entries[id] = nil
+        worked[id] = nil
+    }
 
     /// How a day's review stands, for "5 of 7 done" and "2 left".
     struct Tally: Equatable, Sendable {
@@ -98,7 +124,9 @@ nonisolated struct QuickReview: Equatable, Sendable {
 
     /// The `ReviewDraft` that `DayReview.finish` applies: done rows with
     /// their planned length as the actual time (a time confirmed earlier is
-    /// kept as stored, not rewritten), the other choices as they are. A row without a choice gets
+    /// kept as stored, not rewritten), the other choices as they are, and a
+    /// Tomorrow or Backlog row marked Worked on It with its planned length as
+    /// effort. A row without a choice gets
     /// `fill` (Skip passes `.backlog`), or none, which leaves the draft
     /// incomplete.
     func draft(for blocks: [Block], filling fill: Choice? = nil) -> ReviewDraft {
@@ -118,6 +146,9 @@ nonisolated struct QuickReview: Equatable, Sendable {
             case .drop: .drop
             }
             draft.setChoice(reviewChoice, for: block)
+            if isWorked(block), choice == .tomorrow || choice == .backlog {
+                draft.setWorked(ReviewChoice.clamped(block.clampedPlannedMinutes), for: block)
+            }
         }
         return draft
     }
