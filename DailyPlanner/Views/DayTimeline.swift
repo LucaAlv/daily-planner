@@ -330,13 +330,20 @@ private struct TimelineScroller: View {
         } action: { old, new in
             viewport = new
             // A flow's landing aims again on every pass until the user
-            // scrolls, its bottom edge on content changes too.
-            if let landedEdge, new != old { return scrollToLandedEdge(landedEdge) }
-            // The height settles over several passes as the bars and the
-            // all-day row arrive, and a scroll fired earlier (e.g. in onAppear)
-            // can be dropped, so each aims again. Not on a content change: a
-            // drop that changes the hours must not move the view.
-            if new.visibleHeight != old.visibleHeight { scrollToNowUntilUserScrolls() }
+            // scrolls, its bottom edge on content changes too. The height
+            // settles over several passes as the bars and the all-day row
+            // arrive, and a scroll fired earlier (e.g. in onAppear) can be
+            // dropped, so each aims again; the Evening card coming or going
+            // changes it too.
+            switch TimelineAim.afterGeometryChange(
+                heightChanged: new.visibleHeight != old.visibleHeight,
+                contentChanged: new.contentHeight != old.contentHeight,
+                landed: landedEdge != nil, isDragging: isDragging
+            ) {
+            case .landedEdge: if let landedEdge { scrollToLandedEdge(landedEdge) }
+            case .now: scrollToNowUntilUserScrolls()
+            case nil: break
+            }
         }
         .onScrollGeometryChange(for: CGFloat.self) { scroll in
             scroll.contentOffset.y + scroll.contentInsets.top

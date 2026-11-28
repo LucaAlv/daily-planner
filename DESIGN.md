@@ -276,7 +276,9 @@ Optional estimates in quick entry and task detail: 15m · 30m · 1h · 2h · Cus
 The evening session's second page: one list, a section per unreviewed day with its date and "5 of 7 done · 2 left" on the heading line (decided 2026-11-21, timeline-redesign D2: no actual-time step).
 - **Checkbox:** the leading circle is the done toggle, as on the Timeline: accent circle while not done, filled grey check once done. A 44 pt target taken back out of the layout, so the row doesn't grow.
 - **Outcome chips:** Tomorrow (Today in the morning) · Backlog on rows that aren't done, in the estimate chip's style (accent on the wash, white on `AccentFill` when chosen; a second tap clears). Drop lives in the row's ⋯ menu and shows as a third, chosen chip once picked. The chips stack when they don't fit one line.
-- **Closed rows** (moved, sent to the backlog or dropped by an earlier review): the outcome's glyph and word, secondary, no controls.
+- **Worked on It:** above Drop in the ⋯ menu, a checkmarked toggle with one fixed label (`clock`) that keeps the row's planned length as effort if it goes to Tomorrow or the Backlog. Hidden while Drop is chosen, which erases it. VoiceOver gets "Worked on It" / "Remove Worked on It".
+- **"· Worked on it":** follows the time on the same line ("9:00 – 10:00 · Worked on it"), in the time's style, only on rows that aren't done, since only those keep it at Finish. It wraps at large sizes, never truncates.
+- **Closed rows** (moved, sent to the backlog or dropped by an earlier review): the outcome's glyph and word, secondary, no controls. One with effort kept reads "Moved · Worked on it" or "Back in the backlog · Worked on it".
 - **Next** is the bar's prominent button once every row has a choice, disabled before; **Skip** beside it sends the rest to the backlog.
 
 ### Close the Week

@@ -5,8 +5,10 @@ import SwiftUI
 /// oldest day first, each day under its own heading with how it went ("5 of
 /// 7 done"). A row is ticked (a forgotten tick), sent to Tomorrow (back to
 /// the backlog, listed first when planning) or to the Backlog; Drop is in its
-/// menu. Lightweight (timeline-redesign D2): no actual times. The choices
-/// live in `PlanView` until Next or Skip applies them.
+/// menu. Lightweight (timeline-redesign D2): no actual times to enter. A row
+/// that isn't done can be marked Worked on It from the same menu, which keeps
+/// its planned length as effort. The choices live in `PlanView` until Next or
+/// Skip applies them.
 struct EveningReviewPage: View {
     /// The unreviewed days, oldest first.
     let days: [CalendarDay]
@@ -37,9 +39,11 @@ struct EveningReviewPage: View {
                 Section {
                     ForEach(rows) { block in
                         QuickReviewRow(
-                            block: block, choice: review.choice(for: block), carryTitle: words.carryTitle,
+                            block: block, choice: review.choice(for: block), isWorked: review.isWorked(block),
+                            carryTitle: words.carryTitle,
                             onToggle: { choices.update(day, for: block) { $0.toggleDone(block) } },
-                            onChoose: { choice in choices.update(day, for: block) { $0.setChoice(choice, for: block) } }
+                            onChoose: { choice in choices.update(day, for: block) { $0.setChoice(choice, for: block) } },
+                            onToggleWorked: { choices.update(day, for: block) { $0.toggleWorked(block) } }
                         )
                     }
                 } header: {
@@ -71,16 +75,21 @@ struct EveningReviewPage: View {
 
 /// One todo in the evening review: the circle ticks it, and the chips send
 /// it to Tomorrow or the Backlog; Drop is in the ⋯ menu and shows as a third
-/// chip once chosen. A second tap on a chosen chip clears it. Rows an earlier
-/// review closed (moved, sent to the backlog, dropped) show what happened and
-/// take no choice.
+/// chip once chosen. A second tap on a chosen chip clears it. Worked on It,
+/// above Drop in the menu, adds "· Worked on it" to the time while Finish
+/// would keep it. Rows an earlier review closed (moved, sent to the backlog,
+/// dropped) show what happened, with any effort kept, and take no choice.
 private struct QuickReviewRow: View {
     let block: Block
     let choice: QuickReview.Choice?
+    /// Marked Worked on It, held while the block is unchanged; it only
+    /// applies at Finish to a row that isn't done.
+    let isWorked: Bool
     /// "Tomorrow", or "Today" in the morning after a missed evening.
     let carryTitle: String
     let onToggle: () -> Void
     let onChoose: (QuickReview.Choice?) -> Void
+    let onToggleWorked: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric private var glyphWidth = ReviewStyle.glyphWidth
@@ -88,6 +97,24 @@ private struct QuickReviewRow: View {
     private var title: String { block.todo?.title ?? "" }
     private var isDone: Bool { choice == .done }
     private var isLocked: Bool { block.isReviewLocked }
+    /// Finish would keep the mark: shown only then (D8), so a tick hides it
+    /// and an untick shows it again.
+    private var showsWorked: Bool { isWorked && !isLocked && !isDone }
+    /// A closed row whose effort an earlier review kept. Dropped rows never
+    /// carry any.
+    private var keptEffort: Bool {
+        (block.outcome == .moved || block.outcome == .backlog) && block.actualMinutes != nil
+    }
+    /// Whether the row offers Worked on It: open to a choice, and not
+    /// dropped, since Drop erases the mark.
+    private var offersWorked: Bool { !isLocked && !isDone && choice != .drop }
+    /// What a tap changes: the choice, Worked on It, or both at once (Drop
+    /// erases the mark). One value, so one tap animates and buzzes once.
+    private struct Selection: Equatable {
+        let choice: QuickReview.Choice?
+        let isWorked: Bool
+    }
+    private var selection: Selection { Selection(choice: choice, isWorked: isWorked) }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: ReviewStyle.rowSpacing) {
@@ -96,7 +123,7 @@ private struct QuickReviewRow: View {
                 Text(title)
                     .lineLimit(2)
                     .foregroundStyle(isDone || isLocked ? .secondary : .primary)
-                Text(isLocked ? lockedText : time)
+                Text(isLocked ? lockedLine : timeLine)
                     .font(ReviewStyle.timeFont)
                     .foregroundStyle(.secondary)
                 if !isLocked, !isDone { chips }
@@ -104,9 +131,9 @@ private struct QuickReviewRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if !isLocked, !isDone { menu }
         }
-        .animation(ReviewStyle.choiceAnimation(reduceMotion: reduceMotion), value: choice)
+        .animation(ReviewStyle.choiceAnimation(reduceMotion: reduceMotion), value: selection)
         #if os(iOS)
-        .sensoryFeedback(.selection, trigger: choice)
+        .sensoryFeedback(.selection, trigger: selection)
         #endif
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
@@ -116,6 +143,9 @@ private struct QuickReviewRow: View {
                 if !isDone {
                     Button(carryTitle) { onChoose(choice == .tomorrow ? nil : .tomorrow) }
                     Button("Backlog") { onChoose(choice == .backlog ? nil : .backlog) }
+                    if offersWorked {
+                        Button(isWorked ? "Remove Worked on It" : "Worked on It", action: onToggleWorked)
+                    }
                     Button(choice == .drop ? "Don't Drop" : "Drop") { onChoose(choice == .drop ? nil : .drop) }
                 }
             }
@@ -172,6 +202,9 @@ private struct QuickReviewRow: View {
 
     private var menu: some View {
         Menu {
+            if offersWorked {
+                Toggle("Worked on It", systemImage: "clock", isOn: Binding(get: { isWorked }, set: { _ in onToggleWorked() }))
+            }
             Button(choice == .drop ? "Don't Drop" : "Drop", systemImage: "xmark.circle", role: choice == .drop ? nil : .destructive) {
                 onChoose(choice == .drop ? nil : .drop)
             }
@@ -194,6 +227,18 @@ private struct QuickReviewRow: View {
         guard let start = block.startMinute, let end = block.endMinute else { return "Anytime" }
         return "\(TimelineHours.label(forMinute: start)) – \(TimelineHours.label(forMinute: end))"
     }
+
+    /// The time, with "· Worked on it" while Finish would keep the mark.
+    private var timeLine: String {
+        showsWorked ? "\(time) · \(Self.workedSuffix)" : time
+    }
+
+    /// "Moved", or "Moved · Worked on it" when an earlier review kept effort.
+    private var lockedLine: String {
+        keptEffort ? "\(lockedText) · \(Self.workedSuffix)" : lockedText
+    }
+
+    private static let workedSuffix = "Worked on it"
 
     private var lockedGlyph: String {
         switch block.outcome {
@@ -225,7 +270,8 @@ private struct QuickReviewRow: View {
             case nil: "Not done"
             }
         }
-        return "\(title), \(isLocked ? "" : time + ", ")\(state)"
+        let worked = showsWorked || (isLocked && keptEffort) ? ", worked on it" : ""
+        return "\(title), \(isLocked ? "" : time + ", ")\(state)\(worked)"
     }
 }
 

@@ -153,6 +153,23 @@ struct SyncRepairTests {
         #expect(keeper.outcome == .done && keeper.actualMinutes == 40)
     }
 
+    /// Two devices each closed their carried copy the same way, and only one
+    /// said Worked on It: the effort stays.
+    // Value: protects=effort on the deleted copy survives when both copies are moved or both sent to the backlog; fails_when=the time rescue covers done copies only; why_new=no test merges two closed not-done copies; seam=none; no_claim=a moved copy and a backlog copy rescuing each other
+    @Test(arguments: [Block.Outcome.moved, .backlog])
+    func aClosedKeeperTakesAnotherCopysEffort(outcome: Block.Outcome) throws {
+        let source = store.block(store.todo(), day: -1, outcome: .moved)
+        let ids = copyIDs(ordered: 2)
+        let keeper = carried(from: source, day: 0, copyID: ids[0])
+        let other = carried(from: source, day: 0, copyID: ids[1])
+        keeper.outcome = outcome
+        other.outcome = outcome
+        other.actualMinutes = 60
+        try store.context.save()
+        try SyncRepair.run(in: store.context)
+        #expect(keeper.outcome == outcome && keeper.actualMinutes == 60)
+    }
+
     /// Copies with one `copyID` give no order every device agrees on, so
     /// neither is deleted.
     @Test func copiesWithOneCopyIDStay() throws {

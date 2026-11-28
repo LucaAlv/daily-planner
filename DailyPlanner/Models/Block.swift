@@ -30,6 +30,8 @@ final class Block {
     /// Raw `Outcome`; nil while the block is still open.
     var outcomeRaw: String?
     /// Entered during review, since overlapping blocks make timestamps unreliable.
+    /// A done block's confirmed time, or the effort on a moved or backlog
+    /// block marked Worked on It (its planned length). Other blocks have none.
     var actualMinutes: Int?
     var completedAt: Date?
     /// Where Review's Tomorrow outcome carried a moved block, as a
@@ -138,10 +140,11 @@ extension Block {
         if let todo, todo.completedAt == nil { todo.completedAt = date }
     }
 
-    /// Undo of `markDone`, which also drops a confirmed actual time: only done
-    /// blocks carry one, so a block ticked again is reviewed again. The todo
-    /// stays completed while another of its blocks is done. One that opens
-    /// again leaves a goal closed meanwhile (`Todo.leaveClosedGoal`).
+    /// Undo of `markDone`, which also drops a confirmed actual time: a done
+    /// block's time belongs to its tick, so a block ticked again is reviewed
+    /// again. The todo stays completed while another of its blocks is done.
+    /// One that opens again leaves a goal closed meanwhile
+    /// (`Todo.leaveClosedGoal`).
     func reopen() {
         outcome = nil
         completedAt = nil

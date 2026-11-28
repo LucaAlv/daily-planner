@@ -36,6 +36,10 @@ _Avoid_: Default day, planned day
 A task Review sent back to the backlog for the planned day (`Todo.preferredDay`): planning that day lists it first, under "For Tomorrow" ("For Today" in the morning). It stops counting once the task gets a block on or after that day, or the day passes.
 _Avoid_: Carried over (that's the old Tomorrow, which planned a block straight away), pinned
 
+**Effort**:
+Time recorded on a block that wasn't finished: Worked on It in the evening review keeps the block's planned length when it goes to Tomorrow or the backlog. It counts toward estimate accuracy once the task is finished, on its last done block, as actual time only.
+_Avoid_: Actual time (that's a done block's), progress, time spent
+
 **Goal**:
 An outcome to reach, holding the tasks that get it there, with a horizon. Goals nest under goals of a longer horizon. A task has at most one goal, the most specific.
 _Avoid_: Objective, target, milestone

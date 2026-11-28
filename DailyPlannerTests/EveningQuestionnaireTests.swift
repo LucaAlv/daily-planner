@@ -183,19 +183,26 @@ struct EveningQuestionnaireTests {
     /// still watched.
     @Test func finishingKeepsTheChoicesItHolds() async throws {
         let block = store.block(store.todo(), day: 0)
+        // Only Worked on It, no choice: still held, and still watched.
+        let worked = store.block(store.todo(), day: 0)
         let choices = EveningChoices()
         choices.update(today, for: block) { $0.setChoice(.backlog, for: block) }
+        choices.update(today, for: worked) { $0.toggleWorked(worked) }
         choices.finishing {
-            block.markDone(at: store.now)
-            block.reopen()
+            for each in [block, worked] {
+                each.markDone(at: store.now)
+                each.reopen()
+            }
         }
         await settle()
         #expect(choices.review(for: today).choice(for: block) == .backlog)
-        block.markDone(at: store.now)
+        #expect(choices.review(for: today).isWorked(worked))
+        for each in [block, worked] { each.markDone(at: store.now) }
         await settle()
-        block.reopen()
+        for each in [block, worked] { each.reopen() }
         await settle()
         #expect(choices.review(for: today).choice(for: block) == nil)
+        #expect(!choices.review(for: today).isWorked(worked))
     }
 
     @Test func tallyCountsDoneRowsOfAllAndWhatsLeft() throws {
@@ -368,6 +375,92 @@ struct EveningQuestionnaireTests {
         #expect(done.outcome == .done)
         #expect(tomorrow.outcome == .moved)
         #expect(rest.outcome == .backlog)
+    }
+
+    // MARK: Worked on It
+
+    /// Worked on It on a row sent to Tomorrow keeps the planned length as
+    /// the moved block's effort.
+    @Test func workedOnItKeepsThePlannedLengthOnAMovedBlock() throws {
+        let todo = store.todo()
+        let block = store.block(todo, day: 0, plannedMinutes: 60)
+        var review = QuickReview()
+        review.toggleWorked(block)
+        review.setChoice(.tomorrow, for: block)
+        try finish([0], [0: review])
+        #expect(block.outcome == .moved && block.actualMinutes == 60)
+        #expect(todo.preferredDay == store.day(1))
+    }
+
+    /// Backlog, chosen or filled in by Skip, keeps the effort too; without
+    /// the mark nothing is kept, as before.
+    @Test func workedOnItKeepsThePlannedLengthOnABacklogBlock() throws {
+        let chosen = store.block(store.todo(), day: 0, plannedMinutes: 60)
+        let skipped = store.block(store.todo(), day: 0, plannedMinutes: 60)
+        let unmarked = store.block(store.todo(), day: 0, plannedMinutes: 60)
+        var review = QuickReview()
+        review.toggleWorked(chosen)
+        review.setChoice(.backlog, for: chosen)
+        review.toggleWorked(skipped)
+        review.setChoice(.tomorrow, for: unmarked)
+        try finish([0], [0: review], filling: .backlog)
+        #expect(chosen.outcome == .backlog && chosen.actualMinutes == 60)
+        #expect(skipped.outcome == .backlog && skipped.actualMinutes == 60)
+        #expect(unmarked.outcome == .moved && unmarked.actualMinutes == nil)
+    }
+
+    /// A planned length beyond the range is kept clamped, as a done time is.
+    @Test func workedOnItClampsThePlannedLength() throws {
+        let block = store.block(store.todo(), day: 0, plannedMinutes: 2000)
+        var review = QuickReview()
+        review.toggleWorked(block)
+        review.setChoice(.backlog, for: block)
+        try finish([0], [0: review])
+        #expect(block.actualMinutes == ReviewChoice.actualMinutesRange.upperBound)
+    }
+
+    /// Drop erases the mark, so Don't Drop leaves the row unmarked, and a
+    /// dropped task keeps no effort.
+    @Test func dropErasesWorkedOnIt() throws {
+        let block = store.block(store.todo(), day: 0, plannedMinutes: 60)
+        let dropped = store.block(store.todo(), day: 0, plannedMinutes: 60)
+        var review = QuickReview()
+        review.toggleWorked(block)
+        #expect(review.isWorked(block))
+        review.setChoice(.drop, for: block)
+        #expect(!review.isWorked(block))
+        review.setChoice(nil, for: block)
+        #expect(!review.isWorked(block))
+
+        review.toggleWorked(dropped)
+        review.setChoice(.drop, for: dropped)
+        review.setChoice(.backlog, for: block)
+        try finish([0], [0: review])
+        #expect(dropped.outcome == .dropped && dropped.actualMinutes == nil)
+        #expect(block.outcome == .backlog && block.actualMinutes == nil)
+    }
+
+    @Test func equalitySeesWorkedOnIt() {
+        let block = store.block(store.todo(), day: 0)
+        var review = QuickReview()
+        review.toggleWorked(block)
+        #expect(review != QuickReview())
+        review.toggleWorked(block)
+        #expect(review == QuickReview())
+    }
+
+    /// A tick and an untick on the Timeline end the mark, as they end a
+    /// choice.
+    @Test func aTickElsewhereEndsWorkedOnIt() async throws {
+        let block = store.block(store.todo(), day: 0)
+        let choices = EveningChoices()
+        choices.update(today, for: block) { $0.toggleWorked(block) }
+        #expect(choices.review(for: today).isWorked(block))
+        block.markDone(at: store.now)
+        await settle()
+        block.reopen()
+        await settle()
+        #expect(!choices.review(for: today).isWorked(block))
     }
 
     /// The morning after a missed evening: yesterday's Tomorrow marks today.

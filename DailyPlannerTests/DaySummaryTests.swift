@@ -266,6 +266,144 @@ struct DaySummaryTests {
         #expect(earlier == sample(basis: 30, actual: 60, daysBack: 13))
     }
 
+    // MARK: Effort
+
+    /// A task carried once and then finished: planned 1h, worked 1h, done
+    /// in 1h reads 2.0×. The effort adds to actual only.
+    @Test func earlierSampleAddsEffortToTheFinishingBlock() throws {
+        let todo = store.todo()
+        store.block(todo, day: -3, plannedMinutes: 60, outcome: .moved, actualMinutes: 60)
+        let done = store.block(todo, day: -2, plannedMinutes: 60)
+        done.markDone(at: store.instant(-2))
+        done.actualMinutes = 60
+        let earlier = EstimateAccuracy.earlierSample(endingOn: store.day(0), days: 14, history: try store.fetch())
+        #expect(earlier == sample(basis: 60, actual: 120, daysBack: 2))
+    }
+
+    /// No done block, no planned basis: an unfinished task's effort waits.
+    @Test func earlierSampleSkipsAnUnfinishedTasksEffort() throws {
+        let todo = store.todo()
+        store.block(todo, day: -3, plannedMinutes: 60, outcome: .moved, actualMinutes: 60)
+        store.block(todo, day: -2, plannedMinutes: 60, outcome: .backlog, actualMinutes: 60)
+        let earlier = EstimateAccuracy.earlierSample(endingOn: store.day(0), days: 14, history: try store.fetch())
+        #expect(earlier == sample(basis: 0, actual: 0))
+    }
+
+    /// The window follows the finishing block: effort from before it counts
+    /// when the task was finished inside it, and effort inside it doesn't
+    /// when the task was finished on the reviewed day or later.
+    @Test func earlierSampleFollowsTheFinishingBlocksDay() throws {
+        let early = store.todo()
+        store.block(early, day: -20, plannedMinutes: 60, outcome: .moved, actualMinutes: 45)
+        let done = store.block(early, day: -2, plannedMinutes: 60)
+        done.markDone(at: store.instant(-2))
+        done.actualMinutes = 60
+
+        let late = store.todo()
+        store.block(late, day: -3, plannedMinutes: 60, outcome: .moved, actualMinutes: 60)
+        let lateDone = store.block(late, day: 0, plannedMinutes: 60)
+        lateDone.markDone(at: store.instant(0))
+        lateDone.actualMinutes = 60
+
+        let earlier = EstimateAccuracy.earlierSample(endingOn: store.day(0), days: 14, history: try store.fetch())
+        #expect(earlier == sample(basis: 60, actual: 105, daysBack: 2))
+    }
+
+    /// Two done blocks of one task: the effort counts once, on the latest.
+    @Test func earlierSampleCountsEffortOnceOnTheLatestDoneBlock() throws {
+        let todo = store.todo()
+        let first = store.block(todo, day: -4, plannedMinutes: 30)
+        first.markDone(at: store.instant(-4))
+        first.actualMinutes = 30
+        store.block(todo, day: -3, plannedMinutes: 60, outcome: .moved, actualMinutes: 60)
+        let last = store.block(todo, day: -2, plannedMinutes: 30)
+        last.markDone(at: store.instant(-2))
+        last.actualMinutes = 30
+        let earlier = EstimateAccuracy.earlierSample(endingOn: store.day(0), days: 14, history: try store.fetch())
+        #expect(earlier == sample(basis: 60, actual: 120, daysBack: 4))
+    }
+
+    /// The reviewed day finishes the task: earlier effort and the draft's
+    /// own Worked on It row add to the accuracy sample's actual only.
+    @Test func summaryAddsEffortToAccuracyOnly() throws {
+        let todo = store.todo()
+        store.block(todo, day: -2, plannedMinutes: 60, outcome: .moved, actualMinutes: 60)
+        let worked = store.block(todo, day: 0, startMinute: 9 * 60, plannedMinutes: 30)
+        let done = store.block(todo, day: 0, startMinute: 14 * 60, plannedMinutes: 60)
+        var draft = try draft(day: 0, [(worked, .backlog), (done, .done(actualMinutes: 60))])
+        draft.setWorked(30, for: worked)
+        let summary = try summary(day: 0, draft: draft)
+        #expect(summary.plannedMinutes == 90)
+        #expect(summary.actualMinutes == 60)
+        #expect(summary.accuracySample == sample(basis: 60, actual: 150))
+    }
+
+    /// A re-review: a locked row's stored effort counts like the draft's.
+    @Test func summaryReadsALockedRowsStoredEffort() throws {
+        let todo = store.todo()
+        store.block(todo, day: 0, startMinute: 9 * 60, plannedMinutes: 30, outcome: .moved, actualMinutes: 30)
+        let done = store.block(todo, day: 0, startMinute: 14 * 60, plannedMinutes: 60)
+        done.markDone(at: store.instant(0))
+        done.actualMinutes = 60
+        #expect(try summary(day: 0).accuracySample == sample(basis: 60, actual: 90))
+    }
+
+    /// A stored done block on a later day finishes the task and carries the
+    /// effort, so the reviewed day adds none.
+    @Test func summaryLeavesEffortToALaterDoneBlock() throws {
+        let todo = store.todo()
+        store.block(todo, day: -3, plannedMinutes: 60, outcome: .moved, actualMinutes: 60)
+        let done = store.block(todo, day: -2, plannedMinutes: 60)
+        done.markDone(at: store.instant(-2))
+        done.actualMinutes = 60
+        let later = store.block(todo, day: -1, plannedMinutes: 30)
+        later.markDone(at: store.instant(-1))
+        later.actualMinutes = 30
+        #expect(try summary(day: -2).accuracySample == sample(basis: 60, actual: 60))
+    }
+
+    /// The pooled window for `day` with `draft`: the reviewed day and the
+    /// days before it, as a view showing accuracy would combine them.
+    func pooled(day offset: Int, draft: ReviewDraft) throws -> EstimateAccuracy.Sample? {
+        let earlier = EstimateAccuracy.earlierSample(
+            endingOn: store.day(offset), days: 14, history: try store.fetch(), reviewing: draft
+        )
+        let current = try summary(day: offset, draft: draft).accuracySample
+        return EstimateAccuracy.window(earlier: earlier, current: current)?.sample
+    }
+
+    /// A task done earlier and ticked again in tonight's review: the draft's
+    /// tick finishes it, so its effort counts once in the window, not on the
+    /// earlier done block as well.
+    @Test func windowCountsEffortOnceWhenTheDraftTicksALaterBlock() throws {
+        let todo = store.todo()
+        store.block(todo, day: -3, plannedMinutes: 60, outcome: .moved, actualMinutes: 60)
+        let earlierDone = store.block(todo, day: -2, plannedMinutes: 60)
+        earlierDone.markDone(at: store.instant(-2))
+        earlierDone.actualMinutes = 60
+        let open = store.block(todo, day: 0, plannedMinutes: 60)
+        let draft = try draft(day: 0, [(open, .done(actualMinutes: 60))])
+        #expect(try pooled(day: 0, draft: draft)?.basisMinutes == 120)
+        #expect(try pooled(day: 0, draft: draft)?.actualMinutes == 180)
+    }
+
+    /// The draft unticks the reviewed day's done block: the earlier done
+    /// block finishes the task again, so the effort stays in the window.
+    @Test func windowKeepsEffortWhenTheDraftUnticksTheFinishingBlock() throws {
+        let todo = store.todo()
+        store.block(todo, day: -3, plannedMinutes: 60, outcome: .moved, actualMinutes: 60)
+        let earlierDone = store.block(todo, day: -2, plannedMinutes: 60)
+        earlierDone.markDone(at: store.instant(-2))
+        earlierDone.actualMinutes = 60
+        let reviewed = store.block(todo, day: 0, plannedMinutes: 60)
+        reviewed.markDone(at: store.instant(0))
+        reviewed.actualMinutes = 60
+        var draft = try draft(day: 0, [(reviewed, .backlog)])
+        draft.setWorked(30, for: reviewed)
+        #expect(try pooled(day: 0, draft: draft)?.basisMinutes == 60)
+        #expect(try pooled(day: 0, draft: draft)?.actualMinutes == 150)
+    }
+
     @Test func earlierSampleKnowsTheEarliestDay() throws {
         doneBlock(day: -1, planned: 30, actual: 30)
         doneBlock(day: -2, planned: 30, actual: 45)

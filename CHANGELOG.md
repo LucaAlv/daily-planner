@@ -4,9 +4,10 @@
 
 The first release. Everything you plan syncs between your devices through
 your own iCloud, as do the evening start and the weekly planning day. There is
-no other server and no account to make. While the app is open, it checks for
-changes from your other devices every 20 seconds, so you never need a refresh
-button.
+no other server and no account to make. While the app is in front, it checks
+for changes from your other devices every 20 seconds, and every minute while a
+Mac window is on screen behind another app. With nothing on screen it doesn't
+check. You never need a refresh button.
 
 ### Backlog
 - Quick entry with duration buttons (15m, 30m, 1h, 2h, custom); Tab steps the estimate on a hardware keyboard.

@@ -23,12 +23,32 @@ import UIKit
 nonisolated enum StoreSyncRefresh {
     /// How much of the app the person can see.
     enum Presence: Equatable, Sendable {
-        /// In front, taking input.
+        /// In front, with a window on screen.
         case active
         /// On screen behind another app's window, on the Mac.
         case visible
-        /// Hidden, minimized, behind a locked screen, or in the background.
+        /// Hidden, minimized, behind a locked screen, or in the background;
+        /// on the Mac, also with nothing on screen.
         case hidden
+    }
+
+    /// What the Mac's presence reads from one of the app's windows.
+    struct MacWindow: Equatable, Sendable {
+        /// Neither closed nor minimized, and the app isn't hidden.
+        let isVisible: Bool
+        /// A main window or Settings, unlike a panel or a menu's window.
+        let canBecomeMain: Bool
+    }
+
+    /// The Mac's presence. It takes both a visible window that can become
+    /// main and the app's occlusion state (`isOnScreen`) to have something on
+    /// screen, even with the app in front. A window can be visible to AppKit
+    /// and show nothing, and the occlusion state may still read visible just
+    /// after the last window closes.
+    static func macPresence(isActive: Bool, isOnScreen: Bool, windows: [MacWindow]) -> Presence {
+        let hasVisibleWindow = windows.contains { $0.isVisible && $0.canBecomeMain }
+        guard hasVisibleWindow, isOnScreen else { return .hidden }
+        return isActive ? .active : .visible
     }
 
     /// How long after the last check, by presence. Checks are cheap when
@@ -109,8 +129,10 @@ final class StoreSyncRefresher {
     private static func presence() -> StoreSyncRefresh.Presence {
         #if os(macOS)
         let app = NSApplication.shared
-        if app.isActive { return .active }
-        return app.occlusionState.contains(.visible) ? .visible : .hidden
+        return StoreSyncRefresh.macPresence(
+            isActive: app.isActive,
+            isOnScreen: app.occlusionState.contains(.visible),
+            windows: app.windows.map { .init(isVisible: $0.isVisible, canBecomeMain: $0.canBecomeMain) })
         #else
         UIApplication.shared.applicationState == .active ? .active : .hidden
         #endif
