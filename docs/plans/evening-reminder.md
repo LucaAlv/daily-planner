@@ -25,9 +25,12 @@ Minutes" (`clock` icon, a background action: no `.foreground`). Choosing it
 adds one one-off request, `evening-reminder-snooze`, 30 minutes later with
 the reminders' text and category; snoozing that one again replaces it. Two
 product calls: the length is a fixed 30 minutes (no setting, nothing stored),
-and Plan in front cancels it (`planIsFrontmost(true, …)` removes it with the
-delivered reminders), so opening the session by any route, and finishing it,
-does. A Plan entry counter catches Plan coming up while the add is in flight.
+and Plan coming to the front cancels it (`planIsFrontmost(true, …)` removes
+it with the delivered reminders), so opening the session by any route, and
+finishing it, does. Only Plan coming up counts, not every presence update
+while it's up (a second window on Plan, a key-window change), so an add in
+flight survives those; Plan coming up while the add is in flight cancels it.
+The rule is the pure `EveningReminderPlanPresence`.
 The add ignores `access` (you just acted on a delivered reminder; at a
 background launch the first read isn't in) but checks the stored toggle
 before and after: a delivered reminder can outlive turning the reminder off,
@@ -41,8 +44,11 @@ persisted `defaults write … eveningReminderSnoozeSeconds -int N` (which
 survives the system's background relaunch), makes it N seconds. Mac: the
 same category and action as iOS, an engineering default. A Mac has no
 background-only launch, so with the app quit the action launches it and a
-window opens; if the morning gate is due that window opens on Plan and the
-cancel rule removes the snooze it was launched to add.
+window opens, on Plan if the morning gate is due. That window isn't you
+opening the session: when the snooze is chosen within 15 s of launch
+(`launchGrace`), Plan coming up in that time neither cancels it nor counts
+for the add in flight. A Mac launched by hand, or Plan coming up after the
+grace, cancels as usual.
 
 Checked 2026-11-28 on a throwaway iPhone 18 Pro simulator (iOS 27.2), with
 `-eveningReminderTest` and a 20–30 s DEBUG length: the action shows with
@@ -57,7 +63,8 @@ confirmed on screen, did see one return); turning the reminder off logs
 tap opens the session from a cold start. A freshly created simulator failed
 every add with `UNErrorDomain` 2003 (the unchanged base too) until it was
 rebooted. **Not checked: the Mac**, neither with the app running nor the
-quit-app path (gate due and not due), nor whether its Options menu shows the
+quit-app path (gate due and not due; the 15 s grace is a guess at how long
+the launch window takes, unmeasured), nor whether its Options menu shows the
 icon: it needs a signed build with notifications allowed, driven through the
 Mac's Notification Center.
 

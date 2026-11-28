@@ -78,12 +78,12 @@ final class EveningReminder {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var nextReadID = 0
     /// The `RootView`s where Plan is selected and the window is frontmost,
-    /// keyed on their `HostWindow`: one per `RootView`, so the key exists
-    /// before the window does and is never reused while the view lives.
-    @ObservationIgnored private var planWindows: Set<ObjectIdentifier> = []
-    /// Goes up every time Plan comes to the front, so a snooze whose add was
-    /// in flight meanwhile is removed, even if Plan has been left again.
-    @ObservationIgnored private var planEntries = 0
+    /// keyed on their `HostWindow` (one per `RootView`, so the key exists
+    /// before the window does and is never reused while the view lives), and
+    /// what Plan coming to the front means for a snooze.
+    @ObservationIgnored private var presence = EveningReminderPlanPresence(
+        launchOpensWindow: EveningReminder.launchOpensWindow, launchedAt: ProcessInfo.processInfo.systemUptime
+    )
     @ObservationIgnored private var loggedCorruptStart = false
     /// The center holds its delegate weakly, so this is the strong reference.
     @ObservationIgnored private(set) var forwarder: EveningReminderDelegate?
@@ -95,6 +95,16 @@ final class EveningReminder {
     #endif
 
     private nonisolated static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Reminder")
+
+    /// The Mac has no background-only launch: a quit app launched for the
+    /// Snooze action opens a window.
+    private nonisolated static var launchOpensWindow: Bool {
+        #if os(macOS)
+        true
+        #else
+        false
+        #endif
+    }
 
     init(
         center: UNUserNotificationCenter = .current(), defaults: UserDefaults = .standard,
@@ -256,13 +266,16 @@ final class EveningReminder {
         let evening = EveningTime.stored(in: defaults)
         let weekdays = EveningReminderWeekdays.stored(in: defaults)
         logIfStartIsCorrupt(evening)
+        // Read once, before the await: the days and the snooze are decided
+        // on the same access.
+        let access = machine.access
         let wanted = EveningReminderRequest.wanted(
-            isOn: isOn, access: machine.access, evening: evening, weekdays: weekdays
+            isOn: isOn, access: access, evening: evening, weekdays: weekdays
         )
         let pending = await center.pendingNotificationRequests().map(Self.pendingReminder)
         let plan = EveningReminderPlan(
             wanted: wanted, pending: pending,
-            keepsSnooze: EveningReminderRequest.keepsSnooze(isOn: isOn, access: machine.access)
+            keepsSnooze: EveningReminderRequest.keepsSnooze(isOn: isOn, access: access)
         )
 
         if !plan.remove.isEmpty {
@@ -340,18 +353,16 @@ final class EveningReminder {
 
     /// Plan is selected in a frontmost window of `host`'s `RootView`, or isn't
     /// any more. While any is, a reminder isn't shown (you're in the session),
-    /// and delivered ones are removed: the session has been entered. So is a
-    /// pending snooze.
+    /// and delivered ones are removed: the session has been entered. Plan
+    /// coming to the front also removes a pending snooze, unless it's the
+    /// window a Mac launch for the snooze opened (`EveningReminderPlanPresence`).
     func planIsFrontmost(_ frontmost: Bool, host: ObjectIdentifier) {
-        if frontmost {
-            planWindows.insert(host)
-            planEntries += 1
-            removeDelivered()
-            // Cheap and idempotent; it runs on every Plan presence update, so
+        let cancelsSnooze = presence.update(frontmost: frontmost, host: host, at: ProcessInfo.processInfo.systemUptime)
+        if frontmost { removeDelivered() }
+        if cancelsSnooze {
+            // Idempotent, and it runs on every Plan entry, snooze or not, so
             // it isn't logged.
             center?.removePendingNotificationRequests(withIdentifiers: [EveningReminderRequest.snoozeIdentifier])
-        } else {
-            planWindows.remove(host)
         }
     }
 
@@ -366,7 +377,7 @@ final class EveningReminder {
     /// you're already in the app.
     func presentationOptions(category: String) -> UNNotificationPresentationOptions {
         guard category == EveningReminderRequest.category else { return [.banner, .list] }
-        guard planWindows.isEmpty else {
+        guard !presence.isUp else {
             Self.logger.notice("reminder.suppressed plan up")
             removeDelivered()
             // The arrival is the evening start: Plan redraws and recomputes
@@ -419,7 +430,7 @@ final class EveningReminder {
             return
         }
         let seconds = snoozeLength()
-        let entries = planEntries
+        let mark = presence.snoozeChosen(at: ProcessInfo.processInfo.systemUptime)
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
         let request = UNNotificationRequest(identifier: EveningReminderRequest.snoozeIdentifier, content: Self.content(), trigger: trigger)
         do {
@@ -432,10 +443,13 @@ final class EveningReminder {
         Self.logger.notice("reminder.snooze scheduled in \(Int(seconds), privacy: .public) s")
         // Plan came to the front, or the reminder went off, while the add was
         // in flight: the cancel rule applies to this one too.
-        if planEntries != entries {
+        switch presence.afterAdd(mark, isOn: defaults.bool(forKey: EveningReminderRequest.isOnKey)) {
+        case .keep:
+            break
+        case .cancelPlanUp:
             center.removePendingNotificationRequests(withIdentifiers: [EveningReminderRequest.snoozeIdentifier])
             Self.logger.notice("reminder.snooze cancelled plan up")
-        } else if !defaults.bool(forKey: EveningReminderRequest.isOnKey) {
+        case .cancelOff:
             center.removePendingNotificationRequests(withIdentifiers: [EveningReminderRequest.snoozeIdentifier])
             Self.logger.notice("reminder.snooze cancelled off")
         }
@@ -492,7 +506,7 @@ final class EveningReminder {
     private func appWillResignActive() {
         // An app switch with Plan still selected must put its window back
         // when the app returns (`RootView` does, on activation).
-        planWindows.removeAll()
+        presence.appResigned()
         if pendingEveningSession {
             pendingEveningSession = false
             Self.logger.error("reminder.tap dropped reason=resign-active windows=0")
