@@ -20,6 +20,17 @@ import UIKit
 /// app becomes active, so the refresher posts that notification
 /// (`StoreSyncRefresher.activation`). Apple doesn't document this; if it stops
 /// working, sync falls back to pushes and activation, as without it.
+///
+/// Everything else in the process that watches it gets it too. Checked in
+/// builds that didn't sync, posting for minutes on the Mac and an iPhone
+/// simulator (2026-11-28). SwiftData's `ModelContext` autosaves on it: on the
+/// iPhone, pending changes were saved at once instead of within about 15 s
+/// (the Mac had none pending), so an edit syncs sooner and a skipped
+/// `SyncRepair` runs, as after any save. On iPhone and iPad, UIKit's
+/// keyboard, motion and accessibility bookkeeping runs too, and a focused
+/// field kept its keyboard and the text being composed. TipKit, the
+/// key-value store, SwiftUI's scene phase and the app's own observers don't
+/// watch it.
 nonisolated enum StoreSyncRefresh {
     /// How much of the app the person can see.
     enum Presence: Equatable, Sendable {
@@ -79,7 +90,8 @@ final class StoreSyncRefresher {
     /// Core Data imports on this, whoever posts it. The Mac posts the "will"
     /// one: the app's own observers (the evening session, the reminder, the
     /// calendar) watch the "did" one, and would refresh every time. On iPhone
-    /// and iPad they only watch resigning.
+    /// and iPad they only watch resigning. Keep it that way: an observer of
+    /// this name would run on every refresh (`StoreSyncRefresh`).
     #if os(macOS)
     static let activation = NSApplication.willBecomeActiveNotification
     #else
