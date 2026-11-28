@@ -142,9 +142,9 @@ extension Block {
 
     /// Undo of `markDone`, which also drops a confirmed actual time: a done
     /// block's time belongs to its tick, so a block ticked again is reviewed
-    /// again. The todo
-    /// stays completed while another of its blocks is done. One that opens
-    /// again leaves a goal closed meanwhile (`Todo.leaveClosedGoal`).
+    /// again. The todo stays completed while another of its blocks is done.
+    /// One that opens again leaves a goal closed meanwhile
+    /// (`Todo.leaveClosedGoal`).
     func reopen() {
         outcome = nil
         completedAt = nil
