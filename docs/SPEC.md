@@ -435,8 +435,9 @@ Derived state:
   Debug iPhone or iPad app syncs. Without an iCloud account the store stays on
   the device. CloudKit's silent pushes can come minutes late, so while the app
   is in front it asks for changes itself every 20 seconds, and every minute
-  while a Mac window is visible behind another app (`StoreSyncRefresh`); there
-  is no refresh button.
+  while a Mac window is visible behind another app; a Mac with nothing on screen
+  (every window closed or minimized, or none showing) doesn't check, even with
+  the app in front (`StoreSyncRefresh`). There is no refresh button.
 - **EventKit** (read-only) for calendar events.
 - **UserNotifications** for the evening reminder.
 - **TipKit** for one-time hints: moving and resizing blocks, and the offer of
