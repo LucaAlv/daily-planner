@@ -58,7 +58,9 @@ struct EstimatePrompt: View {
             content
             ScrollView(.vertical) { content }
         }
-        .frame(width: PlanStyle.promptWidth)
+        // The popover's width, as an ideal: adapted to a sheet in a compact
+        // window, it takes the window's width instead of overflowing it.
+        .frame(idealWidth: PlanStyle.promptWidth, maxWidth: .infinity, alignment: .leading)
         #endif
     }
 
