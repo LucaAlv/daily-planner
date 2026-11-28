@@ -73,10 +73,11 @@ enum PlanStyle {
     static let promptWidth: CGFloat = 400
     /// The popover sits above the grid's drop slot, pointing down at it: a
     /// full-width slot leaves no room beside it. The system flips it when
-    /// there's no room above.
-    static let gridPromptArrowEdge = Edge.bottom
+    /// there's no room above. The edge names the side of the slot the
+    /// popover goes on (checked in the running Mac app).
+    static let gridPromptArrowEdge = Edge.top
     /// Below the Anytime strip, pointing up at its block column.
-    static let stripPromptArrowEdge = Edge.top
+    static let stripPromptArrowEdge = Edge.bottom
     static let promptSpacing = Spacing.l
     static let promptTitleSpacing = Spacing.xs
 

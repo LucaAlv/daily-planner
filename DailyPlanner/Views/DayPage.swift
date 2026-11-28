@@ -493,6 +493,7 @@ struct DayPage: View {
     private func promptView(for drop: PendingDrop) -> some View {
         EstimatePrompt(
             title: drop.todo.title,
+            presentation: drop.style == .popover ? .popover : .sheet,
             onChange: { pendingDrop?.minutes = $0 },
             onConfirm: { minutes in
                 place(drop.todo, drop.placement, on: drop.day, minutes: minutes, viaPrompt: true)
