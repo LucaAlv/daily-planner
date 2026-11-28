@@ -42,28 +42,52 @@ struct StoreSyncRefreshTests {
         #expect(StoreSyncRefresh.isDue(presence: .active, lastImport: nil, lastRequest: nil, now: now))
     }
 
+    private let shown = StoreSyncRefresh.MacWindow(isVisible: true, canBecomeMain: true)
+    /// A closed or minimized window.
+    private let putAway = StoreSyncRefresh.MacWindow(isVisible: false, canBecomeMain: true)
+    /// On screen, but no window of the app's own, like a panel.
+    private let panel = StoreSyncRefresh.MacWindow(isVisible: true, canBecomeMain: false)
+
+    private func presence(
+        isActive: Bool = true, isOnScreen: Bool = true, windows: [StoreSyncRefresh.MacWindow]
+    ) -> StoreSyncRefresh.Presence {
+        StoreSyncRefresh.macPresence(isActive: isActive, isOnScreen: isOnScreen, windows: windows)
+    }
+
     /// Every window closed or minimized leaves the Mac app in front.
     @Test func aMacAppInFrontWithNoVisibleWindowIsHidden() {
-        let presence = StoreSyncRefresh.macPresence(isActive: true, isOnScreen: true, hasVisibleWindow: false)
-        #expect(presence == .hidden)
+        #expect(presence(windows: []) == .hidden)
+        #expect(presence(windows: [putAway, putAway]) == .hidden)
+    }
+
+    @Test func aVisibleWindowThatCannotBecomeMainDoesNotCount() {
+        #expect(presence(windows: [panel]) == .hidden)
+    }
+
+    /// Visible and able to become main have to be true of the same window.
+    @Test func oneWindowHasToBeBothVisibleAndAbleToBecomeMain() {
+        #expect(presence(windows: [putAway, panel]) == .hidden)
     }
 
     @Test func aMacAppInFrontWithAVisibleWindowIsActive() {
-        let presence = StoreSyncRefresh.macPresence(isActive: true, isOnScreen: true, hasVisibleWindow: true)
-        #expect(presence == .active)
+        #expect(presence(windows: [shown]) == .active)
+        #expect(presence(windows: [putAway, panel, shown]) == .active)
+    }
+
+    /// A window can be ordered in and still show nothing, such as with the
+    /// display asleep.
+    @Test func aMacAppInFrontWithNothingOnScreenIsHidden() {
+        #expect(presence(isOnScreen: false, windows: [shown]) == .hidden)
     }
 
     @Test func aMacAppBehindAnotherIsVisibleUntilFullyCovered() {
-        let besideAnother = StoreSyncRefresh.macPresence(isActive: false, isOnScreen: true, hasVisibleWindow: true)
-        let covered = StoreSyncRefresh.macPresence(isActive: false, isOnScreen: false, hasVisibleWindow: true)
-        #expect(besideAnother == .visible)
-        #expect(covered == .hidden)
+        #expect(presence(isActive: false, windows: [shown]) == .visible)
+        #expect(presence(isActive: false, isOnScreen: false, windows: [shown]) == .hidden)
     }
 
     /// The app's occlusion state may still read visible with every window
     /// closed.
     @Test func aMacAppBehindAnotherWithNoVisibleWindowIsHidden() {
-        let presence = StoreSyncRefresh.macPresence(isActive: false, isOnScreen: true, hasVisibleWindow: false)
-        #expect(presence == .hidden)
+        #expect(presence(isActive: false, windows: [putAway]) == .hidden)
     }
 }
