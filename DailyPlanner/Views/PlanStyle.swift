@@ -68,8 +68,15 @@ enum PlanStyle {
     /// Fits the question, the chips and the buttons at the default text size;
     /// `.medium` is the second detent for larger ones.
     static let promptHeight: CGFloat = 210
-    /// The Mac's sheet, which has no detents.
+    /// The Mac's sheet, which has no detents, and the popover on the Mac and
+    /// a regular-width iPad.
     static let promptWidth: CGFloat = 400
+    /// The popover sits above the grid's drop slot, pointing down at it: a
+    /// full-width slot leaves no room beside it. The system flips it when
+    /// there's no room above.
+    static let gridPromptArrowEdge = Edge.bottom
+    /// Below the Anytime strip, pointing up at its block column.
+    static let stripPromptArrowEdge = Edge.top
     static let promptSpacing = Spacing.l
     static let promptTitleSpacing = Spacing.xs
 
