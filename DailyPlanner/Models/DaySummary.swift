@@ -2,16 +2,18 @@ import Foundation
 import os
 
 // The review day summary: what a day's review adds up to, how long done
-// blocks took against their planned time, and the recent figure to compare
+// blocks took against their planned time (with the effort on a task's
+// unfinished blocks, once it's finished), and the recent figure to compare
 // it with. Everything here is computed from blocks and the live draft, so it
 // updates on every tap; nothing is stored.
 
 // MARK: - The day
 
 /// One day's figures, with the review's choices applied as if it were
-/// finished now. Planned covers every block on the day; actual time and
-/// accuracy cover confirmed done blocks only, so they are final once Finish
-/// is enabled (it needs every done row confirmed).
+/// finished now. Planned covers every block on the day; actual time covers
+/// confirmed done blocks only, so it is final once Finish is enabled (it
+/// needs every done row confirmed). Accuracy also counts the effort on a
+/// task's unfinished blocks (Worked on It) once a done row here finishes it.
 nonisolated struct DaySummary: Equatable, Sendable {
     /// Every block on the day, each clamped to `Block.plannedMinutesRange`.
     var plannedMinutes = 0
@@ -22,12 +24,14 @@ nonisolated struct DaySummary: Equatable, Sendable {
     var pendingCount = 0
     /// Confirmed done blocks only, each clamped to `ReviewChoice.actualMinutesRange`.
     var actualMinutes = 0
-    /// Planned and actual minutes of the confirmed done blocks.
+    /// Planned and actual minutes of the confirmed done blocks, with the
+    /// effort of the tasks they finish added to actual.
     var accuracySample = EstimateAccuracy.Sample()
 
     /// Any superset of the day's blocks is safe: it keeps the blocks
     /// `Block.review(on:from:)` would (a todo, the same day).
     init(day: CalendarDay, from blocks: [Block], draft: ReviewDraft, markedDone: Set<UUID>) {
+        let reviewing = EstimateAccuracy.Reviewing(day: day, draft: draft)
         for block in blocks where block.todo != nil && block.day == day {
             let planned = block.clampedPlannedMinutes
             plannedCount += 1
@@ -41,6 +45,11 @@ nonisolated struct DaySummary: Equatable, Sendable {
             let actual = ReviewChoice.clamped(chosen)
             actualMinutes += actual
             accuracySample.add(planned: planned, actual: actual, wasClamped: planned != block.plannedMinutes || actual != chosen)
+            // The row that finishes its task (R3) carries the task's effort;
+            // a done block on a later day leaves it none.
+            if let todo = block.todo, EstimateAccuracy.finishesTask(block, reviewing: reviewing) {
+                accuracySample.addEffort(EstimateAccuracy.effort(of: todo, reviewing: reviewing))
+            }
         }
     }
 }
@@ -68,6 +77,17 @@ nonisolated enum EstimateAccuracy {
             basisMinutes += planned
             actualMinutes += actual
             if wasClamped { clampedCount += 1 }
+        }
+
+        /// Effort spent on the task before the block that finished it, each
+        /// entry clamped to `ReviewChoice.actualMinutesRange`. Actual only:
+        /// the task's plan is the finishing block's planned length.
+        mutating func addEffort(_ minutes: [Int]) {
+            for stored in minutes {
+                let actual = ReviewChoice.clamped(stored)
+                actualMinutes += actual
+                if actual != stored { clampedCount += 1 }
+            }
         }
     }
 
@@ -110,12 +130,68 @@ nonisolated enum EstimateAccuracy {
         return (sample.actualMinutes * 20 + basis) / (2 * basis)
     }
 
+    /// The day under review and its draft. On that day the draft, not the
+    /// store, says which blocks are done, so `earlierSample` and
+    /// `DaySummary` agree on which block finishes a task and its effort
+    /// counts once in the pooled window.
+    struct Reviewing: Sendable {
+        var day: CalendarDay
+        var draft: ReviewDraft
+    }
+
+    /// Done for effort: by the stored outcome, except on the day under
+    /// review, where only a done choice counts, as in `DaySummary`'s
+    /// accuracy sample.
+    private static func isDone(_ block: Block, reviewing: Reviewing?) -> Bool {
+        guard let reviewing, block.day == reviewing.day else { return block.outcome == .done }
+        if case .done? = reviewing.draft.choice(for: block) { return true }
+        return false
+    }
+
+    /// Whether `block` finished its task: its latest done block, by day,
+    /// then tick, then id. That block carries the task's effort.
+    static func finishesTask(_ block: Block, reviewing: Reviewing? = nil) -> Bool {
+        guard isDone(block, reviewing: reviewing), let todo = block.todo else { return false }
+        let latest = (todo.blocks ?? []).filter { isDone($0, reviewing: reviewing) }.max {
+            ($0.day, $0.completedAt ?? .distantPast, $0.id.uuidString)
+                < ($1.day, $1.completedAt ?? .distantPast, $1.id.uuidString)
+        }
+        return latest === block
+    }
+
+    /// The stored effort on `todo`'s blocks that weren't finished: the
+    /// actual times of its moved and backlog blocks (Worked on It), from
+    /// the relationship, so days before any window count too.
+    static func storedEffort(of todo: Todo) -> [Int] {
+        (todo.blocks ?? []).compactMap { block in
+            guard block.outcome == .moved || block.outcome == .backlog else { return nil }
+            return block.actualMinutes
+        }
+    }
+
+    /// The effort a task's finishing block carries: the stored effort on
+    /// its moved and backlog blocks, plus, with `reviewing`, the draft's
+    /// Worked on It rows on that day (locked rows are stored already).
+    static func effort(of todo: Todo, reviewing: Reviewing?) -> [Int] {
+        let stored = storedEffort(of: todo)
+        guard let reviewing else { return stored }
+        let chosen = (todo.blocks ?? [])
+            .filter { $0.day == reviewing.day && !$0.isReviewLocked }
+            .compactMap(reviewing.draft.workedMinutes(for:))
+        return stored + chosen
+    }
+
     /// Stored done blocks with an actual time on the `days − 1` calendar days
-    /// before `day`. The reviewed day itself comes from the draft (see
-    /// `window`), so its stored blocks are left out even when they carry an
-    /// actual time. Precondition: `days > 0`.
-    static func earlierSample(endingOn day: CalendarDay, days: Int, history: [Block]) -> Sample {
+    /// before `day`, each finishing block (`finishesTask`) with its task's
+    /// effort added to actual, wherever that effort was spent. The reviewed
+    /// day itself comes from the draft (see `window`), so its stored blocks
+    /// are left out even when they carry an actual time. Pass the same
+    /// `draft` as `DaySummary` when pooling with it: the draft's ticks and
+    /// unticks on `day` decide which block finishes a task, so its effort
+    /// counts once. Without one the store decides. Precondition: `days > 0`.
+    static func earlierSample(endingOn day: CalendarDay, days: Int, history: [Block], reviewing draft: ReviewDraft? = nil) -> Sample {
         precondition(days > 0, "A window covers at least the reviewed day")
+        let reviewing = draft.map { Reviewing(day: day, draft: $0) }
         let end = day
         let start = day.adding(days: -(days - 1))
         var sample = Sample()
@@ -126,6 +202,9 @@ nonisolated enum EstimateAccuracy {
             let planned = block.clampedPlannedMinutes
             let actual = ReviewChoice.clamped(stored)
             sample.add(planned: planned, actual: actual, wasClamped: planned != block.plannedMinutes || actual != stored)
+            if let todo = block.todo, finishesTask(block, reviewing: reviewing) {
+                sample.addEffort(effort(of: todo, reviewing: reviewing))
+            }
             let daysBack = blockDay.distance(to: end)
             sample.earliestDaysBack = max(sample.earliestDaysBack ?? 0, daysBack)
         }

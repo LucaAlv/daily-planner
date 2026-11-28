@@ -474,9 +474,10 @@ extension Todo {
     /// another block is done, so a leftover would make a later untick leave
     /// it completed. Blocks with other outcomes, and blocks a review Done
     /// deleted when it finished the task (D16), stay as they are. The cost:
-    /// a session that really was done loses its confirmed time too, since
-    /// only done blocks carry one; `Reopening.clearedTimes` names those, so
-    /// the line can say so.
+    /// a session that really was done loses its confirmed time too;
+    /// `Reopening.clearedTimes` names those, so the line can say so. Moved
+    /// and backlog blocks keep their effort (Worked on It): that work was
+    /// real.
     ///
     /// A reopened block before today is open, so undecided, and its day is
     /// back in Review, where it gets an outcome like any missed block. One on

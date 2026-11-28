@@ -713,6 +713,40 @@ struct ReviewTests {
         #expect(blocks(of: todo, on: -2).isEmpty)
     }
 
+    /// Effort stays on the block that was worked on, not on the copy carried
+    /// to the target day.
+    @Test func tomorrowKeepsEffortOnTheMovedBlockNotTheCarriedCopy() throws {
+        let todo = store.todo()
+        let block = store.block(todo, day: -1, plannedMinutes: 60)
+        var draft = try draft([(block, .tomorrow)], day: -1)
+        draft.setWorked(60, for: block)
+        try finish(day: -1, draft)
+        #expect(block.outcome == .moved && block.actualMinutes == 60)
+        let carried = try #require(blocks(of: todo, on: 1).first)
+        #expect(carried.isOpen && carried.actualMinutes == nil)
+    }
+
+    /// Effort applies only under Tomorrow or Backlog, and only while the
+    /// block is in the state it was recorded against.
+    @Test func workedMinutesNeedANotDoneChoiceAndTheSameState() throws {
+        let block = store.block(store.todo(), day: -1)
+        var draft = ReviewDraft()
+        draft.setWorked(60, for: block)
+        #expect(draft.workedMinutes(for: block) == nil)
+        draft.setChoice(.backlog, for: block)
+        #expect(draft.workedMinutes(for: block) == 60)
+        draft.setChoice(.done(actualMinutes: 30), for: block)
+        #expect(draft.workedMinutes(for: block) == nil)
+        draft.setChoice(.drop, for: block)
+        #expect(draft.workedMinutes(for: block) == nil)
+
+        draft.setChoice(.tomorrow, for: block)
+        #expect(draft.workedMinutes(for: block) == 60)
+        block.markDone(at: store.now)
+        draft.setChoice(.tomorrow, for: block)
+        #expect(draft.workedMinutes(for: block) == nil)
+    }
+
     @Test func tomorrowKeepsAnAnytimeBlockAnytime() throws {
         let todo = store.todo()
         let block = store.block(todo, day: -1, startMinute: nil, plannedMinutes: 60)

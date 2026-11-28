@@ -11,7 +11,8 @@ import SwiftData
 ///   block (`Block.carryID(from:)`) on each, and duplicate ids would share a
 ///   review choice and a row. The copy with the smallest `copyID` stays,
 ///   taking the strongest decision any copy holds (done first: `mergeRank`)
-///   and a done copy's confirmed time, else, all still open, what the
+///   and a confirmed time or effort from a copy closed the same way (done,
+///   moved or backlog), else, all still open, what the
 ///   others changed since the carry (`takeEdits`), and the others are
 ///   deleted. `copyID` never changes, so every device keeps the same copy.
 /// - One goal per `id`. Continue on two devices adds the same goal
@@ -107,9 +108,11 @@ nonisolated enum SyncRepair {
                       let source = keeper.todo?.blocks?.first(where: { Block.carryID(from: $0.id) == keeper.id }) {
                 keeper.takeEdits(from: others, carriedFrom: source)
             }
-            // Done without a confirmed time: another done copy's time stays.
-            if keeper.outcome == .done, keeper.actualMinutes == nil,
-               let timed = others.first(where: { $0.outcome == .done && $0.actualMinutes != nil }) {
+            // Done, moved or sent to the backlog without a time: another copy
+            // with the same outcome keeps its confirmed time or effort. A
+            // moved copy and a backlog copy don't rescue each other.
+            if [.done, .moved, .backlog].contains(keeper.outcome), keeper.actualMinutes == nil,
+               let timed = others.first(where: { $0.outcomeRaw == keeper.outcomeRaw && $0.actualMinutes != nil }) {
                 keeper.actualMinutes = timed.actualMinutes
             }
             for copy in sorted.dropFirst() {
