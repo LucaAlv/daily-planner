@@ -163,6 +163,8 @@ struct BlockMoveTipLayer: View {
 
     private func measuredTip(arrowEdge: Edge) -> some View {
         TipView(Self.tip, arrowEdge: arrowEdge)
+            // The arrows are decoration (the Earned Accent Rule).
+            .tipImageStyle(.secondary)
             .frame(width: width)
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measuredHeight = $0 }
