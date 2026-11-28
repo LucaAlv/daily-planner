@@ -41,4 +41,29 @@ struct StoreSyncRefreshTests {
     @Test func nothingYetChecksAtOnce() {
         #expect(StoreSyncRefresh.isDue(presence: .active, lastImport: nil, lastRequest: nil, now: now))
     }
+
+    /// Every window closed or minimized leaves the Mac app in front.
+    @Test func aMacAppInFrontWithNoVisibleWindowIsHidden() {
+        let presence = StoreSyncRefresh.macPresence(isActive: true, isOnScreen: true, hasVisibleWindow: false)
+        #expect(presence == .hidden)
+    }
+
+    @Test func aMacAppInFrontWithAVisibleWindowIsActive() {
+        let presence = StoreSyncRefresh.macPresence(isActive: true, isOnScreen: true, hasVisibleWindow: true)
+        #expect(presence == .active)
+    }
+
+    @Test func aMacAppBehindAnotherIsVisibleUntilFullyCovered() {
+        let besideAnother = StoreSyncRefresh.macPresence(isActive: false, isOnScreen: true, hasVisibleWindow: true)
+        let covered = StoreSyncRefresh.macPresence(isActive: false, isOnScreen: false, hasVisibleWindow: true)
+        #expect(besideAnother == .visible)
+        #expect(covered == .hidden)
+    }
+
+    /// The app's occlusion state may still read visible with every window
+    /// closed.
+    @Test func aMacAppBehindAnotherWithNoVisibleWindowIsHidden() {
+        let presence = StoreSyncRefresh.macPresence(isActive: false, isOnScreen: true, hasVisibleWindow: false)
+        #expect(presence == .hidden)
+    }
 }

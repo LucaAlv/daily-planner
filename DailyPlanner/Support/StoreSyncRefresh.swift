@@ -23,12 +23,22 @@ import UIKit
 nonisolated enum StoreSyncRefresh {
     /// How much of the app the person can see.
     enum Presence: Equatable, Sendable {
-        /// In front, taking input.
+        /// In front, with a window on screen.
         case active
         /// On screen behind another app's window, on the Mac.
         case visible
-        /// Hidden, minimized, behind a locked screen, or in the background.
+        /// Hidden, minimized, behind a locked screen, or in the background;
+        /// on the Mac, also with no visible window.
         case hidden
+    }
+
+    /// The Mac's presence. Without a visible window nothing is on screen, even
+    /// with the app in front; the app's own occlusion state may still read
+    /// visible then.
+    static func macPresence(isActive: Bool, isOnScreen: Bool, hasVisibleWindow: Bool) -> Presence {
+        guard hasVisibleWindow else { return .hidden }
+        if isActive { return .active }
+        return isOnScreen ? .visible : .hidden
     }
 
     /// How long after the last check, by presence. Checks are cheap when
@@ -109,8 +119,10 @@ final class StoreSyncRefresher {
     private static func presence() -> StoreSyncRefresh.Presence {
         #if os(macOS)
         let app = NSApplication.shared
-        if app.isActive { return .active }
-        return app.occlusionState.contains(.visible) ? .visible : .hidden
+        return StoreSyncRefresh.macPresence(
+            isActive: app.isActive,
+            isOnScreen: app.occlusionState.contains(.visible),
+            hasVisibleWindow: app.windows.contains { $0.isVisible && $0.canBecomeMain })
         #else
         UIApplication.shared.applicationState == .active ? .active : .hidden
         #endif
