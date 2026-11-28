@@ -108,6 +108,13 @@ private struct QuickReviewRow: View {
     /// Whether the row offers Worked on It: open to a choice, and not
     /// dropped, since Drop erases the mark.
     private var offersWorked: Bool { !isLocked && !isDone && choice != .drop }
+    /// What a tap changes: the choice, Worked on It, or both at once (Drop
+    /// erases the mark). One value, so one tap animates and buzzes once.
+    private struct Selection: Equatable {
+        let choice: QuickReview.Choice?
+        let isWorked: Bool
+    }
+    private var selection: Selection { Selection(choice: choice, isWorked: isWorked) }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: ReviewStyle.rowSpacing) {
@@ -124,11 +131,9 @@ private struct QuickReviewRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if !isLocked, !isDone { menu }
         }
-        .animation(ReviewStyle.choiceAnimation(reduceMotion: reduceMotion), value: choice)
-        .animation(ReviewStyle.choiceAnimation(reduceMotion: reduceMotion), value: isWorked)
+        .animation(ReviewStyle.choiceAnimation(reduceMotion: reduceMotion), value: selection)
         #if os(iOS)
-        .sensoryFeedback(.selection, trigger: choice)
-        .sensoryFeedback(.selection, trigger: isWorked)
+        .sensoryFeedback(.selection, trigger: selection)
         #endif
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
