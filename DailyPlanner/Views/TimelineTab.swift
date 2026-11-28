@@ -17,6 +17,11 @@ struct TimelineTab: View {
     /// How many days either side of today the pager reaches.
     static let reach = 730
 
+    /// The Evening session card under the pages, while `showsCue`.
+    var evening = EveningStatus()
+    /// The card's Start: the Plan tab opens.
+    var startEvening: () -> Void = {}
+
     @Environment(DayClock.self) private var clock
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -87,9 +92,14 @@ struct TimelineTab: View {
     var body: some View {
         VStack(spacing: 0) {
             if pinsTitle { pinnedTitle }
+            // The card's inset is on the pager, so the day pages end at its
+            // top and the last hour scrolls clear of it. The bubble goes
+            // over the inset, so it keeps its height while the card shows.
             pager
+                .safeAreaInset(edge: .bottom, spacing: 0) { eveningCue }
                 .overlay(alignment: .topTrailing) { bubbleLayer }
         }
+        .animation(Motion.settle(reduceMotion: reduceMotion), value: evening.showsCue)
         .navigationDestination(item: $openedBlock) { block in
             OpenedBlockDetail(block: block, actions: detailActions(for:), close: { openedBlock = nil })
         }
@@ -181,6 +191,14 @@ struct TimelineTab: View {
                 offset = page
                 position = page
             }
+        }
+    }
+
+    @ViewBuilder
+    private var eveningCue: some View {
+        if evening.showsCue {
+            EveningCue(status: evening, onStart: startEvening)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
         }
     }
 

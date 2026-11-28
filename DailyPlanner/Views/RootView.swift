@@ -39,7 +39,6 @@ struct RootView: View {
     @State private var host = HostWindow()
     /// Plan's badge and Today's evening cue (`EveningStatusReader`).
     @State private var evening = EveningStatus()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The Lock Screen's Backlog button asks for a tab here.
     private let screenRequest = ScreenRequest.shared
 
@@ -71,19 +70,12 @@ struct RootView: View {
                 NavigationStack { GoalsView() }
             }
             Tab("Timeline", systemImage: "calendar.day.timeline.left", value: .timeline) {
-                // The card's inset goes on the root page, inside the stack: one
-                // around the stack never reaches the day pages, so their last
-                // hours ran on under the card. A block detail pushed from here
-                // shows no card.
+                // The Timeline places the Evening card itself, inside the
+                // stack: an inset around the stack never reaches the day pages,
+                // so their last hours ran on under the card. A block detail
+                // pushed from here shows no card.
                 NavigationStack {
-                    TimelineTab()
-                        .safeAreaInset(edge: .bottom, spacing: 0) {
-                            if evening.showsCue {
-                                EveningCue(status: evening) { selection = .plan }
-                                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                            }
-                        }
-                        .animation(Motion.settle(reduceMotion: reduceMotion), value: evening.showsCue)
+                    TimelineTab(evening: evening) { selection = .plan }
                 }
             }
             Tab("Plan", systemImage: "moon.stars", value: .plan) {
