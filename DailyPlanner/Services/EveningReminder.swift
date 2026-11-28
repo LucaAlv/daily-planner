@@ -50,6 +50,11 @@ enum MainWindowOutcome {
 /// on the device's wall clock, whether or not the app is running, and follows
 /// DST and time zone changes. On a chosen day it never skips: it fires on days
 /// the session is already done too.
+///
+/// Every reminder offers one action, "Remind Me in 30 Minutes": a one-off
+/// request (`EveningReminderRequest.snoozeIdentifier`) half an hour later,
+/// replaced if snoozed again. Plan in front cancels it, as does turning the
+/// reminder off.
 @Observable
 final class EveningReminder {
     /// `.checking` until the first read, which `init` starts.
@@ -76,6 +81,9 @@ final class EveningReminder {
     /// keyed on their `HostWindow`: one per `RootView`, so the key exists
     /// before the window does and is never reused while the view lives.
     @ObservationIgnored private var planWindows: Set<ObjectIdentifier> = []
+    /// Goes up every time Plan comes to the front, so a snooze whose add was
+    /// in flight meanwhile is removed, even if Plan has been left again.
+    @ObservationIgnored private var planEntries = 0
     @ObservationIgnored private var loggedCorruptStart = false
     /// The center holds its delegate weakly, so this is the strong reference.
     @ObservationIgnored private(set) var forwarder: EveningReminderDelegate?
@@ -132,11 +140,27 @@ final class EveningReminder {
     }
     #endif
 
-    /// Makes the forwarder the center's delegate. Call it from
-    /// `DailyPlannerApp.init`, before launch finishes, so a tap that launches
-    /// the app is delivered.
+    /// Makes the forwarder the center's delegate and registers the reminder's
+    /// category with its Snooze action. Call it from `DailyPlannerApp.init`,
+    /// before launch finishes, so a tap or an action that launches the app is
+    /// delivered.
     func installAsDelegate() {
         center?.delegate = forwarder
+        center?.setNotificationCategories([Self.category])
+    }
+
+    /// The reminders' category: one background action (no `.foreground`), so
+    /// choosing it opens nothing while the app runs.
+    private static var category: UNNotificationCategory {
+        let snooze = UNNotificationAction(
+            identifier: EveningReminderRequest.snoozeActionIdentifier,
+            title: EveningReminderRequest.snoozeActionTitle,
+            options: [],
+            icon: UNNotificationActionIcon(systemImageName: "clock")
+        )
+        return UNNotificationCategory(
+            identifier: EveningReminderRequest.category, actions: [snooze], intentIdentifiers: [], options: []
+        )
     }
 
     // MARK: Permission
@@ -236,7 +260,10 @@ final class EveningReminder {
             isOn: isOn, access: machine.access, evening: evening, weekdays: weekdays
         )
         let pending = await center.pendingNotificationRequests().map(Self.pendingReminder)
-        let plan = EveningReminderPlan(wanted: wanted, pending: pending)
+        let plan = EveningReminderPlan(
+            wanted: wanted, pending: pending,
+            keepsSnooze: EveningReminderRequest.keepsSnooze(isOn: isOn, access: machine.access)
+        )
 
         if !plan.remove.isEmpty {
             center.removePendingNotificationRequests(withIdentifiers: plan.remove)
@@ -313,11 +340,16 @@ final class EveningReminder {
 
     /// Plan is selected in a frontmost window of `host`'s `RootView`, or isn't
     /// any more. While any is, a reminder isn't shown (you're in the session),
-    /// and delivered ones are removed: the session has been entered.
+    /// and delivered ones are removed: the session has been entered. So is a
+    /// pending snooze.
     func planIsFrontmost(_ frontmost: Bool, host: ObjectIdentifier) {
         if frontmost {
             planWindows.insert(host)
+            planEntries += 1
             removeDelivered()
+            // Cheap and idempotent; it runs on every Plan presence update, so
+            // it isn't logged.
+            center?.removePendingNotificationRequests(withIdentifiers: [EveningReminderRequest.snoozeIdentifier])
         } else {
             planWindows.remove(host)
         }
@@ -345,10 +377,20 @@ final class EveningReminder {
         return [.banner, .list]
     }
 
+    /// A response to a delivered reminder: a tap or the Snooze action.
+    /// Returns once its work is done, so the delegate calls the system's
+    /// completion handler only then.
+    func received(category: String, action: String) async {
+        switch EveningReminderResponse(category: category, action: action, defaultAction: UNNotificationDefaultActionIdentifier) {
+        case .openSession: receivedTap()
+        case .snooze: await snooze()
+        case .ignore: return
+        }
+    }
+
     /// A tap on the reminder (its default action): the session opens in the
     /// window the rules pick, taken by `takePendingEveningSession()`.
-    func receivedTap(category: String, action: String) {
-        guard category == EveningReminderRequest.category, action == UNNotificationDefaultActionIdentifier else { return }
+    private func receivedTap() {
         Self.logger.notice("reminder.tap received main=\(Thread.isMainThread, privacy: .public)")
         tapCount += 1
         pendingEveningSession = true
@@ -357,6 +399,62 @@ final class EveningReminder {
         // exists) has taken it; otherwise open one.
         DispatchQueue.main.async { [weak self] in self?.openWindowForUntakenTap() }
         #endif
+    }
+
+    /// "Remind Me in 30 Minutes": one request half an hour from now, with the
+    /// weekday ones' text and category, replacing a pending one. Added
+    /// whatever `access` says (you just acted on a delivered reminder, and at
+    /// a background launch the first read isn't in), but only while the
+    /// reminder is on: a delivered one can outlive turning it off.
+    ///
+    /// DEBUG: `-eveningReminderSnoozeSeconds N` (or a persisted
+    /// `defaults write <bundle id> eveningReminderSnoozeSeconds -int N`,
+    /// which survives the system's background relaunch, unlike an argument)
+    /// makes the snooze N seconds for manual checks. N must be > 0. The
+    /// action still says 30 Minutes.
+    private func snooze() async {
+        guard let center else { return }
+        guard defaults.bool(forKey: EveningReminderRequest.isOnKey) else {
+            Self.logger.notice("reminder.snooze skipped off")
+            return
+        }
+        let seconds = snoozeLength()
+        let entries = planEntries
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
+        let request = UNNotificationRequest(identifier: EveningReminderRequest.snoozeIdentifier, content: Self.content(), trigger: trigger)
+        do {
+            try await center.add(request)
+        } catch {
+            let nsError = error as NSError
+            Self.logger.error("reminder.snooze failed domain=\(nsError.domain, privacy: .public) code=\(nsError.code, privacy: .public)")
+            return
+        }
+        Self.logger.notice("reminder.snooze scheduled in \(Int(seconds), privacy: .public) s")
+        // Plan came to the front, or the reminder went off, while the add was
+        // in flight: the cancel rule applies to this one too.
+        if planEntries != entries {
+            center.removePendingNotificationRequests(withIdentifiers: [EveningReminderRequest.snoozeIdentifier])
+            Self.logger.notice("reminder.snooze cancelled plan up")
+        } else if !defaults.bool(forKey: EveningReminderRequest.isOnKey) {
+            center.removePendingNotificationRequests(withIdentifiers: [EveningReminderRequest.snoozeIdentifier])
+            Self.logger.notice("reminder.snooze cancelled off")
+        }
+    }
+
+    private func snoozeLength() -> TimeInterval {
+        #if DEBUG
+        let key = "eveningReminderSnoozeSeconds"
+        if defaults.object(forKey: key) != nil {
+            let seconds = defaults.integer(forKey: key)
+            guard seconds > 0 else {
+                // A time interval trigger raises for 0 or less.
+                Self.logger.notice("reminder.snooze-test ignored: N=\(seconds, privacy: .public) must be > 0")
+                return EveningReminderRequest.snoozeSeconds
+            }
+            return TimeInterval(seconds)
+        }
+        #endif
+        return EveningReminderRequest.snoozeSeconds
     }
 
     /// Whether a tap is waiting, clearing it: the `RootView` that takes it opens the session.
@@ -488,7 +586,9 @@ nonisolated final class EveningReminderDelegate: NSObject, UNUserNotificationCen
         let service = service
         nonisolated(unsafe) let handler = completionHandler
         Task { @MainActor in
-            service?.receivedTap(category: category, action: action)
+            // After the work: a background launch for the Snooze action stays
+            // alive until the request is added.
+            await service?.received(category: category, action: action)
             handler()
         }
     }

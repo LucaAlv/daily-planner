@@ -68,6 +68,14 @@ nonisolated struct EveningReminderRequest: Equatable, Sendable {
     /// category and text, so it never replaces a weekday one and a reconcile
     /// never removes it.
     static let testIdentifier = "evening-reminder-test"
+    /// The one-off request the Snooze action adds. A snooze chosen again
+    /// replaces it, so there's never more than one.
+    static let snoozeIdentifier = "evening-reminder-snooze"
+    /// The reminder category's one action. Not the request's identifier.
+    static let snoozeActionIdentifier = "snooze"
+    static let snoozeActionTitle = "Remind Me in 30 Minutes"
+    /// How long a snooze waits. Fixed: there's no setting.
+    static let snoozeSeconds: TimeInterval = 30 * 60
     /// Shared by all of them, so a tap on any takes the same path.
     static let category = "evening-reminder"
     /// The stored choice, per device in `UserDefaults`. `EveningReminder` is
@@ -91,7 +99,7 @@ nonisolated struct EveningReminderRequest: Equatable, Sendable {
         EveningReminderWeekdays.range.map(identifier(weekday:)) + [legacyDailyIdentifier]
 
     /// Everything a delivered reminder can be filed under.
-    static let allIdentifiers = scheduledIdentifiers + [testIdentifier]
+    static let allIdentifiers = scheduledIdentifiers + [snoozeIdentifier, testIdentifier]
 
     let weekday: Int
     let hour: Int
@@ -115,6 +123,13 @@ nonisolated struct EveningReminderRequest: Equatable, Sendable {
     ) -> [EveningReminderRequest] {
         guard isOn, access == .granted else { return [] }
         return weekdays.weekdays.map { EveningReminderRequest(weekday: $0, hour: evening.hour, minute: evening.minute) }
+    }
+
+    /// Whether a reconcile leaves a pending snooze alone: while the reminder
+    /// is on and notifications are allowed, whatever the days or the start.
+    /// Otherwise it removes it. It never adds one.
+    static func keepsSnooze(isOn: Bool, access: NotificationAccess) -> Bool {
+        isOn && access == .granted
     }
 }
 
@@ -144,7 +159,9 @@ nonisolated struct PendingEveningReminder: Equatable, Sendable {
 nonisolated struct EveningReminderPlan: Equatable, Sendable {
     /// Pending requests the reconcile owns that aren't wanted any more: a day
     /// turned off, everything when the reminder is off, and always the legacy
-    /// daily request (the upgrade from the single-request build).
+    /// daily request (the upgrade from the single-request build). A pending
+    /// snooze goes too unless `keepsSnooze`; it's owned for removal only, and
+    /// never added or kept here.
     let remove: [String]
     /// Wanted requests not pending as they are. Adding replaces a pending one
     /// with the same identifier, so a changed time needs no removal.
@@ -153,8 +170,10 @@ nonisolated struct EveningReminderPlan: Equatable, Sendable {
     /// activation in a trigger's second can't race its delivery.
     let kept: [EveningReminderRequest]
 
-    init(wanted: [EveningReminderRequest], pending: [PendingEveningReminder]) {
-        let owned = Set(EveningReminderRequest.scheduledIdentifiers)
+    /// `keepsSnooze` is `EveningReminderRequest.keepsSnooze(isOn:access:)`,
+    /// required so every caller decides.
+    init(wanted: [EveningReminderRequest], pending: [PendingEveningReminder], keepsSnooze: Bool) {
+        let owned = Set(EveningReminderRequest.scheduledIdentifiers + (keepsSnooze ? [] : [EveningReminderRequest.snoozeIdentifier]))
         let wantedIdentifiers = Set(wanted.map(\.identifier))
         var seen = Set<String>()
         remove = pending.map(\.identifier).filter {
@@ -186,5 +205,29 @@ nonisolated struct EveningReminderPlan: Equatable, Sendable {
         let remove: [String]
         /// The weekdays with a request pending after the pass, Sunday first.
         let scheduledWeekdays: [Int]
+    }
+}
+
+/// What a response to a delivered reminder asks for, decided purely.
+/// `defaultAction` is `UNNotificationDefaultActionIdentifier`, passed in by
+/// the service so this file stays free of UserNotifications.
+nonisolated enum EveningReminderResponse: Equatable, Sendable {
+    /// A tap on the reminder: open the evening session.
+    case openSession
+    /// "Remind Me in 30 Minutes": add the one-off snooze.
+    case snooze
+    /// Another category, the dismiss action, or an action we don't know.
+    case ignore
+
+    init(category: String, action: String, defaultAction: String) {
+        guard category == EveningReminderRequest.category else {
+            self = .ignore
+            return
+        }
+        switch action {
+        case defaultAction: self = .openSession
+        case EveningReminderRequest.snoozeActionIdentifier: self = .snooze
+        default: self = .ignore
+        }
     }
 }
