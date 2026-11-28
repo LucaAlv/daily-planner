@@ -1,0 +1,52 @@
+import Testing
+
+@Suite("Estimate prompt style")
+struct EstimatePromptStyleTests {
+    typealias Host = EstimatePromptStyle.Host
+    typealias Origin = EstimatePromptStyle.Origin
+
+    /// Every host and origin, with the prompt each gets (plan-tomorrow D14):
+    /// a popover only for a drag drop on the Mac or a regular-width iPad.
+    nonisolated static let routes: [(Host, Origin, EstimatePromptStyle)] = [
+        (.mac, .grid, .popover),
+        (.mac, .strip, .popover),
+        (.mac, .action, .sheet),
+        (.pad(regularWidth: true), .grid, .popover),
+        (.pad(regularWidth: true), .strip, .popover),
+        (.pad(regularWidth: true), .action, .sheet),
+        (.pad(regularWidth: false), .grid, .sheet),
+        (.pad(regularWidth: false), .strip, .sheet),
+        (.pad(regularWidth: false), .action, .sheet),
+        (.phone, .grid, .sheet),
+        (.phone, .strip, .sheet),
+        (.phone, .action, .sheet),
+    ]
+
+    @Test(arguments: routes)
+    func aDragDropOnAMacOrRegularIPadGetsAPopover(host: Host, origin: Origin, expected: EstimatePromptStyle) {
+        #expect(EstimatePromptStyle.resolve(host: host, origin: origin) == expected)
+    }
+
+    nonisolated static let day = CalendarDay(year: 2026, month: 11, day: 28)
+
+    /// Shown or not, on the drop's day or the next: a sheet always waits, as
+    /// it's modal and keeps the 23:59 rule; a popover only while its page
+    /// is shown on the drop's day (eng review R1, R2).
+    nonisolated static let waits: [(EstimatePromptStyle, Bool, CalendarDay, Bool)] = [
+        (.sheet, true, day, true),
+        (.sheet, false, day, true),
+        (.sheet, true, day.next, true),
+        (.sheet, false, day.next, true),
+        (.popover, true, day, true),
+        (.popover, false, day, false),
+        (.popover, true, day.next, false),
+        (.popover, false, day.next, false),
+    ]
+
+    @Test(arguments: waits)
+    func aPopoverWaitsOnlyWhileItsPageShowsTheDropsDay(
+        style: EstimatePromptStyle, isShown: Bool, pageDay: CalendarDay, expected: Bool
+    ) {
+        #expect(EstimatePromptStyle.keepsWaiting(style: style, isShown: isShown, dropDay: Self.day, pageDay: pageDay) == expected)
+    }
+}
