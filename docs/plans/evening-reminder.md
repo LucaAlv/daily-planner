@@ -19,6 +19,55 @@ closing, on a scratch-bundle build driven through accessibility (the red
 button and File ▸ Close, which ⌘W runs, both apply the start). Not checked by
 hand: typing into the Mac Starts field (D2's clamping), iPad, iPhone SE width.
 
+**Follow-up (2026-11-28): Snooze.** Every reminder (the weekday ones, the
+DEBUG test one and the snooze itself) offers one action, "Remind Me in 30
+Minutes" (`clock` icon, a background action: no `.foreground`). Choosing it
+adds one one-off request, `evening-reminder-snooze`, 30 minutes later with
+the reminders' text and category; snoozing that one again replaces it. Two
+product calls: the length is a fixed 30 minutes (no setting, nothing stored),
+and Plan coming to the front cancels it (`planIsFrontmost(true, …)` removes
+it with the delivered reminders), so opening the session by any route, and
+finishing it, does. Only Plan coming up counts, not every presence update
+while it's up (a second window on Plan, a key-window change), so an add in
+flight survives those; Plan coming up while the add is in flight cancels it.
+The rule is the pure `EveningReminderPlanPresence`.
+The add ignores `access` (you just acted on a delivered reminder; at a
+background launch the first read isn't in) but checks the stored toggle
+before and after: a delivered reminder can outlive turning the reminder off,
+and snoozing it then logs `reminder.snooze skipped off` and adds nothing. A
+reconcile owns the snooze for removal only (`EveningReminderRequest
+.keepsSnooze`): it keeps a pending one while the reminder is on and allowed,
+and removes it when off or not allowed; it never adds one. The tap's routing
+is the pure `EveningReminderResponse`. Choosing Snooze shows nothing; a
+failed add is only logged. DEBUG: `-eveningReminderSnoozeSeconds N`, or a
+persisted `defaults write … eveningReminderSnoozeSeconds -int N` (which
+survives the system's background relaunch), makes it N seconds. Mac: the
+same category and action as iOS, an engineering default. A Mac has no
+background-only launch, so with the app quit the action launches it and a
+window opens, on Plan if the morning gate is due. That window isn't you
+opening the session: when the snooze is chosen within 15 s of launch
+(`launchGrace`), Plan coming up in that time neither cancels it nor counts
+for the add in flight. A Mac launched by hand, or Plan coming up after the
+grace, cancels as usual.
+
+Checked 2026-11-28 on a throwaway iPhone 18 Pro simulator (iOS 27.2), with
+`-eveningReminderTest` and a 20–30 s DEBUG length: the action shows with
+the clock icon (swipe left ▸ View; long-press doesn't expand a notification
+on the simulator); choosing it logs `reminder.snooze scheduled in 20 s` and
+opens nothing; the snooze returns and its tap opens Plan; with Plan opened
+before it was due, nothing returned (a first try, where the Plan tap wasn't
+confirmed on screen, did see one return); turning the reminder off logs
+`evening-reminder-snooze` among the removed; Snooze chosen while off logs
+`skipped off`; from a killed app the system's background launch logs
+`scheduled in 20 s` (from the persisted default) and the returned reminder's
+tap opens the session from a cold start. A freshly created simulator failed
+every add with `UNErrorDomain` 2003 (the unchanged base too) until it was
+rebooted. **Not checked: the Mac**, neither with the app running nor the
+quit-app path (gate due and not due; the 15 s grace is a guess at how long
+the launch window takes, unmeasured), nor whether its Options menu shows the
+icon: it needs a signed build with notifications allowed, driven through the
+Mac's Notification Center.
+
 **Follow-up (2026-11-26): offered from Plan.** The "Offering the reminder
 from the Plan tab" item below is done. The ended intro ("Tomorrow is
 planned.") shows a TipKit tip under Plan Again, once per device
@@ -86,7 +135,8 @@ things read it through `PlanDay.standard`:
   finished evening session. Off by default and only in Settings, it's easy to
   miss. Add later if it is (todo added).
 - **A Snooze action** on the notification (todo added). It needs a second,
-  one-off request and a snooze length, which is a product call.
+  one-off request and a snooze length, which is a product call. Shipped
+  later; see "Follow-up: Snooze" at the top.
 - **Time Sensitive delivery.** It needs an entitlement, which needs the Apple
   Developer account (R6).
 - **Syncing the setting** (D8).

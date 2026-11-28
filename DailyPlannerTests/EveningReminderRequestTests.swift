@@ -19,6 +19,22 @@ struct EveningReminderRequestTests {
         #expect(EveningReminderRequest.wanted(isOn: true, access: access, evening: twentyOneThirty, weekdays: .all).isEmpty)
     }
 
+    /// The reconcile keeps a pending snooze only while it could fire for
+    /// real: on and allowed. Unknown, not asked and denied drop it.
+    @Test func aSnoozeIsKeptWhenOnAndAllowed() {
+        #expect(EveningReminderRequest.keepsSnooze(isOn: true, access: .granted))
+    }
+
+    @Test(arguments: [NotificationAccess.checking, .notDetermined, .denied])
+    func aSnoozeIsDroppedWithoutPermissionEvenWhenOn(access: NotificationAccess) {
+        #expect(!EveningReminderRequest.keepsSnooze(isOn: true, access: access))
+    }
+
+    @Test(arguments: [NotificationAccess.checking, .notDetermined, .granted, .denied])
+    func aSnoozeIsDroppedWhenTheReminderIsOff(access: NotificationAccess) {
+        #expect(!EveningReminderRequest.keepsSnooze(isOn: false, access: access))
+    }
+
     @Test func noDaysChosenWantsNothing() {
         #expect(EveningReminderRequest.wanted(isOn: true, access: .granted, evening: twentyOneThirty, weekdays: .none).isEmpty)
     }
@@ -52,11 +68,24 @@ struct EveningReminderRequestTests {
 
     @Test func identifiersAreDistinctAndShareTheCategory() {
         let identifiers = EveningReminderRequest.allIdentifiers
-        #expect(Set(identifiers).count == 9)
+        #expect(Set(identifiers).count == 10)
         #expect(EveningReminderRequest.legacyDailyIdentifier == "evening-reminder")
         #expect(EveningReminderRequest.scheduledIdentifiers.contains(EveningReminderRequest.legacyDailyIdentifier))
         #expect(!EveningReminderRequest.scheduledIdentifiers.contains(EveningReminderRequest.testIdentifier))
+        // The snooze is filed under the reminder (delivered ones are removed
+        // with the rest), but it's no repeating request a reconcile adds.
+        #expect(identifiers.contains(EveningReminderRequest.snoozeIdentifier))
+        #expect(!EveningReminderRequest.scheduledIdentifiers.contains(EveningReminderRequest.snoozeIdentifier))
         #expect(EveningReminderRequest.category == "evening-reminder")
+    }
+
+    /// A fixed half hour (the product call), one action whose identifier
+    /// differs from the request's, so the two are never confused.
+    @Test func theSnoozeIsOneActionForThirtyMinutes() {
+        #expect(EveningReminderRequest.snoozeIdentifier == "evening-reminder-snooze")
+        #expect(EveningReminderRequest.snoozeActionIdentifier == "snooze")
+        #expect(EveningReminderRequest.snoozeActionTitle == "Remind Me in 30 Minutes")
+        #expect(EveningReminderRequest.snoozeSeconds == 1800)
     }
 
     @Test func theStoredChoiceHasItsOwnKey() {
@@ -155,9 +184,51 @@ struct EveningReminderPlanTests {
         )
     }
 
+    var snooze: PendingEveningReminder {
+        PendingEveningReminder(
+            identifier: EveningReminderRequest.snoozeIdentifier, repeats: false, weekday: nil, hour: nil, minute: nil,
+            title: EveningReminderRequest.title, body: EveningReminderRequest.body,
+            category: EveningReminderRequest.category
+        )
+    }
+
+    // MARK: The snooze
+
+    /// On and allowed: a pending snooze stays, whatever the days (none
+    /// chosen included).
+    @Test(arguments: [[2, 3, 4, 5, 6], []])
+    func aPendingSnoozeIsKeptWhileTheReminderIsOn(weekdays: [Int]) {
+        let wanted = weekdays.map { request($0) }
+        let plan = EveningReminderPlan(wanted: wanted, pending: wanted.map(pending) + [snooze], keepsSnooze: true)
+        #expect(plan.remove.isEmpty)
+        #expect(plan.changesNothing)
+    }
+
+    /// Off or denied: a pending snooze goes with the weekday requests, so
+    /// turning the reminder off never leaves one behind.
+    @Test func aPendingSnoozeIsRemovedWhenTheReminderStops() {
+        let pendingNow = (2...6).map { pending(request($0)) } + [snooze]
+        let plan = EveningReminderPlan(wanted: [], pending: pendingNow, keepsSnooze: false)
+        #expect(Set(plan.remove) == Set((2...6).map(EveningReminderRequest.identifier(weekday:)) + [EveningReminderRequest.snoozeIdentifier]))
+        #expect(plan.add.isEmpty)
+    }
+
+    /// The reconcile never schedules a snooze: it's neither added nor kept,
+    /// and a failure reported for it is no day's failure.
+    @Test(arguments: [true, false])
+    func theSnoozeIsNeverAddedOrKept(keepsSnooze: Bool) {
+        let monday = request(2)
+        let plan = EveningReminderPlan(wanted: [monday, request(3)], pending: [pending(monday), snooze], keepsSnooze: keepsSnooze)
+        #expect(!plan.add.map(\.identifier).contains(EveningReminderRequest.snoozeIdentifier))
+        #expect(!plan.kept.map(\.identifier).contains(EveningReminderRequest.snoozeIdentifier))
+        let outcome = plan.outcome(failed: [EveningReminderRequest.snoozeIdentifier])
+        #expect(outcome.remove.isEmpty)
+        #expect(outcome.scheduledWeekdays == [2, 3])
+    }
+
     @Test func nothingPendingAddsEveryWantedDay() {
         let wanted = (1...7).map { request($0) }
-        let plan = EveningReminderPlan(wanted: wanted, pending: [])
+        let plan = EveningReminderPlan(wanted: wanted, pending: [], keepsSnooze: true)
         #expect(plan.add == wanted)
         #expect(plan.remove.isEmpty)
         #expect(plan.kept.isEmpty)
@@ -165,7 +236,7 @@ struct EveningReminderPlanTests {
 
     @Test func identicalPendingRequestsAreKept() {
         let wanted = (2...6).map { request($0) }
-        let plan = EveningReminderPlan(wanted: wanted, pending: wanted.map(pending))
+        let plan = EveningReminderPlan(wanted: wanted, pending: wanted.map(pending), keepsSnooze: true)
         #expect(plan.changesNothing)
         #expect(plan.kept == wanted)
     }
@@ -173,7 +244,7 @@ struct EveningReminderPlanTests {
     /// The upgrade: the old daily request goes, the seven weekday ones come.
     @Test func theLegacyDailyRequestIsRemovedOnUpgrade() {
         let wanted = (1...7).map { request($0) }
-        let plan = EveningReminderPlan(wanted: wanted, pending: [legacy()])
+        let plan = EveningReminderPlan(wanted: wanted, pending: [legacy()], keepsSnooze: true)
         #expect(plan.remove == [EveningReminderRequest.legacyDailyIdentifier])
         #expect(plan.add == wanted)
     }
@@ -181,7 +252,7 @@ struct EveningReminderPlanTests {
     /// Off (or denied) after the upgrade: the legacy request goes too.
     @Test func turningOffRemovesEveryOwnedRequestAndTheLegacyOne() {
         let pendingNow = (1...7).map { pending(request($0)) } + [legacy()]
-        let plan = EveningReminderPlan(wanted: [], pending: pendingNow)
+        let plan = EveningReminderPlan(wanted: [], pending: pendingNow, keepsSnooze: false)
         #expect(Set(plan.remove) == Set(EveningReminderRequest.scheduledIdentifiers))
         #expect(plan.add.isEmpty)
     }
@@ -189,7 +260,7 @@ struct EveningReminderPlanTests {
     @Test func aDayTurnedOffIsRemovedAndTheOthersKept() {
         let pendingNow = (1...7).map { pending(request($0)) }
         let wanted = (2...6).map { request($0) }
-        let plan = EveningReminderPlan(wanted: wanted, pending: pendingNow)
+        let plan = EveningReminderPlan(wanted: wanted, pending: pendingNow, keepsSnooze: true)
         #expect(plan.remove == [EveningReminderRequest.identifier(weekday: 1), EveningReminderRequest.identifier(weekday: 7)])
         #expect(plan.add.isEmpty)
         #expect(plan.kept == wanted)
@@ -200,7 +271,7 @@ struct EveningReminderPlanTests {
     @Test func aNewTimeReAddsWithoutRemoving() {
         let pendingNow = (1...7).map { pending(request($0)) }
         let wanted = (1...7).map { request($0, hour: 21, minute: 30) }
-        let plan = EveningReminderPlan(wanted: wanted, pending: pendingNow)
+        let plan = EveningReminderPlan(wanted: wanted, pending: pendingNow, keepsSnooze: true)
         #expect(plan.remove.isEmpty)
         #expect(plan.add == wanted)
     }
@@ -216,8 +287,8 @@ struct EveningReminderPlanTests {
             title: EveningReminderRequest.title, body: EveningReminderRequest.body,
             category: EveningReminderRequest.category
         )
-        #expect(EveningReminderPlan(wanted: [monday], pending: [stale]).add == [monday])
-        #expect(EveningReminderPlan(wanted: [monday], pending: [oneOff]).add == [monday])
+        #expect(EveningReminderPlan(wanted: [monday], pending: [stale], keepsSnooze: true).add == [monday])
+        #expect(EveningReminderPlan(wanted: [monday], pending: [oneOff], keepsSnooze: true).add == [monday])
     }
 
     /// The DEBUG test reminder and other apps' requests are never touched.
@@ -226,7 +297,7 @@ struct EveningReminderPlanTests {
             identifier: "something-else", repeats: true, weekday: nil, hour: 9, minute: 0,
             title: "", body: "", category: ""
         )
-        let plan = EveningReminderPlan(wanted: [], pending: [test, other])
+        let plan = EveningReminderPlan(wanted: [], pending: [test, other], keepsSnooze: false)
         #expect(plan.changesNothing)
     }
 
@@ -235,7 +306,7 @@ struct EveningReminderPlanTests {
     @Test func noFailureRemovesNothingAndEveryDayIsScheduled() {
         let pendingNow = [pending(request(2))]
         let wanted = (2...6).map { request($0) }
-        let outcome = EveningReminderPlan(wanted: wanted, pending: pendingNow).outcome(failed: [])
+        let outcome = EveningReminderPlan(wanted: wanted, pending: pendingNow, keepsSnooze: true).outcome(failed: [])
         #expect(outcome.remove.isEmpty)
         #expect(outcome.scheduledWeekdays == [2, 3, 4, 5, 6])
     }
@@ -246,7 +317,7 @@ struct EveningReminderPlanTests {
     @Test func oneFailedAddRemovesOnlyThatDay() {
         let pendingNow = (1...7).map { pending(request($0)) }
         let wanted = (1...7).map { request($0, hour: 21, minute: 30) }
-        let plan = EveningReminderPlan(wanted: wanted, pending: pendingNow)
+        let plan = EveningReminderPlan(wanted: wanted, pending: pendingNow, keepsSnooze: true)
         let outcome = plan.outcome(failed: [EveningReminderRequest.identifier(weekday: 4)])
         #expect(outcome.remove == [EveningReminderRequest.identifier(weekday: 4)])
         #expect(outcome.scheduledWeekdays == [1, 2, 3, 5, 6, 7])
@@ -254,7 +325,7 @@ struct EveningReminderPlanTests {
 
     @Test func aFailedAddNeverRemovesAKeptDay() {
         let monday = request(2)
-        let plan = EveningReminderPlan(wanted: [monday, request(3)], pending: [pending(monday)])
+        let plan = EveningReminderPlan(wanted: [monday, request(3)], pending: [pending(monday)], keepsSnooze: true)
         let outcome = plan.outcome(failed: [EveningReminderRequest.identifier(weekday: 3)])
         #expect(outcome.remove == [EveningReminderRequest.identifier(weekday: 3)])
         #expect(outcome.scheduledWeekdays == [2])
@@ -263,14 +334,43 @@ struct EveningReminderPlanTests {
     /// An identifier that wasn't added this pass can't have failed.
     @Test func aFailureOutsideTheAddsIsIgnored() {
         let monday = request(2)
-        let plan = EveningReminderPlan(wanted: [monday], pending: [pending(monday)])
+        let plan = EveningReminderPlan(wanted: [monday], pending: [pending(monday)], keepsSnooze: true)
         let outcome = plan.outcome(failed: [EveningReminderRequest.identifier(weekday: 2)])
         #expect(outcome.remove.isEmpty)
         #expect(outcome.scheduledWeekdays == [2])
     }
 
     @Test func aDuplicatePendingIdentifierIsRemovedOnce() {
-        let plan = EveningReminderPlan(wanted: [], pending: [legacy(), legacy(hour: 19)])
+        let plan = EveningReminderPlan(wanted: [], pending: [legacy(), legacy(hour: 19)], keepsSnooze: false)
         #expect(plan.remove == [EveningReminderRequest.legacyDailyIdentifier])
+    }
+}
+
+@Suite("Evening reminder response")
+struct EveningReminderResponseTests {
+    /// Stands in for `UNNotificationDefaultActionIdentifier`, which the
+    /// hostless bundle can't import; the service passes the real one.
+    let tap = "default-action"
+
+    func response(category: String = EveningReminderRequest.category, action: String) -> EveningReminderResponse {
+        EveningReminderResponse(category: category, action: action, defaultAction: tap)
+    }
+
+    @Test func aTapOpensTheSession() {
+        #expect(response(action: tap) == .openSession)
+    }
+
+    @Test func theSnoozeActionSnoozes() {
+        #expect(response(action: "snooze") == .snooze)
+    }
+
+    @Test func dismissingOrAnUnknownActionDoesNothing() {
+        #expect(response(action: "com.apple.UNNotificationDismissActionIdentifier") == .ignore)
+        #expect(response(action: "something-else") == .ignore)
+    }
+
+    @Test func anotherCategoryIsIgnoredWhateverTheAction() {
+        #expect(response(category: "other", action: tap) == .ignore)
+        #expect(response(category: "other", action: "snooze") == .ignore)
     }
 }

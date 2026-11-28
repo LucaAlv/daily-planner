@@ -287,7 +287,9 @@ tab. A new evening start applies when you leave it.
   Plan plans tomorrow and reviews today. The start syncs to your other
   devices through iCloud; the reminder stays per device. An optional reminder at that time
   (off by default; every day, or the weekdays you choose) opens the evening
-  session. Plan offers it once on each device, in a tip under Plan Again the
+  session. The reminder offers Remind Me in 30 Minutes, which brings it back
+  half an hour later (and can be chosen again); opening the session cancels
+  it, and turning the reminder off stops it. Plan offers the reminder once on each device, in a tip under Plan Again the
   first time the finished session's screen shows ("Tomorrow is planned."), to
   someone who has never set it there and whose notifications aren't off;
   Turn On asks for permission as the Settings toggle does.
