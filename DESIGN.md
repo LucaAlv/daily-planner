@@ -272,6 +272,11 @@ Optional estimates in quick entry and task detail: 15m · 30m · 1h · 2h · Cus
 - **Selected:** white on `AccentFill`, with the selected trait.
 - **Pressed:** 60% opacity. Selection animates with `Motion.standard`.
 
+### Estimate prompt
+"How long will this take?" (Heading, a VoiceOver heading), the task's title (Subhead, secondary, two lines), the estimate chips; a preset places the task at once, Custom adds the Stepper and Add (prominent). `Spacing.l` padding.
+- **Popover** for a drag drop on the Mac and a regular-width iPad: above the grid's drop slot, pointing down at it, and below the Anytime strip; the system flips it when there's no room. It stays where the task was dropped while Custom grows the ghost, and grows upward as Custom adds its footer. `PlanStyle.promptWidth` (400 pt) wide. No Cancel: a click or tap outside and Esc cancel, so the footer shows only for Custom's Add. On iPad it scrolls when large text doesn't fit; an iPad window that goes compact turns it into a sheet the window's width, which a swipe down cancels.
+- **Sheet** on iPhone, in a compact window, and for Add to … from the Mac's menu or VoiceOver, which have no slot to point at: Cancel leading, Add trailing; detents `PlanStyle.promptHeight` and medium on iOS, `PlanStyle.promptWidth` wide on the Mac.
+
 ### Review rows
 The evening session's second page: one list, a section per unreviewed day with its date and "5 of 7 done · 2 left" on the heading line (decided 2026-11-21, timeline-redesign D2: no actual-time step).
 - **Checkbox:** the leading circle is the done toggle, as on the Timeline: accent circle while not done, filled grey check once done. A 44 pt target taken back out of the layout, so the row doesn't grow.
