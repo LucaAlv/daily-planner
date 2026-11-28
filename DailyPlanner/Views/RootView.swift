@@ -71,14 +71,20 @@ struct RootView: View {
                 NavigationStack { GoalsView() }
             }
             Tab("Timeline", systemImage: "calendar.day.timeline.left", value: .timeline) {
-                NavigationStack { TimelineTab() }
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if evening.showsCue {
-                            EveningCue(status: evening) { selection = .plan }
-                                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                // The card's inset goes on the root page, inside the stack: one
+                // around the stack never reaches the day pages, so their last
+                // hours ran on under the card. A block detail pushed from here
+                // shows no card.
+                NavigationStack {
+                    TimelineTab()
+                        .safeAreaInset(edge: .bottom, spacing: 0) {
+                            if evening.showsCue {
+                                EveningCue(status: evening) { selection = .plan }
+                                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                            }
                         }
-                    }
-                    .animation(Motion.settle(reduceMotion: reduceMotion), value: evening.showsCue)
+                        .animation(Motion.settle(reduceMotion: reduceMotion), value: evening.showsCue)
+                }
             }
             Tab("Plan", systemImage: "moon.stars", value: .plan) {
                 // Before the first activation nothing is applied, so the stored start reads.
