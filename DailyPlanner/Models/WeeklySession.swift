@@ -106,6 +106,18 @@ enum WeeklySession {
             .sorted(by: Goal.isInOrder)
     }
 
+    /// What Goals for the Month lists under Coming Up: the open monthly goals
+    /// of the later months its New Goal offers (`GoalPeriod.monthChoices`),
+    /// the earlier month first, each month in the goals' order. Closed ones
+    /// stay in the Goals tab and on their own month's page.
+    static func aheadGoals(
+        after month: Range<CalendarDay>, from goals: [Goal], planningDay: PlanningDay
+    ) -> [Goal] {
+        GoalPeriod.monthChoices(from: month).dropFirst().flatMap { later in
+            self.goals(of: later, .month, from: goals, planningDay: planningDay).filter(\.isOpen)
+        }
+    }
+
     /// What Goals for the Week (or Month) suggests: each open goal of a
     /// longer horizon that has open tasks of its own and no goal in `period`
     /// under it. For a week that's monthly goals and projects, months first
@@ -118,11 +130,8 @@ enum WeeklySession {
             self.goals(of: period, horizon, from: goals, planningDay: planningDay)
                 .compactMap { $0.parent?.id }
         )
-        return Goal.parentCandidates(for: horizon, from: goals).filter { goal in
-            guard !taken.contains(goal.id), (goal.todos ?? []).contains(where: \.isOpen) else { return false }
-            guard let own = goal.period(planningDay: planningDay) else { return true }
-            return own.lowerBound < period.upperBound
-        }
+        return Goal.parentCandidates(for: horizon, period: period, from: goals, planningDay: planningDay)
+            .filter { goal in !taken.contains(goal.id) && (goal.todos ?? []).contains(where: \.isOpen) }
     }
 
     /// Closes `goals` as chosen, in one save. A goal without a choice takes

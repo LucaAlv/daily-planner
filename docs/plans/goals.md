@@ -95,7 +95,8 @@ What PR 4 changed against this plan:
 
 - **One page for both periods** (`PeriodGoalsPage`), and `WeeklySession`
   takes a horizon rather than growing a `MonthlySession`. New Goal opens
-  with the month fixed, as it does with the week.
+  with the month fixed, as it does with the week. (Reversed on 2026-11-29:
+  see "Choosing the month" below.)
 - **The month page shows whenever the week's month has no `PeriodPlan`,**
   not only at its first week, so a missed first week asks with the second.
 - **Earlier months close whenever the weekly pages show,** after the weeks,
@@ -114,6 +115,44 @@ What PR 4 changed against this plan:
   closing any (`WeeklySession.close`). Closing a month's week moved its open
   tasks out of the month's progress, so an undecided month read as Achieved
   and Skip didn't continue it. 973 tests.
+
+**Status (2026-11-29): choosing the month, on `claude/goal-month-choice-814c28`.**
+The month page's New Goal no longer fixes the month. Both editors offer one
+month choice, each from its own anchor:
+
+1. **Three months: the anchor and the next two** (`GoalPeriod.monthsOffered`,
+   `monthChoices(from:)`). The month page counts from its own month, the
+   Goals tab and a goal's detail from the calendar month. Three is the
+   fewest that reaches the month after next on every day (on Sunday 29
+   November the month page is December's and the Goals tab's "Next Month"
+   is December too, so January was out of reach until 1 December). The one
+   miss is a late catch-up for a month already past (December's page on
+   1 January), where the Goals tab still reaches March. More would outrun
+   what a monthly goal is for: a near commitment the month page brings back;
+   further off fits a project. No earlier months; weeks stay as they were.
+2. **For is one menu over the editor's choices.** Bare month names on the
+   month page; "This Month · …", "Next Month · …", then the name in the
+   Goals tab. The anchor is chosen when the sheet opens and when the
+   horizon changes.
+3. **Goals set ahead show on the month page under Coming Up, last,** with
+   their month first in the row's caption (now so everywhere a row shows
+   its dates).
+4. **Suggestions stay on the page's month.**
+5. **No `PeriodPlan` for a later month:** its own page lists the goal when
+   it comes.
+6. **The month page names its month in its copy** ("No goals for December
+   yet…").
+7. **A later month says where the goal goes:** a footer while it's picked,
+   and after Add a scroll to the row and "Added to January 2027".
+8. **Part of offers only goals that fit the chosen period** in both editors
+   (`Goal.parentCandidates(for:period:…)`, the rule suggestions already
+   used); a goal's detail keeps its own goal offered.
+
+Found on the simulator: the reveal after Add read Coming Up from the
+sheet's `onDismiss` closure, which held the list from before the save, so
+it never scrolled. `onDismiss` now only flags the reveal and `onChange`
+runs it. At accessibility sizes a goal row kept "Ja…" of its month beside
+the count, so the count now goes under the caption there.
 
 **Status (2026-11-22): PR 5 is implemented on `claude/goals-looking-back`.**
 Hostless tests pass on macOS (981, 8 of them new). Checked on the iPhone 17

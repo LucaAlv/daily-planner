@@ -265,6 +265,21 @@ extension Goal {
                 return isInOrder(lhs, rhs)
             }
     }
+
+    /// The goals a goal of `horizon` for `period` can sit under: as
+    /// `parentCandidates(for:from:)`, without the ones whose own period
+    /// starts after `period` ends, so a weekly goal isn't offered a month
+    /// still to come. Nil (a project) leaves none out.
+    static func parentCandidates(
+        for horizon: Horizon, period: Range<CalendarDay>?, from goals: [Goal], planningDay: PlanningDay
+    ) -> [Goal] {
+        let candidates = parentCandidates(for: horizon, from: goals)
+        guard let period else { return candidates }
+        return candidates.filter { goal in
+            guard let own = goal.period(planningDay: planningDay) else { return true }
+            return own.lowerBound < period.upperBound
+        }
+    }
 }
 
 // MARK: - Close
@@ -451,7 +466,8 @@ struct GoalList {
     /// what it already achieved.
     var thisWeek: [Goal] = []
     var thisMonth: [Goal] = []
-    /// Open goals of a week or month still to come.
+    /// Open goals of a week or month still to come, by the start of their
+    /// period, a week before a month starting the same day.
     var upcoming: [Goal] = []
     /// Open projects.
     var projects: [Goal] = []
@@ -477,6 +493,16 @@ struct GoalList {
                 if goal.isOpen { upcoming.append(goal) }
             }
         }
+        // In time order: New Goal reaches the month after next, so the goals
+        // set ahead span several weeks and months.
+        upcoming = upcoming
+            .map { (goal: $0, start: $0.period(planningDay: planningDay)?.lowerBound) }
+            .sorted { lhs, rhs in
+                if lhs.start != rhs.start, let l = lhs.start, let r = rhs.start { return l < r }
+                if lhs.goal.horizon != rhs.goal.horizon { return rhs.goal.horizon.outranks(lhs.goal.horizon) }
+                return Goal.isInOrder(lhs.goal, rhs.goal)
+            }
+            .map(\.goal)
     }
 }
 

@@ -7,8 +7,9 @@ import SwiftUI
 /// ahead of time), each taking tasks, then New Goal, then Suggestions: the
 /// open goals of a longer horizon with open tasks and no goal in the period
 /// (monthly goals and projects for a week, projects for a month), where one
-/// tap starts a goal under it. `PlanView`'s Next marks the period as
-/// planned, with or without goals.
+/// tap starts a goal under it. The month page's New Goal also offers the next
+/// two months, and goals set for them wait under Coming Up at the end.
+/// `PlanView`'s Next marks the period as planned, with or without goals.
 struct PeriodGoalsPage: View {
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Goals")
 
@@ -18,48 +19,113 @@ struct PeriodGoalsPage: View {
     /// The period's goals, in the goals' order.
     let goals: [Goal]
     let suggestions: [Goal]
+    /// The month page's Coming Up: open goals of the later months its New
+    /// Goal offers (`WeeklySession.aheadGoals`). Empty on the week page.
+    var ahead: [Goal] = []
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(PlanningDay.key) private var planningWeekday = PlanningDay.default.weekday
 
     @State private var addingGoal = false
+    /// A goal New Goal just saved for a later month, to scroll to and
+    /// announce once the sheet has closed and Coming Up lists it.
+    @State private var reveal = ComingUpReveal()
 
     var body: some View {
-        List {
-            if goals.isEmpty {
-                Section {
-                    Text("No goals for this \(noun) yet. Add one, start from a suggestion, or go on without.")
-                        .font(TypeScale.subhead)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            ForEach(goals) { goal in
-                PeriodGoalSection(goal: goal)
-            }
-            Section {
-                Button("New Goal", systemImage: "plus") { addingGoal = true }
-            }
-            if !suggestions.isEmpty {
-                Section {
-                    ForEach(suggestions) { parent in
-                        Button { start(under: parent) } label: { suggestionLabel(parent) }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("\(parent.title), \(caption(for: parent))")
-                            .accessibilityHint("Starts a goal for the \(noun) under it")
+        ScrollViewReader { proxy in
+            List {
+                if goals.isEmpty {
+                    Section {
+                        Text("No goals for \(periodName) yet. Add one, start from a suggestion, or go on without.")
+                            .font(TypeScale.subhead)
+                            .foregroundStyle(.secondary)
                     }
-                } header: {
-                    Text("Suggestions")
-                } footer: {
-                    Text("A tap starts a goal for the \(noun) under it.")
+                }
+                ForEach(goals) { goal in
+                    PeriodGoalSection(goal: goal)
+                }
+                Section {
+                    Button("New Goal", systemImage: "plus") {
+                        reveal.sheetOpened()
+                        addingGoal = true
+                    }
+                }
+                if !suggestions.isEmpty {
+                    Section {
+                        ForEach(suggestions) { parent in
+                            Button { start(under: parent) } label: { suggestionLabel(parent) }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("\(parent.title), \(caption(for: parent))")
+                                .accessibilityHint("Starts \(newGoal) under it")
+                        }
+                    } header: {
+                        Text("Suggestions")
+                    } footer: {
+                        Text("A tap starts \(newGoal) under it.")
+                    }
+                }
+                if !ahead.isEmpty {
+                    Section {
+                        ForEach(ahead) { goal in
+                            NavigationLink(value: goal) { GoalRow(goal: goal, period: monthLabel(of: goal)) }
+                                .stackLinkRow()
+                                .id(goal.id)
+                        }
+                    } header: {
+                        Text("Coming Up")
+                    } footer: {
+                        Text("Goals for a later month. Each comes back when you set that month's goals.")
+                    }
                 }
             }
+            // `onDismiss` only records the close: its closure can hold `ahead`
+            // from before the save, while `onChange` runs with the current page.
+            .sheet(isPresented: $addingGoal, onDismiss: { reveal.sheetClosed() }) {
+                GoalEditor(periods: periods, horizon: horizon) { goal in
+                    reveal.added(goal.id, periodStart: goal.periodStart, page: period)
+                }
+            }
+            .onChange(of: reveal) { revealIfReady(proxy) }
+            .onChange(of: ahead.map(\.id)) { revealIfReady(proxy) }
         }
-        .sheet(isPresented: $addingGoal) { GoalEditor(period: period, horizon: horizon) }
     }
 
-    /// "week", "month".
-    private var noun: String { horizon.title.lowercased() }
+    /// What New Goal offers: the week, or the month and the next two.
+    private var periods: [Range<CalendarDay>] {
+        horizon == .month ? GoalPeriod.monthChoices(from: period) : [period]
+    }
+
+    /// "this week", "December".
+    private var periodName: String {
+        horizon == .month ? GoalPeriod.monthName(of: period) : "this week"
+    }
+
+    /// "a goal for the week", "a December goal", "an October goal".
+    private var newGoal: String {
+        horizon == .month ? GoalPeriod.monthGoalPhrase(of: period) : "a goal for the week"
+    }
+
+    /// "January 2027".
+    private func monthLabel(of goal: Goal) -> String? {
+        goal.period(planningDay: PlanningDay(weekday: planningWeekday))
+            .map { GoalPeriod.label(for: $0, horizon: goal.horizon) }
+    }
+
+    /// Scrolls to the goal New Goal saved under Coming Up and says where it
+    /// went, once `reveal` says it's time.
+    private func revealIfReady(_ proxy: ScrollViewProxy) {
+        guard let id = reveal.take(listed: ahead.map(\.id)) else { return }
+        // Not `Motion.standard(reduceMotion:)`, which still fades the scroll.
+        if reduceMotion {
+            proxy.scrollTo(id)
+        } else {
+            withAnimation(Motion.standard) { proxy.scrollTo(id) }
+        }
+        if let label = ahead.first(where: { $0.id == id }).flatMap(monthLabel) {
+            announceEdit("Added to \(label)")
+        }
+    }
 
     private func suggestionLabel(_ parent: Goal) -> some View {
         HStack(spacing: Spacing.m) {
@@ -207,12 +273,30 @@ private struct PeriodGoalSection: View {
 #Preview("Goals for the month") {
     let container = SampleGoals.container()
     let goals = try! container.mainContext.fetch(FetchDescriptor<Goal>())
+    let month = GoalPeriod.month(containing: .today())
+    NavigationStack {
+        PeriodGoalsPage(
+            horizon: .month, period: month,
+            goals: WeeklySession.goals(of: month, .month, from: goals, planningDay: .default),
+            suggestions: WeeklySession.suggestions(from: goals, for: month, .month, planningDay: .default),
+            ahead: WeeklySession.aheadGoals(after: month, from: goals, planningDay: .default)
+        )
+        .navigationTitle("Goals for the Month")
+    }
+    .environment(DayClock())
+    .modelContainer(container)
+}
+
+#Preview("Goals for the month, none set") {
+    let container = SampleGoals.container()
+    let goals = try! container.mainContext.fetch(FetchDescriptor<Goal>())
     let month = GoalPeriod.next(after: GoalPeriod.month(containing: .today()), horizon: .month, planningDay: .default)!
     NavigationStack {
         PeriodGoalsPage(
             horizon: .month, period: month,
             goals: WeeklySession.goals(of: month, .month, from: goals, planningDay: .default),
-            suggestions: WeeklySession.suggestions(from: goals, for: month, .month, planningDay: .default)
+            suggestions: WeeklySession.suggestions(from: goals, for: month, .month, planningDay: .default),
+            ahead: WeeklySession.aheadGoals(after: month, from: goals, planningDay: .default)
         )
         .navigationTitle("Goals for the Month")
     }

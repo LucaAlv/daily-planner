@@ -10,6 +10,8 @@ enum GoalStyle {
     static let captionFont = TypeScale.footnote
     static let countFont = TypeScale.durationCallout
     static let rowVerticalPadding = Spacing.xs
+    /// At accessibility sizes, where the count goes under the caption.
+    static let stackedTitleLines = 4
 
     // MARK: Progress bar
 

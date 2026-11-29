@@ -197,8 +197,11 @@ the intro reads "…set the month's and week's goals…".
   the week as planned (`PeriodPlan`), so the pages don't return.
 - **Goals for the Month:** the same page for the planned week's month, with
   the month as the bar's subtitle and the open projects that have open
-  tasks and no goal this month as suggestions. Its Next marks the month as
-  planned, so the page doesn't return with the month's later weeks.
+  tasks and no goal this month as suggestions. Its New Goal offers the
+  month and the next two; goals set for a later month show under **Coming
+  Up** at the end of the page, and on that month's own page when it comes.
+  Its Next marks the month as planned, so the page doesn't return with the
+  month's later weeks.
 
 A task marked for a day stops being marked once it gets a block on or after
 that day, and once the day has passed. The Timeline's backlog bubble lists
@@ -219,15 +222,17 @@ for. Second in the navigation, after the Backlog.
   every goal under it, so a month shows its weeks' work. Cancelled tasks
   don't count. A goal closed this week or month stays in its section, with
   how it ended. Goals left open past their week or month come first, under
-  Still Open; goals for a period still to come sit under Coming Up.
+  Still Open; goals for a period still to come sit under Coming Up, soonest first.
 - **Earlier** (the foot of the list): each past week and month in which a
   goal was closed, newest first, a month before the week that ends with it,
   with how it went ("1 of 2 goals achieved · 2 tasks done"). A goal still
   open counts as not achieved. A period opens a page with its goals. Closed
   projects follow, the latest closed first, under Closed Projects.
 - **New Goal** (the + button): a title, the horizon (Week · Month · Project),
-  this or the next week or month, and the goal it's part of. Only a goal of a
-  longer horizon can be chosen.
+  this or the next week, or this month or one of the next two, and the goal
+  it's part of. Only a goal of a longer horizon can be chosen, and Part of
+  offers a weekly goal no month that starts after its week, except the goal
+  whose detail New Goal was opened from.
 - **A goal's detail:** title, progress and dates, Part of, the goals under it
   (a month's or project's, with New Goal), its open tasks with where each
   stands ("Tomorrow, 14:00", "Backlog"), its done tasks, and notes. Add Task

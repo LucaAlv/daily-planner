@@ -89,6 +89,50 @@ struct GoalPeriodTests {
         #expect(next == day(1, 1, year: 2027)..<day(2, 1, year: 2027))
     }
 
+    // MARK: Month choices
+
+    @Test func theMonthsOfferedAreTheAnchorAndTheNextTwo() {
+        let december = GoalPeriod.month(containing: day(12, 5))
+        // Crosses the year.
+        #expect(GoalPeriod.monthChoices(from: december) == [
+            day(12, 1)..<day(1, 1, year: 2027),
+            day(1, 1, year: 2027)..<day(2, 1, year: 2027),
+            day(2, 1, year: 2027)..<day(3, 1, year: 2027),
+        ])
+        #expect(GoalPeriod.monthChoices(from: GoalPeriod.month(containing: day(10, 1))) == [
+            day(10, 1)..<day(11, 1), day(11, 1)..<day(12, 1), day(12, 1)..<day(1, 1, year: 2027),
+        ])
+        // Past the short month.
+        let january = GoalPeriod.month(containing: day(1, 20, year: 2027))
+        #expect(GoalPeriod.monthChoices(from: january) == [
+            day(1, 1, year: 2027)..<day(2, 1, year: 2027),
+            day(2, 1, year: 2027)..<day(3, 1, year: 2027),
+            day(3, 1, year: 2027)..<day(4, 1, year: 2027),
+        ])
+        #expect(GoalPeriod.monthChoices(from: january).count == GoalPeriod.monthsOffered)
+        #expect(GoalPeriod.monthsOffered == 3)
+    }
+
+    /// The Goals tab counts from the calendar month, so the month after next
+    /// is offered on a month's first and last day alike, and on 1 January
+    /// 2027, when the month page may still be December's, it reaches March.
+    @Test func theGoalsTabOffersThisMonthAndTheNextTwoAndThisAndNextWeek() {
+        let november = day(11, 1)..<day(12, 1)
+        let december = day(12, 1)..<day(1, 1, year: 2027)
+        let january = day(1, 1, year: 2027)..<day(2, 1, year: 2027)
+        for today in [day(11, 1), day(11, 30)] {
+            #expect(GoalPeriod.choices(for: .month, today: today, planningDay: .default) == [november, december, january])
+        }
+        #expect(GoalPeriod.choices(for: .month, today: day(1, 1, year: 2027), planningDay: .default) == [
+            january, day(2, 1, year: 2027)..<day(3, 1, year: 2027), day(3, 1, year: 2027)..<day(4, 1, year: 2027),
+        ])
+        // Sunday 29 November, planning on Sunday.
+        #expect(GoalPeriod.choices(for: .week, today: day(11, 29), planningDay: .default) == [
+            day(11, 23)..<day(11, 30), day(11, 30)..<day(12, 7),
+        ])
+        #expect(GoalPeriod.choices(for: .project, today: day(11, 29), planningDay: .default).isEmpty)
+    }
+
     @Test func aProjectHasNoPeriod() {
         #expect(GoalPeriod.period(of: .project, containing: day(11, 21), planningDay: .default) == nil)
     }
@@ -125,6 +169,50 @@ struct GoalPeriodTests {
         #expect(GoalPeriod.label(for: week(day(11, 30)), horizon: .week, calendar: calendar, locale: locale) == "30 Nov – 6 Dec")
         let november = GoalPeriod.month(containing: day(11, 21))
         #expect(GoalPeriod.label(for: november, horizon: .month, calendar: calendar, locale: locale) == "November 2026")
+    }
+
+    /// The Goals tab's New Goal says "This" and "Next" where that's true,
+    /// then the month's name; the month page names every month.
+    @Test func choiceLabelsAreRelativeForTheFirstTwoInTheGoalsTab() {
+        let locale = Locale(identifier: "en_GB")
+        let months = GoalPeriod.monthChoices(from: GoalPeriod.month(containing: day(11, 21)))
+        func label(_ index: Int, _ period: Range<CalendarDay>, _ horizon: Horizon, relative: Bool) -> String {
+            GoalPeriod.choiceLabel(
+                for: period, at: index, horizon: horizon, relative: relative, calendar: calendar, locale: locale
+            )
+        }
+        #expect(label(0, months[0], .month, relative: true) == "This Month · November 2026")
+        #expect(label(1, months[1], .month, relative: true) == "Next Month · December 2026")
+        #expect(label(2, months[2], .month, relative: true) == "January 2027")
+        #expect(label(1, week(day(11, 30)), .week, relative: true) == "Next Week · 30 Nov – 6 Dec")
+        #expect(label(0, months[1], .month, relative: false) == "December 2026")
+    }
+
+    /// The month page's copy names its month without the year.
+    @Test func monthNameIsTheGregorianMonthWithoutTheYear() {
+        let locale = Locale(identifier: "en_GB")
+        let december = GoalPeriod.month(containing: day(12, 5))
+        #expect(GoalPeriod.monthName(of: december, calendar: calendar, locale: locale) == "December")
+        var hebrew = Calendar(identifier: .hebrew)
+        hebrew.timeZone = calendar.timeZone
+        #expect(GoalPeriod.monthName(of: december, calendar: hebrew, locale: locale) == "December")
+    }
+
+    /// The month page's "A tap starts a December goal under it": "an" before
+    /// a vowel, whatever the case of the month's name in the user's language.
+    @Test func monthGoalPhraseTakesAnBeforeAVowel() {
+        func phrase(_ month: Int, _ locale: String) -> String {
+            GoalPeriod.monthGoalPhrase(
+                of: GoalPeriod.month(containing: day(month, 10)), calendar: calendar, locale: Locale(identifier: locale)
+            )
+        }
+        #expect(phrase(12, "en_GB") == "a December goal")
+        #expect(phrase(10, "en_GB") == "an October goal")
+        #expect(phrase(4, "en_GB") == "an April goal")
+        // Lowercase names.
+        #expect(phrase(8, "fr_FR") == "an août goal")
+        #expect(phrase(4, "es_ES") == "an abril goal")
+        #expect(phrase(12, "es_ES") == "a diciembre goal")
     }
 
     /// A goal month is a Gregorian month on every device, so it's named as

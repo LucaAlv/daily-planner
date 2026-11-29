@@ -112,6 +112,8 @@ struct GoalRow: View {
     /// another goal arrives, which a row for this one wouldn't notice.
     private let outcome: Goal.Outcome?
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     init(goal: Goal, period: String? = nil) {
         self.goal = goal
         self.period = period
@@ -120,17 +122,23 @@ struct GoalRow: View {
 
     var body: some View {
         let progress = goal.progress
+        // At accessibility sizes the count goes under the caption: beside
+        // it, it left the title a broken word and the month "Ja…".
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: GoalStyle.captionSpacing))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Spacing.m))
         VStack(alignment: .leading, spacing: GoalStyle.rowSpacing) {
-            HStack(alignment: .firstTextBaseline, spacing: Spacing.m) {
+            layout {
                 VStack(alignment: .leading, spacing: GoalStyle.captionSpacing) {
                     Text(goal.title)
                         .font(GoalStyle.titleFont)
                         .foregroundStyle(goal.isOpen ? .primary : .secondary)
-                        .lineLimit(2)
+                        .lineLimit(stacked ? GoalStyle.stackedTitleLines : 2)
                     caption
                         .font(GoalStyle.captionFont)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(stacked ? 2 : 1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Text(progress.label)
@@ -145,8 +153,9 @@ struct GoalRow: View {
         .accessibilityLabel(accessibilityLabel(progress))
     }
 
-    /// The outcome once closed; before that the parent and the dates, as far
-    /// as there are any.
+    /// The outcome once closed; before that the dates and the parent, as far
+    /// as there are any. Dates first, so a long parent name or a large text
+    /// size cuts the parent, not the month.
     @ViewBuilder
     private var caption: some View {
         if let outcome {
@@ -157,7 +166,7 @@ struct GoalRow: View {
     }
 
     private var captionLine: String? {
-        let parts = [goal.parent?.title, period].compactMap(\.self)
+        let parts = [period, goal.parent?.title].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 

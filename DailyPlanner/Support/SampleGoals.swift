@@ -5,9 +5,11 @@ import SwiftData
 /// The DEBUG `-sampleGoals` launch argument's data, and the previews': goals
 /// three levels deep (a project, its month, the month's week) with tasks in
 /// every state, a second weekly goal, one achieved this week, one left open
-/// from last week, and a history for Earlier: closed weeks, last month and a
-/// closed project. For checking the Goals tab on a simulator without typing
-/// goals in.
+/// from last week, a monthly goal two calendar months ahead, and a history for
+/// Earlier: closed weeks, last month and a closed project. For checking the
+/// Goals tab on a simulator without typing goals in. The goal ahead is under
+/// the Goals tab's Coming Up and, unless the month page shows a month already
+/// past, under the month page's Coming Up too (its second or third month).
 enum SampleGoals {
     static let launchArgument = "-sampleGoals"
 
@@ -51,6 +53,7 @@ enum SampleGoals {
         let taxes = goal("Tax return filed", .week, start: week.lowerBound)
         let passport = goal("Passport renewed", .week, start: week.lowerBound)
         let garage = goal("Garage cleared out", .week, start: lastWeek)
+        _ = goal("Fly a 2 km route", .month, start: month.lowerBound.firstOfMonth(adding: 2), parent: drone)
 
         todo("Order spare propellers", 15, in: drone)
         todo("Register the drone", 30, in: flight)
