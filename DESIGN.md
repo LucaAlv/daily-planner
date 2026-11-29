@@ -268,7 +268,7 @@ A 1 pt system-red line across the block area with a red capsule pill in the gutt
 
 ### Estimate chip
 Optional estimates in quick entry and task detail: 15m · 30m · 1h · 2h · Custom.
-- **Unselected:** accent text on the accent wash, a 28 pt capsule inside a 44 pt hit area on iOS.
+- **Unselected:** accent text on a 12% accent wash, a 28 pt capsule inside a 44 pt hit area on iOS. In dark the wash is 14% and the text the accent mixed 30% toward white (`Palette.chipText`, `Palette.chipWash`), whatever the Mac's accent: indigo on its own 22% wash was only 3.6:1. Computed: about 5.8:1 over a dark grouped cell (`#1C1C1E`) and 4.8:1 over an elevated one (`#2C2C2E`); light 5.0:1 on white. Measured in the running apps: 5.9:1 in the iPhone's dark sheet, 6.2:1 in the Mac's dark popover and 4.8:1 in its light one. Review's and Close the Week's outcome chips share the style (decided 2026-11-29).
 - **Selected:** white on `AccentFill`, with the selected trait.
 - **Pressed:** 60% opacity. Selection animates with `Motion.standard`.
 

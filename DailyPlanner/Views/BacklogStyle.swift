@@ -89,7 +89,8 @@ enum BacklogStyle {
     }
 }
 
-/// An estimate chip: an accent-tinted capsule with accent text, so it reads
+/// An estimate chip, also Review's and Close the Week's outcome chips: an
+/// accent-tinted capsule with accent text (lightened in dark), so it reads
 /// as a button, or a solid accent capsule with white text when selected. The
 /// caller adds the `.isSelected` trait; a style can't.
 struct EstimateChipStyle: ButtonStyle {
@@ -101,11 +102,11 @@ struct EstimateChipStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(BacklogStyle.chipFont)
-            .foregroundStyle(isSelected ? AnyShapeStyle(Palette.onAccent) : AnyShapeStyle(Palette.accent))
+            .foregroundStyle(isSelected ? AnyShapeStyle(Palette.onAccent) : AnyShapeStyle(Palette.chipText(in: colorScheme)))
             .padding(.horizontal, BacklogStyle.chipHorizontalPadding)
             .padding(.vertical, BacklogStyle.chipVerticalPadding)
             .background {
-                Capsule().fill(isSelected ? Palette.accentFill : Palette.accentWash(in: colorScheme))
+                Capsule().fill(isSelected ? Palette.accentFill : Palette.chipWash(in: colorScheme))
             }
             .opacity(configuration.isPressed ? BacklogStyle.pressedOpacity : 1)
             .saturation(isEnabled ? 1 : 0)
