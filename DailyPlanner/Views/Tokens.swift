@@ -66,6 +66,26 @@ enum Palette {
     static func chipText(in colorScheme: ColorScheme) -> Color {
         colorScheme == .dark ? accent.mix(with: .white, by: 0.3, in: .device) : accent
     }
+
+    /// The grey over an empty timeline's patch of canvas, so the message
+    /// reads as a panel rather than a hole in the grid. Dark needs more:
+    /// the same grey on black barely shows.
+    static func emptyPatchTint(in colorScheme: ColorScheme) -> Color {
+        Color.secondary.opacity(colorScheme == .dark ? 0.14 : 0.07)
+    }
+}
+
+/// The patch under an empty timeline's message (Today and Plan): opaque, so
+/// hour lines don't run through the text, and a shade off the canvas.
+struct EmptyTimelinePatch: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.panel)
+        shape.fill(.background)
+            .overlay(shape.fill(Palette.emptyPatchTint(in: colorScheme)))
+            .allowsHitTesting(false)
+    }
 }
 
 // MARK: - Block states

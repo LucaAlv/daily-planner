@@ -333,7 +333,7 @@ The Goals tab is a system grouped list: Still Open, This Week, This Month, Comin
 ### Empty states and first run
 Empty states say what goes here and how it gets there, in the plain voice, and never stand in for a missing feature.
 - **System lists** (Backlog, Plan's backlog pane) use `ContentUnavailableView` with the tray symbol. A first use explains capture ("Start Your Backlog"); a cleared list only says so ("Backlog Clear"). Plan's pane points at its own quick entry on iPad and the Mac; the iPhone's drawer, which has none, adds Add a Task, which opens the Backlog's quick entry as ⌘N does.
-- **Timelines** (Today, Plan) put a Subhead title and a tertiary Footnote hint in the blocks column, beside the hour gutter, over a patch of the canvas (both timelines) so hour lines don't run through the text. They follow the timeline's accessibility1 cap.
+- **Timelines** (Today, Plan) put a Subhead title and a tertiary Footnote hint in the blocks column, beside the hour gutter, over an opaque patch (both timelines, 12 pt corners) so hour lines don't run through the text, tinted a shade off the canvas (grey 7%, 14% dark) so it reads as a panel, not a hole in the grid (decided 2026-11-29). They follow the timeline's accessibility1 cap.
 - **First run** is the rhythm in three steps on Today's empty day, one per tab and with that tab's symbol in secondary (Heading title, secondary Subhead line), then Add a Task (prominent) and Show Calendar (bordered). No welcome screen: nothing to dismiss, and nothing between launch and capture. At large text it falls back to the short message.
 
 ### Motion
