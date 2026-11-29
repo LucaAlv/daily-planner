@@ -6,7 +6,8 @@ import SwiftUI
 /// it, so the line shows through the fill but never crosses the text.
 struct BlockFill: View {
     let state: BlockState
-    /// A lifted block's fill is a little stronger.
+    /// A lifted block's fill is a little stronger, with a hairline in dark
+    /// mode (the drag ghost).
     var isLifted = false
     /// The selected block on touch: the lifted fill and an accent outline.
     var isSelected = false
@@ -41,8 +42,15 @@ struct BlockFill: View {
                     TimelineStyle.shape.strokeBorder(outline.style, lineWidth: outline.width)
                 }
             }
-            // Over the outline, on the block's own fill, so a current, missed
-            // or selected outline doesn't show through the gaps.
+            .overlay {
+                // Defines a lifted block's edge against the dark canvas,
+                // where its shadow barely shows.
+                if isLifted, colorScheme == .dark {
+                    TimelineStyle.shape.strokeBorder(TimelineStyle.liftStroke, lineWidth: TimelineStyle.liftStrokeWidth)
+                }
+            }
+            // Over the outlines, on the block's own fill, so a current,
+            // missed, selected or lifted outline doesn't show through the gaps.
             .overlay(alignment: .leading) {
                 if isLeftover {
                     LeadingLine()
@@ -128,6 +136,7 @@ struct BlockContent: View {
     @ScaledMetric(relativeTo: .subheadline) private var fullContentMinHeight = TimelineStyle.fullContentMinHeight
     @ScaledMetric(relativeTo: .subheadline) private var fullContentMinWidth = TimelineStyle.fullContentMinWidth
     @ScaledMetric(relativeTo: .subheadline) private var titleMinWidth = TimelineStyle.titleMinWidth
+    @ScaledMetric(relativeTo: .caption2) private var leftoverGoalMinWidth = TimelineStyle.leftoverGoalMinWidth
 
     private enum Layout {
         /// Title on up to two lines with the time range below.
@@ -268,28 +277,37 @@ struct BlockContent: View {
     /// The full layout's time and goal on one line: a line of its own would
     /// cost an hour-long block its title's second line. The time comes
     /// first and is never cut. A leftover's "· Task done" follows it when it
-    /// fits whole, with the goal truncating after it; otherwise it's dropped
-    /// and the line is the ordinary one, the goal truncating.
+    /// fits whole: with the whole goal, or with the goal truncating in at
+    /// least `leftoverGoalMinWidth`. Narrower, the words drop and the line is
+    /// the ordinary one, the goal truncating.
     @ViewBuilder
     private var timeLine: some View {
         let ordinary = BlockText.timeLine(start: start, end: end, leftover: false, goal: goalTitle)
         let plain = Text(ordinary.lead + (ordinary.goal ?? "")).lineLimit(1)
         if block.isLeftover {
             let marked = BlockText.timeLine(start: start, end: end, leftover: true, goal: goalTitle)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 0) {
-                    Text(marked.lead)
-                        .lineLimit(1)
-                        .fixedSize()
-                    if let goal = marked.goal {
-                        // Takes no width while fitting, so only the time and
-                        // the words decide; then truncates in what's left.
+            let lead = Text(marked.lead).lineLimit(1).fixedSize()
+            if let goal = marked.goal {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 0) {
+                        lead
+                        Text(goal).lineLimit(1).fixedSize()
+                    }
+                    HStack(spacing: 0) {
+                        lead
+                        // Counts as its minimum while fitting, then
+                        // truncates in whatever is left beyond it.
                         Text(goal)
                             .lineLimit(1)
-                            .frame(minWidth: 0, idealWidth: 0, alignment: .leading)
+                            .frame(minWidth: leftoverGoalMinWidth, idealWidth: leftoverGoalMinWidth, alignment: .leading)
                     }
+                    plain
                 }
-                plain
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    lead
+                    plain
+                }
             }
         } else {
             plain
@@ -332,11 +350,7 @@ struct BlockContent: View {
     }
 
     private func remove(with removal: BlockRemoval) {
-        // Read before removing: the deleted block no longer has a todo to ask.
-        let done = BlockRemoval.announcement(title: title, leftover: block.isLeftover)
-        if let message = removal.perform(block).announcement(done) {
-            announceEdit(message)
-        }
+        if let message = removal.remove(block) { announceEdit(message) }
     }
 
     private func moveToAnytime(with move: AnytimeMove) {

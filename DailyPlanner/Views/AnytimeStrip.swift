@@ -382,21 +382,39 @@ private struct AnytimeRow: View {
                     .foregroundStyle(BlockLook.checkbox(state))
                     .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
             }
-            Text(title)
-                .font(TimelineStyle.titleFont)
-                .foregroundStyle(isDone ? .secondary : .primary)
-                .lineLimit(1)
-            Spacer(minLength: TimelineStyle.contentSpacing)
-            Text(BlockText.stripTrailing(minutes: minutes, leftover: block.isLeftover))
-                .font(TimelineStyle.timeFont)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .fixedSize()
+            if block.isLeftover {
+                // "Task done" only beside the whole title, as a block drops
+                // its words whole: never a title squeezed to a few letters
+                // for them. The dash still marks the row.
+                ViewThatFits(in: .horizontal) {
+                    titleAndLength(leftover: true)
+                    titleAndLength(leftover: false)
+                }
+            } else {
+                titleAndLength(leftover: false)
+            }
         }
         .padding(.leading, TimelineStyle.barWidth + TimelineStyle.horizontalPadding)
         .padding(.trailing, TimelineStyle.horizontalPadding)
         .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
         .contentShape(TimelineStyle.shape)
+    }
+
+    /// The title, truncating, and the trailing length ("Task done · 15m"
+    /// on a leftover).
+    private func titleAndLength(leftover: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(title)
+                .font(TimelineStyle.titleFont)
+                .foregroundStyle(isDone ? .secondary : .primary)
+                .lineLimit(1)
+            Spacer(minLength: TimelineStyle.contentSpacing)
+            Text(BlockText.stripTrailing(minutes: minutes, leftover: leftover))
+                .font(TimelineStyle.timeFont)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+        }
     }
 
     private func move(with move: MoveToTimeline) {
@@ -410,11 +428,7 @@ private struct AnytimeRow: View {
     }
 
     private func remove(with removal: BlockRemoval) {
-        // Read before removing: the deleted block no longer has a todo to ask.
-        let done = BlockRemoval.announcement(title: title, leftover: block.isLeftover)
-        if let message = removal.perform(block).announcement(done) {
-            announceEdit(message)
-        }
+        if let message = removal.remove(block) { announceEdit(message) }
     }
 }
 

@@ -1888,11 +1888,6 @@ private struct BlockGhost: View {
                     .alignmentGuide(.bottom) { $0[VerticalAlignment.center] }
             }
         }
-        .overlay {
-            if colorScheme == .dark {
-                TimelineStyle.shape.strokeBorder(TimelineStyle.liftStroke, lineWidth: TimelineStyle.liftStrokeWidth)
-            }
-        }
         .shadow(
             color: TimelineStyle.liftShadow(in: colorScheme).opacity(isRaised ? 1 : 0),
             radius: TimelineStyle.liftShadowRadius, y: TimelineStyle.liftShadowY

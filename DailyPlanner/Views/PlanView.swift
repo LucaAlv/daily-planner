@@ -549,11 +549,11 @@ struct PlanView: View {
                 guard !block.isGone, block.isRemovableFromPlan(today: clock.today, now: clock.currentDate) else {
                     return announceEdit("\(name) can't be removed any more")
                 }
-                // Read before removing: the deleted block has no todo to ask.
-                let done = BlockRemoval.announcement(title: name, leftover: block.isLeftover)
                 openedBlock = nil
-                let result = editing.remove(block, today: clock.today, now: clock.currentDate)
-                if let message = result.announcement(done) { announceEdit(message) }
+                let message = BlockRemoval.removed(block) {
+                    editing.remove($0, today: clock.today, now: clock.currentDate)
+                }
+                if let message { announceEdit(message) }
             })
         }
         return actions

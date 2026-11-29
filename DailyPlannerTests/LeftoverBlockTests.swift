@@ -180,4 +180,25 @@ struct LeftoverBlockTests {
         #expect(BlockRemoval.footnote(for: leftover, removable: false) == nil)
         #expect(BlockRemoval.footnote(for: leftover, removable: true) == "The task stays done.")
     }
+
+    /// Every Remove path speaks through `BlockRemoval.removed(_:by:)`, which
+    /// reads the title and the leftover flag before the removal deletes the
+    /// block (a deleted block has no todo to ask).
+    @Test func removalAnnouncesALeftoverAfterDeletingIt() throws {
+        let todo = store.todo("Run")
+        todo.completedAt = store.now
+        let block = store.block(todo, day: 1)
+        let message = BlockRemoval.removed(block) {
+            (try? $0.removeFromPlan(today: store.today, now: store.now, in: store.context)) == true ? .saved : .unchanged
+        }
+        #expect(message == "Run removed, task stays done")
+        #expect(try store.fetch(FetchDescriptor<Block>()).isEmpty)
+    }
+
+    @Test func removalAnnouncesAnOrdinaryBlock() {
+        let block = store.block(store.todo("Run"), day: 1)
+        #expect(BlockRemoval.removed(block) { _ in .saved } == "Run removed")
+        #expect(BlockRemoval.removed(block) { _ in .unsaved } == "Run removed, not saved yet")
+        #expect(BlockRemoval.removed(block) { _ in .unchanged } == nil)
+    }
 }

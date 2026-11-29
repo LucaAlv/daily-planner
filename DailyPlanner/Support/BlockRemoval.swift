@@ -14,6 +14,21 @@ struct BlockRemoval {
     /// (see `BlockEditing.remove`).
     let perform: (Block) -> EditResult
 
+    /// Removes `block` with `perform` and returns what VoiceOver hears, nil
+    /// when nothing changed. Every Remove path (the block's menu and action,
+    /// the strip row's, the Plan detail's button) goes through here, so the
+    /// title and the leftover flag are always read before the block is
+    /// deleted.
+    static func removed(_ block: Block, by perform: (Block) -> EditResult) -> String? {
+        let done = announcement(title: block.todo?.title ?? "", leftover: block.isLeftover)
+        return perform(block).announcement(done)
+    }
+
+    /// `removed(_:by:)` with this removal's own `perform`.
+    func remove(_ block: Block) -> String? {
+        Self.removed(block, by: perform)
+    }
+
     /// What VoiceOver hears once a block is gone. Takes the title and
     /// whether it was a leftover, read before removing: the deleted block no
     /// longer has a todo to ask.
