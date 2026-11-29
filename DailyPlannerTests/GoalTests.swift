@@ -126,6 +126,25 @@ struct GoalTests {
         #expect(Goal.parentCandidates(for: .project, from: all).isEmpty)
     }
 
+    /// A weekly goal can't be part of a month that starts after its week
+    /// ends: New Goal's Part of and the week page's suggestions leave it out.
+    @Test func parentCandidatesForAPeriodLeaveOutGoalsThatStartAfterIt() throws {
+        let project = try goal("Project", .project)
+        let december = try goal("December", .month, start: day(12, 1))
+        let january = try goal("January", .month, start: CalendarDay(year: 2027, month: 1, day: 1))
+        let all = [project, december, january]
+        let week = GoalPeriod.week(containing: day(11, 30), planningDay: planningDay)
+
+        #expect(
+            Goal.parentCandidates(for: .week, period: week, from: all, planningDay: planningDay).map(\.title)
+                == ["December", "Project"]
+        )
+        #expect(
+            Goal.parentCandidates(for: .week, period: nil, from: all, planningDay: planningDay).map(\.title)
+                == ["December", "January", "Project"]
+        )
+    }
+
     // MARK: Period
 
     @Test func timingComparesTheGoalsPeriodWithToday() throws {

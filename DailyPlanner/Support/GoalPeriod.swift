@@ -86,6 +86,43 @@ nonisolated enum GoalPeriod {
         day.firstOfMonth..<day.firstOfMonth(adding: 1)
     }
 
+    /// How many months New Goal offers: its anchor month (the month page's
+    /// own, or the calendar month in the Goals tab) and the next two. Three
+    /// is the fewest that reaches the month after next on every day: the
+    /// Goals tab's third choice always is, and the month page's anchor is
+    /// the calendar month or the one after it, except in a late catch-up
+    /// for a month already past, where the Goals tab still reaches it. More
+    /// would outrun what a monthly goal is for: a near commitment that the
+    /// month page brings back when its month comes. An outcome further off
+    /// fits a project until its month is near.
+    static let monthsOffered = 3
+
+    /// `month` and the `monthsOffered - 1` months after it, earliest first.
+    static func monthChoices(from month: Range<CalendarDay>) -> [Range<CalendarDay>] {
+        var choices = [month]
+        while choices.count < monthsOffered, let last = choices.last {
+            choices.append(self.month(containing: last.upperBound))
+        }
+        return choices
+    }
+
+    /// What the Goals tab's New Goal offers for `horizon`: the week holding
+    /// `today` and the next, or the calendar month and the next two
+    /// (`monthChoices`); nothing for a project.
+    static func choices(
+        for horizon: Horizon, today: CalendarDay, planningDay: PlanningDay
+    ) -> [Range<CalendarDay>] {
+        switch horizon {
+        case .week:
+            let week = week(containing: today, planningDay: planningDay)
+            return [week, self.week(containing: week.upperBound, planningDay: planningDay)]
+        case .month:
+            return monthChoices(from: month(containing: today))
+        case .project:
+            return []
+        }
+    }
+
     /// The period of `horizon` holding `day`; nil for a project, which has none.
     static func period(
         of horizon: Horizon, containing day: CalendarDay, planningDay: PlanningDay
@@ -127,11 +164,7 @@ nonisolated enum GoalPeriod {
         case .project:
             return ""
         case .month:
-            var gregorian = Calendar(identifier: .gregorian)
-            gregorian.timeZone = calendar.timeZone
-            return firstDate.formatted(
-                Date.FormatStyle(locale: locale, calendar: gregorian, timeZone: calendar.timeZone).month(.wide).year()
-            )
+            return firstDate.formatted(gregorianMonthStyle(calendar: calendar, locale: locale).month(.wide).year())
         case .week:
             let last = period.upperBound.previous.start(in: calendar)
             let sameMonth = calendar.isDate(firstDate, equalTo: last, toGranularity: .month)
@@ -139,5 +172,36 @@ nonisolated enum GoalPeriod {
             let first = sameMonth ? firstDate.formatted(style.day()) : firstDate.formatted(dayMonth)
             return "\(first) – \(last.formatted(dayMonth))"
         }
+    }
+
+    /// "December": a month's Gregorian name without the year, for copy that
+    /// names the month page's month.
+    static func monthName(
+        of month: Range<CalendarDay>, calendar: Calendar = .current, locale: Locale = .autoupdatingCurrent
+    ) -> String {
+        month.lowerBound.start(in: calendar)
+            .formatted(gregorianMonthStyle(calendar: calendar, locale: locale).month(.wide))
+    }
+
+    /// One of New Goal's For entries, the choice at `index` of its list. With
+    /// `relative` (the Goals tab and a goal's detail, counting from today)
+    /// the first two say so: "This Month · November 2026", "Next Week ·
+    /// 30 Nov – 6 Dec"; every other entry, and every entry on the month page,
+    /// whose month often isn't the calendar month, is the label alone.
+    static func choiceLabel(
+        for period: Range<CalendarDay>, at index: Int, horizon: Horizon, relative: Bool,
+        calendar: Calendar = .current, locale: Locale = .autoupdatingCurrent
+    ) -> String {
+        let label = label(for: period, horizon: horizon, calendar: calendar, locale: locale)
+        guard relative, index < 2 else { return label }
+        return "\(index == 0 ? "This" : "Next") \(horizon.title) · \(label)"
+    }
+
+    /// Formats in the Gregorian calendar, in `calendar`'s time zone: a goal
+    /// month is a Gregorian month whatever the user's calendar is.
+    private static func gregorianMonthStyle(calendar: Calendar, locale: Locale) -> Date.FormatStyle {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        return Date.FormatStyle(locale: locale, calendar: gregorian, timeZone: calendar.timeZone)
     }
 }

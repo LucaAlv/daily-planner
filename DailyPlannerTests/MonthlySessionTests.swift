@@ -289,21 +289,63 @@ struct MonthlySessionTests {
         todo(in: garden)
         let november = try goal("November", .month, start: day(1, 11), parent: garden)
         todo(in: november)
+        let shed = try goal("Shed", .project)
+        todo(in: shed)
+        try goal("Shed in January", .month, start: day(1, 1, 2027), parent: shed)
 
         func suggested() throws -> [String] {
             WeeklySession.suggestions(from: try store.fetch(), for: month(12), .month, planningDay: planningDay)
                 .map(\.title)
         }
-        // November's goal under Garden doesn't take Garden for December.
-        #expect(try suggested() == ["Drone", "Garden"])
+        // November's goal under Garden doesn't take Garden for December, nor
+        // January's goal Shed.
+        #expect(try suggested() == ["Drone", "Garden", "Shed"])
 
         let started = try #require(try WeeklySession.startGoal(under: drone, in: month(12), .month, context: context))
         #expect(started.title == "Drone")
         #expect(started.horizon == .month)
         #expect(started.parent === drone)
         #expect(started.period(planningDay: planningDay) == month(12))
-        #expect(try suggested() == ["Garden"])
+        #expect(try suggested() == ["Garden", "Shed"])
         #expect(WeeklySession.goals(of: month(12), .month, from: try store.fetch(), planningDay: planningDay)
             == [started])
+    }
+
+    // MARK: Choosing the month
+
+    /// December's page lists, under Coming Up, the open goals of the two
+    /// later months it offers, January first, each month in the goals'
+    /// order; not December's own, a closed one, or March, past its choices.
+    @Test func aheadGoalsAreTheOpenGoalsOfThePagesLaterMonths() throws {
+        #expect(WeeklySession.aheadGoals(after: month(12), from: try store.fetch(), planningDay: planningDay).isEmpty)
+
+        let february = try goal("February", .month, start: day(1, 2, 2027))
+        let january = try goal("January", .month, start: day(1, 1, 2027))
+        let januaryToo = try goal("January too", .month, start: day(1, 1, 2027))
+        let closed = try goal("Closed January", .month, start: day(1, 1, 2027))
+        try closed.close(.dropped, now: now, in: context)
+        try goal("December", .month, start: day(1, 12))
+        try goal("March", .month, start: day(1, 3, 2027))
+        try goal("January week", .week, start: day(4, 1, 2027))
+
+        let ahead = WeeklySession.aheadGoals(after: month(12), from: try store.fetch(), planningDay: planningDay)
+        #expect(ahead == [january, januaryToo, february])
+    }
+
+    /// A goal set on 29 November for December's page's third month waits
+    /// under Coming Up in the Goals tab, isn't one of December's, and is on
+    /// February's page when the week of Monday 1 February is planned. No
+    /// plan is written for February ahead of time.
+    @Test func aGoalForTheMonthAfterNextComesBackWithItsMonth() throws {
+        let february = GoalPeriod.monthChoices(from: month(12))[2]
+        let goal = try goal("Fly a 2 km route", .month, start: february.lowerBound)
+        let all: [Goal] = try store.fetch()
+
+        #expect(GoalList(goals: all, today: day(29, 11), planningDay: planningDay).upcoming == [goal])
+        #expect(WeeklySession.goals(of: month(12), .month, from: all, planningDay: planningDay).isEmpty)
+        let due = try #require(try dueMonth(planning: day(1, 2, 2027)))
+        #expect(due == month(2, 2027))
+        #expect(WeeklySession.goals(of: due, .month, from: all, planningDay: planningDay) == [goal])
+        #expect(try plans().isEmpty)
     }
 }

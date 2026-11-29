@@ -144,7 +144,7 @@ struct PlanView: View {
                         if let range = week.month {
                             PeriodGoalsPage(
                                 horizon: .month, period: range, goals: week.monthGoals,
-                                suggestions: week.monthSuggestions
+                                suggestions: week.monthSuggestions, ahead: week.ahead
                             )
                         }
                     case .weekGoals:
@@ -396,6 +396,9 @@ struct PlanView: View {
         /// The month's own goals, and the projects that could become one.
         var monthGoals: [Goal] = []
         var monthSuggestions: [Goal] = []
+        /// Open goals of the later months the month page offers, for its
+        /// Coming Up.
+        var ahead: [Goal] = []
     }
 
     private func weekState(plannedDay: CalendarDay) -> WeekState {
@@ -421,7 +424,8 @@ struct PlanView: View {
             monthGoals: month.map { WeeklySession.goals(of: $0, .month, from: goals, planningDay: planningDay) } ?? [],
             monthSuggestions: month.map {
                 WeeklySession.suggestions(from: goals, for: $0, .month, planningDay: planningDay)
-            } ?? []
+            } ?? [],
+            ahead: month.map { WeeklySession.aheadGoals(after: $0, from: goals, planningDay: planningDay) } ?? []
         )
     }
 

@@ -265,6 +265,21 @@ extension Goal {
                 return isInOrder(lhs, rhs)
             }
     }
+
+    /// The goals a goal of `horizon` for `period` can sit under: as
+    /// `parentCandidates(for:from:)`, without the ones whose own period
+    /// starts after `period` ends, so a weekly goal isn't offered a month
+    /// still to come. Nil (a project) leaves none out.
+    static func parentCandidates(
+        for horizon: Horizon, period: Range<CalendarDay>?, from goals: [Goal], planningDay: PlanningDay
+    ) -> [Goal] {
+        let candidates = parentCandidates(for: horizon, from: goals)
+        guard let period else { return candidates }
+        return candidates.filter { goal in
+            guard let own = goal.period(planningDay: planningDay) else { return true }
+            return own.lowerBound < period.upperBound
+        }
+    }
 }
 
 // MARK: - Close
