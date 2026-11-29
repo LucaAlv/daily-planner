@@ -334,6 +334,14 @@ struct DayPage: View {
             }
             if new != nil, old != new { onPopoverChange(true) }
         }
+        // Esc cancels a popover drop from the page too: its popover may never
+        // have presented (another popover was up), leaving nothing to click
+        // outside of, and on the Mac the popover's content can't tell.
+        .background {
+            if popoverDropID != nil {
+                CancelShortcut { pendingDrop = nil }
+            }
+        }
         // A popover drop whose page went from the front or moved on to
         // another day has nothing to point at: it's cancelled, as a dismissal
         // would. Sheets are modal and keep the midnight rule below.

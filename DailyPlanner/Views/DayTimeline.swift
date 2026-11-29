@@ -977,7 +977,10 @@ private struct TimelineContent: View {
         guard let slot = drop?.prompt?.slot,
               let span = geometry.visibleSpan(start: slot.lowerBound, minutes: slot.count)
         else { return .bounds }
-        return .rect(frame(span: span, slot: BlockLayout.Slot(column: 0, columnCount: 1), in: area))
+        let frame = frame(span: span, slot: BlockLayout.Slot(column: 0, columnCount: 1), in: area)
+        return .rect(TimelinePromptAnchor.inView(
+            frame, visibleTop: scrollOffset.y - verticalInset, visibleHeight: viewport.visibleHeight
+        ))
     }
 
     /// The task over the grid, or the one waiting on its estimate prompt.
