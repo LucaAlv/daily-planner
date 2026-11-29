@@ -65,8 +65,8 @@ enum PlanStyle {
 
     // MARK: Estimate prompt
 
-    /// Fits the question, the chips and the buttons at the default text size;
-    /// `.medium` is the second detent for larger ones.
+    /// The estimate prompt's height on iOS until its content is measured,
+    /// which then sets the sheet's detent and the iPad popover's height.
     static let promptHeight: CGFloat = 210
     /// The Mac's sheet, which has no detents, and the popover on the Mac and
     /// a regular-width iPad.
