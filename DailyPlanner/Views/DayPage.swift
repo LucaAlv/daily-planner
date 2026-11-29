@@ -44,6 +44,10 @@ struct DayPage: View {
     /// when a drop or an add opens it: Plan keeps its drawer down meanwhile,
     /// so the waiting ghost stays in sight.
     var onPromptChange: (Bool) -> Void = { _ in }
+    /// The estimate prompt opened (true) or closed (false) as a popover at
+    /// the drop, not as a sheet: the Timeline's pager stops paging meanwhile,
+    /// since a sideways swipe isn't a click outside that would dismiss it.
+    var onPopoverChange: (Bool) -> Void = { _ in }
     /// Set on Plan's planning page.
     var planning: Planning? = nil
     /// The Timeline tab's flow into the neighbouring days.
@@ -62,6 +66,9 @@ struct DayPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
     @AppStorage(TimelineHours.startKey) private var startHour = TimelineHours.defaultStart
     @AppStorage(WorkingHours.startKey) private var workStartHour = WorkingHours.defaultStart
     @AppStorage(WorkingHours.endKey) private var workEndHour = WorkingHours.defaultEnd
@@ -106,6 +113,16 @@ struct DayPage: View {
             case .append, .anytime(fromAction: true): true
             }
         }
+
+        /// What the estimate prompt can point at: the grid's slot, the
+        /// strip, or nothing for an action.
+        var promptOrigin: EstimatePromptStyle.Origin {
+            switch self {
+            case .at: .grid
+            case .anytime(fromAction: false): .strip
+            case .append, .anytime(fromAction: true): .action
+            }
+        }
     }
 
     /// A task waiting on its estimate prompt, and where it will go.
@@ -117,6 +134,9 @@ struct DayPage: View {
         let day: CalendarDay
         /// The length the prompt shows, nil until it reports one.
         var minutes: Int?
+        /// A sheet or a popover at the drop, chosen when it happened: a
+        /// size-class change mid-prompt doesn't switch it.
+        let style: EstimatePromptStyle
         var id: UUID { todo.id }
 
         var isAnytime: Bool {
@@ -193,9 +213,9 @@ struct DayPage: View {
                                     removal: planning == nil ? nil : removal,
                                     drop: acceptsDrops ? AnytimeDrop(
                                         hover: dragged,
-                                        pending: pendingDrop.flatMap { drop in
-                                            drop.isAnytime && drop.day == day ? TimelineDrop.Ghost(title: drop.todo.title, minutes: drop.minutes) : nil
-                                        },
+                                        pending: pendingAnytime.map { TimelineDrop.Ghost(title: $0.todo.title, minutes: $0.minutes) },
+                                        prompt: pendingAnytime.flatMap { $0.style == .popover ? dropPrompt(for: $0, slot: nil) : nil },
+                                        takesClicks: dayTakesClicks,
                                         day: day,
                                         perform: { handleDrop($0, placement: .anytime(fromAction: false)) }
                                     ) : nil,
@@ -242,6 +262,8 @@ struct DayPage: View {
                     drop: acceptsDrops ? TimelineDrop(
                         hover: dragged,
                         pending: pendingTimed(hours: hours, blocks: blocks, events: dayEvents),
+                        prompt: gridPrompt(hours: hours),
+                        takesClicks: dayTakesClicks,
                         onHover: { dragOverTimeline = $0 },
                         perform: { handleDrop($0, placement: $0.minute.map(Placement.at)) }
                     ) : nil,
@@ -300,16 +322,49 @@ struct DayPage: View {
                 )
             }
         }
-        .sheet(item: $pendingDrop, onDismiss: promptDismissed) { drop in
-            EstimatePrompt(
-                title: drop.todo.title,
-                onChange: { pendingDrop?.minutes = $0 },
-                onConfirm: { minutes in
-                    place(drop.todo, drop.placement, on: drop.day, minutes: minutes, viaPrompt: true)
-                    pendingDrop = nil
-                },
-                onCancel: { pendingDrop = nil }
-            )
+        // Sheet drops only; a popover drop's prompt hangs off its target.
+        .sheet(item: sheetDrop, onDismiss: promptDismissed) { drop in
+            promptView(for: drop)
+        }
+        // A popover has no `onDismiss`, and may close without ever having
+        // shown, so its drop going is what reports it: confirmed, dismissed
+        // or cancelled below. Drops never wait on an announcement.
+        .onChange(of: popoverDropID) { old, new in
+            if old != nil, old != new {
+                onPromptChange(false)
+                onPopoverChange(false)
+            }
+            if new != nil, old != new { onPopoverChange(true) }
+        }
+        // Esc cancels a popover drop from the page too: its popover may never
+        // have presented (another popover was up), leaving nothing to click
+        // outside of, and on the Mac the popover's content can't tell.
+        .background {
+            if popoverDropID != nil {
+                CancelShortcut { pendingDrop = nil }
+            }
+        }
+        // A popover drop whose page went from the front or moved on to
+        // another day has nothing to point at: it's cancelled, as a dismissal
+        // would. Sheets are modal and keep the midnight rule below.
+        .onChange(of: pendingDrop.map {
+            EstimatePromptStyle.keepsWaiting(style: $0.style, isShown: isShown, dropDay: $0.day, pageDay: day)
+        }) { _, keeps in
+            if keeps == false { pendingDrop = nil }
+        }
+        // A page going away (a tab switch, Plan's new page on a layout
+        // change) takes a popover drop with it: cancelled, since its popover
+        // goes too. A sheet drop waits for its sheet: the app switches tabs
+        // itself (the morning gate, ⌘N, the Lock Screen's backlog button),
+        // and an add's sheet announces when it closes. Plan's drawer hears
+        // either way, as a thrown-away page reports nothing later; a second
+        // report from the sheet's dismissal is harmless.
+        .onDisappear {
+            guard let drop = pendingDrop else { return }
+            onPromptChange(false)
+            guard drop.style.endsWithItsPage else { return }
+            pendingDrop = nil
+            onPopoverChange(false)
         }
         // A prompt for a day that's now in the past can't land; one for
         // tomorrow at 23:59 is today's at 00:00, which can still be planned.
@@ -386,9 +441,87 @@ struct DayPage: View {
     private var acceptsDrops: Bool { isShown && day >= today }
 
     /// The empty strip shows while a task is dragged, so it can be dropped
-    /// there, and while one dropped there waits on its estimate.
+    /// there, and while one dropped there waits on its estimate. While a
+    /// grid drop waits on a popover too: the strip going as it opens would
+    /// move the grid under its arrow (eng review R7).
     private var showsDropStrip: Bool {
-        acceptsDrops && (dragged != nil || (pendingDrop?.isAnytime == true && pendingDrop?.day == day))
+        guard acceptsDrops else { return false }
+        if dragged != nil { return true }
+        guard let pendingDrop, pendingDrop.day == day else { return false }
+        return pendingDrop.isAnytime || pendingDrop.style == .popover
+    }
+
+    /// A strip drop waiting on its estimate, on this page's day.
+    private var pendingAnytime: PendingDrop? {
+        pendingDrop.flatMap { $0.isAnytime && $0.day == day ? $0 : nil }
+    }
+
+    /// The waiting drop while it's a sheet. Writes go through, so the
+    /// sheet's dismissal clears the drop.
+    private var sheetDrop: Binding<PendingDrop?> {
+        Binding(
+            get: { pendingDrop?.style == .sheet ? pendingDrop : nil },
+            set: { pendingDrop = $0 }
+        )
+    }
+
+    /// Whether the day's blocks and events take clicks: not while a popover
+    /// drop waits, whose dismissing click would also land on them.
+    private var dayTakesClicks: Bool {
+        EstimatePromptStyle.dayTakesClicks(whileWaiting: pendingDrop?.style)
+    }
+
+    /// The waiting drop's id while it's a popover.
+    private var popoverDropID: UUID? {
+        pendingDrop.flatMap { $0.style == .popover ? $0.id : nil }
+    }
+
+    /// Where the prompt shows. Read when a drop happens, and kept with it.
+    private var promptHost: EstimatePromptStyle.Host {
+        #if os(macOS)
+        .mac
+        #else
+        UIDevice.current.userInterfaceIdiom == .pad ? .pad(regularWidth: sizeClass == .regular) : .phone
+        #endif
+    }
+
+    /// The grid's popover for a timed drop on this page's day, pointing at
+    /// the slot it was dropped on at the waiting ghost's guessed length, so
+    /// it stays put while Custom changes the length (eng review R5).
+    private func gridPrompt(hours: TimelineHours) -> DropPrompt? {
+        guard let drop = pendingDrop, drop.style == .popover, drop.day == day,
+              case .at(let minute) = drop.placement
+        else { return nil }
+        let length = PlanStyle.unknownEstimateGhostMinutes
+        let start = BlockDrag.placedStart(atMinute: minute, minutes: length, hours: hours)
+        return dropPrompt(for: drop, slot: start..<(start + length))
+    }
+
+    /// A popover drop's prompt. Dismissing it cancels the drop, but only
+    /// while it's still this drop: a late dismissal never clears a newer one.
+    private func dropPrompt(for drop: PendingDrop, slot: Range<Int>?) -> DropPrompt {
+        DropPrompt(
+            isPresented: Binding(
+                get: { pendingDrop?.id == drop.id },
+                set: { if !$0, pendingDrop?.id == drop.id { pendingDrop = nil } }
+            ),
+            content: AnyView(promptView(for: drop)),
+            slot: slot
+        )
+    }
+
+    /// The estimate prompt for a waiting drop, as a sheet or a popover.
+    private func promptView(for drop: PendingDrop) -> some View {
+        EstimatePrompt(
+            title: drop.todo.title,
+            presentation: drop.style == .popover ? .popover : .sheet,
+            onChange: { pendingDrop?.minutes = $0 },
+            onConfirm: { minutes in
+                place(drop.todo, drop.placement, on: drop.day, minutes: minutes, viaPrompt: true)
+                pendingDrop = nil
+            },
+            onCancel: { pendingDrop = nil }
+        )
     }
 
     /// The grid's waiting ghost for a timed drop on its estimate prompt.
@@ -440,7 +573,10 @@ struct DayPage: View {
         } else {
             // A new prompt never posts an earlier one's announcement.
             pendingAnnouncement = nil
-            pendingDrop = PendingDrop(todo: todo, placement: placement, day: day)
+            pendingDrop = PendingDrop(
+                todo: todo, placement: placement, day: day,
+                style: EstimatePromptStyle.resolve(host: promptHost, origin: placement.promptOrigin)
+            )
             onPromptChange(true)
         }
     }

@@ -48,9 +48,23 @@ enum Palette {
     /// wait: a system grey fill under secondary text, never the accent.
     static let waitingFill = Color.secondary.opacity(0.14)
 
-    /// The tinted background of an unselected chip or quiet control.
+    /// The tinted background of a quiet control.
     static func accentWash(in colorScheme: ColorScheme) -> Color {
         accent.opacity(colorScheme == .dark ? 0.22 : 0.12)
+    }
+
+    /// An unselected chip's background: lighter than `accentWash` in dark,
+    /// so its text holds 4.5:1 (decided 2026-11-29).
+    static func chipWash(in colorScheme: ColorScheme) -> Color {
+        accent.opacity(colorScheme == .dark ? 0.14 : 0.12)
+    }
+
+    /// An unselected chip's text. The accent in light (5.0:1 on its wash
+    /// over white); in dark, the accent on its own wash is only about
+    /// 3.6:1, so it's mixed 30% toward white, whatever accent the Mac uses:
+    /// about 5.8:1 over a dark grouped cell and 4.8:1 over an elevated one.
+    static func chipText(in colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? accent.mix(with: .white, by: 0.3, in: .device) : accent
     }
 }
 

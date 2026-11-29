@@ -1,0 +1,64 @@
+/// How the estimate prompt is shown for a task waiting on its estimate
+/// (plan-tomorrow D14): a popover pointing at the drop on the Mac and a
+/// regular-width iPad, else a sheet. Chosen when the drop happens and kept
+/// with it, so a size-class change mid-prompt doesn't switch it.
+nonisolated enum EstimatePromptStyle: Equatable, Sendable {
+    case sheet
+    case popover
+
+    /// The device the prompt shows on.
+    nonisolated enum Host: Equatable, Sendable {
+        case mac
+        case pad(regularWidth: Bool)
+        case phone
+    }
+
+    /// What asked for the estimate.
+    nonisolated enum Origin: Equatable, Sendable {
+        /// A drag dropped on the timeline's grid.
+        case grid
+        /// A drag dropped on the Anytime strip.
+        case strip
+        /// Add to … or Add to … (Anytime), from the Mac's menu or VoiceOver:
+        /// nothing on screen to point at, and the add's announcement waits
+        /// for the sheet's dismissal.
+        case action
+    }
+
+    /// A popover only for a drag drop on the Mac or a regular-width iPad.
+    static func resolve(host: Host, origin: Origin) -> Self {
+        switch (host, origin) {
+        case (_, .action), (.phone, _), (.pad(regularWidth: false), _): .sheet
+        case (.mac, _), (.pad(regularWidth: true), _): .popover
+        }
+    }
+
+    /// Whether a waiting drop of this style can stay. A sheet is modal, so
+    /// its page can't change under it, and it keeps the midnight rule. A
+    /// popover hangs off its page: once the page isn't in front or shows
+    /// another day, there's nothing to point at, and the drop is cancelled
+    /// (eng review R1, R2).
+    static func keepsWaiting(style: Self, isShown: Bool, dropDay: CalendarDay, pageDay: CalendarDay) -> Bool {
+        switch style {
+        case .sheet: true
+        case .popover: isShown && dropDay == pageDay
+        }
+    }
+
+    /// Whether a page going away (a tab switch, Plan's layout swap) cancels
+    /// a waiting drop of this style. A popover goes with its page. A sheet
+    /// doesn't: the app switches tabs itself (the morning gate, ⌘N, the Lock
+    /// Screen's backlog button), and a sheet, Add to … among them, ends only
+    /// by its own dismissal, which announces an add.
+    var endsWithItsPage: Bool { self == .popover }
+
+
+    /// Whether the day's blocks and events take clicks while a drop waits
+    /// in this style. Not under a popover: on the Mac the click that
+    /// dismisses it also lands where it's made, and one click mustn't both
+    /// cancel the drop and tick a block or open a task (decided
+    /// 2026-11-29). A sheet is modal anyway.
+    static func dayTakesClicks(whileWaiting style: Self?) -> Bool {
+        style != .popover
+    }
+}

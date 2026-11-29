@@ -65,11 +65,28 @@ enum PlanStyle {
 
     // MARK: Estimate prompt
 
-    /// Fits the question, the chips and the buttons at the default text size;
-    /// `.medium` is the second detent for larger ones.
+    /// The estimate prompt's height on iOS until its content is measured,
+    /// which then sets the sheet's detent and the iPad popover's height.
     static let promptHeight: CGFloat = 210
-    /// The Mac's sheet, which has no detents.
+    /// The Mac's sheet, which has no detents, and the popover on the Mac and
+    /// a regular-width iPad.
     static let promptWidth: CGFloat = 400
+    /// The popover sits above the grid's drop slot, pointing down at it: a
+    /// full-width slot leaves no room beside it. The system flips it when
+    /// there's no room above. The platforms read the edge oppositely
+    /// (checked in the running apps): on the Mac it names the side of the
+    /// slot the popover goes on, on iPad the popover's edge with the arrow.
+    #if os(macOS)
+    static let gridPromptArrowEdge = Edge.top
+    #else
+    static let gridPromptArrowEdge = Edge.bottom
+    #endif
+    /// Below the Anytime strip, pointing up at its block column.
+    #if os(macOS)
+    static let stripPromptArrowEdge = Edge.bottom
+    #else
+    static let stripPromptArrowEdge = Edge.top
+    #endif
     static let promptSpacing = Spacing.l
     static let promptTitleSpacing = Spacing.xs
 

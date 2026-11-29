@@ -12,7 +12,8 @@ import SwiftUI
 ///
 /// The pages are `DayPage`s in a horizontal paging scroll view, so a page
 /// follows the finger. Paging stops while a block is lifted, so a block drag
-/// never turns the page under it.
+/// never turns the page under it, and while a drop waits on its estimate
+/// popover.
 struct TimelineTab: View {
     /// How many days either side of today the pager reaches.
     static let reach = 730
@@ -32,6 +33,9 @@ struct TimelineTab: View {
     /// title and the front page don't snap back to today mid-scroll.
     @State private var offset = 0
     @State private var blockLifted = false
+    /// A drop waits on its estimate popover, so the pager stops paging: a
+    /// sideways swipe would take the page away under it.
+    @State private var popoverIsOpen = false
     /// The block whose task is open, pushed on the tab's stack.
     @State private var openedBlock: Block?
     /// The block Move to Anytime last sent to a strip.
@@ -150,9 +154,16 @@ struct TimelineTab: View {
                         dragged: page == offset ? dragged : nil,
                         addRequest: page == offset ? addRequest : nil,
                         onPlanned: endDrag,
+                        onPopoverChange: { popoverIsOpen = $0 },
                         flow: flow(for: page)
                     )
+                    #if os(macOS)
+                    // The pager's own height: the container's reaches up under
+                    // the toolbar, which put the Anytime strip half under it.
+                    .containerRelativeFrame(.horizontal)
+                    #else
                     .containerRelativeFrame([.horizontal, .vertical])
+                    #endif
                 }
             }
             .scrollTargetLayout()
@@ -160,7 +171,7 @@ struct TimelineTab: View {
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $position)
         .scrollIndicators(.hidden)
-        .scrollDisabled(blockLifted)
+        .scrollDisabled(blockLifted || popoverIsOpen)
         .onChange(of: position) { _, page in
             if let page { offset = page }
         }
@@ -172,6 +183,7 @@ struct TimelineTab: View {
         .onChange(of: offset) {
             if let flowLanding, flowLanding.page != offset { self.flowLanding = nil }
             blockLifted = false
+            popoverIsOpen = false
             endDrag()
             if !plansShownDay, bubble == .open { withAnimation(bubbleAnimation) { bubble = .closed } }
         }

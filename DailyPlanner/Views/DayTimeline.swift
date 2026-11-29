@@ -131,6 +131,12 @@ struct TimelineDrop {
     var hover: Ghost?
     /// The slot a drop is waiting on while its estimate prompt is open.
     var pending: (ghost: Ghost, start: Int)?
+    /// The estimate prompt for `pending`, when it's a popover (Mac,
+    /// regular-width iPad). Nil while it's a sheet, which the page shows.
+    var prompt: DropPrompt?
+    /// Whether the blocks and events take clicks: not while a popover drop
+    /// waits (`EstimatePromptStyle.dayTakesClicks`).
+    var takesClicks = true
     /// What the grid takes: Plan's takes backlog tasks.
     var accepts: Set<PlanDragKind> = [.task]
     /// Told when a task starts hovering over the grid (its ghost appears) and
@@ -143,6 +149,23 @@ struct TimelineDrop {
     /// Main-actor isolated, which makes it Sendable, so the payload's
     /// completion handler can carry it back to the main actor.
     var perform: @MainActor (Landing) -> Void
+}
+
+/// The estimate prompt as a popover at the drop slot (plan-tomorrow D14),
+/// for the grid (`TimelineDrop.prompt`) and the Anytime strip
+/// (`AnytimeDrop.prompt`). The page owns the waiting drop; the target only
+/// hangs the popover where the task was dropped.
+struct DropPrompt {
+    /// True while its drop waits. Set to false by a click or tap outside,
+    /// Esc or VoiceOver's dismiss, which cancels the drop.
+    var isPresented: Binding<Bool>
+    var content: AnyView
+    /// The grid's drop slot in minutes, which the popover points at. Fixed
+    /// when the drop happens, at the waiting ghost's guessed length: near the
+    /// range's end a longer Custom length moves the ghost's start earlier, and
+    /// the popover mustn't climb with it (eng review R5). Nil on the strip,
+    /// which points at its block column.
+    var slot: Range<Int>?
 }
 
 /// The scroll view and its scroll-to-now logic. Lives below `DayTimeline` so
@@ -311,7 +334,11 @@ private struct TimelineScroller: View {
                 flowHint(.next).alignmentGuide(VerticalAlignment.bottom) { $0[VerticalAlignment.top] }
             }
         }
-        .scrollDisabled(isDragging)
+        // Still while a drop waits on its estimate too: the modal sheet kept
+        // it still, and a popover lets the Mac's scroll wheel through, which
+        // would carry the slot out from under its arrow. The popover turns
+        // scrolling back on for its own chip row.
+        .scrollDisabled(isDragging || drop?.pending != nil)
         .onChange(of: isDragging) { _, dragging in
             onBlockDrag?(dragging)
             if !dragging { letGoOfHiddenHours() }
@@ -334,11 +361,12 @@ private struct TimelineScroller: View {
             // settles over several passes as the bars and the all-day row
             // arrive, and a scroll fired earlier (e.g. in onAppear) can be
             // dropped, so each aims again; the Evening card coming or going
-            // changes it too.
+            // changes it too. A popover waiting on a drop counts as a lift:
+            // the slot its arrow points at mustn't move (eng review R7).
             switch TimelineAim.afterGeometryChange(
                 heightChanged: new.visibleHeight != old.visibleHeight,
                 contentChanged: new.contentHeight != old.contentHeight,
-                landed: landedEdge != nil, isDragging: isDragging
+                landed: landedEdge != nil, isDragging: isDragging || drop?.prompt != nil
             ) {
             case .landedEdge: if let landedEdge { scrollToLandedEdge(landedEdge) }
             case .now: scrollToNowUntilUserScrolls()
@@ -762,6 +790,7 @@ private struct TimelineContent: View {
                             .offset(x: placement.frame.minX, y: placement.frame.minY)
                             .transaction { if isDropped(placement.block) { $0.animation = nil } }
                     }
+                    .allowsHitTesting(drop?.takesClicks ?? true)
 
                     ForEach(eventPlacements) { placement in
                         EventContent(
@@ -770,6 +799,10 @@ private struct TimelineContent: View {
                         )
                             .offset(x: placement.frame.minX, y: placement.frame.minY)
                     }
+                    // The click that dismisses the estimate popover only
+                    // dismisses it: on the Mac it would also tick a block or
+                    // open a task or event.
+                    .allowsHitTesting(drop?.takesClicks ?? true)
 
                     if let anchor = placements.first(where: { $0.block.id == moveTipAnchor.blockID }) {
                         BlockMoveTipLayer(
@@ -832,6 +865,22 @@ private struct TimelineContent: View {
                             .animation(reduceMotion || isAutoScrolling ? nil : TimelineStyle.stepAnimation, value: pillMinute)
                             .transition(.opacity)
                     }
+                }
+                // The size of the grid, so the slot's frame is in its space.
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+                // On this stack, which is always here, not on the ghost: the
+                // ghost appears with the drop, and a popover whose binding is
+                // already true when its view appears may never show. Applied
+                // whether or not a prompt waits, for the same reason (C1).
+                .popover(
+                    isPresented: drop?.prompt?.isPresented ?? .constant(false),
+                    attachmentAnchor: .rect(promptAnchor(in: areas.blocks)),
+                    arrowEdge: PlanStyle.gridPromptArrowEdge
+                ) {
+                    drop?.prompt?.content
+                        // The timeline doesn't scroll while the prompt
+                        // waits; its own chip row still must.
+                        .environment(\.isScrollEnabled, true)
                 }
                 #if os(iOS)
                 // Any tap on the timeline ends the selection: on the empty
@@ -926,6 +975,20 @@ private struct TimelineContent: View {
             drop: drop, day: day, geometry: geometry, placementHours: placementHours,
             verticalInset: verticalInset, hoverStart: $hoverStart, report: followDrop
         )
+    }
+
+    /// Where the estimate popover points: the drop slot, framed like the
+    /// waiting ghost but fixed at its guessed length (`DropPrompt.slot`).
+    /// The grid's bounds without one, which a drop can't give: placement
+    /// clamps the slot into the range.
+    private func promptAnchor(in area: EventLane.Area) -> Anchor<CGRect>.Source {
+        guard let slot = drop?.prompt?.slot,
+              let span = geometry.visibleSpan(start: slot.lowerBound, minutes: slot.count)
+        else { return .bounds }
+        let frame = frame(span: span, slot: BlockLayout.Slot(column: 0, columnCount: 1), in: area)
+        return .rect(TimelinePromptAnchor.inView(
+            frame, visibleTop: scrollOffset.y - verticalInset, visibleHeight: viewport.visibleHeight
+        ))
     }
 
     /// The task over the grid, or the one waiting on its estimate prompt.

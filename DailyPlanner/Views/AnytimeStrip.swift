@@ -73,6 +73,12 @@ struct AnytimeDrop {
     var hover: TimelineDrop.Ghost?
     /// A drop waiting on its estimate prompt: the strip stays lit.
     var pending: TimelineDrop.Ghost?
+    /// The estimate prompt for `pending`, when it's a popover (Mac,
+    /// regular-width iPad). Nil while it's a sheet, which the page shows.
+    var prompt: DropPrompt?
+    /// Whether the rows take clicks: not while a popover drop waits
+    /// (`EstimatePromptStyle.dayTakesClicks`).
+    var takesClicks = true
     /// What the strip takes: backlog tasks.
     var accepts: Set<PlanDragKind> = [.task]
     /// The day shown, captured when a drop is performed.
@@ -140,6 +146,21 @@ private struct AnytimeStripContent: View {
                 // The container's label says it.
                 .accessibilityHidden(true)
             column
+                // On the column, which is always here: the ghost row when
+                // the strip is empty, and the rows under the lit outline
+                // otherwise, where the outline is the target. Applied
+                // whether or not a prompt waits, so presenting it never
+                // rebuilds its host (C1).
+                .popover(
+                    isPresented: actions.drop?.prompt?.isPresented ?? .constant(false),
+                    attachmentAnchor: .rect(.bounds),
+                    arrowEdge: PlanStyle.stripPromptArrowEdge
+                ) {
+                    actions.drop?.prompt?.content
+                        // As on the grid: the chip row scrolls whatever
+                        // the timeline does.
+                        .environment(\.isScrollEnabled, true)
+                }
         }
         .padding(.leading, TimelineStyle.leadingInset)
         .padding(.trailing, TimelineStyle.trailingInset)
@@ -212,6 +233,9 @@ private struct AnytimeStripContent: View {
                 }
             }
             .scrollTargetLayout()
+            // The click that dismisses the estimate popover only dismisses
+            // it: on the Mac it would also tick a row or open its task.
+            .allowsHitTesting(actions.drop?.takesClicks ?? true)
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollPosition(id: $scrolledID, anchor: .center)

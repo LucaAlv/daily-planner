@@ -509,13 +509,23 @@ dragging out of the drawer fails.
     plus an "Add" button. While the Stepper changes, the pending ghost's
     length follows it.
   - `EstimatePicker` only reports changes, which is what the prompt needs.
-- **Presentation.** `.sheet(item: $pendingDrop)` from `PlanTomorrowView`:
-  - `presentationDetents([.height(PlanStyle.promptHeight), .medium])` on iOS
-  - a plain sheet on the Mac
-
-  A popover anchored to the drop slot is nicer, but `TimelineContent` is
-  private to `DayTimeline`. It's left to the design review (Decision D14).
-- **Cancel = no block.** Dismissing the sheet counts as Cancel.
+- **Presentation** *(Decision D14, settled 2026-11-28)*. The style is chosen
+  when the drop happens (`EstimatePromptStyle.resolve`) and kept with the
+  waiting drop:
+  - **A popover at the drop** for a drag drop on the Mac and a regular-width
+    iPad. On the grid it sits above the slot the task was dropped on, fixed at
+    the waiting ghost's guessed length so it stays put while Custom grows the
+    ghost; on the Anytime strip it sits below the block column. `DayPage`
+    passes it to the target as a `DropPrompt` (`TimelineDrop.prompt`,
+    `AnytimeDrop.prompt`). No Cancel; the footer shows only for Custom's Add.
+  - **A sheet** on iPhone, compact width and for Add to … (the Mac's menu,
+    VoiceOver), with Cancel:
+    `presentationDetents([.height(PlanStyle.promptHeight), .medium])` on iOS,
+    a plain sheet on the Mac.
+- **Cancel = no block.** Dismissing the sheet or the popover counts as Cancel:
+  a click or tap outside, Esc, VoiceOver's dismiss. So does a popover drop
+  whose page leaves the front or moves to another day
+  (`EstimatePromptStyle.keepsWaiting`).
 - **The estimate is saved on the `Todo`** *(Decision D5)*. The user just
   answered "how long is this task". Leaving it nil would keep the "no
   estimate" marker in the Backlog, ask again the next time this task is
@@ -667,7 +677,7 @@ Checked in the `MacOSX26.2.sdk` and `iPhoneOS26.2.sdk` swiftinterfaces
 | `dropDestination(for:isEnabled:action:)` with `DropSession`, `onDropSessionUpdated`, `onDragSessionUpdated`, `dragContainer` | iOS 26 / **macOS 26** (`onDrop/DragSessionUpdated`: iOS unavailable) | **Off-limits** |
 | `presentationDetents(_:)` | iOS 16 / macOS 13 | Estimate prompt |
 | `presentationBackgroundInteraction(_:)` | iOS 16.4 / macOS 13.3 | Only in spike S5, the sheet alternative |
-| `popover(item:attachmentAnchor:arrowEdge:content:)` | iOS 13 / macOS 10.15 | Only if D14 picks the popover |
+| `popover(isPresented:attachmentAnchor:arrowEdge:content:)` | iOS 13 / macOS 10.15 | In use: the estimate prompt at the drop slot (D14) |
 | `EnvironmentValues.horizontalSizeClass` | iOS 13 / macOS 10.15 (back-deployed before macOS 14) | Read on iOS only; the Mac is always two-pane |
 | `safeAreaPadding(_:_:)` | iOS 17 / macOS 14 (SwiftUICore) | iOS drawer only |
 | `accessibilityAction(named:_:)`, `contextMenu` | iOS 13 / macOS 10.15 | Non-drag path |
@@ -1241,9 +1251,27 @@ PR with the same commit order.
   closes. Alternative: never move the drawer automatically.
 - **D13. PR split.** Recommended: two PRs after the spike. Alternative: one PR
   with the same commit order.
-- **D14. Estimate prompt presentation.** Recommended for now: a sheet with a
-  small detent. Alternative: a popover anchored at the drop slot, which needs
-  an anchor exposed from `DayTimeline`.
+- **D14. Estimate prompt presentation.** Decided 2026-11-28
+  (`docs/TODOS.md`, "Open the estimate prompt as a popover at the drop slot"):
+
+  | Case | Presentation |
+  |---|---|
+  | Drag drop on the grid, Mac or regular-width iPad | Popover above the drop slot, pointing down at it; the system flips it when there's no room |
+  | Drag drop on the Anytime strip, Mac or regular-width iPad | Popover below the strip's block column |
+  | iPhone, compact iPad, Add to … (menu, VoiceOver) | Sheet, as before, with Cancel |
+  | Regular iPad going compact mid-prompt | The popover adapts to a sheet; a swipe down cancels |
+
+  - The slot is fixed when the drop happens, at the waiting ghost's guessed
+    length, so the popover stays put while Custom changes the length (eng
+    review R5).
+  - The popover has no Cancel: a click or tap outside, Esc and VoiceOver's
+    dismiss cancel, and so do a page or day change under it (R1). A page that
+    goes away with any drop waiting reports the prompt closed (R3).
+  - While a popover waits, the timeline neither scrolls nor re-aims at now,
+    the Timeline's empty strip stays (R7), and the day pager doesn't page
+    (R8).
+  - `arrowEdge` reads oppositely on the two platforms: the Mac uses `.top`
+    for "above the slot", iPad `.bottom` (`PlanStyle.gridPromptArrowEdge`).
 - **D15. Taking a block off tomorrow while planning** (eng review O2).
   Review can't do it (future days are excluded), so after a mistaken drop the
   user can only move the block. Recommended: a "Remove from Tomorrow" context
