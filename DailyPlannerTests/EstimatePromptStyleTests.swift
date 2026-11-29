@@ -60,6 +60,16 @@ struct EstimatePromptStyleTests {
         #expect(style.endsWithItsPage == expected)
     }
 
+    /// A new prompt (Add to … while a popover drop waits) never takes a
+    /// popover's place at once: the popover closes first, and the new one
+    /// opens a moment later, so Plan never hears "closed" after "opened"
+    /// and a sheet never presents over a closing popover. Nothing waiting,
+    /// or a sheet, opens at once.
+    @Test(arguments: [(EstimatePromptStyle?.none, true), (.sheet, true), (.popover, false)])
+    func aNewPromptWaitsForAPopoverToClose(waiting: EstimatePromptStyle?, expected: Bool) {
+        #expect(EstimatePromptStyle.opensAtOnce(replacing: waiting) == expected)
+    }
+
     /// On the Mac the click that dismisses a popover also lands where it's
     /// made, so while a popover drop waits, the day's blocks and events take
     /// no clicks: one dismissing click never ticks a block or opens a task

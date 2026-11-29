@@ -52,6 +52,14 @@ nonisolated enum EstimatePromptStyle: Equatable, Sendable {
     /// by its own dismissal, which announces an add.
     var endsWithItsPage: Bool { self == .popover }
 
+    /// Whether a new prompt can open at once over the drop waiting in this
+    /// style (Add to … while a popover drop waits). Not over a popover: it's
+    /// cancelled first and the new prompt opens a moment later, once it has
+    /// closed. Swapped at once, Plan would hear the new prompt open and then
+    /// the popover's close, and a sheet would present over a closing popover.
+    static func opensAtOnce(replacing waiting: Self?) -> Bool {
+        waiting != .popover
+    }
 
     /// Whether the day's blocks and events take clicks while a drop waits
     /// in this style. Not under a popover: on the Mac the click that
