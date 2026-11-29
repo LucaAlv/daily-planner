@@ -985,19 +985,22 @@ private struct TimelineContent: View {
 
     /// Where the estimate popover points: the drop slot, framed like the
     /// waiting ghost but fixed at its guessed length (`DropPrompt.slot`).
-    /// The grid's bounds without one, which a drop can't give: placement
-    /// clamps the slot into the range. Either is held to the visible part.
+    /// Held to the visible part. Without one, the block column's visible
+    /// bottom edge (`TimelinePromptAnchor.withoutSlot`).
     private func promptAnchor(in area: EventLane.Area, size: CGSize) -> Anchor<CGRect>.Source {
-        let target: CGRect
-        if let slot = drop?.prompt?.slot,
-           let span = geometry.visibleSpan(start: slot.lowerBound, minutes: slot.count) {
-            target = frame(span: span, slot: BlockLayout.Slot(column: 0, columnCount: 1), in: area)
-        } else {
-            target = CGRect(origin: .zero, size: size)
+        let visibleTop = scrollOffset.y - verticalInset
+        guard let slot = drop?.prompt?.slot,
+              let span = geometry.visibleSpan(start: slot.lowerBound, minutes: slot.count)
+        else {
+            let column = CGRect(
+                x: gutterWidth + TimelineStyle.gutterSpacing + area.x, y: 0, width: area.width, height: size.height
+            )
+            return .rect(TimelinePromptAnchor.withoutSlot(
+                column: column, visibleTop: visibleTop, visibleHeight: viewport.visibleHeight
+            ))
         }
-        return .rect(TimelinePromptAnchor.inView(
-            target, visibleTop: scrollOffset.y - verticalInset, visibleHeight: viewport.visibleHeight
-        ))
+        let frame = frame(span: span, slot: BlockLayout.Slot(column: 0, columnCount: 1), in: area)
+        return .rect(TimelinePromptAnchor.inView(frame, visibleTop: visibleTop, visibleHeight: viewport.visibleHeight))
     }
 
     /// The task over the grid, or the one waiting on its estimate prompt.

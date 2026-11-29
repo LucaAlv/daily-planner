@@ -37,13 +37,32 @@ struct TimelinePromptAnchorTests {
         )
     }
 
-    /// The whole grid, the anchor when there's no slot, is taller than the
-    /// view: it's cut to the visible part, so the popover points into view.
+    /// A rect taller than the view is cut at both edges.
     @Test func aRectTallerThanTheViewAnchorsOnTheVisiblePart() {
         let grid = CGRect(x: 60, y: 0, width: 300, height: 2000)
         #expect(
             TimelinePromptAnchor.inView(grid, visibleTop: 500, visibleHeight: 600)
                 == CGRect(x: 60, y: 500, width: 300, height: 600)
+        )
+    }
+
+    /// With no slot to point at, the popover points down at the block
+    /// column's visible bottom edge: it sits inside the visible grid, below
+    /// the Anytime strip, with its arrow over the column, not the hours.
+    @Test func noSlotAnchorsOnTheBlockColumnsVisibleBottomEdge() {
+        let column = CGRect(x: 60, y: 0, width: 300, height: 2000)
+        #expect(
+            TimelinePromptAnchor.withoutSlot(column: column, visibleTop: 500, visibleHeight: 600)
+                == CGRect(x: 60, y: 1099, width: 300, height: 1)
+        )
+    }
+
+    /// A grid shorter than the view: the column's own bottom edge.
+    @Test func noSlotOnAShortGridAnchorsOnTheColumnsBottom() {
+        let column = CGRect(x: 60, y: 0, width: 300, height: 400)
+        #expect(
+            TimelinePromptAnchor.withoutSlot(column: column, visibleTop: 0, visibleHeight: 600)
+                == CGRect(x: 60, y: 399, width: 300, height: 1)
         )
     }
 
