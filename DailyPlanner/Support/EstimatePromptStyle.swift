@@ -44,4 +44,12 @@ nonisolated enum EstimatePromptStyle: Equatable, Sendable {
         case .popover: isShown && dropDay == pageDay
         }
     }
+
+    /// Whether a page going away (a tab switch, Plan's layout swap) cancels
+    /// a waiting drop of this style. A popover goes with its page. A sheet
+    /// doesn't: the app switches tabs itself (the morning gate, ⌘N, the Lock
+    /// Screen's backlog button), and a sheet, Add to … among them, ends only
+    /// by its own dismissal, which announces an add.
+    var endsWithItsPage: Bool { self == .popover }
+
 }

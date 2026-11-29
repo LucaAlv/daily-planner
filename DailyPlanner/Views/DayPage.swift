@@ -342,14 +342,19 @@ struct DayPage: View {
         }) { _, keeps in
             if keeps == false { pendingDrop = nil }
         }
-        // A page thrown away with a drop waiting (Plan builds a new one on a
-        // layout change) never reports its prompt closing otherwise, and
-        // Plan's drawer would stay down. The drop can't land without its page.
+        // A page going away (a tab switch, Plan's new page on a layout
+        // change) takes a popover drop with it: cancelled, since its popover
+        // goes too. A sheet drop waits for its sheet: the app switches tabs
+        // itself (the morning gate, ⌘N, the Lock Screen's backlog button),
+        // and an add's sheet announces when it closes. Plan's drawer hears
+        // either way, as a thrown-away page reports nothing later; a second
+        // report from the sheet's dismissal is harmless.
         .onDisappear {
             guard let drop = pendingDrop else { return }
-            pendingDrop = nil
             onPromptChange(false)
-            if drop.style == .popover { onPopoverChange(false) }
+            guard drop.style.endsWithItsPage else { return }
+            pendingDrop = nil
+            onPopoverChange(false)
         }
         // A prompt for a day that's now in the past can't land; one for
         // tomorrow at 23:59 is today's at 00:00, which can still be planned.

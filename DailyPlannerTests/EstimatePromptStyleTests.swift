@@ -49,4 +49,14 @@ struct EstimatePromptStyleTests {
     ) {
         #expect(EstimatePromptStyle.keepsWaiting(style: style, isShown: isShown, dropDay: Self.day, pageDay: pageDay) == expected)
     }
+
+    /// A page going away (a tab switch, Plan's layout swap) takes a popover
+    /// with it, so its drop is cancelled. A sheet's drop waits: the app
+    /// switches tabs itself (the morning gate, ⌘N, the Lock Screen's backlog
+    /// button), and a sheet, Add to … among them, ends only by its own
+    /// dismissal.
+    @Test(arguments: [(EstimatePromptStyle.sheet, false), (.popover, true)])
+    func aPageGoingAwayCancelsOnlyAPopoverDrop(style: EstimatePromptStyle, expected: Bool) {
+        #expect(style.endsWithItsPage == expected)
+    }
 }
