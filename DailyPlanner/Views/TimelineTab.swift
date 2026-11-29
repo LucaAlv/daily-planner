@@ -157,7 +157,13 @@ struct TimelineTab: View {
                         onPopoverChange: { popoverIsOpen = $0 },
                         flow: flow(for: page)
                     )
+                    #if os(macOS)
+                    // The pager's own height: the container's reaches up under
+                    // the toolbar, which put the Anytime strip half under it.
+                    .containerRelativeFrame(.horizontal)
+                    #else
                     .containerRelativeFrame([.horizontal, .vertical])
+                    #endif
                 }
             }
             .scrollTargetLayout()
