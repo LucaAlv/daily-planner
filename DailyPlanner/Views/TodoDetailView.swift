@@ -12,6 +12,9 @@ struct TodoDetailView: View {
     /// Anytime" and Plan's "Remove from Tomorrow" for touch, where a block has
     /// no menu. Empty shows none, as from the Backlog.
     var blockActions: [BlockAction] = []
+    /// A footer under the block actions, e.g. Plan's "The task stays done."
+    /// under a leftover's Remove (`BlockRemoval.footnote`). Nil shows none.
+    var blockFootnote: String?
     /// Mark as Complete and Delete Task, for a task opened from the Backlog,
     /// shown only while the task is still in it; Reopen Task instead while
     /// it's completed (Recently Completed).
@@ -52,9 +55,12 @@ struct TodoDetailView: View {
         case title, newItem, notes
     }
 
-    init(todo: Todo, blockActions: [BlockAction] = [], showsBacklogActions: Bool = false) {
+    init(
+        todo: Todo, blockActions: [BlockAction] = [], blockFootnote: String? = nil, showsBacklogActions: Bool = false
+    ) {
         self.todo = todo
         self.blockActions = blockActions
+        self.blockFootnote = blockFootnote
         self.showsBacklogActions = showsBacklogActions
         _titleDraft = State(initialValue: todo.title)
         _notesDraft = State(initialValue: todo.notes)
@@ -79,6 +85,10 @@ struct TodoDetailView: View {
                 Section {
                     ForEach(blockActions, id: \.title) { action in
                         Button(action.title, role: action.role, action: action.perform)
+                    }
+                } footer: {
+                    if let blockFootnote {
+                        Text(blockFootnote)
                     }
                 }
             }

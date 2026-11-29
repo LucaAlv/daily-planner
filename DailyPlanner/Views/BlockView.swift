@@ -1,73 +1,39 @@
 import SwiftUI
 
-/// How a block on the timeline is drawn, from loudest to quietest.
-enum BlockState {
-    /// Open and running now.
-    case current
-    /// Open and not started yet, or the timeline isn't showing today.
-    case upcoming
-    /// Open and already over: still tickable.
-    case missed
-    case done
-
-    init(block: Block, nowMinute: Int?) {
-        if block.outcome == .done {
-            self = .done
-        } else if block.isCurrent(nowMinute: nowMinute) {
-            self = .current
-        } else if block.isPast(nowMinute: nowMinute) {
-            self = .missed
-        } else {
-            self = .upcoming
-        }
-    }
-
-    /// The state an open block would have at `span`, e.g. a drag's preview:
-    /// a missed block dragged past now draws as upcoming.
-    init(openAt span: Range<Int>, nowMinute: Int?) {
-        if let nowMinute, span.contains(nowMinute) {
-            self = .current
-        } else if let nowMinute, span.upperBound <= nowMinute {
-            self = .missed
-        } else {
-            self = .upcoming
-        }
-    }
-
-    var spokenName: String {
-        switch self {
-        case .current: "current"
-        case .upcoming: "upcoming"
-        case .missed: "missed"
-        case .done: "done"
-        }
-    }
-}
-
 /// A block's background: tinted rounded rectangle with a leading bar.
 ///
 /// Drawn in its own layer under the now-line, while `BlockContent` sits above
 /// it, so the line shows through the fill but never crosses the text.
 struct BlockFill: View {
     let state: BlockState
-    /// A lifted block's fill is a little stronger.
+    /// A lifted block's fill is a little stronger, with a hairline in dark
+    /// mode (the drag ghost).
     var isLifted = false
     /// The selected block on touch: the lifted fill and an accent outline.
     var isSelected = false
+    /// An open block of a completed task (`Block.isLeftover`): its bar is
+    /// dashed, the one mark every layout has room for.
+    var isLeftover = false
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
 
+    private var fill: Color {
+        TimelineStyle.fill(state, in: colorScheme, contrast: contrast, isLifted: isLifted || isSelected)
+    }
+
     var body: some View {
         TimelineStyle.shape
-            .fill(TimelineStyle.fill(state, in: colorScheme, contrast: contrast, isLifted: isLifted || isSelected))
+            .fill(fill)
             // The tint is translucent; the opaque base keeps the hour lines
             // from showing through and striking out the text.
             .background(.background, in: TimelineStyle.shape)
             .overlay(alignment: .leading) {
-                Rectangle()
-                    .fill(TimelineStyle.bar(state))
-                    .frame(width: TimelineStyle.barWidth)
+                if !isLeftover {
+                    Rectangle()
+                        .fill(TimelineStyle.bar(state))
+                        .frame(width: TimelineStyle.barWidth)
+                }
             }
             .overlay {
                 if isSelected {
@@ -76,23 +42,39 @@ struct BlockFill: View {
                     TimelineStyle.shape.strokeBorder(outline.style, lineWidth: outline.width)
                 }
             }
+            .overlay {
+                // Defines a lifted block's edge against the dark canvas,
+                // where its shadow barely shows.
+                if isLifted, colorScheme == .dark {
+                    TimelineStyle.shape.strokeBorder(TimelineStyle.liftStroke, lineWidth: TimelineStyle.liftStrokeWidth)
+                }
+            }
+            // Over the outlines, on the block's own fill, so a current,
+            // missed, selected or lifted outline doesn't show through the gaps.
+            .overlay(alignment: .leading) {
+                if isLeftover {
+                    LeadingLine()
+                        .stroke(TimelineStyle.bar(state), style: StrokeStyle(
+                            lineWidth: TimelineStyle.barWidth, lineCap: .butt, dash: TimelineStyle.leftoverBarDash
+                        ))
+                        .frame(width: TimelineStyle.barWidth)
+                        .background(fill)
+                        .background(.background)
+                }
+            }
             .clipShape(TimelineStyle.shape)
     }
 }
 
-/// How a timeline takes an open block off its day, for the Mac's context menu
-/// and VoiceOver, and for the Remove button of the detail a tap on a Plan
-/// block opens. Only Plan passes one; Today has none.
-struct BlockRemoval {
-    /// The menu item and action name, e.g. "Remove from Tomorrow".
-    let title: String
-    /// Whether this block is offered the removal at all: on today, only one
-    /// that hasn't started (`Block.isRemovableFromPlan`).
-    var allows: (Block) -> Bool = { _ in true }
-    /// `.unchanged` when it couldn't be removed (closed, or not after
-    /// today); `.unsaved` when the save failed and the removal stays pending
-    /// (see `BlockEditing.remove`).
-    let perform: (Block) -> EditResult
+/// A vertical line down the middle of its frame, from the top, for a stroke
+/// whose dash starts flush with the block's top edge.
+private nonisolated struct LeadingLine: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        }
+    }
 }
 
 /// How a timeline sends an open timed block to the Anytime strip ("Move to
@@ -154,6 +136,7 @@ struct BlockContent: View {
     @ScaledMetric(relativeTo: .subheadline) private var fullContentMinHeight = TimelineStyle.fullContentMinHeight
     @ScaledMetric(relativeTo: .subheadline) private var fullContentMinWidth = TimelineStyle.fullContentMinWidth
     @ScaledMetric(relativeTo: .subheadline) private var titleMinWidth = TimelineStyle.titleMinWidth
+    @ScaledMetric(relativeTo: .caption2) private var leftoverGoalMinWidth = TimelineStyle.leftoverGoalMinWidth
 
     private enum Layout {
         /// Title on up to two lines with the time range below.
@@ -228,14 +211,9 @@ struct BlockContent: View {
                         .font(isShort ? TimelineStyle.shortTitleFont : TimelineStyle.titleFont)
                         .foregroundStyle(isDone ? .secondary : .primary)
                     if layout == .full {
-                        // One line with the time: a line of its own would
-                        // cost an hour-long block its title's second line.
-                        // The time comes first, so a narrow block cuts the
-                        // goal short and not the time.
-                        Text(goalTitle.map { "\(start) – \(end) · \($0)" } ?? "\(start) – \(end)")
+                        timeLine
                             .font(TimelineStyle.timeFont)
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
                     }
                 }
             }
@@ -256,12 +234,12 @@ struct BlockContent: View {
                 .buttonStyle(.plain)
             }
         }
-        .help(title)
+        .help(BlockText.help(title: title, leftover: block.isLeftover))
         .doneFeedback(isDone: isDone)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            "\(title), \(start) to \(end), \(state.spokenName)" + (goalTitle.map { ", goal \($0)" } ?? "")
-        )
+        .accessibilityLabel(BlockText.accessibilityLabel(
+            title: title, start: start, end: end, state: state, leftover: block.isLeftover, goal: goalTitle
+        ))
         .accessibilityActions {
             if let onToggle {
                 Button(isDone ? "Mark not done" : "Mark done", action: onToggle)
@@ -294,6 +272,46 @@ struct BlockContent: View {
         }
         #endif
         .accessibilitySortPriority(Double(24 * 60 - (block.startMinute ?? 0)))
+    }
+
+    /// The full layout's time and goal on one line: a line of its own would
+    /// cost an hour-long block its title's second line. The time comes
+    /// first and is never cut. A leftover's "· Task done" follows it when it
+    /// fits whole: with the whole goal, or with the goal truncating in at
+    /// least `leftoverGoalMinWidth`. Narrower, the words drop and the line is
+    /// the ordinary one, the goal truncating.
+    @ViewBuilder
+    private var timeLine: some View {
+        let ordinary = BlockText.timeLine(start: start, end: end, leftover: false, goal: goalTitle)
+        let plain = Text(ordinary.lead + (ordinary.goal ?? "")).lineLimit(1)
+        if block.isLeftover {
+            let marked = BlockText.timeLine(start: start, end: end, leftover: true, goal: goalTitle)
+            let lead = Text(marked.lead).lineLimit(1).fixedSize()
+            if let goal = marked.goal {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 0) {
+                        lead
+                        Text(goal).lineLimit(1).fixedSize()
+                    }
+                    HStack(spacing: 0) {
+                        lead
+                        // Counts as its minimum while fitting, then
+                        // truncates in whatever is left beyond it.
+                        Text(goal)
+                            .lineLimit(1)
+                            .frame(minWidth: leftoverGoalMinWidth, idealWidth: leftoverGoalMinWidth, alignment: .leading)
+                    }
+                    plain
+                }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    lead
+                    plain
+                }
+            }
+        } else {
+            plain
+        }
     }
 
     /// VoiceOver can't drag, so each 15-minute step is an action, the same
@@ -332,11 +350,7 @@ struct BlockContent: View {
     }
 
     private func remove(with removal: BlockRemoval) {
-        // Read before removing: the deleted block no longer has a todo to ask.
-        let name = title
-        if let message = removal.perform(block).announcement("\(name) removed") {
-            announceEdit(message)
-        }
+        if let message = removal.remove(block) { announceEdit(message) }
     }
 
     private func moveToAnytime(with move: AnytimeMove) {
@@ -383,4 +397,33 @@ extension View {
             self
         }
     }
+}
+
+/// A leftover's full layout at narrowing widths: "· Task done" shows whole
+/// or not at all, the goal truncates first, and the time is never cut.
+#Preview("Leftover widths") {
+    let container = try! AppSchema.inMemoryContainer()
+    let todo = Todo(title: "Write the report")
+    todo.completedAt = .now
+    todo.goal = Goal(title: "Ship the quarterly review", horizon: .week, periodStart: nil)
+    container.mainContext.insert(todo)
+    let block = Block(todo: todo, day: .today(), startMinute: 14 * 60, plannedMinutes: 60)
+    container.mainContext.insert(block)
+    let span = 14 * 60..<15 * 60
+    return VStack(alignment: .leading, spacing: Spacing.s) {
+        ForEach([240, 160, 120] as [CGFloat], id: \.self) { width in
+            HStack(spacing: Spacing.s) {
+                ForEach([BlockState.upcoming, .current, .missed], id: \.self) { state in
+                    let size = CGSize(width: width, height: 64)
+                    ZStack(alignment: .topLeading) {
+                        BlockFill(state: state, isLeftover: true)
+                        BlockContent(block: block, state: state, size: size, minutes: 60, span: span, onToggle: {})
+                    }
+                    .frame(width: size.width, height: size.height)
+                }
+            }
+        }
+    }
+    .padding()
+    .modelContainer(container)
 }

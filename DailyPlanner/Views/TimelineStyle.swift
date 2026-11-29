@@ -14,6 +14,13 @@ enum TimelineStyle {
     static let cornerRadius = Radius.block
     /// Width of the coloured bar on a block's leading edge.
     static let barWidth: CGFloat = 3
+    /// A leftover's bar (`Block.isLeftover`): 4 pt on, 2 pt off from the
+    /// block's top, in fixed points so the rhythm holds at every text size.
+    static let leftoverBarDash: [CGFloat] = [Spacing.xs, Spacing.half]
+    /// The least room a goal keeps after a leftover's "· Task done" before
+    /// the words drop, so no lone ellipsis follows them ("Task done…").
+    /// At the default size; views scale it with the time's text style.
+    static let leftoverGoalMinWidth: CGFloat = 40
     static let horizontalPadding = Spacing.s
     static let verticalPadding = Spacing.xs
     static let shortVerticalPadding = Spacing.half

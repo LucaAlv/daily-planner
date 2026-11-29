@@ -173,7 +173,9 @@ struct PlanView: View {
         #endif
         .toolbar { toolbar(step: step, week: week, pages: pages) }
         .navigationDestination(item: $openedBlock) { block in
-            OpenedBlockDetail(block: block, actions: detailActions(for:), close: { openedBlock = nil })
+            OpenedBlockDetail(
+                block: block, actions: detailActions(for:), footnote: detailFootnote(for:), close: { openedBlock = nil }
+            )
         }
         // The goals pages open a goal, and a goal its tasks, as the Goals
         // tab does.
@@ -548,11 +550,19 @@ struct PlanView: View {
                     return announceEdit("\(name) can't be removed any more")
                 }
                 openedBlock = nil
-                let result = editing.remove(block, today: clock.today, now: clock.currentDate)
-                if let message = result.announcement("\(name) removed") { announceEdit(message) }
+                let message = BlockRemoval.removed(block) {
+                    editing.remove($0, today: clock.today, now: clock.currentDate)
+                }
+                if let message { announceEdit(message) }
             })
         }
         return actions
+    }
+
+    /// "The task stays done." under a leftover's Remove, while it's offered.
+    private func detailFootnote(for block: Block) -> String? {
+        let removable = block.isRemovableFromPlan(today: clock.today, now: clock.currentDate)
+        return BlockRemoval.footnote(for: block, removable: removable)
     }
 
     // MARK: Titles

@@ -132,6 +132,21 @@ extension Block {
         blocks.first { $0.isPast(nowMinute: nowMinute) }
     }
 
+    /// An open block of a task already completed: Review's Tomorrow on a
+    /// done task plans one on purpose (`Plan.swift`, "a task done once that
+    /// needs more work"), and a review Done that keeps today's block leaves
+    /// one behind. It keeps its time state (`BlockState`) and draws a dashed
+    /// bar beside it; removing it deletes the block and the task stays
+    /// completed, in no list (review-lifecycle D2).
+    ///
+    /// Its own check, not `Todo.isReopenable` (the Reopen action's
+    /// predicate), though they agree today: either may change on its own.
+    /// Read live, so a tick or untick of another block restyles this one.
+    var isLeftover: Bool {
+        guard isOpen, let todo else { return false }
+        return todo.completedAt != nil && todo.cancelledAt == nil
+    }
+
     /// Marks the block done. The todo counts as completed once any of its
     /// blocks is done, so an earlier completion date is kept.
     func markDone(at date: Date) {
