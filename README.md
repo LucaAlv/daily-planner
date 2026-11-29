@@ -50,7 +50,7 @@ The test bundle is hostless: it compiles only `DailyPlanner/Models` and
 
 Debug builds only; set them in the scheme or pass them after `--args`.
 
-- `-sampleBlocks N`: on a store without blocks, add N reviewed days of history and blocks today (one ticked, one late in the evening) and tomorrow.
+- `-sampleBlocks N`: on a store without blocks, add N reviewed days of history and blocks today (one ticked, one late in the evening) and tomorrow, plus leftovers: open blocks of the ticked task today at 12:00, in today's Anytime strip and tomorrow at 7:00.
 - `-sampleBacklog N`: on a store without tasks, add N backlog tasks with mixed estimates.
 - `-sampleGoals`: on a store without goals, add a project, a monthly and four weekly goals with their own tasks, and a history for Earlier: closed weeks (one continued), last month and a closed project.
 - `-openTab backlog|goals|timeline|plan|settings`: open on that tab instead of Timeline.

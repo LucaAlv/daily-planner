@@ -81,6 +81,9 @@ private struct CountedScreen: ViewModifier {
 struct OpenedBlockDetail: View {
     let block: Block
     let actions: (Block) -> [TodoDetailView.BlockAction]
+    /// The footer under those actions (Plan's leftover note), read here too
+    /// so it follows the block.
+    var footnote: (Block) -> String? = { _ in nil }
     /// Lets go of the block, which closes the screen.
     let close: () -> Void
 
@@ -89,7 +92,8 @@ struct OpenedBlockDetail: View {
             if let todo = block.todo {
                 WhileStored(todo, onGone: close) {
                     // Keyed by the todo, so a second open never reuses the first's drafts.
-                    TodoDetailView(todo: todo, blockActions: actions(block)).id(todo.persistentModelID)
+                    TodoDetailView(todo: todo, blockActions: actions(block), blockFootnote: footnote(block))
+                        .id(todo.persistentModelID)
                 }
             }
         }

@@ -758,7 +758,10 @@ private struct TimelineContent: View {
                     #endif
 
                     ForEach(placements) { placement in
-                        BlockFill(state: placement.state, isSelected: isSelected(placement.block))
+                        BlockFill(
+                            state: placement.state, isSelected: isSelected(placement.block),
+                            isLeftover: placement.block.isLeftover
+                        )
                             .frame(width: placement.frame.width, height: placement.frame.height)
                             .opacity(fillOpacity(placement.block))
                             .offset(x: placement.frame.minX, y: placement.frame.minY)
@@ -1871,7 +1874,7 @@ private struct BlockGhost: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            BlockFill(state: state, isLifted: true)
+            BlockFill(state: state, isLifted: true, isLeftover: block.isLeftover)
             BlockContent(
                 block: block, state: state, size: size, minutes: minutes, span: span,
                 onToggle: hasCheckbox ? {} : nil,

@@ -4,8 +4,10 @@ import SwiftData
 
 /// The DEBUG `-sampleBlocks N` launch argument's data, for checking Today,
 /// Plan and their fetches on a simulator without typing tasks in: `N`
-/// reviewed days of history before today, one confirmed done block each, and
-/// open blocks on today and tomorrow, timed and anytime.
+/// reviewed days of history before today, one confirmed done block each,
+/// open blocks on today and tomorrow, timed and anytime, and leftovers (open
+/// blocks of the ticked morning run: tomorrow at 07:00, today at 12:00 and
+/// in today's strip).
 enum SampleBlocks {
     static let launchArgument = "-sampleBlocks"
 
@@ -25,6 +27,10 @@ enum SampleBlocks {
             context.insert(block)
             return block
         }
+        /// Another block for `todo`, which `plan` made.
+        func addBlock(to todo: Todo, on offset: Int, start: Int?, minutes: Int) {
+            context.insert(Block(todo: todo, day: day(offset), startMinute: start, plannedMinutes: minutes))
+        }
         for daysAgo in stride(from: historyDays, to: 0, by: -1) {
             let block = plan("Done \(daysAgo) days ago", on: -daysAgo, start: 9 * 60, minutes: 30)
             block.markDone(at: instant(-daysAgo))
@@ -32,7 +38,14 @@ enum SampleBlocks {
             context.insert(DayReview(day: day(-daysAgo)))
         }
         // Ticked, so a review in the evening has a done row to confirm.
-        plan("Today: morning run", on: 0, start: 7 * 60, minutes: 45).markDone(at: now)
+        let run = plan("Today: morning run", on: 0, start: 7 * 60, minutes: 45)
+        run.markDone(at: now)
+        // Leftovers: the run is done, but these blocks stay open.
+        if let todo = run.todo {
+            addBlock(to: todo, on: 1, start: 7 * 60, minutes: 30)
+            addBlock(to: todo, on: 0, start: 12 * 60, minutes: 30)
+            addBlock(to: todo, on: 0, start: nil, minutes: 15)
+        }
         _ = plan("Today: write the report", on: 0, start: 10 * 60, minutes: 60)
         // Right after it, so at 11:10 a missed block sits on a current one.
         _ = plan("Today: answer email", on: 0, start: 11 * 60, minutes: 30)

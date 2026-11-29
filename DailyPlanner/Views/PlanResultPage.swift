@@ -171,7 +171,7 @@ struct PlanResultPage: View {
             VStack(alignment: .leading, spacing: Spacing.half) {
                 Text(block.todo?.title ?? "")
                     .foregroundStyle(block.isOpen ? .primary : .secondary)
-                Text(time)
+                Text(BlockText.listTime(time, leftover: block.isLeftover))
                     .font(TypeScale.time)
                     .foregroundStyle(.secondary)
             }
