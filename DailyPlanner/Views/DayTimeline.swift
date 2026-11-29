@@ -742,8 +742,11 @@ private struct TimelineContent: View {
                 let eventPlacements = eventPlacements(in: lane, area: areas.lane)
                 ZStack(alignment: .topLeading) {
                     // Empty grid: under the blocks and events, so a hold on
-                    // one of them never reaches it.
-                    if let create {
+                    // one of them never reaches it. Gone while a popover drop
+                    // waits, like the blocks' clicks: on the Mac the click
+                    // that dismisses it lands here, and a layer that kept
+                    // it would make a second click a double-click.
+                    if let create, drop?.takesClicks ?? true {
                         createLayer(create, size: proxy.size)
                     }
                     #if os(iOS)
@@ -877,7 +880,7 @@ private struct TimelineContent: View {
                 // whether or not a prompt waits, for the same reason (C1).
                 .popover(
                     isPresented: drop?.prompt?.isPresented ?? .constant(false),
-                    attachmentAnchor: .rect(promptAnchor(in: areas.blocks)),
+                    attachmentAnchor: .rect(promptAnchor(in: areas.blocks, size: proxy.size)),
                     arrowEdge: PlanStyle.gridPromptArrowEdge
                 ) {
                     drop?.prompt?.content
@@ -983,14 +986,17 @@ private struct TimelineContent: View {
     /// Where the estimate popover points: the drop slot, framed like the
     /// waiting ghost but fixed at its guessed length (`DropPrompt.slot`).
     /// The grid's bounds without one, which a drop can't give: placement
-    /// clamps the slot into the range.
-    private func promptAnchor(in area: EventLane.Area) -> Anchor<CGRect>.Source {
-        guard let slot = drop?.prompt?.slot,
-              let span = geometry.visibleSpan(start: slot.lowerBound, minutes: slot.count)
-        else { return .bounds }
-        let frame = frame(span: span, slot: BlockLayout.Slot(column: 0, columnCount: 1), in: area)
+    /// clamps the slot into the range. Either is held to the visible part.
+    private func promptAnchor(in area: EventLane.Area, size: CGSize) -> Anchor<CGRect>.Source {
+        let target: CGRect
+        if let slot = drop?.prompt?.slot,
+           let span = geometry.visibleSpan(start: slot.lowerBound, minutes: slot.count) {
+            target = frame(span: span, slot: BlockLayout.Slot(column: 0, columnCount: 1), in: area)
+        } else {
+            target = CGRect(origin: .zero, size: size)
+        }
         return .rect(TimelinePromptAnchor.inView(
-            frame, visibleTop: scrollOffset.y - verticalInset, visibleHeight: viewport.visibleHeight
+            target, visibleTop: scrollOffset.y - verticalInset, visibleHeight: viewport.visibleHeight
         ))
     }
 

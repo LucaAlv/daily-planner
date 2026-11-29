@@ -37,6 +37,16 @@ struct TimelinePromptAnchorTests {
         )
     }
 
+    /// The whole grid, the anchor when there's no slot, is taller than the
+    /// view: it's cut to the visible part, so the popover points into view.
+    @Test func aRectTallerThanTheViewAnchorsOnTheVisiblePart() {
+        let grid = CGRect(x: 60, y: 0, width: 300, height: 2000)
+        #expect(
+            TimelinePromptAnchor.inView(grid, visibleTop: 500, visibleHeight: 600)
+                == CGRect(x: 60, y: 500, width: 300, height: 600)
+        )
+    }
+
     /// Before the scroll view is measured there's no view to clamp to.
     @Test func anUnmeasuredViewLeavesTheSlot() {
         #expect(TimelinePromptAnchor.inView(Self.slot, visibleTop: 0, visibleHeight: 0) == Self.slot)

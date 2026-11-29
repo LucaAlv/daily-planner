@@ -82,6 +82,9 @@ struct DayPage: View {
 
     /// A backlog task waiting on its estimate prompt.
     @State private var pendingDrop: PendingDrop?
+    /// A prompt waiting for a cancelled popover to close before it opens
+    /// (`schedule`). A page going away drops it.
+    @State private var queuedPrompt: UUID?
     /// A dragged task is over the grid, which hides the empty-day message.
     @State private var dragOverTimeline = false
     /// What VoiceOver hears once the estimate prompt has closed: a dismissing
@@ -360,6 +363,7 @@ struct DayPage: View {
         // either way, as a thrown-away page reports nothing later; a second
         // report from the sheet's dismissal is harmless.
         .onDisappear {
+            queuedPrompt = nil
             guard let drop = pendingDrop else { return }
             onPromptChange(false)
             guard drop.style.endsWithItsPage else { return }
@@ -567,18 +571,45 @@ struct DayPage: View {
     }
 
     /// Plans `todo` at once when it has an estimate, else asks for one first.
+    /// Over a waiting popover drop the new prompt opens only once the
+    /// popover has closed (`EstimatePromptStyle.opensAtOnce`): the popover
+    /// is cancelled, and the prompt opens `promptSwapDelay` later if the
+    /// page is still here and nothing else opened meanwhile.
     private func schedule(_ todo: Todo, _ placement: Placement) {
         if let minutes = todo.estimateMinutes {
             place(todo, placement, on: day, minutes: minutes, viaPrompt: false)
+        } else if EstimatePromptStyle.opensAtOnce(replacing: pendingDrop?.style) {
+            ask(todo, placement, on: day)
         } else {
-            // A new prompt never posts an earlier one's announcement.
-            pendingAnnouncement = nil
-            pendingDrop = PendingDrop(
-                todo: todo, placement: placement, day: day,
-                style: EstimatePromptStyle.resolve(host: promptHost, origin: placement.promptOrigin)
-            )
-            onPromptChange(true)
+            pendingDrop = nil
+            let queued = UUID()
+            queuedPrompt = queued
+            let day = day
+            Task { @MainActor in
+                try? await Task.sleep(for: Self.promptSwapDelay)
+                guard queuedPrompt == queued else { return }
+                queuedPrompt = nil
+                guard pendingDrop == nil, day >= today,
+                      let todo = currentBacklog().first(where: { $0.id == todo.id })
+                else { return }
+                ask(todo, placement, on: day)
+            }
         }
+    }
+
+    /// How long a new prompt waits for a cancelled popover to close: about
+    /// its closing animation, as Plan waits after a drag ends.
+    private static let promptSwapDelay: Duration = .milliseconds(400)
+
+    /// Opens the estimate prompt for `todo`, as a sheet or a popover.
+    private func ask(_ todo: Todo, _ placement: Placement, on day: CalendarDay) {
+        // A new prompt never posts an earlier one's announcement.
+        pendingAnnouncement = nil
+        pendingDrop = PendingDrop(
+            todo: todo, placement: placement, day: day,
+            style: EstimatePromptStyle.resolve(host: promptHost, origin: placement.promptOrigin)
+        )
+        onPromptChange(true)
     }
 
     /// Plans the task on `day`, as Plan does: at the drop's grid line, after
