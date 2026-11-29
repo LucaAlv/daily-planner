@@ -76,6 +76,9 @@ struct AnytimeDrop {
     /// The estimate prompt for `pending`, when it's a popover (Mac,
     /// regular-width iPad). Nil while it's a sheet, which the page shows.
     var prompt: DropPrompt?
+    /// Whether the rows take clicks: not while a popover drop waits
+    /// (`EstimatePromptStyle.dayTakesClicks`).
+    var takesClicks = true
     /// What the strip takes: backlog tasks.
     var accepts: Set<PlanDragKind> = [.task]
     /// The day shown, captured when a drop is performed.
@@ -230,6 +233,9 @@ private struct AnytimeStripContent: View {
                 }
             }
             .scrollTargetLayout()
+            // The click that dismisses the estimate popover only dismisses
+            // it: on the Mac it would also tick a row or open its task.
+            .allowsHitTesting(actions.drop?.takesClicks ?? true)
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollPosition(id: $scrolledID, anchor: .center)

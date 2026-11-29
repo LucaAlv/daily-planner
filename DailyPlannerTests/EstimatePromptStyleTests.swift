@@ -59,4 +59,14 @@ struct EstimatePromptStyleTests {
     func aPageGoingAwayCancelsOnlyAPopoverDrop(style: EstimatePromptStyle, expected: Bool) {
         #expect(style.endsWithItsPage == expected)
     }
+
+    /// On the Mac the click that dismisses a popover also lands where it's
+    /// made, so while a popover drop waits, the day's blocks and events take
+    /// no clicks: one dismissing click never ticks a block or opens a task
+    /// (decided 2026-11-29). A sheet is modal, and nothing waiting changes
+    /// nothing.
+    @Test(arguments: [(EstimatePromptStyle?.none, true), (.sheet, true), (.popover, false)])
+    func aWaitingPopoverKeepsClicksOffTheDay(waiting: EstimatePromptStyle?, expected: Bool) {
+        #expect(EstimatePromptStyle.dayTakesClicks(whileWaiting: waiting) == expected)
+    }
 }

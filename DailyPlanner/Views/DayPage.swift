@@ -215,6 +215,7 @@ struct DayPage: View {
                                         hover: dragged,
                                         pending: pendingAnytime.map { TimelineDrop.Ghost(title: $0.todo.title, minutes: $0.minutes) },
                                         prompt: pendingAnytime.flatMap { $0.style == .popover ? dropPrompt(for: $0, slot: nil) : nil },
+                                        takesClicks: dayTakesClicks,
                                         day: day,
                                         perform: { handleDrop($0, placement: .anytime(fromAction: false)) }
                                     ) : nil,
@@ -262,6 +263,7 @@ struct DayPage: View {
                         hover: dragged,
                         pending: pendingTimed(hours: hours, blocks: blocks, events: dayEvents),
                         prompt: gridPrompt(hours: hours),
+                        takesClicks: dayTakesClicks,
                         onHover: { dragOverTimeline = $0 },
                         perform: { handleDrop($0, placement: $0.minute.map(Placement.at)) }
                     ) : nil,
@@ -461,6 +463,12 @@ struct DayPage: View {
             get: { pendingDrop?.style == .sheet ? pendingDrop : nil },
             set: { pendingDrop = $0 }
         )
+    }
+
+    /// Whether the day's blocks and events take clicks: not while a popover
+    /// drop waits, whose dismissing click would also land on them.
+    private var dayTakesClicks: Bool {
+        EstimatePromptStyle.dayTakesClicks(whileWaiting: pendingDrop?.style)
     }
 
     /// The waiting drop's id while it's a popover.

@@ -52,4 +52,13 @@ nonisolated enum EstimatePromptStyle: Equatable, Sendable {
     /// by its own dismissal, which announces an add.
     var endsWithItsPage: Bool { self == .popover }
 
+
+    /// Whether the day's blocks and events take clicks while a drop waits
+    /// in this style. Not under a popover: on the Mac the click that
+    /// dismisses it also lands where it's made, and one click mustn't both
+    /// cancel the drop and tick a block or open a task (decided
+    /// 2026-11-29). A sheet is modal anyway.
+    static func dayTakesClicks(whileWaiting style: Self?) -> Bool {
+        style != .popover
+    }
 }

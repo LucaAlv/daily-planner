@@ -134,6 +134,9 @@ struct TimelineDrop {
     /// The estimate prompt for `pending`, when it's a popover (Mac,
     /// regular-width iPad). Nil while it's a sheet, which the page shows.
     var prompt: DropPrompt?
+    /// Whether the blocks and events take clicks: not while a popover drop
+    /// waits (`EstimatePromptStyle.dayTakesClicks`).
+    var takesClicks = true
     /// What the grid takes: Plan's takes backlog tasks.
     var accepts: Set<PlanDragKind> = [.task]
     /// Told when a task starts hovering over the grid (its ghost appears) and
@@ -787,6 +790,7 @@ private struct TimelineContent: View {
                             .offset(x: placement.frame.minX, y: placement.frame.minY)
                             .transaction { if isDropped(placement.block) { $0.animation = nil } }
                     }
+                    .allowsHitTesting(drop?.takesClicks ?? true)
 
                     ForEach(eventPlacements) { placement in
                         EventContent(
@@ -795,6 +799,10 @@ private struct TimelineContent: View {
                         )
                             .offset(x: placement.frame.minX, y: placement.frame.minY)
                     }
+                    // The click that dismisses the estimate popover only
+                    // dismisses it: on the Mac it would also tick a block or
+                    // open a task or event.
+                    .allowsHitTesting(drop?.takesClicks ?? true)
 
                     if let anchor = placements.first(where: { $0.block.id == moveTipAnchor.blockID }) {
                         BlockMoveTipLayer(
