@@ -29,11 +29,8 @@ struct PeriodGoalsPage: View {
 
     @State private var addingGoal = false
     /// A goal New Goal just saved for a later month, to scroll to and
-    /// announce once the sheet has closed.
-    @State private var pendingReveal: UUID?
-    /// The sheet has closed with `pendingReveal` set: reveal it as soon as
-    /// Coming Up lists it.
-    @State private var revealWaiting = false
+    /// announce once the sheet has closed and Coming Up lists it.
+    @State private var reveal = ComingUpReveal()
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -50,8 +47,7 @@ struct PeriodGoalsPage: View {
                 }
                 Section {
                     Button("New Goal", systemImage: "plus") {
-                        pendingReveal = nil
-                        revealWaiting = false
+                        reveal.sheetOpened()
                         addingGoal = true
                     }
                 }
@@ -83,16 +79,14 @@ struct PeriodGoalsPage: View {
                     }
                 }
             }
-            // The reveal waits for the sheet to finish closing, so a save the
-            // query reports while it's still closing doesn't scroll under it.
-            // `onDismiss` only flags it: its closure can hold `ahead` from
-            // before the save, while `onChange` runs with the current page.
-            .sheet(isPresented: $addingGoal, onDismiss: { revealWaiting = pendingReveal != nil }) {
+            // `onDismiss` only records the close: its closure can hold `ahead`
+            // from before the save, while `onChange` runs with the current page.
+            .sheet(isPresented: $addingGoal, onDismiss: { reveal.sheetClosed() }) {
                 GoalEditor(periods: periods, horizon: horizon) { goal in
-                    if goal.periodStart != period.lowerBound { pendingReveal = goal.id }
+                    reveal.added(goal.id, periodStart: goal.periodStart, page: period)
                 }
             }
-            .onChange(of: revealWaiting) { revealIfReady(proxy) }
+            .onChange(of: reveal) { revealIfReady(proxy) }
             .onChange(of: ahead.map(\.id)) { revealIfReady(proxy) }
         }
     }
@@ -109,10 +103,7 @@ struct PeriodGoalsPage: View {
 
     /// "a goal for the week", "a December goal", "an October goal".
     private var newGoal: String {
-        guard horizon == .month else { return "a goal for the week" }
-        let name = periodName
-        let article = name.first.map { "AEIOU".contains($0) } == true ? "an" : "a"
-        return "\(article) \(name) goal"
+        horizon == .month ? GoalPeriod.monthGoalPhrase(of: period) : "a goal for the week"
     }
 
     /// "January 2027".
@@ -121,16 +112,10 @@ struct PeriodGoalsPage: View {
             .map { GoalPeriod.label(for: $0, horizon: goal.horizon) }
     }
 
-    /// Once the sheet has closed and Coming Up lists the goal it saved.
+    /// Scrolls to the goal New Goal saved under Coming Up and says where it
+    /// went, once `reveal` says it's time.
     private func revealIfReady(_ proxy: ScrollViewProxy) {
-        guard revealWaiting, let id = pendingReveal, ahead.contains(where: { $0.id == id }) else { return }
-        reveal(id, proxy)
-    }
-
-    /// Scrolls to the goal under Coming Up and says where it went.
-    private func reveal(_ id: UUID, _ proxy: ScrollViewProxy) {
-        pendingReveal = nil
-        revealWaiting = false
+        guard let id = reveal.take(listed: ahead.map(\.id)) else { return }
         // Not `Motion.standard(reduceMotion:)`, which still fades the scroll.
         if reduceMotion {
             proxy.scrollTo(id)

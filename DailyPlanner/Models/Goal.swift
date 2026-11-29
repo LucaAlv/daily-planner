@@ -466,7 +466,8 @@ struct GoalList {
     /// what it already achieved.
     var thisWeek: [Goal] = []
     var thisMonth: [Goal] = []
-    /// Open goals of a week or month still to come.
+    /// Open goals of a week or month still to come, by the start of their
+    /// period, a week before a month starting the same day.
     var upcoming: [Goal] = []
     /// Open projects.
     var projects: [Goal] = []
@@ -492,6 +493,16 @@ struct GoalList {
                 if goal.isOpen { upcoming.append(goal) }
             }
         }
+        // In time order: New Goal reaches the month after next, so the goals
+        // set ahead span several weeks and months.
+        upcoming = upcoming
+            .map { (goal: $0, start: $0.period(planningDay: planningDay)?.lowerBound) }
+            .sorted { lhs, rhs in
+                if lhs.start != rhs.start, let l = lhs.start, let r = rhs.start { return l < r }
+                if lhs.goal.horizon != rhs.goal.horizon { return rhs.goal.horizon.outranks(lhs.goal.horizon) }
+                return Goal.isInOrder(lhs.goal, rhs.goal)
+            }
+            .map(\.goal)
     }
 }
 

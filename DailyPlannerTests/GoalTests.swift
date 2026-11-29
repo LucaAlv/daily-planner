@@ -551,6 +551,21 @@ struct GoalTests {
         #expect(GoalList(goals: [], today: today, planningDay: planningDay).isEmpty)
     }
 
+    /// Coming Up reads in time order, whatever order the goals were made in:
+    /// by the start of their week or month, a week before a month starting
+    /// the same day, then in the goals' order.
+    @Test func comingUpIsInDateOrder() throws {
+        let february = try goal("February", .month, start: CalendarDay(year: 2027, month: 2, day: 1))
+        let january = try goal("January", .month, start: CalendarDay(year: 2027, month: 1, day: 1))
+        let december = try goal("December", .month, start: day(12, 1))
+        let januaryToo = try goal("January too", .month, start: CalendarDay(year: 2027, month: 1, day: 1))
+        let weekOfFebruary = try goal("Week of 1 February", start: CalendarDay(year: 2027, month: 2, day: 1))
+        let next = try goal("Next week", start: nextWeek)
+
+        let list = GoalList(goals: try context.fetch(FetchDescriptor<Goal>()), today: today, planningDay: planningDay)
+        #expect(list.upcoming == [next, december, january, januaryToo, weekOfFebruary, february])
+    }
+
     // MARK: Tasks
 
     @Test func captureIntoAGoalAttachesTheTask() throws {

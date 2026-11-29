@@ -183,6 +183,17 @@ nonisolated enum GoalPeriod {
             .formatted(gregorianMonthStyle(calendar: calendar, locale: locale).month(.wide))
     }
 
+    /// "a December goal", "an October goal": the month page's name for a new
+    /// goal of its month. "an" before a vowel in any case or accent, since a
+    /// month's name is lowercase in many languages ("an août goal").
+    static func monthGoalPhrase(
+        of month: Range<CalendarDay>, calendar: Calendar = .current, locale: Locale = .autoupdatingCurrent
+    ) -> String {
+        let name = monthName(of: month, calendar: calendar, locale: locale)
+        let first = name.prefix(1).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: locale)
+        return "\("aeiou".contains(first) && !first.isEmpty ? "an" : "a") \(name) goal"
+    }
+
     /// One of New Goal's For entries, the choice at `index` of its list. With
     /// `relative` (the Goals tab and a goal's detail, counting from today)
     /// the first two say so: "This Month · November 2026", "Next Week ·

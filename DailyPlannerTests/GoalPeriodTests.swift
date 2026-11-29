@@ -198,6 +198,23 @@ struct GoalPeriodTests {
         #expect(GoalPeriod.monthName(of: december, calendar: hebrew, locale: locale) == "December")
     }
 
+    /// The month page's "A tap starts a December goal under it": "an" before
+    /// a vowel, whatever the case of the month's name in the user's language.
+    @Test func monthGoalPhraseTakesAnBeforeAVowel() {
+        func phrase(_ month: Int, _ locale: String) -> String {
+            GoalPeriod.monthGoalPhrase(
+                of: GoalPeriod.month(containing: day(month, 10)), calendar: calendar, locale: Locale(identifier: locale)
+            )
+        }
+        #expect(phrase(12, "en_GB") == "a December goal")
+        #expect(phrase(10, "en_GB") == "an October goal")
+        #expect(phrase(4, "en_GB") == "an April goal")
+        // Lowercase names.
+        #expect(phrase(8, "fr_FR") == "an août goal")
+        #expect(phrase(4, "es_ES") == "an abril goal")
+        #expect(phrase(12, "es_ES") == "a diciembre goal")
+    }
+
     /// A goal month is a Gregorian month on every device, so it's named as
     /// one even when the user's calendar has months of its own: 1 November
     /// 2026 is in Cheshvan in the Hebrew calendar, but the period is November.
