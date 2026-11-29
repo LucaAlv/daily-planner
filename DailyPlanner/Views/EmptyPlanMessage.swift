@@ -66,7 +66,7 @@ private struct EmptyPlanContent: View {
         // Over a patch of the canvas so hour lines don't run through the
         // text, as on the Timeline.
         .padding(Spacing.s)
-        .background(RoundedRectangle(cornerRadius: Radius.panel).fill(.background))
+        .background(EmptyTimelinePatch())
         .padding(Spacing.l)
         .allowsHitTesting(false)
     }

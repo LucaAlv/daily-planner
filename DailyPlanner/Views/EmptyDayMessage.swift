@@ -56,11 +56,7 @@ struct EmptyDayMessage: View {
                 .padding(.top, Spacing.xs)
         }
         .padding(Spacing.l)
-        .background {
-            RoundedRectangle(cornerRadius: Radius.panel)
-                .fill(.background)
-                .allowsHitTesting(false)
-        }
+        .background(EmptyTimelinePatch())
     }
 
     private var short: some View {
@@ -82,11 +78,7 @@ struct EmptyDayMessage: View {
         }
         .multilineTextAlignment(.center)
         .padding(Spacing.s)
-        .background {
-            RoundedRectangle(cornerRadius: Radius.panel)
-                .fill(.background)
-                .allowsHitTesting(false)
-        }
+        .background(EmptyTimelinePatch())
     }
 
     /// Add a Task on a first run, then Show Calendar while access isn't
