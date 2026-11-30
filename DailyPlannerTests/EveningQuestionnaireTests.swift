@@ -613,19 +613,25 @@ struct EveningQuestionnaireTests {
         #expect(review.choice(for: block) == nil)
     }
 
+    // Value (Worked on It assertions, added by the /gstack-ship coverage audit): protects=Worked on It on a leftover's Tomorrow keeps the planned length on the moved block, and the planned copy starts without effort; fails_when=the leftover's no-effort skip (Drop/Backlog `continue`) widens to Tomorrow, or the carried copy inherits the effort; why_new=Worked on It tests cover ordinary Tomorrow rows only, which take the preferredDay branch, not the leftover's carry; seam=none; no_claim=the row's "· Worked on it" text (view only; in-memory store)
     /// Tomorrow on a leftover plans the session on the target day, as
     /// `CarryStyle.block` does, rather than marking a completed task for it.
+    /// Worked on It keeps the planned length on the moved block, as on an
+    /// ordinary row.
     @Test func tomorrowOnALeftoverPlansABlockOnTheTarget() throws {
         let block = leftover(startMinute: 10 * 60, minutes: 45)
         let todo = try #require(block.todo)
         var review = QuickReview()
+        review.toggleWorked(block)
         review.setChoice(.tomorrow, for: block)
         try finish([0], [0: review])
 
         #expect(block.outcome == .moved && block.movedTo == store.day(1))
+        #expect(block.actualMinutes == 45)
         let planned = (todo.blocks ?? []).filter { $0.isOpen && $0.day == store.day(1) }
         #expect(planned.count == 1)
         #expect(planned.first?.startMinute == 10 * 60 && planned.first?.plannedMinutes == 45)
+        #expect(planned.first?.actualMinutes == nil)
         #expect(planned.first?.isLeftover == true)
         #expect(todo.preferredDay == nil && todo.completedAt != nil)
     }
