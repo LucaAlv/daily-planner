@@ -1065,6 +1065,20 @@ struct ReviewTests {
         #expect(earlier.actualMinutes == 30)
     }
 
+    // Value (added by the /gstack-ship review): protects=a task Drop on a done row cancels the task and closes its open blocks but leaves another done block's outcome and actual time; fails_when=the drop loop closes every block of the todo, or a done row's Drop is taken for a leftover's session drop; why_new=dropLeavesAnEarlierDoneBlockOfTheTaskAlone now drops a leftover, which skips this loop; seam=none; no_claim=none
+    @Test func taskDropOnADoneRowLeavesAnotherDoneBlockAlone() throws {
+        let todo = store.todo()
+        let earlier = doneBlock(todo, day: -2, actual: 30)
+        let row = doneBlock(todo, day: -1)
+        let later = store.block(todo, day: 1)
+        try finish(day: -1, try draft([(row, .drop)], day: -1))
+        #expect(row.outcome == .dropped)
+        #expect(todo.cancelledAt == store.now)
+        #expect(later.outcome == .dropped)
+        #expect(earlier.outcome == .done)
+        #expect(earlier.actualMinutes == 30)
+    }
+
     // Value: protects=Finish marks reviewed only the finished day, touching every duplicate review of it and none of another day; fails_when=the fetch predicate widens, so another day's review is touched and the finished day gets none; why_new=existing test has no other-day or duplicate reviews; seam=none; no_claim=reviewedAt ordering
     @Test func finishTouchesEveryDuplicateReviewOfTheDayAndNoOtherDay() throws {
         let block = store.block(store.todo(), day: -1)
