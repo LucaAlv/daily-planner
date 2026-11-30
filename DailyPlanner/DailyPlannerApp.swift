@@ -11,6 +11,8 @@ struct DailyPlannerApp: App {
     /// No default value: a default would build a second instance whose `init`
     /// task and Mac observer would run too. `init` makes it from a local.
     @State private var reminder: EveningReminder
+    /// Made from a local in `init`, as `reminder`, and started there.
+    @State private var syncStatus: SyncStatusMonitor
     @Environment(\.scenePhase) private var scenePhase
     /// Lives as long as the app: its observers hold it.
     private let repairRunner: SyncRepairRunner
@@ -47,6 +49,9 @@ struct DailyPlannerApp: App {
         // (`StoreSync`), local-only in the others.
         // Before the container, whose first sync event comes as it opens.
         StoreSyncLog.start()
+        let syncMonitor = SyncStatusMonitor()
+        syncMonitor.start()
+        _syncStatus = State(initialValue: syncMonitor)
         do {
             #if os(macOS)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -191,6 +196,7 @@ struct DailyPlannerApp: App {
                 .environment(clock)
                 .environment(calendarEvents)
                 .environment(reminder)
+                .environment(syncStatus)
         }
         .modelContainer(container)
         .commands { NewTaskCommands() }
@@ -203,6 +209,7 @@ struct DailyPlannerApp: App {
                 // The Mac's store and reminder refresh themselves on activation.
                 calendarEvents.refresh()
                 reminder.refresh()
+                syncStatus.refresh()
                 #endif
             }
         }
@@ -213,6 +220,7 @@ struct DailyPlannerApp: App {
                 .frame(width: 460)
                 .environment(calendarEvents)
                 .environment(reminder)
+                .environment(syncStatus)
                 // Tells the main windows when it closes, so a new evening
                 // start applies.
                 .background(SettingsCloseReader())
@@ -243,7 +251,12 @@ enum StoreSyncLog {
             @unknown default: "event"
             }
             if let error = event.error as? NSError {
-                logger.error("CloudKit \(type, privacy: .public) failed: \(error.domain, privacy: .public) \(error.code, privacy: .public)")
+                // The innermost error and what Settings makes of it, so a
+                // code read in Settings can be found here.
+                var inner = error
+                while let next = inner.userInfo[NSUnderlyingErrorKey] as? NSError { inner = next }
+                let problem = String(describing: SyncProblem.classify(error))
+                logger.error("CloudKit \(type, privacy: .public) failed: \(error.domain, privacy: .public) \(error.code, privacy: .public), innermost \(inner.domain, privacy: .public) \(inner.code, privacy: .public), Settings: \(problem, privacy: .public)")
             } else if event.type == .setup {
                 logger.info("CloudKit setup done")
             }

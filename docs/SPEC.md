@@ -444,7 +444,12 @@ Derived state:
   is in front it asks for changes itself every 20 seconds, and every minute
   while a Mac window is visible behind another app; a Mac with nothing on screen
   (every window closed or minimized, or none showing) doesn't check, even with
-  the app in front (`StoreSyncRefresh`). There is no refresh button.
+  the app in front (`StoreSyncRefresh`). There is no refresh button. Settings
+  shows whether sync works (`SyncStatus`): no iCloud account, iCloud storage
+  full, a sign-in to confirm, a failed import or export with its error code,
+  offline, and On once an event has succeeded. Signing out of iCloud removes
+  the synced data from the device (Core Data's purge), which the section's
+  footer says.
 - **EventKit** (read-only) for calendar events.
 - **UserNotifications** for the evening reminder.
 - **TipKit** for one-time hints: moving and resizing blocks, and the offer of
