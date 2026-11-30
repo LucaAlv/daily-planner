@@ -49,8 +49,12 @@ struct WeeklySessionTests {
 
     func plans() throws -> [PeriodPlan] { try context.fetch(FetchDescriptor<PeriodPlan>()) }
 
-    func due(plannedDay: CalendarDay, weekly: WeeklyPlanning? = nil) throws -> Range<CalendarDay>? {
-        WeeklySession.dueWeek(plannedDay: plannedDay, plans: try plans(), weekly: weekly ?? self.weekly)
+    func due(
+        plannedDay: CalendarDay, weekly: WeeklyPlanning? = nil, importSettled: Bool = true
+    ) throws -> Range<CalendarDay>? {
+        WeeklySession.dueWeek(
+            plannedDay: plannedDay, plans: try plans(), weekly: weekly ?? self.weekly, importSettled: importSettled
+        )
     }
 
     // MARK: When it's due
@@ -93,6 +97,21 @@ struct WeeklySessionTests {
         #expect(try due(plannedDay: day(23)) == nextWeek)
         context.insert(PeriodPlan(horizon: .week, periodStart: day(25)))
         #expect(try due(plannedDay: day(23)) == nil)
+    }
+
+    // Value: protects=the weekly pages not showing on a device that launched or came back before its first iCloud import, for a week another device planned (TODOS "The weekly session done on one device still shows as due on another"); fails_when=dueWeek ignores importSettled, so an empty store at launch offers the week; why_new=every other dueWeek test assumes the store is current; seam=WeeklySession.dueWeek; no_claim=when the import settles (LaunchImportTests) or PlanView's @Query freshness
+    /// The report of 28 November: the Mac planned the month from 1 November
+    /// and the week from Monday 23 November at 01:18, and the iPhone launched
+    /// at 01:21 before its import brought them. Until the launch's import
+    /// settles nothing is due; once the plans are in, nothing is either; and
+    /// without them the week is due as before.
+    @Test func nothingIsDueUntilTheImportSettles() throws {
+        #expect(try due(plannedDay: day(28), importSettled: false) == nil)
+        #expect(try due(plannedDay: day(28), importSettled: true) == nextWeek)
+
+        context.insert(PeriodPlan(horizon: .month, periodStart: day(1)))
+        context.insert(PeriodPlan(horizon: .week, periodStart: day(23)))
+        #expect(try due(plannedDay: day(28), importSettled: true) == nil)
     }
 
     @Test func theWeekFollowsThePlanningDay() throws {

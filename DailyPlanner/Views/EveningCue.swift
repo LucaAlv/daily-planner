@@ -31,29 +31,43 @@ struct EveningStatusReader: View {
     @Binding var status: EveningStatus
 
     @Environment(DayClock.self) private var clock
+    @Environment(\.modelContext) private var modelContext
     @Query private var reviews: [DayReview]
     @Query private var periodPlans: [PeriodPlan]
+    /// Holds the weekly session until the store has heard from iCloud. This
+    /// view is built at launch, so it starts the watcher.
+    private let imports = LaunchImportWatch.shared
+    /// The plans as fetched after the last import, and at which import end,
+    /// as in `PlanView`.
+    @State private var fetchedPlans: (plans: [PeriodPlan], through: Int) = ([], -1)
 
     var body: some View {
+        let settled = imports.isReady(fetchedThrough: fetchedPlans.through)
         BlockQueries(Block.reviewCandidates(before: clock.tomorrow, reviews: reviews)) { candidates in
             TimelineView(.everyMinute) { _ in
-                let current = currentStatus(candidates)
+                let current = currentStatus(candidates, importSettled: settled)
                 Color.clear
                     .onChange(of: current, initial: true) { _, new in status = new }
             }
+        }
+        .onChange(of: imports.importsEnded, initial: true) { _, through in
+            fetchedPlans = ((try? modelContext.fetch(FetchDescriptor<PeriodPlan>())) ?? [], through)
         }
         .accessibilityHidden(true)
     }
 
     /// As Plan computes it, without a skip: a skipped review still waits.
-    private func currentStatus(_ candidates: [Block]) -> EveningStatus {
+    private func currentStatus(_ candidates: [Block], importSettled: Bool) -> EveningStatus {
         let now = clock.currentDate
         let step = PlanStep(
             planDay: planDay, now: now, today: clock.today, blocks: candidates, reviews: reviews,
             evening: evening, skippedAt: nil, sessionOpenedAt: nil
         )
-        let dueWeek = WeeklySession.dueWeek(plannedDay: step.plannedDay, plans: periodPlans, weekly: weekly)
-        let dueMonth = dueWeek.flatMap { WeeklySession.dueMonth(week: $0, plans: periodPlans) }
+        let plans = periodPlans + fetchedPlans.plans
+        let dueWeek = WeeklySession.dueWeek(
+            plannedDay: step.plannedDay, plans: plans, weekly: weekly, importSettled: importSettled
+        )
+        let dueMonth = dueWeek.flatMap { WeeklySession.dueMonth(week: $0, plans: plans) }
         return EveningStatus(
             unreviewed: step.unreviewed, isEvening: evening.isEvening(now: now), setsWeekGoals: dueWeek != nil,
             setsMonthGoals: dueMonth != nil

@@ -51,6 +51,11 @@ struct PlanView: View {
     // whether the weekly session is due, and what it closes and suggests.
     @Query private var periodPlans: [PeriodPlan]
     @Query private var goals: [Goal]
+    /// Holds the weekly session until the store has heard from iCloud.
+    private let imports = LaunchImportWatch.shared
+    /// The plans as fetched after the last import, and at which import end:
+    /// the query above missed the import that ran during launch (28 November).
+    @State private var fetchedPlans: (plans: [PeriodPlan], through: Int) = ([], -1)
 
     @State private var page = Page.intro
     /// Each unreviewed day's choices, until Next or Skip applies them.
@@ -94,6 +99,9 @@ struct PlanView: View {
         // review, not with history.
         BlockQueries(Block.reviewCandidates(before: clock.tomorrow, reviews: reviews)) { candidates in
             content(candidates)
+        }
+        .onChange(of: imports.importsEnded, initial: true) { _, through in
+            fetchedPlans = ((try? modelContext.fetch(FetchDescriptor<PeriodPlan>())) ?? [], through)
         }
     }
 
@@ -402,12 +410,17 @@ struct PlanView: View {
     }
 
     private func weekState(plannedDay: CalendarDay) -> WeekState {
-        let due = WeeklySession.dueWeek(plannedDay: plannedDay, plans: periodPlans, weekly: weekly)
+        // Duplicates don't matter: a period is planned if any plan holds it.
+        let plans = periodPlans + fetchedPlans.plans
+        // A session past its intro keeps its pages when a return from the
+        // background holds the session again.
+        let settled = imports.isReady(fetchedThrough: fetchedPlans.through) || page != .intro
+        let due = WeeklySession.dueWeek(plannedDay: plannedDay, plans: plans, weekly: weekly, importSettled: settled)
         guard let week = due ?? finishedWeek else { return WeekState() }
         let planningDay = weekly.planningDay
         let toClose = WeeklySession.goalsToClose(from: goals, before: week, planningDay: planningDay)
         let closed = closedGoalIDs.compactMap { id in goals.first { $0.id == id } }
-        let dueMonth = WeeklySession.dueMonth(week: week, plans: periodPlans)
+        let dueMonth = WeeklySession.dueMonth(week: week, plans: plans)
         // A month this session planned stays only while its week is the one
         // shown.
         let month = dueMonth ?? finishedMonth.flatMap {

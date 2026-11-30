@@ -114,13 +114,17 @@ struct MonthlySessionTests {
     /// still writes its own plan although December's starts inside it.
     @Test func theMonthsPlanDoesNotPlanItsFirstWeek() throws {
         try WeeklySession.finish(month: month(12), now: now, in: context)
-        let due = WeeklySession.dueWeek(plannedDay: day(30, 11), plans: try plans(), weekly: .default)
+        let due = WeeklySession.dueWeek(
+            plannedDay: day(30, 11), plans: try plans(), weekly: .default, importSettled: true
+        )
         #expect(due == decemberWeek)
         #expect(try dueMonth(planning: day(30, 11)) == nil)
 
         try WeeklySession.finish(week: decemberWeek, now: now, in: context)
         #expect(Set(try plans().map(\.horizonRaw)) == ["month", "week"])
-        #expect(WeeklySession.dueWeek(plannedDay: day(30, 11), plans: try plans(), weekly: .default) == nil)
+        #expect(WeeklySession.dueWeek(
+            plannedDay: day(30, 11), plans: try plans(), weekly: .default, importSettled: true
+        ) == nil)
     }
 
     // MARK: Closing months
