@@ -61,6 +61,23 @@ struct LaunchImportTests {
         #expect(imports.isReady(now: at(202), fetchedThrough: 2))
     }
 
+    // Value: protects=a return's hold not settled by an import that ended before the return but whose event arrives after it; fails_when=importEnded settles without comparing its end to armedAt; why_new=every importEnded call in this suite ends after the arming; seam=none; no_claim=the order NotificationCenter delivers events in
+    /// An import's event can arrive after the return from the background
+    /// although the import ended before it: that one didn't see what the
+    /// other device did meanwhile. One ending at the return itself counts.
+    @Test func anImportThatEndedBeforeTheReturnDoesNotSettleIt() {
+        var imports = launched()
+        imports.rearm(at: at(100))
+        imports.importEnded(at: at(99))
+        #expect(imports.importsEnded == 1)
+        #expect(!imports.isReady(now: at(101), fetchedThrough: 1))
+        #expect(imports.isReady(now: at(110), fetchedThrough: 1))
+
+        imports.rearm(at: at(200))
+        imports.importEnded(at: at(200))
+        #expect(imports.isReady(now: at(200), fetchedThrough: 2))
+    }
+
     /// Every import end counts, before and after a return, so a fetch made
     /// before the return's import never passes for one made after it.
     @Test func importsKeepCountingAcrossReturns() {
@@ -72,5 +89,27 @@ struct LaunchImportTests {
         #expect(imports.importsEnded == 3)
         #expect(!imports.isReady(now: at(102), fetchedThrough: 2))
         #expect(imports.isReady(now: at(102), fetchedThrough: 3))
+    }
+
+    // Value: protects=Plan's Start waiting, as "Checking iCloud", only while the store hasn't heard from iCloud (review 2026-11-30: a Start tapped in the hold skipped or showed stale weekly pages); fails_when=isHolding ignores the import, the cap, a return or a build that doesn't sync, or a fetch lag reads as holding; why_new=new rule; seam=LaunchImport; no_claim=that PlanView disables Start on it
+    /// Plan's Start waits while the hold is on, saying it checks iCloud. A
+    /// fetch that lags an import shuts the gate for an update but isn't the
+    /// hold, so Start doesn't flash "Checking iCloud" after every import.
+    @Test func itHoldsStartOnlyUntilTheImportOrTheCap() {
+        var imports = launched()
+        #expect(imports.isHolding(now: at(0)))
+        #expect(imports.isHolding(now: at(9.9)))
+        #expect(!imports.isHolding(now: at(10)))
+
+        imports.importEnded(at: at(2))
+        #expect(!imports.isHolding(now: at(2)))
+        #expect(!imports.isReady(now: at(2), fetchedThrough: 0))
+
+        imports.rearm(at: at(100))
+        #expect(imports.isHolding(now: at(101)))
+        imports.importEnded(at: at(102))
+        #expect(!imports.isHolding(now: at(102)))
+
+        #expect(!launched(syncs: false).isHolding(now: at(0)))
     }
 }

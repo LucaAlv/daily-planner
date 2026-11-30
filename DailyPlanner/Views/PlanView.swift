@@ -252,9 +252,12 @@ struct PlanView: View {
                     Button("Plan Again") { go(to: .plan) }
                         .buttonStyle(.bordered)
                 } else {
-                    Button("Start") { advance(pages) }
+                    // Waits until the store has heard from iCloud, so the
+                    // session's pages hold what's due (`weekState`).
+                    Button(imports.isHolding ? "Checking iCloud…" : "Start") { advance(pages) }
                         .buttonStyle(.borderedProminent)
                         .tint(Palette.accentFill)
+                        .disabled(!imports.isReady(fetchedThrough: fetchedPlans.through))
                 }
             }
             .controlSize(.large)
@@ -412,7 +415,8 @@ struct PlanView: View {
     private func weekState(plannedDay: CalendarDay) -> WeekState {
         // Duplicates don't matter: a period is planned if any plan holds it.
         let plans = periodPlans + fetchedPlans.plans
-        // A session past its intro keeps its pages when a return from the
+        // A session past its intro left it once the store had heard from
+        // iCloud (Start waits), and keeps its pages when a return from the
         // background holds the session again.
         let settled = imports.isReady(fetchedThrough: fetchedPlans.through) || page != .intro
         let due = WeeklySession.dueWeek(plannedDay: plannedDay, plans: plans, weekly: weekly, importSettled: settled)

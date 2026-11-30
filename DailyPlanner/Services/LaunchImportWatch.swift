@@ -61,6 +61,13 @@ final class LaunchImportWatch {
         return state.isReady(now: .now, fetchedThrough: fetchedThrough)
     }
 
+    /// Whether the store is still waiting to hear from iCloud
+    /// (`LaunchImport.isHolding`), for Plan's Start.
+    var isHolding: Bool {
+        _ = tick
+        return state.isHolding(now: .now)
+    }
+
     private func rearm() {
         state.rearm(at: .now)
         scheduleCap()

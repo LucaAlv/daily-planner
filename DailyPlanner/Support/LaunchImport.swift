@@ -46,11 +46,18 @@ nonisolated struct LaunchImport: Equatable, Sendable {
     /// When the hold ends without an import.
     var capEnds: Date { armedAt.addingTimeInterval(Self.cap) }
 
+    /// Whether the store is still waiting to hear from iCloud: no import has
+    /// ended since arming and `cap` hasn't passed. Plan's Start waits while
+    /// it holds.
+    func isHolding(now: Date) -> Bool {
+        syncs && !settledByImport && now < capEnds
+    }
+
     /// Whether the weekly session may be offered. `fetchedThrough` is the
     /// `importsEnded` the caller's fresh `PeriodPlan` fetch was made at: the
     /// gate stays shut until that fetch has caught up, so the pages never
     /// show for a frame between an import and the fetch after it.
     func isReady(now: Date, fetchedThrough: Int) -> Bool {
-        fetchedThrough == importsEnded && (!syncs || settledByImport || now >= capEnds)
+        fetchedThrough == importsEnded && !isHolding(now: now)
     }
 }
