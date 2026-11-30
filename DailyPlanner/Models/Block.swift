@@ -147,6 +147,15 @@ extension Block {
         return todo.completedAt != nil && todo.cancelledAt == nil
     }
 
+    /// A leftover the evening review dropped: the review's Drop ends only
+    /// that session, so the block is dropped and its task stays done. The
+    /// closed row reads "Dropped · Task done". A task's own Drop cancels it,
+    /// which this excludes.
+    var isDroppedLeftover: Bool {
+        guard outcome == .dropped, let todo else { return false }
+        return todo.completedAt != nil && todo.cancelledAt == nil
+    }
+
     /// Marks the block done. The todo counts as completed once any of its
     /// blocks is done, so an earlier completion date is kept.
     func markDone(at date: Date) {

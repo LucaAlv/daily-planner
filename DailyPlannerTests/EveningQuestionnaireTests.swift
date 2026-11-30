@@ -474,6 +474,213 @@ struct EveningQuestionnaireTests {
         #expect(todo.activePreferredDay(today: today) == today)
     }
 
+    // MARK: Leftover rows
+
+    /// An open block of a task completed two days ago: a leftover.
+    func leftover(
+        _ title: String = "Leftover", day offset: Int = 0, startMinute: Int? = 9 * 60, minutes: Int = 30
+    ) -> Block {
+        let todo = store.todo(title)
+        doneBlock(todo, day: -2)
+        let block = store.block(todo, day: offset, startMinute: startMinute, plannedMinutes: minutes)
+        #expect(block.isLeftover)
+        return block
+    }
+
+    func finish(day offset: Int, _ draft: ReviewDraft) throws {
+        try DayReview.finish(
+            day: store.day(offset), blocks: try store.fetch(), draft: draft, targetDay: store.day(1),
+            now: store.now, in: store.context
+        )
+    }
+
+    /// "· Task done" shows on an open leftover row whatever its choice, until
+    /// it's ticked here, when it reads as an ordinary done row.
+    @Test func theLeftoverMarkerShowsUntilTheRowIsTicked() throws {
+        let block = leftover()
+        var review = QuickReview()
+        #expect(review.showsLeftoverMarker(for: block))
+        review.setChoice(.tomorrow, for: block)
+        #expect(review.showsLeftoverMarker(for: block))
+        review.setChoice(.drop, for: block)
+        #expect(review.showsLeftoverMarker(for: block))
+        review.toggleDone(block)
+        #expect(!review.showsLeftoverMarker(for: block))
+        review.toggleDone(block)
+        #expect(review.showsLeftoverMarker(for: block))
+
+        let closed = leftover()
+        closed.outcome = .dropped
+        #expect(!review.showsLeftoverMarker(for: closed))
+        #expect(!review.showsLeftoverMarker(for: store.block(store.todo(), day: 0)))
+    }
+
+    @Test func aLeftoverRowOffersDropInsteadOfBacklog() {
+        #expect(QuickReview.outcomes(leftover: false) == [.tomorrow, .backlog])
+        #expect(QuickReview.outcomes(leftover: true) == [.tomorrow, .drop])
+    }
+
+    /// Drop on a leftover ends only that session, as Remove does on Plan
+    /// (review-lifecycle D2): the task stays done and keeps its other blocks.
+    @Test func dropOnALeftoverEndsOnlyThatSession() throws {
+        let block = leftover()
+        block.actualMinutes = 15
+        let todo = try #require(block.todo)
+        let completed = todo.completedAt
+        let later = store.block(todo, day: 1)
+        var review = QuickReview()
+        review.setChoice(.drop, for: block)
+        try finish([0], [0: review])
+
+        #expect(block.outcome == .dropped && block.actualMinutes == nil)
+        #expect(block.isDroppedLeftover)
+        #expect(todo.completedAt == completed && todo.cancelledAt == nil)
+        #expect(try store.fetch(Todo.recentlyCompletedDescriptor(today: today)).contains { $0 === todo })
+        #expect(later.isOpen)
+    }
+
+    /// Pinned: Drop on an ordinary row still cancels the task and closes
+    /// every open block of it.
+    @Test func dropOnAnOrdinaryRowStillCancelsTheTask() throws {
+        let todo = store.todo()
+        let block = store.block(todo, day: 0)
+        let later = store.block(todo, day: 1)
+        var review = QuickReview()
+        review.setChoice(.drop, for: block)
+        try finish([0], [0: review])
+
+        #expect(todo.cancelledAt == store.now)
+        #expect(block.outcome == .dropped && later.outcome == .dropped)
+    }
+
+    /// Skip fills `.backlog`, which Finish applies to a leftover as the
+    /// session drop, without the effort Worked on It would keep.
+    @Test func skipDropsALeftoverAndSendsAnOrdinaryRowToTheBacklog() throws {
+        let block = leftover(minutes: 60)
+        let todo = try #require(block.todo)
+        let ordinary = store.block(store.todo("Ordinary"), day: 0)
+        var review = QuickReview()
+        review.toggleWorked(block)
+        try finish([0], [0: review], filling: .backlog)
+
+        #expect(block.outcome == .dropped && block.actualMinutes == nil)
+        #expect(todo.completedAt != nil && todo.cancelledAt == nil)
+        #expect(ordinary.outcome == .backlog)
+        #expect(try backlog().map(\.title) == ["Ordinary"])
+        let blocks: [Block] = try store.fetch()
+        #expect(!blocks.contains { $0.outcome == .backlog && $0.todo?.completedAt != nil })
+    }
+
+    /// Finish owns the rule: a Backlog that reaches a leftover, from any
+    /// path, ends only the session and keeps no effort.
+    @Test func finishAppliesBacklogOnALeftoverAsTheSessionDrop() throws {
+        let block = leftover()
+        let todo = try #require(block.todo)
+        var draft = ReviewDraft()
+        draft.setChoice(.backlog, for: block)
+        draft.setWorked(30, for: block)
+        try finish(day: 0, draft)
+
+        #expect(block.outcome == .dropped && block.actualMinutes == nil)
+        #expect(todo.completedAt != nil && todo.cancelledAt == nil)
+    }
+
+    /// A choice is tied to the row's leftover state: a Backlog chosen on an
+    /// ordinary row asks again once another block completes the task.
+    @Test func aBacklogChoiceAsksAgainOnceTheTaskIsCompletedElsewhere() throws {
+        let todo = store.todo()
+        let block = store.block(todo, day: 0, startMinute: 9 * 60)
+        let other = store.block(todo, day: 0, startMinute: 14 * 60)
+        var review = QuickReview()
+        review.setChoice(.backlog, for: block)
+        other.markDone(at: store.now)
+
+        #expect(block.isLeftover)
+        #expect(review.choice(for: block) == nil)
+        let rows = try self.review(on: 0)
+        #expect(!review.draft(for: rows).isComplete(for: rows))
+    }
+
+    /// The reverse: a Drop on a leftover would cancel the task once it
+    /// reopens, so it asks again.
+    @Test func aDropOnALeftoverAsksAgainOnceTheTaskReopens() throws {
+        let block = leftover()
+        var review = QuickReview()
+        review.setChoice(.drop, for: block)
+        block.todo?.blocks?.first { $0.outcome == .done }?.reopen()
+
+        #expect(!block.isLeftover)
+        #expect(review.choice(for: block) == nil)
+    }
+
+    /// Tomorrow on a leftover plans the session on the target day, as
+    /// `CarryStyle.block` does, rather than marking a completed task for it.
+    @Test func tomorrowOnALeftoverPlansABlockOnTheTarget() throws {
+        let block = leftover(startMinute: 10 * 60, minutes: 45)
+        let todo = try #require(block.todo)
+        var review = QuickReview()
+        review.setChoice(.tomorrow, for: block)
+        try finish([0], [0: review])
+
+        #expect(block.outcome == .moved && block.movedTo == store.day(1))
+        let planned = (todo.blocks ?? []).filter { $0.isOpen && $0.day == store.day(1) }
+        #expect(planned.count == 1)
+        #expect(planned.first?.startMinute == 10 * 60 && planned.first?.plannedMinutes == 45)
+        #expect(planned.first?.isLeftover == true)
+        #expect(todo.preferredDay == nil && todo.completedAt != nil)
+    }
+
+    /// Done on a leftover ticks it; the task keeps its earlier completion.
+    @Test func doneOnALeftoverKeepsTheTasksEarlierCompletion() throws {
+        let block = leftover()
+        let todo = try #require(block.todo)
+        let completed = todo.completedAt
+        var review = QuickReview()
+        review.toggleDone(block)
+        try finish([0], [0: review])
+
+        #expect(block.outcome == .done)
+        #expect(todo.completedAt == completed)
+    }
+
+    /// One Finish over two days applies both rows as they were shown:
+    /// yesterday's Backlog reopens the task, and today's Drop still ends only
+    /// the session rather than cancelling it or going stale.
+    @Test func backlogYesterdayAndDropOnTodaysLeftoverFinishBothDays() throws {
+        let todo = store.todo("X")
+        let yesterday = doneBlock(todo, day: -1)
+        let block = store.block(todo, day: 0)
+        #expect(block.isLeftover)
+        var older = QuickReview()
+        older.toggleDone(yesterday)
+        older.setChoice(.backlog, for: yesterday)
+        var current = QuickReview()
+        current.setChoice(.drop, for: block)
+        let finished = try finish([-1, 0], [-1: older, 0: current])
+
+        #expect(finished == [store.day(-1), today])
+        #expect(yesterday.outcome == .backlog && block.outcome == .dropped)
+        #expect(todo.completedAt == nil && todo.cancelledAt == nil)
+        #expect(try backlog().contains { $0 === todo })
+    }
+
+    /// The same on one day: leftover state is read before the Backlog row
+    /// reopens the task.
+    @Test func backlogOnTheDoneBlockAndDropOnTheLeftoverOfOneDay() throws {
+        let todo = store.todo("X")
+        let done = doneBlock(todo, day: 0)
+        let block = store.block(todo, day: 0, startMinute: 14 * 60)
+        #expect(block.isLeftover)
+        var draft = ReviewDraft()
+        draft.setChoice(.backlog, for: done)
+        draft.setChoice(.drop, for: block)
+        try finish(day: 0, draft)
+
+        #expect(done.outcome == .backlog && block.outcome == .dropped)
+        #expect(todo.completedAt == nil && todo.cancelledAt == nil)
+        #expect(try backlog().contains { $0 === todo })
+    }
+
     // MARK: Words
 
     func words(review: [Int], plan: Int) -> EveningWords {

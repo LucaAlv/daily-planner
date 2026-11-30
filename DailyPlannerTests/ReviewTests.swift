@@ -1049,14 +1049,18 @@ struct ReviewTests {
         #expect(blocks(of: todo, on: 1).filter(\.isOpen).count == 1)
     }
 
-    // Value: protects=Drop closes only a task's open blocks, so a block it was done on keeps its outcome and actual time; fails_when=the drop loop closes every block of the todo, wiping an earlier done block; why_new=existing drop tests only plant open blocks; seam=none; no_claim=whether the task still counts as completed
+    // Value: protects=Drop closes only a task's open blocks, so a block it was done on keeps its outcome and actual time; fails_when=the drop loop closes every block of the todo, wiping an earlier done block; why_new=existing drop tests only plant open blocks; seam=none; no_claim=none
+    /// The dropped block is a leftover (the earlier done block completed the
+    /// task), so Drop ends only that session and the task stays done.
     @Test func dropLeavesAnEarlierDoneBlockOfTheTaskAlone() throws {
         let todo = store.todo()
         let earlier = doneBlock(todo, day: -2, actual: 30)
+        let completed = todo.completedAt
         let block = store.block(todo, day: -1)
         try finish(day: -1, try draft([(block, .drop)], day: -1))
         #expect(block.outcome == .dropped)
-        #expect(todo.cancelledAt == store.now)
+        #expect(todo.cancelledAt == nil)
+        #expect(todo.completedAt == completed)
         #expect(earlier.outcome == .done)
         #expect(earlier.actualMinutes == 30)
     }
