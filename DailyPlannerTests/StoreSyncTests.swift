@@ -35,6 +35,8 @@ struct StoreSyncTests {
         #endif
         #if os(macOS) || targetEnvironment(simulator)
         #expect(!StoreSync.syncs)
+        // The one way the app gets a container, so nothing asks CloudKit for one.
+        #expect(StoreSync.cloudKitContainer == nil)
         #endif
     }
 
