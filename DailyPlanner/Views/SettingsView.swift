@@ -783,13 +783,23 @@ private struct SyncSectionPreview: View {
     }
 }
 
-#Preview("Sync, every row") {
-    SyncSectionPreview()
+// The table in four parts, each fitting an iPhone screen. Dark, Increased
+// Contrast and text sizes come from the canvas's variants.
+
+#Preview("Sync, rows 1–5") {
+    SyncSectionPreview("1 Off", "2 Checking, account", "3 iCloud Off", "4 Restricted", "5 Sign-In Needed, account")
 }
 
-#Preview("Sync, every row, dark") {
-    SyncSectionPreview()
-        .preferredColorScheme(.dark)
+#Preview("Sync, rows 6–9a") {
+    SyncSectionPreview("6 Couldn't Check", "7 Storage Full", "8 Sign-In Needed, event", "9a Setup failed")
+}
+
+#Preview("Sync, rows 9–10") {
+    SyncSectionPreview("9 Not Syncing", "9 Not Syncing, storage hint", "10 Waiting for Network")
+}
+
+#Preview("Sync, rows 10b–2b") {
+    SyncSectionPreview("10b iCloud Busy", "11 On", "2b Checking, nothing worked yet")
 }
 
 /// In place: last on iOS, its own tab on the Mac.
