@@ -159,20 +159,9 @@ nonisolated struct DayEvents: Equatable, Sendable {
     /// The instants `day`'s `hours` run between: 6:00 to 6:00 the next
     /// morning for the default day.
     static func interval(of day: CalendarDay, hours: TimelineHours, calendar: Calendar = .current) -> DateInterval {
-        let start = instant(minute: hours.startMinute, on: day, calendar: calendar)
-        let end = instant(minute: hours.endMinute, on: day, calendar: calendar)
+        let start = TimelineGeometry.instant(minute: hours.startMinute, on: day, calendar: calendar)
+        let end = TimelineGeometry.instant(minute: hours.endMinute, on: day, calendar: calendar)
         return DateInterval(start: start, end: max(start, end))
-    }
-
-    /// The instant at wall-clock `minute` of `day` (1440 and over are the
-    /// days after). An hour a DST change skips moves on to the next that
-    /// exists.
-    static func instant(minute: Int, on day: CalendarDay, calendar: Calendar = .current) -> Date {
-        let date = day.adding(days: minute / (24 * 60)).start(in: calendar)
-        let rest = minute % (24 * 60)
-        guard rest > 0 else { return date }
-        return calendar.date(bySettingHour: rest / 60, minute: rest % 60, second: 0, of: date, matchingPolicy: .nextTime)
-            ?? date.addingTimeInterval(TimeInterval(rest) * 60)
     }
 
     /// `date`'s wall-clock minute counted from `day`'s midnight, through

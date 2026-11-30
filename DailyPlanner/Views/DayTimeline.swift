@@ -1061,8 +1061,8 @@ private struct TimelineContent: View {
             return true
         case .changed(let y):
             guard let ghost = holdGhost else { return true }
-            holdGhost?.start = HoldCreate.start(
-                draggedTo: geometry.minute(forY: y), grab: ghost.grab, hours: placementHours
+            holdGhost?.start = BlockDrag.placedStart(
+                atMinute: geometry.minute(forY: y) - ghost.grab, minutes: HoldCreate.defaultMinutes, hours: placementHours
             )
         case .ended:
             if let ghost = holdGhost { create.begin(ghost.start) }

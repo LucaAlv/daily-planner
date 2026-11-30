@@ -747,7 +747,7 @@ struct DayPage: View {
             let block = try withAnimation(reduceMotion ? nil : TimelineStyle.dropAnimation) {
                 try Todo.createPlanned(
                     title: title, on: slot.day, startMinute: slot.start, minutes: minutes,
-                    estimateMinutes: slot.minutes, today: today, in: modelContext
+                    estimateMinutes: slot.minutes, today: today, now: clock.currentDate, in: modelContext
                 )
             }
             guard let block else {

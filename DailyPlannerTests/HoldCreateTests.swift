@@ -19,13 +19,58 @@ struct HoldCreateTests {
         #expect(HoldCreate.start(atMinute: 5 * 60, hours: hours) == 6 * 60)
         #expect(HoldCreate.start(atMinute: .nan, hours: hours) == 6 * 60)
     }
+}
 
-    @Test("A drag keeps the block where the finger took it, on the grid")
-    func dragFollowsFinger() {
-        // Held at 14:10, so the start sat 10 minutes above the finger.
-        #expect(HoldCreate.start(draggedTo: 15 * 60 + 12, grab: 10, hours: hours) == 15 * 60)
-        #expect(HoldCreate.start(draggedTo: 15 * 60 + 20, grab: 10, hours: hours) == 15 * 60 + 15)
-        #expect(HoldCreate.start(draggedTo: 24 * 60 + 60, grab: 10, hours: hours) == 23 * 60 + 30)
+@Suite("Ranged create")
+struct HoldCreateRangeTests {
+    let hours = TimelineHours(start: 6, end: 24)
+
+    func range(_ anchor: Double, _ finger: Double, hours: TimelineHours? = nil) -> [Int] {
+        let range = HoldCreate.range(anchor: anchor, to: finger, hours: hours ?? self.hours)
+        return [range.start, range.minutes]
+    }
+
+    @Test("A drag down covers the held cell through the one under the finger")
+    func down() {
+        #expect(range(14 * 60 + 5, 15 * 60 + 20) == [14 * 60, 90])
+        // A finger on a line is in the cell below it.
+        #expect(range(14 * 60 + 5, 14 * 60 + 30) == [14 * 60, 45])
+    }
+
+    @Test("A drag up moves the start, and the end goes back to the held cell")
+    func up() {
+        #expect(range(14 * 60 + 5, 12 * 60 + 50) == [12 * 60 + 45, 90])
+        // Crossing back past the anchor moves the other edge again.
+        #expect(range(14 * 60 + 5, 14 * 60 + 40) == [14 * 60, 45])
+    }
+
+    @Test("Within the held cell it's one step long")
+    func withinOneCell() {
+        #expect(range(14 * 60 + 5, 14 * 60 + 12) == [14 * 60, 15])
+        #expect(range(14 * 60, 14 * 60) == [14 * 60, 15])
+    }
+
+    @Test("Kept inside the hours, and one step long at either end")
+    func clamps() {
+        #expect(range(23 * 60 + 5, 26 * 60) == [23 * 60, 60])
+        #expect(range(23 * 60 + 55, 25 * 60) == [23 * 60 + 45, 15])
+        #expect(range(6 * 60 + 10, 5 * 60) == [6 * 60, 15])
+        #expect(range(5 * 60, 5 * 60 + 30) == [6 * 60, 15])
+        #expect(range(30 * 60, 31 * 60) == [23 * 60 + 45, 15])
+        #expect(range(30 * 60, .infinity) == [23 * 60 + 45, 15])
+    }
+
+    @Test("Never past the latest minute a block may end")
+    func latestMinute() {
+        let night = TimelineHours(start: 24, end: 48)
+        #expect(range(47 * 60, 50 * 60, hours: night) == [47 * 60, 60])
+    }
+
+    @Test("A NaN finger stays at the anchor, a NaN anchor at the first line")
+    func nan() {
+        #expect(range(14 * 60 + 5, .nan) == [14 * 60, 15])
+        #expect(range(.nan, .nan) == [6 * 60, 15])
+        #expect(range(.nan, 6 * 60 + 40) == [6 * 60, 45])
     }
 }
 
@@ -41,7 +86,7 @@ struct CreatePlannedTests {
     @Test("Saves a task with its estimate and a block at the slot, never in the backlog")
     func createsTaskAndBlock() throws {
         let block = try Todo.createPlanned(
-            title: "  Call the bank ", on: tomorrow, startMinute: 14 * 60, minutes: 45, today: today, in: store.context
+            title: "  Call the bank ", on: tomorrow, startMinute: 14 * 60, minutes: 45, today: today, now: store.now, in: store.context
         )
         let created = try #require(block)
         #expect(created.todo?.title == "Call the bank")
@@ -57,7 +102,7 @@ struct CreatePlannedTests {
     func keepsPickedEstimate() throws {
         let block = try Todo.createPlanned(
             title: "Late", on: today, startMinute: 29 * 60, minutes: 60, estimateMinutes: 120, today: today,
-            in: store.context
+            now: store.now, in: store.context
         )
         let created = try #require(block)
         #expect(created.plannedMinutes == 60)
@@ -67,7 +112,7 @@ struct CreatePlannedTests {
     @Test("A task can be made in the night after midnight, on the evening's day")
     func createsPastMidnight() throws {
         let block = try Todo.createPlanned(
-            title: "Film", on: today, startMinute: 24 * 60 + 30, minutes: 90, today: today, in: store.context
+            title: "Film", on: today, startMinute: 24 * 60 + 30, minutes: 90, today: today, now: store.now, in: store.context
         )
         #expect(try #require(block).startMinute == 24 * 60 + 30)
     }
@@ -77,7 +122,7 @@ struct CreatePlannedTests {
         let existing = store.todo("Existing")
         existing.backlogSortIndex = 4
         let block = try Todo.createPlanned(
-            title: "New", on: today, startMinute: 9 * 60, minutes: 30, today: today, in: store.context
+            title: "New", on: today, startMinute: 9 * 60, minutes: 30, today: today, now: store.now, in: store.context
         )
         #expect(block?.todo?.backlogSortIndex == 5)
     }
@@ -93,7 +138,7 @@ struct CreatePlannedTests {
         ]
         for (title, day, start, minutes) in cases {
             let block = try Todo.createPlanned(
-                title: title, on: day, startMinute: start, minutes: minutes, today: today, in: store.context
+                title: title, on: day, startMinute: start, minutes: minutes, today: today, now: store.now, in: store.context
             )
             #expect(block == nil, "\(title)")
         }
