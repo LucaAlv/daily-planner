@@ -8,6 +8,7 @@
     "DailyPlanner/Models/**": [],
     "DailyPlanner/Support/**": [],
     "DailyPlanner/Intents/**": [],
+    "DailyPlanner/Shortcuts/**": [],
     "DailyPlannerWidgets/**": [],
     "DailyPlannerTests/**": []
   },
