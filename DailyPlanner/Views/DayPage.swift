@@ -98,6 +98,12 @@ struct DayPage: View {
         let day: CalendarDay
         var start: Int
         var minutes: Int
+        /// A drag sized it, so the sheet asks only for the title, and the
+        /// block isn't cut at the day's end (the range already stops there).
+        var isRanged = false
+        /// The sheet's Done toggle, which saves it as work already done;
+        /// nil shows none (`Todo.logDefault`).
+        var done: Bool?
     }
 
     /// A prompt waiting in `promptSwap`. The task is found again by its id
@@ -297,7 +303,7 @@ struct DayPage: View {
                             let start = timelineStart(
                                 minutes: HoldCreate.defaultMinutes, hours: hours, blocks: blocks, events: dayEvents
                             )
-                            if let start { beginNewTask(at: start) } else { announceEdit("No room left before the day ends") }
+                            if let start { beginNewTask(at: start, minutes: nil) } else { announceEdit("No room left before the day ends") }
                         }
                     }
                 }
@@ -328,8 +334,13 @@ struct DayPage: View {
                 NewTimelineTaskSheet(
                     dayName: DayTitle(day: slot.day, today: today).title,
                     start: slot.start,
-                    dayEnd: dayEnd,
+                    dayEnd: slot.isRanged ? TimelineHours.latestMinute : dayEnd,
                     minutes: Binding(get: { newTask?.minutes ?? slot.minutes }, set: { newTask?.minutes = $0 }),
+                    // A sized range has its length; a hold let go in place picks one.
+                    picksLength: !slot.isRanged,
+                    done: slot.done.map { initial in
+                        Binding(get: { newTask?.done ?? initial }, set: { newTask?.done = $0 })
+                    },
                     onAdd: { addNewTask(titled: $0) }
                 )
             }
@@ -723,16 +734,36 @@ struct DayPage: View {
     private var create: TimelineCreate? {
         guard day >= today else { return nil }
         // The ghost only on the page whose day the slot is for.
-        let pending = newTask.flatMap { $0.day == day ? ($0.start, $0.minutes) : nil }
-        return TimelineCreate(pending: pending, begin: beginNewTask(at:))
+        let slot = newTask.flatMap { $0.day == day ? $0 : nil }
+        return TimelineCreate(
+            pending: slot.map { ($0.start, $0.minutes) },
+            pendingLogs: slot?.done == true,
+            logs: { logDefault(start: $0, minutes: $1) == true },
+            begin: beginNewTask(at:minutes:)
+        )
+    }
+
+    /// Whether a new task at `start` for `minutes` offers the Done toggle, and
+    /// its default: on the Timeline's today only, for a slot that has
+    /// started. Plan's planning page never ticks, so it only plans.
+    private func logDefault(start: Int, minutes: Int) -> Bool? {
+        guard planning == nil else { return nil }
+        return Todo.logDefault(day: day, startMinute: start, minutes: minutes, today: today, now: clock.currentDate)
     }
 
     /// Where the day in Settings ends, 6:00 the next morning by default: a
     /// new task's block stops there.
     private var dayEnd: Int { TimelineHours.day(startingAt: startHour).endMinute }
 
-    private func beginNewTask(at start: Int) {
-        newTask = NewTaskSlot(day: day, start: start, minutes: HoldCreate.defaultMinutes)
+    /// Asks for a new task at `start`: for `minutes` a drag sized, or nil
+    /// for the default length, which the sheet's chips change. The Done
+    /// toggle's default is decided here, once.
+    private func beginNewTask(at start: Int, minutes: Int?) {
+        let length = minutes ?? HoldCreate.defaultMinutes
+        newTask = NewTaskSlot(
+            day: day, start: start, minutes: length, isRanged: minutes != nil,
+            done: logDefault(start: start, minutes: length)
+        )
     }
 
     /// Saves the new task and its block, reveals it, and says where it went.
@@ -741,24 +772,32 @@ struct DayPage: View {
     /// a retry may fix.
     private func addNewTask(titled title: String) -> Bool {
         guard let slot = newTask else { return true }
-        // The block stops at the day's end; the estimate keeps the picked length.
-        let minutes = max(1, min(slot.minutes, dayEnd - slot.start))
+        // The block stops at the day's end and the estimate keeps the picked
+        // length. A sized range already stops there and is its own estimate.
+        let minutes = slot.isRanged ? slot.minutes : max(1, min(slot.minutes, dayEnd - slot.start))
+        let logs = slot.done ?? false
         do {
             let block = try withAnimation(reduceMotion ? nil : TimelineStyle.dropAnimation) {
                 try Todo.createPlanned(
                     title: title, on: slot.day, startMinute: slot.start, minutes: minutes,
-                    estimateMinutes: slot.minutes, today: today, now: clock.currentDate, in: modelContext
+                    estimateMinutes: slot.isRanged ? nil : slot.minutes, today: today, done: logs,
+                    now: clock.currentDate, in: modelContext
                 )
             }
             guard let block else {
-                Self.logger.debug("A task made on the timeline was refused: its day passed or it didn't fit")
+                Self.logger.debug("A task made on the timeline was refused: its day passed, it didn't fit or its log went stale")
                 newTask = nil
-                announceEdit("Couldn't add \(title): its day has passed or there's no room before the day ends")
+                announceEdit(logs
+                    ? "Couldn't log \(title): its time is no longer before now"
+                    : "Couldn't add \(title): its day has passed or there's no room before the day ends")
                 return true
             }
             if slot.day == day { revealedID = block.id }
             newTask = nil
-            announceEdit("\(title) added at \(TimelineHours.label(forMinute: slot.start))")
+            let start = TimelineHours.label(forMinute: slot.start)
+            announceEdit(logs
+                ? "\(title) logged, \(start) – \(TimelineHours.label(forMinute: BlockLength.end(start: slot.start, minutes: minutes)))"
+                : "\(title) added at \(start)")
             return true
         } catch {
             Self.logger.error("Saving a task made on the timeline failed: \(error, privacy: .public)")

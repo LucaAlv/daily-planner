@@ -49,8 +49,9 @@ struct DayTimeline: View {
     var onBlockDrag: ((Bool) -> Void)?
     /// Opens an event's details on a tap. Timeline and Plan pass true.
     var opensEvents = false
-    /// Creates a task where a hold on empty grid lets go (a double-click on
-    /// the Mac). Nil where nothing is created: past days, and Plan.
+    /// Creates a task where a hold on empty grid lets go, or over the range
+    /// a drag sizes (a double-click or a drag on the Mac). Nil where nothing
+    /// is created: past days.
     var create: TimelineCreate?
     /// Adds the Now button to the toolbar while now is out of sight. The
     /// Timeline tab's pages beside the front one pass false, since a page
@@ -96,14 +97,24 @@ struct TimelineFlow {
 }
 
 /// How a timeline creates a task in empty space, as Calendar creates an
-/// event: a hold drops a "New Task" ghost under the finger, a drag moves
-/// it, and letting go asks for the title (`begin`). The ghost stays at
-/// `pending` while it's asked.
+/// event: a hold drops a "New Task" ghost under the finger, and letting go
+/// in place asks for the title and a length. Dragging on after the hold
+/// sizes the task from the held cell to the finger, up or down, and
+/// letting go asks only for the title (`HoldCreate.range`). The Mac
+/// double-clicks for the first and drags for the second. The ghost stays
+/// at `pending` while it's asked.
 struct TimelineCreate {
     /// The new task's slot while its title is asked for.
     var pending: (start: Int, minutes: Int)?
-    /// A hold let go with the ghost starting at this minute.
-    var begin: (Int) -> Void
+    /// The pending slot saves as work already done (its sheet's Done is on),
+    /// so its ghost has the done look.
+    var pendingLogs = false
+    /// Whether a slot made now would start as a log (`Todo.logDefault`),
+    /// for the ghost's look while it's sized. False where nothing logs.
+    var logs: (_ start: Int, _ minutes: Int) -> Bool = { _, _ in false }
+    /// Asks for the new task: at a start, and either a sized length or nil
+    /// for a hold let go in place, whose length the sheet's chips pick.
+    var begin: (_ start: Int, _ minutes: Int?) -> Void
 }
 
 /// How a timeline takes tasks dragged in from outside it. A system drag and
@@ -640,6 +651,8 @@ private struct TimelineContent: View {
         /// The same for a backlog task over the grid, which scrolls only while
         /// no block is lifted. Never fed on iOS, where the system scrolls.
         var backlog = BacklogDragScroll()
+        /// The same for a drag sizing a new task on empty grid.
+        var create: EdgeAutoScroll?
         /// The offset auto-scroll last asked for. Frames build on it rather
         /// than on `ScrollOffset.y`, which may not have caught up yet, unless
         /// something else moved the view (`EdgeAutoScroll.frameBase`).
@@ -690,15 +703,32 @@ private struct TimelineContent: View {
     /// The lifted block's or backlog drag's pointer holds in an edge zone, and
     /// the view can still scroll that way, so a frame clock runs.
     @State private var isAutoScrolling = false
-    /// A hold on empty grid that's making a new task: the ghost's start, and
-    /// how far above the finger it sits.
+    /// A hold or, on the Mac, a drag on empty grid that's making a new task.
     @State private var holdGhost: HoldGhost?
     /// Counts holds that dropped a new-task ghost, for the haptic.
     @State private var holdStarts = 0
+    #if os(macOS)
+    /// True while the Mac's drag on empty grid sizes a new task. Its own
+    /// state, not `isMacDragging`, whose end cancels a block's lift.
+    @GestureState private var isMacSizing = false
+    #endif
 
+    /// The new task a hold is making: where the hold touched (the anchor of
+    /// a sized range), and the slot its ghost shows.
     struct HoldGhost: Equatable {
+        /// The minute the hold touched, unsnapped.
+        var anchor: Double
+        /// The touch's y, from which the finger's travel is measured.
+        var touchY: CGFloat
         var start: Int
-        var grab: Double
+        var minutes: Int
+        /// The finger has travelled `Lift.moveThreshold` since the hold, so
+        /// the drag sizes the task; until then it's a plain hold.
+        var isRanged = false
+        /// The finger is above the anchor, so the drag moves the start.
+        var movesStart = false
+        /// The finger is past the hours a task can take, so the range stops.
+        var isAtLimit = false
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -858,7 +888,12 @@ private struct TimelineContent: View {
                     if let slot = creatingSlot,
                        let span = geometry.visibleSpan(start: slot.start, minutes: slot.minutes) {
                         let frame = frame(span: span, slot: BlockLayout.Slot(column: 0, columnCount: 1), in: areas.blocks)
-                        TodoGhost(title: "New Task", size: frame.size)
+                        // While a drag sizes it, its length shows on it;
+                        // done look for one that would log work already done.
+                        TodoGhost(
+                            title: "New Task", minutes: holdGhost?.isRanged == true ? slot.minutes : nil,
+                            size: frame.size, isLog: creatingLogs, pinsTitleTop: true
+                        )
                             .offset(x: frame.minX, y: frame.minY)
                             .animation(reduceMotion ? nil : TimelineStyle.stepAnimation, value: frame)
                             .transition(.opacity)
@@ -947,6 +982,15 @@ private struct TimelineContent: View {
         .onChange(of: isMacDragging) { _, dragging in
             if !dragging { changeLift(animation: TimelineStyle.cancelAnimation) { $0.cancel() } }
         }
+        // A sizing drag that ends clears its ghost in `onEnded`; one the
+        // system cancels reports only this. No animation: on a release the
+        // pending ghost takes its place in the same frame.
+        .onChange(of: isMacSizing) { _, sizing in
+            if !sizing {
+                holdGhost = nil
+                followCreate(toY: nil)
+            }
+        }
         .pointerStyle(preview.map { $0.kind == .move ? .grabActive : .frameResize(position: .bottom) })
         #endif
         .dragFeedback(preview: preview, drops: drops, isAutoScrolling: isAutoScrolling)
@@ -1013,18 +1057,50 @@ private struct TimelineContent: View {
     /// None over the Anytime strip, where a drop gives the block no time.
     private var pillMinute: Int? {
         if isOverAnytime { return nil }
-        return preview?.movingEdge ?? droppingTask?.start ?? creatingSlot?.start
+        return preview?.movingEdge ?? droppingTask?.start ?? creatingEdge
     }
 
     /// The new task a hold is making, or the one waiting on its title.
     private var creatingSlot: (start: Int, minutes: Int)? {
-        if let holdGhost { return (holdGhost.start, HoldCreate.defaultMinutes) }
+        if let holdGhost { return (holdGhost.start, holdGhost.minutes) }
         return create?.pending
     }
 
-    /// The empty grid's hit area for making a task: a hold (touch) or a
-    /// double-click (Mac). VoiceOver makes one from the timeline's actions
-    /// instead, so the layer stays out of its way.
+    /// The new task's edge the pill shows: the one the finger moves while a
+    /// drag sizes it (the end below the anchor, the start above), else the start.
+    private var creatingEdge: Int? {
+        if let holdGhost, holdGhost.isRanged, !holdGhost.movesStart {
+            return BlockLength.end(start: holdGhost.start, minutes: holdGhost.minutes)
+        }
+        return creatingSlot?.start
+    }
+
+    /// Whether the new task's ghost has the done look: it would log work
+    /// already done, or its sheet's Done is on.
+    private var creatingLogs: Bool {
+        guard let create else { return false }
+        if let holdGhost { return create.logs(holdGhost.start, holdGhost.minutes) }
+        return create.pending != nil && create.pendingLogs
+    }
+
+    /// `ghost` sized from its anchor to the pointer at `y`.
+    private func sized(_ ghost: HoldGhost, toY y: CGFloat) -> HoldGhost {
+        let finger = geometry.minute(forY: y)
+        let range = HoldCreate.range(anchor: ghost.anchor, to: finger, hours: placementHours)
+        var ghost = ghost
+        ghost.isRanged = true
+        ghost.start = range.start
+        ghost.minutes = range.minutes
+        ghost.movesStart = finger < (ghost.anchor / Double(TimeGrid.step)).rounded(.down) * Double(TimeGrid.step)
+        let upper = min(placementHours.endMinute, TimelineHours.latestMinute)
+        ghost.isAtLimit = finger < Double(placementHours.startMinute) || finger >= Double(upper)
+        return ghost
+    }
+
+    /// The empty grid's hit area for making a task: a hold, then a drag
+    /// that sizes it (touch), or a double-click or a drag (Mac). VoiceOver
+    /// makes one from the timeline's actions instead, so the layer stays
+    /// out of its way.
     private func createLayer(_ create: TimelineCreate, size: CGSize) -> some View {
         Color.clear
             .frame(width: size.width, height: size.height)
@@ -1034,19 +1110,70 @@ private struct TimelineContent: View {
                 holdCreate(phase, create)
             })
             .sensoryFeedback(.impact(weight: .medium), trigger: holdStarts)
+            // As a block's drag: a tick per step the range changes, the
+            // anchor crossed included, and a rigid tap at a limit.
+            .sensoryFeedback(.selection, trigger: sizingStep) { (old: [Int]?, new: [Int]?) in
+                old != nil && new != nil && old != new
+            }
+            .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.5), trigger: holdGhost?.isAtLimit ?? false) {
+                (old: Bool, new: Bool) in !old && new
+            }
             #else
             .onTapGesture(count: 2, coordinateSpace: .named("timeline")) { location in
                 guard preview == nil, create.pending == nil else { return }
-                create.begin(HoldCreate.start(atMinute: geometry.minute(forY: location.y), hours: placementHours))
+                create.begin(HoldCreate.start(atMinute: geometry.minute(forY: location.y), hours: placementHours), nil)
             }
+            .gesture(macSizing(create))
             #endif
             .accessibilityHidden(true)
     }
 
     #if os(iOS)
-    /// A hold on empty grid: the ghost appears under the finger, follows it
-    /// on the grid, and on release asks for the title. The grid doesn't
-    /// scroll meanwhile (`isDragging`), and neither does Timeline's pager.
+    /// The sized range while a drag sizes it, for the step haptic.
+    private var sizingStep: [Int]? {
+        guard let holdGhost, holdGhost.isRanged else { return nil }
+        return [holdGhost.start, holdGhost.minutes]
+    }
+    #endif
+
+    #if os(macOS)
+    /// A drag on empty grid sizes a new task straight away, from where it
+    /// began to the pointer, and asks for its title on release. A wheel or
+    /// trackpad scroll is another input, and a backlog drop a system drag,
+    /// so neither competes with it.
+    private func macSizing(_ create: TimelineCreate) -> some Gesture {
+        DragGesture(minimumDistance: TimelineStyle.macDragThreshold, coordinateSpace: .named("timeline"))
+            .updating($isMacSizing) { _, sizing, _ in sizing = true }
+            .onChanged { value in
+                guard preview == nil, create.pending == nil, lift.liftedID == nil else { return }
+                let ghost = holdGhost ?? HoldGhost(
+                    anchor: geometry.minute(forY: value.startLocation.y), touchY: value.startLocation.y,
+                    start: 0, minutes: 0
+                )
+                holdGhost = sized(ghost, toY: value.location.y)
+                followCreate(toY: value.location.y)
+            }
+            .onEnded { value in
+                followCreate(toY: nil)
+                // From the values, not `holdGhost`: the gesture state's
+                // reset may already have cleared it.
+                guard preview == nil, create.pending == nil, lift.liftedID == nil else { return }
+                let anchor = geometry.minute(forY: value.startLocation.y)
+                let ghost = sized(HoldGhost(anchor: anchor, touchY: value.startLocation.y, start: 0, minutes: 0),
+                                  toY: value.location.y)
+                holdGhost = nil
+                create.begin(ghost.start, ghost.minutes)
+            }
+    }
+    #endif
+
+    #if os(iOS)
+    /// A hold on empty grid: the ghost appears under the finger at the
+    /// default length. Let go in place, it asks for the title and a length.
+    /// Once the finger has travelled `Lift.moveThreshold`, the drag sizes
+    /// the task from the held cell to the finger instead, and letting go
+    /// asks only for the title. The grid doesn't scroll meanwhile
+    /// (`isDragging`), and neither does Timeline's pager.
     private func holdCreate(_ phase: DragPhase, _ create: TimelineCreate) -> Bool {
         switch phase {
         case .began(let location):
@@ -1054,25 +1181,40 @@ private struct TimelineContent: View {
             let minute = geometry.minute(forY: location.y)
             let start = HoldCreate.start(atMinute: minute, hours: placementHours)
             withAnimation(reduceMotion ? nil : TimelineStyle.liftAnimation) {
-                holdGhost = HoldGhost(start: start, grab: minute - Double(start))
+                holdGhost = HoldGhost(anchor: minute, touchY: location.y, start: start, minutes: HoldCreate.defaultMinutes)
             }
             holdStarts += 1
             isDragging = true
             return true
         case .changed(let y):
-            guard let ghost = holdGhost else { return true }
-            holdGhost?.start = BlockDrag.placedStart(
-                atMinute: geometry.minute(forY: y) - ghost.grab, minutes: HoldCreate.defaultMinutes, hours: placementHours
-            )
-        case .ended:
-            if let ghost = holdGhost { create.begin(ghost.start) }
+            guard let ghost = holdGhost, sizes(ghost, toY: y) else { return true }
+            holdGhost = sized(ghost, toY: y)
+            followCreate(toY: y)
+        case .ended(let y):
+            followCreate(toY: nil)
+            if let ghost = holdGhost {
+                if sizes(ghost, toY: y) {
+                    let ranged = sized(ghost, toY: y)
+                    create.begin(ranged.start, ranged.minutes)
+                } else {
+                    create.begin(ghost.start, nil)
+                }
+            }
             holdGhost = nil
             isDragging = false
         case .cancelled:
+            followCreate(toY: nil)
             withAnimation(reduceMotion ? nil : TimelineStyle.cancelAnimation) { holdGhost = nil }
             isDragging = false
         }
         return true
+    }
+
+    /// Whether the finger at `y` sizes `ghost`: it has travelled
+    /// `Lift.moveThreshold` from the touch, now or before, so a wobble
+    /// stays a plain hold.
+    private func sizes(_ ghost: HoldGhost, toY y: CGFloat) -> Bool {
+        ghost.isRanged || abs(y - ghost.touchY) >= Lift.moveThreshold
     }
     #endif
 
@@ -1459,6 +1601,8 @@ private struct TimelineContent: View {
         let canScroll = if lift.liftedID != nil {
             !isOverAnytime
                 && (tracker.edge?.canScroll(from: scrollOffset.y, maxOffset: viewport.maxY, stuck: stuckSpan) ?? false)
+        } else if holdGhost?.isRanged == true, let edge = tracker.create {
+            edge.canScroll(from: scrollOffset.y, maxOffset: viewport.maxY)
         } else {
             tracker.backlog.edge?.canScroll(from: scrollOffset.y, maxOffset: viewport.maxY) ?? false
         }
@@ -1475,6 +1619,8 @@ private struct TimelineContent: View {
     private func autoScrollFrame(at date: Date) {
         if lift.liftedID != nil {
             blockScrollFrame(at: date)
+        } else if tracker.create != nil {
+            createScrollFrame(at: date)
         } else {
             dropScrollFrame(at: date)
         }
@@ -1491,6 +1637,34 @@ private struct TimelineContent: View {
         }
         guard let y = scroll(edge, at: date, stuck: stuckSpan) else { return }
         changeLift { $0.update(id: id, translation: edge.travel(from: start.y, offset: y), geometry: placementGeometry) }
+    }
+
+    /// The same for a drag sizing a new task: scrolls, then stretches the
+    /// range to the time now under the still pointer. Stops once the drag
+    /// has ended or stopped sizing.
+    private func createScrollFrame(at date: Date) {
+        guard let edge = tracker.create, let ghost = holdGhost, ghost.isRanged else {
+            isAutoScrolling = false
+            return
+        }
+        guard let y = scroll(edge, at: date) else { return }
+        holdGhost = sized(ghost, toY: edge.heldPointerY + y - verticalInset)
+    }
+
+    /// Feeds a sizing drag's pointer, at `y` in the "timeline" space, to
+    /// edge auto-scroll; `nil` ends it.
+    private func followCreate(toY y: CGFloat?) {
+        if let y {
+            let pointerY = contentY(y) - scrollOffset.y
+            if tracker.create == nil {
+                tracker.create = EdgeAutoScroll(pointerY: pointerY, visibleHeight: viewport.visibleHeight)
+            } else {
+                tracker.create?.move(to: pointerY, visibleHeight: viewport.visibleHeight)
+            }
+        } else {
+            tracker.create = nil
+        }
+        followEdge()
     }
 
     /// The same for a backlog task over the grid: scrolls, then moves the drop
@@ -1927,21 +2101,30 @@ private struct ResizeGrabber: View {
 /// translucent block with its title, and on the strip its length once known.
 struct TodoGhost: View {
     let title: String
-    /// A trailing length label; the timeline leaves it nil, since the
-    /// ghost's height shows the length there.
+    /// A trailing length label. The timeline shows it only while a drag
+    /// sizes a new task; a dropped task's height shows its length there.
     var minutes: Int?
     let size: CGSize
+    /// A new task that will be saved as work already done: the done
+    /// block's grey, not the accent, which is for what's still to come.
+    var isLog = false
+    /// Keeps the title at the top even with a length label, as on the
+    /// timeline, where a long ghost would otherwise centre it.
+    var pinsTitleTop = false
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         TimelineStyle.shape
-            .fill(PlanStyle.ghostFill)
+            .fill(isLog ? BlockLook.fill(.done, in: colorScheme, contrast: contrast) : PlanStyle.ghostFill)
             .overlay {
                 TimelineStyle.shape.strokeBorder(
-                    PlanStyle.ghostStroke,
+                    isLog ? PlanStyle.logGhostStroke : PlanStyle.ghostStroke,
                     style: StrokeStyle(lineWidth: PlanStyle.ghostStrokeWidth, dash: PlanStyle.ghostDash)
                 )
             }
-            .overlay(alignment: minutes == nil ? .topLeading : .leading) {
+            .overlay(alignment: minutes == nil || pinsTitleTop ? .topLeading : .leading) {
                 HStack {
                     Text(title)
                         .lineLimit(1)
@@ -1953,6 +2136,8 @@ struct TodoGhost: View {
                     }
                 }
                 .font(PlanStyle.ghostFont)
+                .monospacedDigit()
+                .foregroundStyle(isLog ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
                 .padding(PlanStyle.ghostPadding)
             }
             .frame(width: size.width, height: size.height)

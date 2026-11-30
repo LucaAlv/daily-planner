@@ -1,16 +1,24 @@
 import SwiftUI
 
 /// A task a hold on empty timeline space is making: where it goes, a title
-/// field with the keyboard up, and the estimate chips, which stretch the
-/// ghost behind the sheet as they change. Add (or return) saves the task with
-/// its block; Cancel makes nothing.
+/// field with the keyboard up and, for a hold let go in place, the estimate
+/// chips, which stretch the ghost behind the sheet as they change. A range
+/// a drag sized has its length already, so it asks only for the title. A
+/// slot that has started on today adds a Done toggle, which saves it as
+/// work already done. Add (or return) saves the task with its block; Cancel
+/// makes nothing.
 struct NewTimelineTaskSheet: View {
     /// "Today", "Tomorrow" or the weekday, before the times.
     let dayName: String
     let start: Int
     /// Where the day ends (`TimelineHours.endMinute`), which the block stops at.
     let dayEnd: Int
+    /// The block's length, which the chips change.
     @Binding var minutes: Int
+    /// Shows the estimate chips; off for a range a drag sized.
+    let picksLength: Bool
+    /// Saves the task as done; nil hides the toggle (`Todo.logDefault`).
+    let done: Binding<Bool>?
     /// Saves; true when the sheet is done (saved, or refused for good), false
     /// when the save failed, and the sheet stays for a retry.
     let onAdd: (String) -> Bool
@@ -20,11 +28,20 @@ struct NewTimelineTaskSheet: View {
     @State private var choice = EstimateChoice(minutes: HoldCreate.defaultMinutes)
     @State private var failed = false
     @FocusState private var titleFocused: Bool
+    #if os(iOS)
+    /// The content's height and the bar above it, measured, so the sheet's
+    /// one detent is as tall as what it shows: with or without the chips and
+    /// the toggle, and at any text size.
+    @State private var contentHeight: CGFloat = 0
+    @State private var barHeight: CGFloat = 0
+    #endif
 
     private var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// The block's length, kept before the day's end.
-    private var fittedMinutes: Int { max(1, min(minutes, dayEnd - start)) }
+    private var fittedMinutes: Int {
+        max(1, min(minutes, dayEnd - start))
+    }
 
     private var when: String {
         let end = BlockLength.end(start: start, minutes: fittedMinutes)
@@ -33,54 +50,88 @@ struct NewTimelineTaskSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: Spacing.m) {
+            content
+                #if os(iOS)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                #endif
+                .frame(maxHeight: .infinity, alignment: .top)
+                #if os(iOS)
+                // The bar only: the keyboard's inset would grow the detent
+                // by its own height.
+                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { barHeight = $0 }
+                #endif
+                .navigationTitle("New Task")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel", role: .cancel) { dismiss() }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Add", action: add)
+                            .disabled(trimmedTitle.isEmpty)
+                    }
+                }
+        }
+        #if os(iOS)
+        .presentationDetents([.height(fittedHeight)])
+        #else
+        .frame(minWidth: 360)
+        #endif
+        .onAppear { titleFocused = true }
+    }
+
+    #if os(iOS)
+    /// The measured content under the bar, with the sheet's bottom margin;
+    /// the prompt's height until it's measured.
+    private var fittedHeight: CGFloat {
+        guard contentHeight > 0 else { return PlanStyle.promptHeight }
+        return (contentHeight + barHeight + Spacing.xl).rounded(.up)
+    }
+    #endif
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: Spacing.m) {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(when)
                     .font(TypeScale.subhead)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
-                TextField("Title", text: $title)
-                    .font(TypeScale.body)
-                    .focused($titleFocused)
-                    .submitLabel(.done)
-                    .onSubmit(add)
-                    .padding(.vertical, Spacing.s)
-                    .padding(.horizontal, Spacing.m)
-                    .background(.fill.tertiary, in: .rect(cornerRadius: Radius.panel))
+                if let done {
+                    Toggle("Done", isOn: done)
+                        .font(TypeScale.body)
+                        .toggleStyle(.switch)
+                        .accessibilityHint("Saves it as work already done")
+                }
+            }
+            TextField("Title", text: $title)
+                .font(TypeScale.body)
+                .focused($titleFocused)
+                .submitLabel(.done)
+                .onSubmit(add)
+                .padding(.vertical, Spacing.s)
+                .padding(.horizontal, Spacing.m)
+                .background(.fill.tertiary, in: .rect(cornerRadius: Radius.panel))
+            if picksLength {
                 EstimatePicker(choice: choice) { new in
                     // A block always has a length: a chip tapped off goes
                     // back to the default rather than to no estimate.
                     choice = new == .none ? EstimateChoice(minutes: HoldCreate.defaultMinutes) : new
                     minutes = choice.minutes ?? HoldCreate.defaultMinutes
                 }
-                if failed {
-                    Text("Couldn't save the task. Try again.")
-                        .font(TypeScale.footnote)
-                        .foregroundStyle(Palette.error)
-                }
             }
-            .padding(.horizontal, Spacing.l)
-            .padding(.top, Spacing.s)
-            .frame(maxHeight: .infinity, alignment: .top)
-            .navigationTitle("New Task")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", role: .cancel) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Add", action: add)
-                        .disabled(trimmedTitle.isEmpty)
-                }
+            if failed {
+                Text("Couldn't save the task. Try again.")
+                    .font(TypeScale.footnote)
+                    .foregroundStyle(Palette.error)
             }
         }
-        #if os(iOS)
-        .presentationDetents([.height(220)])
-        #else
-        .frame(minWidth: 360, minHeight: 200)
+        .padding(.horizontal, Spacing.l)
+        .padding(.top, Spacing.s)
+        #if os(macOS)
+        .padding(.bottom, Spacing.l)
         #endif
-        .onAppear { titleFocused = true }
     }
 
     private func add() {

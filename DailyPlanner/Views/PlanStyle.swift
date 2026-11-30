@@ -96,6 +96,8 @@ enum PlanStyle {
     static let unknownEstimateGhostMinutes = 30
     static let ghostFill = Palette.accent.opacity(0.15)
     static let ghostStroke = Palette.accent
+    /// A new task that logs work already done: the done block's grey bar.
+    static let logGhostStroke = BlockLook.bar(.done)
     static let ghostStrokeWidth: CGFloat = 1.5
     static let ghostDash: [CGFloat] = [5, 3]
     static let ghostFont = TypeScale.label.weight(.medium)
