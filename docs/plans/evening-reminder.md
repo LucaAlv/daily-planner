@@ -584,8 +584,10 @@ decision (D1 and D5 are one question, Q1). D4 and D7–D10 follow from them.
     A Mac prompt left unanswered stays `notDetermined`, so `requesting`
     stays too, with the toggle enabled; turning the toggle off is the way
     out (`abandonRequest()`).
-  - `tapCount`: goes up on every reminder tap; the iOS `SettingsSheet`
-    dismisses itself when it changes (E4).
+  - `sessionOpens` (was `tapCount`): goes up on every open of the evening
+    session, a reminder tap or the Open Evening Session intent; the
+    Backlog's Recently Completed sheet dismisses itself when it changes (E4).
+    It reads the service's `session: EveningSessionRequest`.
   - `turnOn() async -> TurnOnResult` (`.granted`, `.denied`, `.failed`):
     prompts when not asked yet and sets `access` from the result, trusting
     `granted` as `CalendarEventStore` does. Each request gets a generation.
@@ -652,7 +654,8 @@ decision (D1 and D5 are one question, Q1). D4 and D7–D10 follow from them.
     local: `let service = EveningReminder()`, sets the delegate to
     `service.forwarder`, then `_reminder = State(initialValue: service)`;
     it never reads `reminder` inside `init`.
-  - `pendingEveningSession: Bool`: set by every reminder tap (E4), taken
+  - `pendingEveningSession: Bool` (read-only, from `session.isPending`):
+    set by every open of the session, a reminder tap or the intent (E4), taken
     once (`takePendingEveningSession() -> Bool` clears it) by the `RootView`
     that E4's rule picks, and cleared (and logged as dropped) when the app
     resigns active, so a tap nobody took never pulls you to Plan hours
@@ -772,7 +775,8 @@ decision (D1 and D5 are one question, Q1). D4 and D7–D10 follow from them.
   concurrency settings its executor isn't the one this plan would assume.
   Each method reads only the category and action identifiers (`String`s),
   then `Task { @MainActor in … }` calls the service and then the handler:
-  `didReceive` calls `service.receivedTap()` then `completionHandler()`;
+  `didReceive` calls `service.openSession(from: .reminder)` (was
+  `receivedTap()`) then `completionHandler()`;
   `willPresent` calls `completionHandler(service.presentationOptions())`,
   which reads `planWindows` and returns `UNNotificationPresentationOptions`
   (Sendable). Nothing reads `targetScene`, so no main-actor value crosses
@@ -916,6 +920,29 @@ reader, `-clockOffsetMinutes`), `EveningTimeTests`, `PlanDayTests`, `PlanStepTes
   clock offsets), one line in the activation handler, one `.environment`
   per scene, and the Settings window's close reader in the `Settings`
   scene.
+
+### One entry point: the reminder's tap and the Open Evening Session intent
+
+Added after this plan shipped (`docs/TODOS.md`, "An \"Open Evening Session\"
+App Intent"). `OpenEveningSessionIntent` (`DailyPlanner/Shortcuts/`, app
+target only, with the `DailyPlannerShortcuts` App Shortcuts provider) runs
+from Shortcuts, Siri and the Action button, on iPhone, iPad and the Mac. It
+and the reminder's tap both call `EveningReminder.openSession(from:)`
+(`.reminder` or `.intent`); a notification response can't run an App
+Intent, so the tap doesn't go through the intent itself. `openSession` opens
+the service's `EveningSessionRequest` (a pure struct in `Support/`: `opens`,
+`isPending`, `take()`, `drop()`, tested hostless), so everything after it is
+the tap's path unchanged: Recently Completed closes, the window E4 picks
+takes it (the Mac's safety net included), resign-active drops it, and
+`PlanActivation` applies `.tap` (P on the standard day, `sessionOpenedAt`
+stamped, so a finished session starts over at its intro). Plan coming to
+the front cancels a pending snooze, as for a tap. The intent reaches the
+service through `@Dependency`, registered with `AppDependencyManager` at the
+end of `EveningReminder`'s production `init`.
+
+The `reminder.tap received/taken/waiting/dropped` log lines keep their
+prefix for both sources; `received` adds `source=reminder` or
+`source=intent`.
 
 ## Steps
 

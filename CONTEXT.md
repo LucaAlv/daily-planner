@@ -29,7 +29,7 @@ The hours of the day, set in Settings, in which the capacity bar counts free tim
 _Avoid_: Capacity hours, office hours, visible hours
 
 **Standard day**:
-The day the evening session plans: today before the evening start, tomorrow from it. It's applied when the app becomes active, when the evening reminder is tapped and when Settings closes, so it never changes under an open session; a new one starts the session over.
+The day the evening session plans: today before the evening start, tomorrow from it. It's applied when the app becomes active, when the evening session is opened from the reminder or the Open Evening Session shortcut, and when Settings closes, so it never changes under an open session; a new one starts the session over.
 _Avoid_: Default day, planned day
 
 **Marked for tomorrow**:
