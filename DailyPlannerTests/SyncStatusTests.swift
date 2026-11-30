@@ -66,6 +66,13 @@ struct SyncStatusTests {
         )
     }
 
+    // Value: protects=a partial failure with several real item errors names the worst (storage over offline); fails_when=classifyPartial picks first/min, not max rank;
+    // why_new=existing partial cases hold one real item each; seam=none; no_claim=which code shows when two items tie on rank
+    @Test func aPartialFailureWithSeveralItemErrorsNamesTheWorst() {
+        #expect(SyncProblem.classify(Self.partial([.networkFailure, .batchRequestFailed, .quotaExceeded])) == .storageFull)
+        #expect(SyncProblem.classify(Self.wrapped(Self.partial([.zoneBusy, .notAuthenticated]))) == .notAuthenticated)
+    }
+
     /// Never dropped: the event failed.
     @Test func aPartialFailureOfOnlyBatchItemsIsAGenericError() {
         #expect(SyncProblem.classify(Self.partial([.batchRequestFailed, .batchRequestFailed])) == .other(domain: CKErrorDomain, code: 2))
@@ -90,10 +97,34 @@ struct SyncStatusTests {
 
     // MARK: Recorded failures
 
+    // Value: protects=a kind's later failure replaces its earlier one even when milder; fails_when=record keeps the worse of the two per kind;
+    // why_new=theWorstIsNamedFirst only replaces with a worse one; seam=none; no_claim=offline or busy (offlineOrBusyDoesntHideAWorseFailure)
     @Test func aFailureIsRecordedUnderItsKind() {
         var failures = SyncFailures()
         failures.record(.import, error: .offline)
         #expect(failures.worst == SyncFailure(problem: .offline, kind: .import))
+        var export = SyncFailures()
+        export.record(.export, error: .storageFull)
+        export.record(.export, error: .other(domain: CKErrorDomain, code: 15))
+        #expect(export.worst == SyncFailure(problem: .other(domain: CKErrorDomain, code: 15), kind: .export))
+    }
+
+    // Value: protects=Storage Full or Sign-In Needed stay through an offline or busy spell; fails_when=record lets offline/busy replace them;
+    // why_new=offline then an import success read as On while iCloud was full; seam=none; no_claim=whether a device offline reports a failed export
+    @Test func offlineOrBusyDoesntHideAWorseFailure() {
+        var full = SyncFailures()
+        full.record(.export, error: .storageFull)
+        full.record(.export, error: .offline)
+        full.record(.import, error: nil)
+        #expect(full.worst == SyncFailure(problem: .storageFull, kind: .export))
+        var signIn = SyncFailures()
+        signIn.record(.import, error: .notAuthenticated)
+        signIn.record(.import, error: .busy)
+        #expect(signIn.worst == SyncFailure(problem: .notAuthenticated, kind: .import))
+        var waiting = SyncFailures()
+        waiting.record(.export, error: .offline)
+        waiting.record(.export, error: .busy)
+        #expect(waiting.worst == SyncFailure(problem: .busy, kind: .export))
     }
 
     @Test func aSuccessClearsItsOwnKind() {
@@ -156,6 +187,21 @@ struct SyncStatusTests {
         #expect(failures.worst == SyncFailure(problem: .notAuthenticated, kind: .setup))
         failures.record(.export, error: .storageFull)
         #expect(failures.worst == SyncFailure(problem: .storageFull, kind: .export))
+    }
+
+    // Value: protects=within one rank a failed setup is named before an export, an export before an import; fails_when=the kind order in worst changes or follows insertion;
+    // why_new=only export-over-import at rank 1 is pinned, offline/busy tie is asserted with ||; seam=none; no_claim=order across ranks (theWorstIsNamedFirst)
+    @Test func withinARankSetupComesFirstThenExport() {
+        var failures = SyncFailures()
+        failures.record(.import, error: .other(domain: CKErrorDomain, code: 15))
+        failures.record(.export, error: .other(domain: CKErrorDomain, code: 34))
+        failures.record(.setup, error: .other(domain: NSCocoaErrorDomain, code: 134_400))
+        #expect(failures.worst == SyncFailure(problem: .other(domain: NSCocoaErrorDomain, code: 134_400), kind: .setup))
+        var waiting = SyncFailures()
+        waiting.record(.setup, error: .busy)
+        waiting.record(.import, error: .offline)
+        waiting.record(.export, error: .offline)
+        #expect(waiting.worst == SyncFailure(problem: .busy, kind: .setup))
     }
 
     /// An export that may have hit a full iCloud outranks an import's error,
@@ -264,6 +310,34 @@ struct SyncStatusTests {
         state.accountCheckFailed(generation: state.beginCheck())
         state.accountRead(.available, generation: state.beginCheck())
         #expect(state.failures.worst?.problem == .storageFull)
+    }
+
+    // Value: protects=an answer of couldNotDetermine (a read that worked) keeps the recorded failures; fails_when=accountRead stops excluding couldNotDetermine;
+    // why_new=only accountCheckFailed (a thrown read) is tested; seam=none; no_claim=what Settings shows meanwhile (anUnreadAccountCouldntBeChecked)
+    @Test func anUndeterminedAnswerKeepsWhatWasRecorded() {
+        var state = SyncState()
+        state.accountRead(.available, generation: state.beginCheck())
+        state.record(.setup, error: nil)
+        state.record(.export, error: .storageFull)
+        state.accountRead(.couldNotDetermine, generation: state.beginCheck())
+        #expect(state.account == .couldNotDetermine)
+        state.accountRead(.available, generation: state.beginCheck())
+        #expect(state.failures.worst?.problem == .storageFull)
+        #expect(state.hasSucceeded)
+    }
+
+    // Value: protects=signing in while the app runs keeps the new account's events that land before its check answers; fails_when=accountChanged keeps the old answer to compare;
+    // why_new=anAccountChangeStartsOver stops at the change, before any new event; seam=none; no_claim=how fast accountStatus answers on a device
+    @Test func eventsAfterAWatchedAccountChangeSurviveItsAnswer() {
+        var state = SyncState()
+        state.accountRead(.noAccount, generation: state.beginCheck())
+        state.accountChanged()
+        let check = state.beginCheck()
+        state.record(.setup, error: nil)
+        state.record(.export, error: .storageFull)
+        state.accountRead(.available, generation: check)
+        #expect(state.failures.worst?.problem == .storageFull)
+        #expect(state.hasSucceeded)
     }
 
     // MARK: Status
@@ -381,9 +455,11 @@ struct SyncStatusTests {
         }
     }
 
-    @Test(arguments: platforms)
-    func aFailedSyncNamesItsCodeAndRetries(platform: SyncStatus.Platform) {
-        let status = status(events: [(.setup, nil), (.import, .other(domain: CKErrorDomain, code: 15))], platform: platform)
+    // Value: protects=an export failing with a named code shows no storage hint or Mac button; fails_when=the hint keys on kind == .export alone, not unexplained;
+    // why_new=export .other was only checked for its value; seam=none; no_claim=the unexplained export's hint (anUnexplainedExportAddsTheStorageHint)
+    @Test(arguments: platforms, [SyncEventKind.import, .export])
+    func aFailedSyncNamesItsCodeAndRetries(platform: SyncStatus.Platform, kind: SyncEventKind) {
+        let status = status(events: [(.setup, nil), (kind, .other(domain: CKErrorDomain, code: 15))], platform: platform)
         #expect(status.value == "Not Syncing")
         #expect(status.explanation == "The last sync failed (error CKErrorDomain 15). Daily Planner tries again with the next change. \(Self.saved)")
         #expect(status.isError)

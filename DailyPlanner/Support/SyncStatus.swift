@@ -94,12 +94,15 @@ nonisolated struct SyncFailures: Equatable, Sendable {
 
     var isEmpty: Bool { byKind.isEmpty }
 
-    /// A failure replaces its kind's. A success clears its kind's, and
+    /// A failure replaces its kind's, except that `offline` or `busy` doesn't
+    /// replace a worse one: a success clears them, and the worse one, still
+    /// unresolved, would go with them. A success clears its kind's, and
     /// `offline` and `busy` under every kind, since it proves the network
     /// and the service work. Only an export, an upload, proves there's room
     /// in iCloud again, so only it clears `storageFull`, under every kind.
     mutating func record(_ kind: SyncEventKind, error: SyncProblem?) {
         if let error {
+            if error.rank == 0, let recorded = byKind[kind], recorded.rank > 0 { return }
             byKind[kind] = error
             return
         }
@@ -144,10 +147,13 @@ nonisolated struct SyncState: Equatable, Sendable {
     private(set) var lastDefiniteAccount: SyncAccount?
 
     /// The account changed (`.CKAccountChanged`): what was recorded was
-    /// another account's, and a check already started answers for it.
+    /// another account's, and a check already started answers for it. The
+    /// next answer is the new account's first, so it doesn't start over
+    /// again and lose the events that came before it.
     mutating func accountChanged() {
         startOver()
         account = .checking
+        lastDefiniteAccount = nil
         generation += 1
     }
 
