@@ -128,7 +128,7 @@ struct RecentlyCompletedEntry: ViewModifier {
     @Query private var completedTodos: [Todo]
     @Query private var doneBlocks: [Block]
     @State private var isPresented = false
-    /// Nil in previews without one. Only `tapCount` is read.
+    /// Nil in previews without one. Only `sessionOpens` is read.
     @Environment(EveningReminder.self) private var reminder: EveningReminder?
     private let today: CalendarDay
     /// The clock's zone: the window starts at a midnight in it, so a zone
@@ -164,11 +164,12 @@ struct RecentlyCompletedEntry: ViewModifier {
                     .frame(minWidth: BacklogStyle.completedSheetMinWidth, minHeight: BacklogStyle.completedSheetMinHeight)
                     #endif
             }
-            // A reminder tap switches to Plan, which would open behind the
+            // Opening the evening session (a reminder tap or the Open Evening
+            // Session intent) switches to Plan, which would open behind the
             // sheet, so it closes, as Settings does. Reopen and the list save
             // at once; only an unsent Add Item draft in a pushed task detail
             // is lost, as when the sheet is swiped away.
-            .onChange(of: reminder?.tapCount) { isPresented = false }
+            .onChange(of: reminder?.sessionOpens) { isPresented = false }
     }
 }
 
