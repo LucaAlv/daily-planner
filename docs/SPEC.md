@@ -131,8 +131,13 @@ plans today. The evening reminder opens it too.
      the planned day, which lists it first.
    - **Backlog:** back to the brain dump.
    - **Drop** (in the row's ⋯ menu): the task is cancelled.
+   - A **leftover** (an open block of a task that's already done) reads
+     "· Task done" after its time and offers **Tomorrow** · **Drop**, with no
+     Backlog. Its Tomorrow plans a block on the planned day, and its Drop ends
+     only that session: the task stays done, and the closed row reads
+     "Dropped · Task done".
    Next waits until every task has one. **Skip** sends every task without one
-   to the backlog and goes on. There's no actual-time step: a done block's
+   to the backlog, or drops a leftover's session, and goes on. There's no actual-time step: a done block's
    planned time counts as its actual time (kept in `actualMinutes`, so the
    14-day accuracy figure still works). Done on the block that finishes a task
    removes its blocks planned after today.
