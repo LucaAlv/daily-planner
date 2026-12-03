@@ -69,24 +69,37 @@ extension Todo {
 
 extension Todo {
     /// A new task planned straight onto `day` at `startMinute` for `minutes`:
-    /// a hold on empty timeline space, which skips the backlog. Its estimate
-    /// is `estimateMinutes`, `minutes` when nil: a block cut short at
+    /// a hold or a drag on empty timeline space, which skips the backlog. Its
+    /// estimate is `estimateMinutes`, `minutes` when nil: a block cut short at
     /// midnight keeps the length that was picked as the estimate. The task
     /// and its block are saved together, so a failed save leaves neither
     /// behind.
     ///
+    /// With `done`, it logs work already done instead (`logDefault`): the
+    /// block is done, its actual time is `minutes`, and it was completed at
+    /// its end, or at `now` for one still running. That decides it, so it
+    /// isn't missed and needs no review.
+    ///
     /// Returns nil and writes nothing for an empty title, a day before
     /// `today` (`plan` refuses those too), a length that isn't positive, or a
-    /// block ending past `TimelineHours.latestMinute`.
+    /// block ending past `TimelineHours.latestMinute`. A log also needs `day`
+    /// to be `today` and `startMinute` before now's minute on it: a sheet
+    /// left open past midnight, or a clock moved back meanwhile, can't log
+    /// work that hasn't started.
     @discardableResult
     static func createPlanned(
         title rawTitle: String, on day: CalendarDay, startMinute: Int, minutes: Int, estimateMinutes: Int? = nil,
-        today: CalendarDay, in context: ModelContext
+        today: CalendarDay, done: Bool = false, now: Date, calendar: Calendar = .current, in context: ModelContext
     ) throws -> Block? {
         let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, day >= today, minutes > 0,
               startMinute >= 0, minutes <= TimelineHours.latestMinute - startMinute
         else { return nil }
+        if done {
+            guard day == today, let nowMinute = TimelineGeometry.minute(of: now, on: day, calendar: calendar),
+                  startMinute < nowMinute
+            else { return nil }
+        }
 
         // Ordered as a capture is, so the task sits last if it ever returns
         // to the backlog (Review's Backlog, Remove from the plan).
@@ -99,6 +112,11 @@ extension Todo {
         context.insert(todo)
         let block = Block(todo: todo, day: day, startMinute: startMinute, plannedMinutes: minutes)
         context.insert(block)
+        if done {
+            let end = TimelineGeometry.instant(minute: startMinute + minutes, on: day, calendar: calendar)
+            block.markDone(at: min(end, now))
+            block.actualMinutes = minutes
+        }
         do {
             try context.save()
         } catch {
@@ -107,6 +125,28 @@ extension Todo {
             throw error
         }
         return block
+    }
+
+    /// Whether a new task at `startMinute` for `minutes` on `day` offers a
+    /// Done toggle that logs it as work already done, and what the toggle
+    /// starts at: nil offers none, for a day other than `today`, a clock
+    /// behind the day, or a slot starting at or after now's minute. Else
+    /// true when the slot ends at or before the first grid line at or after
+    /// now (9:30 – 10:00 dragged at 9:58 is done), false for one still
+    /// running past it. Decided once, when the slot is made: the sheet's
+    /// chips and the clock don't change it afterwards.
+    ///
+    /// `today` is the caller's: the Timeline's `DayClock.timelineToday`, so
+    /// the night after midnight still logs on the evening's day. Plan's
+    /// planning page offers no toggle at all.
+    static func logDefault(
+        day: CalendarDay, startMinute: Int, minutes: Int, today: CalendarDay, now: Date,
+        calendar: Calendar = .current
+    ) -> Bool? {
+        guard day == today, let nowMinute = TimelineGeometry.minute(of: now, on: day, calendar: calendar),
+              startMinute < nowMinute
+        else { return nil }
+        return startMinute + minutes <= BlockDrag.firstLine(atOrAfter: nowMinute)
     }
 }
 

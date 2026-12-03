@@ -72,6 +72,17 @@ nonisolated struct TimelineGeometry: Equatable, Sendable {
         return nil
     }
 
+    /// The instant at wall-clock `minute` of `day` (1440 and over are the
+    /// days after): the inverse of `minute(of:on:)`. An hour a DST change
+    /// skips moves on to the next that exists.
+    static func instant(minute: Int, on day: CalendarDay, calendar: Calendar = .current) -> Date {
+        let date = day.adding(days: minute / (24 * 60)).start(in: calendar)
+        let rest = minute % (24 * 60)
+        guard rest > 0 else { return date }
+        return calendar.date(bySettingHour: rest / 60, minute: rest % 60, second: 0, of: date, matchingPolicy: .nextTime)
+            ?? date.addingTimeInterval(TimeInterval(rest) * 60)
+    }
+
     /// True when `day` is `today` but `now` is neither on it nor in the
     /// night after it (`minute(of:on:)`): a clock that hasn't caught up for
     /// longer, or `now` before it after a time-zone change. A plan or a move
