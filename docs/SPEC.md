@@ -178,6 +178,14 @@ plan tomorrow." A week counts towards the month holding most of its days
 month's goals aren't set, Goals for the Month comes before the week's, and
 the intro reads "…set the month's and week's goals…".
 
+The weekly session counts as due only once the store has heard from iCloud,
+so a week planned on another device isn't offered again: after launch, and
+on iPhone and iPad after a return from the background, it waits until an
+import started since then ends (a failed one included), or 10 seconds at
+most (`LaunchImport`). While a week is due on this device meanwhile, Start
+waits and reads "Checking iCloud…". A session already past its intro keeps
+its pages, and a build that doesn't sync never waits.
+
 - **Close the Week:** every goal left open from a week before the planned
   one, oldest week first, then every monthly goal left open from a month
   before the planned week's, each period under its own heading, all under
