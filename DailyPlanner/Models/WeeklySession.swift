@@ -23,6 +23,16 @@ enum WeeklySession {
         return isPlanned(week, .week, plans: plans) ? nil : week
     }
 
+    /// Whether Plan's Start waits for the import: only while it isn't ready
+    /// (`LaunchImportWatch.isReady`) and the local plans leave a week due. An
+    /// import can only add plans, so it can take the weekly pages away but
+    /// never bring them.
+    static func startWaits(
+        plannedDay: CalendarDay, plans: [PeriodPlan], weekly: WeeklyPlanning, importReady: Bool
+    ) -> Bool {
+        !importReady && dueWeek(plannedDay: plannedDay, plans: plans, weekly: weekly, importSettled: true) != nil
+    }
+
     /// The month Goals for the Month sets goals for: the one `week` counts
     /// towards, unless it has a `PeriodPlan`. Asked only for a week whose
     /// pages show, so it's never due on its own, nor before the import has

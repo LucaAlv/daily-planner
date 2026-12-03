@@ -1,3 +1,4 @@
+import OSLog
 import SwiftData
 import SwiftUI
 
@@ -37,9 +38,10 @@ struct EveningStatusReader: View {
     /// Holds the weekly session until the store has heard from iCloud. This
     /// view is built at launch, so it starts the watcher.
     private let imports = LaunchImportWatch.shared
-    /// The plans as fetched after the last import, and at which import end,
-    /// as in `PlanView`.
-    @State private var fetchedPlans: (plans: [PeriodPlan], through: Int) = ([], -1)
+    /// The plans as fetched after the last import, as in `PlanView`.
+    @State private var fetchedPlans = FetchedPlans()
+
+    private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "EveningCue")
 
     var body: some View {
         let settled = imports.isReady(fetchedThrough: fetchedPlans.through)
@@ -51,7 +53,9 @@ struct EveningStatusReader: View {
             }
         }
         .onChange(of: imports.importsEnded, initial: true) { _, through in
-            fetchedPlans = ((try? modelContext.fetch(FetchDescriptor<PeriodPlan>())) ?? [], through)
+            if let error = fetchedPlans.refresh(through: through, fetch: { try modelContext.fetch(FetchDescriptor()) }) {
+                Self.logger.error("Fetching the period plans failed: \(error, privacy: .public)")
+            }
         }
         .accessibilityHidden(true)
     }

@@ -53,9 +53,9 @@ struct PlanView: View {
     @Query private var goals: [Goal]
     /// Holds the weekly session until the store has heard from iCloud.
     private let imports = LaunchImportWatch.shared
-    /// The plans as fetched after the last import, and at which import end:
-    /// the query above missed the import that ran during launch (28 November).
-    @State private var fetchedPlans: (plans: [PeriodPlan], through: Int) = ([], -1)
+    /// The plans as fetched after the last import, for those the query above
+    /// misses.
+    @State private var fetchedPlans = FetchedPlans()
 
     @State private var page = Page.intro
     /// Each unreviewed day's choices, until Next or Skip applies them.
@@ -101,9 +101,15 @@ struct PlanView: View {
             content(candidates)
         }
         .onChange(of: imports.importsEnded, initial: true) { _, through in
-            fetchedPlans = ((try? modelContext.fetch(FetchDescriptor<PeriodPlan>())) ?? [], through)
+            if let error = fetchedPlans.refresh(through: through, fetch: { try modelContext.fetch(FetchDescriptor()) }) {
+                Self.logger.error("Fetching the period plans failed: \(error, privacy: .public)")
+            }
         }
     }
+
+    /// The query's plans with those fetched after the last import.
+    /// Duplicates don't matter: a period is planned if any plan holds it.
+    private var plans: [PeriodPlan] { periodPlans + fetchedPlans.plans }
 
     @ViewBuilder
     private func content(_ candidates: [Block]) -> some View {
@@ -228,11 +234,13 @@ struct PlanView: View {
     private func intro(words: EveningWords, plannedDay: CalendarDay, pages: SessionPages) -> some View {
         let isEnded = endedOn == plannedDay
         return CenteredScroll {
-            introStack(words: words, pages: pages, isEnded: isEnded)
+            introStack(words: words, plannedDay: plannedDay, pages: pages, isEnded: isEnded)
         }
     }
 
-    private func introStack(words: EveningWords, pages: SessionPages, isEnded: Bool) -> some View {
+    private func introStack(
+        words: EveningWords, plannedDay: CalendarDay, pages: SessionPages, isEnded: Bool
+    ) -> some View {
         VStack(spacing: Spacing.l) {
             Spacer(minLength: Spacing.xl)
             Image(systemName: isEnded ? "checkmark.circle" : "moon.stars")
@@ -252,12 +260,17 @@ struct PlanView: View {
                     Button("Plan Again") { go(to: .plan) }
                         .buttonStyle(.bordered)
                 } else {
-                    // Waits until the store has heard from iCloud, so the
-                    // session's pages hold what's due (`weekState`).
-                    Button(imports.isHolding ? "Checking iCloud…" : "Start") { advance(pages) }
+                    // Waits while an import could still take the weekly
+                    // pages away, so the session's pages hold what's due
+                    // (`weekState`).
+                    let waits = WeeklySession.startWaits(
+                        plannedDay: plannedDay, plans: plans, weekly: weekly,
+                        importReady: imports.isReady(fetchedThrough: fetchedPlans.through)
+                    )
+                    Button(waits && imports.isHolding ? "Checking iCloud…" : "Start") { advance(pages) }
                         .buttonStyle(.borderedProminent)
                         .tint(Palette.accentFill)
-                        .disabled(!imports.isReady(fetchedThrough: fetchedPlans.through))
+                        .disabled(waits)
                 }
             }
             .controlSize(.large)
@@ -413,11 +426,10 @@ struct PlanView: View {
     }
 
     private func weekState(plannedDay: CalendarDay) -> WeekState {
-        // Duplicates don't matter: a period is planned if any plan holds it.
-        let plans = periodPlans + fetchedPlans.plans
         // A session past its intro left it once the store had heard from
-        // iCloud (Start waits), and keeps its pages when a return from the
-        // background holds the session again.
+        // iCloud or with no week due locally, which an import can't change
+        // (`WeeklySession.startWaits`). It keeps its pages when a return from
+        // the background holds the session again.
         let settled = imports.isReady(fetchedThrough: fetchedPlans.through) || page != .intro
         let due = WeeklySession.dueWeek(plannedDay: plannedDay, plans: plans, weekly: weekly, importSettled: settled)
         guard let week = due ?? finishedWeek else { return WeekState() }

@@ -34,7 +34,8 @@ final class LaunchImportWatch {
             guard let event = note.userInfo?[key] as? NSPersistentCloudKitContainer.Event,
                   event.type == .import, let end = event.endDate
             else { return }
-            MainActor.assumeIsolated { self?.state.importEnded(at: end) }
+            let start = event.startDate
+            MainActor.assumeIsolated { self?.state.importEnded(startedAt: start, endedAt: end) }
         })
         #if os(iOS)
         // Only the system posts this: `StoreSyncRefresher` posts

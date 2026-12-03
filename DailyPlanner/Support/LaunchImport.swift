@@ -24,23 +24,30 @@ nonisolated struct LaunchImport: Equatable, Sendable {
     private(set) var settledByImport = false
     /// Every import end since launch, never reset.
     private(set) var importsEnded = 0
+    /// After a return from the background, only an import that started since
+    /// settles the hold: one already running may have fetched before the
+    /// other device's change. At launch the store opens with the process, so
+    /// any import ending after it counts.
+    private(set) var needsNewImport = false
 
     init(syncs: Bool, launchedAt: Date) {
         self.syncs = syncs
         armedAt = launchedAt
     }
 
-    /// An import ended, successful or not: settles the current hold.
-    mutating func importEnded(at date: Date) {
+    /// An import ended, successful or not: settles the current hold if it
+    /// ended after arming and, after a return, started after it too.
+    mutating func importEnded(startedAt start: Date, endedAt end: Date) {
         importsEnded += 1
-        if date >= armedAt { settledByImport = true }
+        if end >= armedAt, !needsNewImport || start >= armedAt { settledByImport = true }
     }
 
-    /// Back from the background (iPhone and iPad): holds again until the next
-    /// import ends or `cap` passes.
+    /// Back from the background (iPhone and iPad): holds again until an
+    /// import that starts from now ends, or `cap` passes.
     mutating func rearm(at date: Date) {
         armedAt = date
         settledByImport = false
+        needsNewImport = true
     }
 
     /// When the hold ends without an import.

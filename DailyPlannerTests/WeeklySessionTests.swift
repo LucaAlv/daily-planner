@@ -114,6 +114,40 @@ struct WeeklySessionTests {
         #expect(try due(plannedDay: day(28), importSettled: true) == nil)
     }
 
+    // Value: protects=Plan's Start waiting for iCloud only when an import could take weekly pages away (review 2026-11-30: it waited every evening, weekly planning off or the week planned); fails_when=startWaits ignores the import, weekly.isOn or a local plan for the week; why_new=new rule; seam=WeeklySession.startWaits; no_claim=that PlanView disables Start on it
+    /// An import can only add plans, so it can take the weekly pages away but
+    /// never bring them: Start waits only while the local plans leave a week
+    /// due.
+    @Test func startWaitsOnlyWhileTheImportCouldTakeTheWeekAway() throws {
+        func waits(_ weekly: WeeklyPlanning = .default, ready: Bool = false) throws -> Bool {
+            WeeklySession.startWaits(plannedDay: day(28), plans: try plans(), weekly: weekly, importReady: ready)
+        }
+        #expect(try waits())
+        #expect(try !waits(ready: true))
+        #expect(try !waits(WeeklyPlanning(planningDay: .default, isOn: false)))
+
+        context.insert(PeriodPlan(horizon: .week, periodStart: day(23)))
+        #expect(try !waits())
+    }
+
+    // Value: protects=a failed PeriodPlan fetch keeping the plans fetched before instead of none (review 2026-11-30: [] read as current reoffered a planned week); fails_when=refresh replaces the plans on failure or doesn't catch up; why_new=new type; seam=FetchedPlans; no_claim=that SwiftData fetches fail in practice
+    /// A failed fetch keeps the plans it had: plans are only ever added, so
+    /// they're still planned. It catches up anyway, so the session isn't held
+    /// for good.
+    @Test func aFailedFetchKeepsThePlansItHad() {
+        struct FetchFailed: Error {}
+        let week = PeriodPlan(horizon: .week, periodStart: day(23))
+        var fetched = FetchedPlans()
+        #expect(fetched.through == -1)
+
+        #expect(fetched.refresh(through: 0) { [week] } == nil)
+        #expect(fetched.plans.map(\.periodStart) == [week.periodStart])
+
+        #expect(fetched.refresh(through: 1) { throw FetchFailed() } is FetchFailed)
+        #expect(fetched.plans.map(\.periodStart) == [week.periodStart])
+        #expect(fetched.through == 1)
+    }
+
     @Test func theWeekFollowsThePlanningDay() throws {
         // Planning on Wednesday: the goal week runs Thursday to Wednesday.
         let wednesday = WeeklyPlanning(planningDay: PlanningDay(weekday: 4), isOn: true)
