@@ -69,6 +69,14 @@ time. Dragging before letting go stretches the ghost, which sets the
 estimate. Cancel, or an empty title, removes the ghost and writes nothing.
 On the Mac a double-click on empty grid does the same.
 
+Since 2026-11-30 the drag after the hold sizes the task instead of moving
+it: the held cell anchors it and the finger stretches it up or down, and the
+sheet then asks only for the title (`HoldCreate.range`). A hold let go in
+place still gives 30 minutes and the chips. On the Mac a drag on empty grid
+sizes straight away; the double-click stays. On the Timeline's today a slot
+that has started offers a Done toggle, which logs it as done with the range
+as its actual time (TODOS.md, "Drag from a start time to an end time").
+
 ## PR 3: backlog bubble on Timeline
 
 - A backlog button (tray icon) at the top right of Timeline.

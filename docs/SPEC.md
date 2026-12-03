@@ -68,11 +68,18 @@ around one habit: **review today and plan tomorrow, every evening.**
 - Today and past days have checkboxes, so a forgotten tick can still be
   made; later days have none. Blocks move and resize on every day.
 - **Hold on empty space** (today or later) to make a task right there, as in
-  Calendar: a dashed New Task appears on the grid line under the finger and
-  follows it while it drags. Letting go asks for a title and a length
+  Calendar: a dashed New Task appears on the grid line under the finger.
+  Letting go in place asks for a title and a length
   (15m · 30m · 1h · 2h · custom, 30m to start); Add saves the task with its
-  block, never through the backlog. On the Mac, double-click empty space.
-  VoiceOver has a New Task action, which places it after the day's last block.
+  block, never through the backlog. Dragging on after the hold (10 pt or
+  more) sizes the task instead: the held quarter hour anchors it and the
+  finger stretches it up or down, and letting go asks only for the title.
+  On the Mac, double-click empty space for the first, or drag on it for the
+  second. On today, a new task that has already started gets a Done toggle,
+  on by default when it ends by the coming quarter hour: on, it saves as a
+  done block with its range as the actual time, so it isn't missed and needs
+  no review. Plan's planning page has no Done toggle. VoiceOver has a New Task action,
+  which places it after the day's last block.
 - **Backlog bubble:** a tray button at the top right grows a glass bubble out
   of itself, about a third of the screen tall, over the all-day row and the
   Anytime strip. Drag a task out of it and the bubble gets out of the way: an
@@ -374,7 +381,7 @@ Block                                 // one placement of a task on a day
   startMinute: Int?                   // minutes after the day's midnight, 1440+ the night after; nil = anytime
   plannedMinutes: Int = 30            // copied from the estimate, adjustable
   outcome: String?                    // nil (open) | done | moved | backlog | dropped
-  actualMinutes: Int?                 // the planned time, set in review (older reviews: entered by hand); cleared when a done block is unticked
+  actualMinutes: Int?                 // the planned time, set in review or by the Timeline's Done on a new task (older reviews: entered by hand); cleared when a done block is unticked
   completedAt: Date?
   movedTo: CalendarDay?               // where Tomorrow sent it
   copyID: UUID                        // tells apart sync's copies of one id (SyncRepair)
