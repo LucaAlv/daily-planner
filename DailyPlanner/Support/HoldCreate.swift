@@ -11,6 +11,18 @@ nonisolated enum HoldCreate {
     /// The new block's length until another is picked.
     static let defaultMinutes = 30
 
+    /// How far, in points, the finger travels from where the hold touched
+    /// before the drag sizes the task. Wider than a block lift's 3 pt
+    /// (`Lift.moveThreshold`): a finger drifts a few points as it lets go,
+    /// and that drift has to stay a plain hold, with its chips.
+    static let sizingThreshold: CGFloat = 10
+
+    /// Whether a finger `travel` points from where the hold touched, up or
+    /// down, sizes the task.
+    static func sizes(travel: CGFloat) -> Bool {
+        abs(travel) >= sizingThreshold
+    }
+
     /// The start for a hold at `minute` (unsnapped): the grid line at or
     /// before it, so the ghost appears under the finger, kept inside `hours`
     /// and before midnight for a block of `minutes`.

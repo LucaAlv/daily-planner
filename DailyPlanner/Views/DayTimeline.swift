@@ -722,7 +722,7 @@ private struct TimelineContent: View {
         var touchY: CGFloat
         var start: Int
         var minutes: Int
-        /// The finger has travelled `Lift.moveThreshold` since the hold, so
+        /// The finger has travelled `HoldCreate.sizingThreshold` since the hold, so
         /// the drag sizes the task; until then it's a plain hold.
         var isRanged = false
         /// The finger is above the anchor, so the drag moves the start.
@@ -1170,7 +1170,7 @@ private struct TimelineContent: View {
     #if os(iOS)
     /// A hold on empty grid: the ghost appears under the finger at the
     /// default length. Let go in place, it asks for the title and a length.
-    /// Once the finger has travelled `Lift.moveThreshold`, the drag sizes
+    /// Once the finger has travelled `HoldCreate.sizingThreshold`, the drag sizes
     /// the task from the held cell to the finger instead, and letting go
     /// asks only for the title. The grid doesn't scroll meanwhile
     /// (`isDragging`), and neither does Timeline's pager.
@@ -1211,10 +1211,10 @@ private struct TimelineContent: View {
     }
 
     /// Whether the finger at `y` sizes `ghost`: it has travelled
-    /// `Lift.moveThreshold` from the touch, now or before, so a wobble
-    /// stays a plain hold.
+    /// `HoldCreate.sizingThreshold` from the touch, now or before, so a
+    /// wobble or a drift at lift-off stays a plain hold.
     private func sizes(_ ghost: HoldGhost, toY y: CGFloat) -> Bool {
-        ghost.isRanged || abs(y - ghost.touchY) >= Lift.moveThreshold
+        ghost.isRanged || HoldCreate.sizes(travel: y - ghost.touchY)
     }
     #endif
 

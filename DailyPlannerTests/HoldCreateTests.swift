@@ -25,6 +25,16 @@ struct HoldCreateTests {
 struct HoldCreateRangeTests {
     let hours = TimelineHours(start: 6, end: 24)
 
+    // Value: protects=a finger drifting a few points as it lets go of a hold stays a plain hold (30 minutes and the chips); fails_when=the create gesture sizes on a block lift's 3 pt; why_new=no test covered when a hold turns into a range; seam=none; no_claim=the gesture recognizer's own touch slop
+    @Test("A drift under the sizing threshold stays a hold; travel past it sizes, up or down")
+    func sizingThreshold() {
+        #expect(HoldCreate.sizingThreshold >= 10)
+        #expect(!HoldCreate.sizes(travel: 3))
+        #expect(!HoldCreate.sizes(travel: -(HoldCreate.sizingThreshold - 1)))
+        #expect(HoldCreate.sizes(travel: HoldCreate.sizingThreshold))
+        #expect(HoldCreate.sizes(travel: -40))
+    }
+
     func range(_ anchor: Double, _ finger: Double, hours: TimelineHours? = nil) -> [Int] {
         let range = HoldCreate.range(anchor: anchor, to: finger, hours: hours ?? self.hours)
         return [range.start, range.minutes]

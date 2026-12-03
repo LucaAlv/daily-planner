@@ -50,11 +50,7 @@ struct NewTimelineTaskSheet: View {
 
     var body: some View {
         NavigationStack {
-            content
-                #if os(iOS)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
-                #endif
-                .frame(maxHeight: .infinity, alignment: .top)
+            fitted
                 #if os(iOS)
                 // The bar only: the keyboard's inset would grow the detent
                 // by its own height.
@@ -80,6 +76,23 @@ struct NewTimelineTaskSheet: View {
         .frame(minWidth: 360)
         #endif
         .onAppear { titleFocused = true }
+    }
+
+    /// The content as tall as it is, up to the room there is: on iOS in a
+    /// scroll view, so at large text sizes what doesn't fit scrolls (as
+    /// `EstimatePrompt` does). Not on the Mac, where a scroll view keeps the
+    /// sheet at its first size.
+    @ViewBuilder private var fitted: some View {
+        #if os(iOS)
+        ScrollView(.vertical) {
+            content
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        #else
+        content
+            .frame(maxHeight: .infinity, alignment: .top)
+        #endif
     }
 
     #if os(iOS)
