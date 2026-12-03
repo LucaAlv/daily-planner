@@ -21,6 +21,7 @@ check. You never need a refresh button.
 - Any day, not only today: swipe between days as in Calendar, or tap the ‹ › beside the title; a Today button jumps back.
 - Settings is a tab of its own on iPhone and iPad, instead of a button on Today and Plan.
 - Hold on empty space to make a task right there, with a title and a length; double-click on the Mac.
+- Hold and drag on empty space (just drag on the Mac) to make a task that fills the range you drag, up or down; it then asks only for a title. A range that has already started gets a Done toggle, on by default once it has ended, which logs it as done with that range as its actual time ("cleaned my room 9:30–10:00"), so it isn't missed and doesn't come back in the evening review.
 - A backlog bubble from the tray button at the top right: drag a task out of it onto the day or the Anytime strip.
 - Timeline with a now-line, blocks sized to their length, and overlaps side by side.
 - Tick, move, resize and open blocks; keyboard moves and resizes; auto-scroll at the edges; a Calendar-style grabber for short blocks on touch.
@@ -32,6 +33,7 @@ check. You never need a refresh button.
 ### Evening session (Plan)
 - Plan is a short questionnaire with Back and Next: an intro ("Let's review today and plan tomorrow"), the review, planning, and your plan for tomorrow. After a missed evening it reviews yesterday and plans today.
 - Review every unreviewed day in one list, with "5 of 7 done" per day: tick a forgotten task, send it to Tomorrow or the Backlog, or Drop it from its menu. Skip sends what's left to the backlog. No actual-time step: a done block's planned time counts.
+- A session left over from a task you already finished reads "· Task done" in the review and offers Tomorrow or Drop. Drop (and Skip) ends only that session: the task stays done and stays in Recently Completed.
 - Tomorrow sends a task back to the backlog marked for tomorrow: planning lists it first, under For Tomorrow, and so does the Timeline's backlog bubble.
 - Plan the day on the Timeline's own day view, with the capacity bar, the Anytime strip, hold to make a task, and the backlog as a drawer on iPhone and a pane on iPad and the Mac.
 - Your plan: the day as a timeline or a list on a large card that expands to nearly full screen. Done ends the session.

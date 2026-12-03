@@ -56,4 +56,34 @@ enum BlockText {
     static func listTime(_ time: String, leftover: Bool) -> String {
         leftover ? "\(time) · \(Leftover.visible)" : time
     }
+
+    // MARK: Evening review rows
+
+    /// After the time or a closed row's outcome while Finish keeps (or kept)
+    /// the row's planned length as effort.
+    static let workedSuffix = "Worked on it"
+
+    /// An open review row's second line: "9:00 – 9:30", then the leftover's
+    /// marker, then "· Worked on it".
+    static func reviewTimeLine(_ time: String, leftover: Bool, worked: Bool) -> String {
+        let line = listTime(time, leftover: leftover)
+        return worked ? "\(line) · \(workedSuffix)" : line
+    }
+
+    /// A closed review row's second line: "Dropped · Task done" for a
+    /// leftover's session drop, "Moved · Worked on it" for kept effort.
+    static func reviewLockedLine(_ text: String, leftover: Bool, worked: Bool) -> String {
+        reviewTimeLine(text, leftover: leftover, worked: worked)
+    }
+
+    /// "Title, 9:00 – 9:30, Not done, task already done, worked on it", in
+    /// Plan's order: the leftover after the state. A nil `time` is a closed
+    /// row, which reads its outcome as the state.
+    static func reviewAccessibilityLabel(
+        title: String, time: String?, state: String, leftover: Bool, worked: Bool
+    ) -> String {
+        "\(title), \(time.map { "\($0), " } ?? "")\(state)"
+            + (leftover ? ", \(Leftover.spoken)" : "")
+            + (worked ? ", worked on it" : "")
+    }
 }

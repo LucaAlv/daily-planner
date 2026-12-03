@@ -500,7 +500,8 @@ extension DayReview {
     /// choices. So a ticked block sent elsewhere is unticked before any Done
     /// row runs, and nothing depends on the order of the rows.
     ///
-    /// Drops run last and close every open block of their todo, including one
+    /// Drops (other than a leftover's, below) run last and cancel their
+    /// todo, closing every open block of it, including one
     /// this call just created for Tomorrow, so a dropped task never keeps an
     /// open block. A Done that finishes its task (`ReviewDraft.finishes`,
     /// decided once before anything changes) likewise deletes the task's open
@@ -525,9 +526,22 @@ extension DayReview {
     /// is already planned on another day (`stays(on:)`, `moves(from:)`),
     /// which goes as with `.block`. Either way the block is closed as moved,
     /// with `movedTo` where the task now is.
+    ///
+    /// A leftover (an open block of a completed task, `Block.isLeftover`)
+    /// isn't the task: Drop on it, and Backlog too (Skip fills it, and the
+    /// task is in no list to go back to), closes only that block as dropped,
+    /// with no actual time and no Worked on It effort. The task stays done
+    /// and keeps its other blocks, as Remove does on Plan (review-lifecycle
+    /// D2). Tomorrow on a leftover plans it on the target day as `.block`
+    /// does, even with `.preferredDay`, since marking a completed task for a
+    /// day plans nothing. Which rows are leftovers comes from `leftovers`
+    /// (`finishQuick` reads every day's before changing any), or when nil
+    /// from the rows before any change: a Backlog or untick on another row
+    /// of the task can reopen it meanwhile.
     static func finish(
         day: CalendarDay, blocks: [Block], draft: ReviewDraft, targetDay: CalendarDay, now: Date,
-        carry style: CarryStyle = .block, calendar: Calendar = .current, in context: ModelContext
+        carry style: CarryStyle = .block, leftovers: Set<UUID>? = nil, calendar: Calendar = .current,
+        in context: ModelContext
     ) throws {
         let start = day
         let target = targetDay
@@ -543,13 +557,15 @@ extension DayReview {
         // category comes from the same snapshot (D8), so it agrees with the
         // hint the row showed and with `finished` below.
         let reviewed = Block.review(on: start, from: blocks)
-        let decided = reviewed.compactMap {
-            block -> (block: Block, todo: Todo, choice: ReviewChoice, category: CarryOutcome?, isChosen: Bool)? in
+        let decided = reviewed.compactMap { block -> (
+            block: Block, todo: Todo, choice: ReviewChoice, category: CarryOutcome?, isChosen: Bool, isLeftover: Bool
+        )? in
             guard let choice = draft.choice(for: block), let todo = block.todo else { return nil }
             let category = choice == .tomorrow
                 ? draft.carryOutcome(for: block, from: reviewed, markedDone: [], target: target, today: today)
                 : nil
-            return (block, todo, choice, category, draft.isChosenHere(block))
+            let isLeftover = leftovers.map { $0.contains(block.id) } ?? block.isLeftover
+            return (block, todo, choice, category, draft.isChosenHere(block), isLeftover)
         }
         var finished: [Todo] = []
         for row in decided where !finished.contains(where: { $0 === row.todo })
@@ -565,7 +581,7 @@ extension DayReview {
         }, uniquingKeysWith: { first, _ in first })
         // Blocks this call adds or moves for the carry-over outcome.
         var carried: [Block] = []
-        for (block, todo, choice, category, _) in decided {
+        for (block, todo, choice, category, _, isLeftover) in decided {
             switch choice {
             case .done:
                 continue
@@ -590,12 +606,19 @@ extension DayReview {
                     case .wontCarry:
                         close(block, as: .moved)
                         block.movedTo = target
+                    // Marking a completed task plans nothing: plan the session.
+                    case .carry where isLeftover, nil where isLeftover:
+                        carry(block, todo: todo, outcome: .carry(to: target), target: target, carried: &carried, in: context)
                     case .carry, nil:
                         close(block, as: .moved)
                         block.movedTo = target
                         todo.preferredDay = target
                     }
                 }
+            // A leftover's session only; the task stays done, with no effort.
+            case .backlog where isLeftover, .drop where isLeftover:
+                close(block, as: .dropped)
+                continue
             case .backlog:
                 close(block, as: .backlog)
             case .drop:
@@ -605,7 +628,7 @@ extension DayReview {
             // back. A carried copy starts without one.
             if let minutes = effort[block.id] { block.actualMinutes = ReviewChoice.clamped(minutes) }
         }
-        for (block, _, choice, _, isChosen) in decided {
+        for (block, _, choice, _, isChosen, _) in decided {
             guard case .done(let actualMinutes) = choice else { continue }
             if block.isOpen { block.markDone(at: now) }
             // A stored time the review didn't change stays as it is, even
