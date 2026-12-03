@@ -159,6 +159,16 @@ struct SyncStatusTests {
         #expect(failures.isEmpty)
     }
 
+    // Value: protects=a sign-in failure doesn't replace its kind's Storage Full, which any success would then lose; fails_when=the replace guard covers only offline and busy;
+    // why_new=offlineOrBusyDoesntHide covers rank 0 only; seam=none; no_claim=whether iCloud sends this pair of errors on a device
+    @Test func aSignInFailureDoesntReplaceStorageFull() {
+        var failures = SyncFailures()
+        failures.record(.export, error: .storageFull)
+        failures.record(.export, error: .notAuthenticated)
+        failures.record(.import, error: nil)
+        #expect(failures.worst == SyncFailure(problem: .storageFull, kind: .export))
+    }
+
     @Test func aStorageFullSetupIsClearedByAnExport() {
         var failures = SyncFailures()
         failures.record(.setup, error: .storageFull)
@@ -244,16 +254,52 @@ struct SyncStatusTests {
         #expect(state.failures.isEmpty)
     }
 
-    /// Another account's full iCloud never shows for this one.
-    @Test func anAccountChangeStartsOver() {
+    /// `.CKAccountChanged` also comes when the account is only briefly
+    /// unavailable (Apple's `CKAccountStatus.temporarilyUnavailable`), so the
+    /// notice alone forgets nothing; the next answer decides.
+    // Value: protects=a notice for the same account keeps a recorded Storage Full; fails_when=accountChanged starts over by itself again;
+    // why_new=replaces anAccountChangeStartsOver, whose rule hid a full iCloud behind On (D6.1); seam=none; no_claim=when iCloud posts the notice on a device
+    @Test func anAccountChangeNoticeAloneKeepsWhatWasRecorded() {
         var state = SyncState()
         state.accountRead(.available, generation: state.beginCheck())
         state.record(.setup, error: nil)
         state.record(.export, error: .storageFull)
         state.accountChanged()
         #expect(state.account == .checking)
-        #expect(state.failures.isEmpty)
-        #expect(!state.hasSucceeded)
+        state.accountRead(.available, generation: state.beginCheck())
+        state.record(.import, error: nil)
+        #expect(state.failures.worst?.problem == .storageFull)
+        #expect(state.hasSucceeded)
+    }
+
+    // Value: protects=an account briefly unavailable and back, with a notice each way, keeps Storage Full; fails_when=a notice or the unavailable answer starts over;
+    // why_new=aBrieflyUnavailableAccountKeepsWhatWasRecorded has no notices; seam=none; no_claim=the exact notices iCloud posts on a device
+    @Test func anAvailabilityRoundTripWithNoticesKeepsStorageFull() {
+        var state = SyncState()
+        state.accountRead(.available, generation: state.beginCheck())
+        state.record(.setup, error: nil)
+        state.record(.export, error: .storageFull)
+        state.accountChanged()
+        state.accountRead(.temporarilyUnavailable, generation: state.beginCheck())
+        state.accountChanged()
+        state.accountRead(.available, generation: state.beginCheck())
+        state.record(.import, error: nil)
+        #expect(state.failures.worst?.problem == .storageFull)
+    }
+
+    // Value: protects=after signing in unwatched, a failure landing while the check runs survives its answer; fails_when=a differing answer forgets events from during its own check;
+    // why_new=eventsAfterAWatchedAccountChangeSurviveItsAnswer needs the notice; seam=none; no_claim=how long accountStatus takes on a device
+    @Test func anAnswerNamingAnotherAccountStateKeepsEventsFromDuringItsCheck() {
+        var state = SyncState()
+        state.accountRead(.noAccount, generation: state.beginCheck())
+        state.record(.import, error: .notAuthenticated)
+        let check = state.beginCheck()
+        state.record(.setup, error: nil)
+        state.record(.export, error: .storageFull)
+        state.accountRead(.available, generation: check)
+        state.record(.import, error: nil)
+        #expect(state.failures.worst == SyncFailure(problem: .storageFull, kind: .export))
+        #expect(state.hasSucceeded)
     }
 
     @Test func anOlderCheckLandingLateIsIgnored() {
@@ -574,9 +620,13 @@ struct SyncStatusTests {
     }
 
     /// The account's own state is the cause; its events only follow from it.
+    // Value: protects=an unavailable or unread account outranks a kept Storage Full in Settings; fails_when=the failures are checked before non-definite account states;
+    // why_new=only noAccount and restricted rows; state keeps Storage Full through these answers now; seam=none; no_claim=what iCloud reports on a device
     @Test func theAccountBeatsRecordedFailures() {
         #expect(status(.noAccount, events: [(.export, .storageFull)]).value == "iCloud Off")
         #expect(status(.restricted, events: [(.export, .notAuthenticated)]).value == "Restricted")
+        #expect(status(.temporarilyUnavailable, events: [(.setup, nil), (.export, .storageFull)]).value == "Sign-In Needed")
+        #expect(status(.couldNotDetermine, events: [(.setup, nil), (.export, .storageFull)]).value == "Couldn't Check")
     }
 
     @Test func storageFullBeatsSignIn() {

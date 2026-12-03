@@ -65,6 +65,15 @@ nonisolated enum SyncProblem: Equatable, Sendable {
         return real.max { $0.rank < $1.rank } ?? .other(domain: CKErrorDomain, code: CKError.Code.partialFailure.rawValue)
     }
 
+    /// A success of any kind proves the network, the service or the sign-in
+    /// works again.
+    var isClearedByAnySuccess: Bool {
+        switch self {
+        case .offline, .busy, .notAuthenticated: true
+        default: false
+        }
+    }
+
     /// Which one Settings names when several kinds of event failed.
     var rank: Int {
         switch self {
@@ -94,9 +103,10 @@ nonisolated struct SyncFailures: Equatable, Sendable {
 
     var isEmpty: Bool { byKind.isEmpty }
 
-    /// A failure replaces its kind's, except that `offline` or `busy` doesn't
-    /// replace a worse one: a success clears them, and the worse one, still
-    /// unresolved, would go with them. A success clears its kind's, and
+    /// A failure replaces its kind's, except that `offline`, `busy` or
+    /// `notAuthenticated` doesn't replace a worse one: any success clears
+    /// them, and the worse one, still unresolved, would go with them. A
+    /// success clears its kind's, and
     /// `offline`, `busy` and `notAuthenticated` under every kind, since it
     /// proves the network, the service and the sign-in work (a sign-in
     /// failure can finish after the account changed, from an operation that
@@ -104,16 +114,13 @@ nonisolated struct SyncFailures: Equatable, Sendable {
     /// in iCloud again, so only it clears `storageFull`, under every kind.
     mutating func record(_ kind: SyncEventKind, error: SyncProblem?) {
         if let error {
-            if error.rank == 0, let recorded = byKind[kind], recorded.rank > 0 { return }
+            if error.isClearedByAnySuccess, let recorded = byKind[kind], recorded.rank > error.rank { return }
             byKind[kind] = error
             return
         }
         byKind = byKind.filter { recorded, problem in
-            switch problem {
-            case .offline, .busy, .notAuthenticated: false
-            case .storageFull: kind != .export
-            default: recorded != kind
-            }
+            if problem.isClearedByAnySuccess { return false }
+            return problem == .storageFull ? kind != .export : recorded != kind
         }
     }
 
@@ -147,33 +154,42 @@ nonisolated struct SyncState: Equatable, Sendable {
     /// The last answer that named an account state, which a later answer is
     /// compared with.
     private(set) var lastDefiniteAccount: SyncAccount?
+    /// What the events since the latest check began recorded: they're the
+    /// account's that check answers for, so they survive its start-over.
+    private var failuresSinceCheck = SyncFailures()
+    private var succeededSinceCheck = false
 
-    /// The account changed (`.CKAccountChanged`): what was recorded was
-    /// another account's, and a check already started answers for it. The
-    /// next answer is the new account's first, so it doesn't start over
-    /// again and lose the events that came before it.
+    /// The account may have changed (`.CKAccountChanged`), so a check already
+    /// started answers for the old one. The notice also comes when the account
+    /// is only briefly unavailable (Apple's `CKAccountStatus` docs), so it
+    /// forgets nothing itself: the next answer starts over when it names
+    /// another account state. A switch of account passes through `noAccount`.
     mutating func accountChanged() {
-        startOver()
         account = .checking
-        lastDefiniteAccount = nil
         generation += 1
     }
 
     /// Starts an account check; pass its tag to the answer.
     mutating func beginCheck() -> Int {
         generation += 1
+        failuresSinceCheck.reset()
+        succeededSinceCheck = false
         return generation
     }
 
     /// An answer that names a different account state than the last one
-    /// means the account changed unwatched, in the background, so it starts
-    /// over. The first answer after launch doesn't: the events before it are
-    /// this account's. `temporarilyUnavailable` names no account state
-    /// either: the same account comes back from it.
+    /// means the account changed, so what was recorded before its check began
+    /// is forgotten; the events since are the new account's. The first answer
+    /// after launch doesn't start over: the events before it are this
+    /// account's. `temporarilyUnavailable` names no account state either: the
+    /// same account comes back from it.
     mutating func accountRead(_ status: SyncAccount, generation: Int) {
         guard generation == self.generation else { return }
         if status != .checking, status != .couldNotDetermine, status != .temporarilyUnavailable {
-            if let lastDefiniteAccount, lastDefiniteAccount != status { startOver() }
+            if let lastDefiniteAccount, lastDefiniteAccount != status {
+                failures = failuresSinceCheck
+                hasSucceeded = succeededSinceCheck
+            }
             lastDefiniteAccount = status
         }
         account = status
@@ -188,12 +204,11 @@ nonisolated struct SyncState: Equatable, Sendable {
     /// A finished event; `error` nil for a success.
     mutating func record(_ kind: SyncEventKind, error: SyncProblem?) {
         failures.record(kind, error: error)
-        if error == nil { hasSucceeded = true }
-    }
-
-    private mutating func startOver() {
-        failures.reset()
-        hasSucceeded = false
+        failuresSinceCheck.record(kind, error: error)
+        if error == nil {
+            hasSucceeded = true
+            succeededSinceCheck = true
+        }
     }
 }
 
