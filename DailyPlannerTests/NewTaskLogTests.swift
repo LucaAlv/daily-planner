@@ -88,11 +88,16 @@ struct TimelineInstantTests {
             == berlinDate(month: 3, day: 29, hour: 10))
     }
 
+    // Value: protects=whole-day minutes land on a midnight (the rest == 0 path), as a log ending at midnight needs; fails_when=instant(minute:) adds a day too few or too many for 0 or 1440, or its early return drops the day offset; why_new=only 1470 was checked; seam=none; no_claim=DST at midnight
     @Test("Minutes from 1440 on are the next day's")
     func nextDay() {
         let day = CalendarDay(year: 2026, month: 11, day: 30)
         #expect(TimelineGeometry.instant(minute: 24 * 60 + 30, on: day, calendar: berlin)
             == berlinDate(month: 12, day: 1, hour: 0, minute: 30))
+        #expect(TimelineGeometry.instant(minute: 0, on: day, calendar: berlin)
+            == berlinDate(month: 11, day: 30, hour: 0))
+        #expect(TimelineGeometry.instant(minute: 24 * 60, on: day, calendar: berlin)
+            == berlinDate(month: 12, day: 1, hour: 0))
     }
 }
 
@@ -141,6 +146,49 @@ struct CreatePlannedLogTests {
         #expect(try create(on: store.day(1), start: 9 * 60, minutes: 30) == nil)
         #expect(try store.fetch(FetchDescriptor<Todo>()).isEmpty)
         #expect(try store.fetch(FetchDescriptor<Block>()).isEmpty)
+    }
+
+    // Value: protects=a log needs now on the day or in its night; fails_when=createPlanned's done guard drops the minute(of:on:) nil check, so a clock off the day logs work; why_new=refusesLaterSlots keeps now on the day; seam=none; no_claim=plans (done: false), which don't read now
+    @Test("A log while the clock is off the day writes nothing")
+    func refusesClockOffDay() throws {
+        for now in [store.instant(2), store.instant(-1)] {
+            let block = try Todo.createPlanned(
+                title: "Stale", on: today, startMinute: 9 * 60, minutes: 30, today: today, done: true,
+                now: now, calendar: .localGregorian, in: store.context
+            )
+            #expect(block == nil)
+        }
+        #expect(try store.fetch(FetchDescriptor<Todo>()).isEmpty)
+        #expect(try store.fetch(FetchDescriptor<Block>()).isEmpty)
+    }
+
+    // Value: protects=a log in the night after midnight stays on the evening's day and completes at the right instant, and the night's now still bounds it; fails_when=the done guard compares now's calendar day to the page's, the end instant ignores minutes past 1440, or the night guard accepts a start at or after now's minute 1470 (`<=`, or a check that only runs before midnight); why_new=every log case runs at noon, and refusesLaterSlots refuses only before midnight; seam=none; no_claim=a log made after the day start (6:00), which the Timeline puts on the new day
+    @Test("A log in the night after midnight ends on the next calendar day; one at or after now writes nothing")
+    func logsAfterMidnight() throws {
+        let calendar = Calendar.localGregorian
+        let night = calendar.date(bySettingHour: 0, minute: 30, second: 0, of: store.day(1).start(in: calendar))!
+        func log(_ title: String, start: Int, minutes: Int) throws -> Block {
+            try #require(try Todo.createPlanned(
+                title: title, on: today, startMinute: start, minutes: minutes, today: today, done: true,
+                now: night, calendar: calendar, in: store.context
+            ))
+        }
+        let film = try log("Film", start: 23 * 60, minutes: 60)
+        #expect(film.day == today)
+        #expect(film.completedAt == store.day(1).start(in: calendar))
+        let dishes = try log("Dishes", start: 24 * 60, minutes: 45)
+        #expect(dishes.completedAt == night)
+        #expect(dishes.actualMinutes == 45)
+        // Now is minute 1470: a start there or later hasn't begun.
+        for start in [24 * 60 + 30, 24 * 60 + 45] {
+            let refused = try Todo.createPlanned(
+                title: "Sleep", on: today, startMinute: start, minutes: 30, today: today, done: true,
+                now: night, calendar: calendar, in: store.context
+            )
+            #expect(refused == nil)
+        }
+        #expect(try store.fetch(FetchDescriptor<Todo>()).count == 2)
+        #expect(try store.fetch(FetchDescriptor<Block>()).count == 2)
     }
 
     @Test("A log made after today's review doesn't reopen the day; a plan in the past does")
