@@ -7,8 +7,10 @@ import SwiftUI
 /// the backlog, listed first when planning) or to the Backlog; Drop is in its
 /// menu. Lightweight (timeline-redesign D2): no actual times to enter. A row
 /// that isn't done can be marked Worked on It from the same menu, which keeps
-/// its planned length as effort. The choices live in `PlanView` until Next or
-/// Skip applies them.
+/// its planned length as effort. A leftover row (an open block of a completed
+/// task) reads "· Task done" and offers Tomorrow and Drop, where Drop ends
+/// only that session. The choices live in `PlanView` until Next or Skip
+/// applies them.
 struct EveningReviewPage: View {
     /// The unreviewed days, oldest first.
     let days: [CalendarDay]
@@ -40,7 +42,7 @@ struct EveningReviewPage: View {
                     ForEach(rows) { block in
                         QuickReviewRow(
                             block: block, choice: review.choice(for: block), isWorked: review.isWorked(block),
-                            carryTitle: words.carryTitle,
+                            showsLeftover: review.showsLeftoverMarker(for: block), carryTitle: words.carryTitle,
                             onToggle: { choices.update(day, for: block) { $0.toggleDone(block) } },
                             onChoose: { choice in choices.update(day, for: block) { $0.setChoice(choice, for: block) } },
                             onToggleWorked: { choices.update(day, for: block) { $0.toggleWorked(block) } }
@@ -79,12 +81,22 @@ struct EveningReviewPage: View {
 /// above Drop in the menu, adds "· Worked on it" to the time while Finish
 /// would keep it. Rows an earlier review closed (moved, sent to the backlog,
 /// dropped) show what happened, with any effort kept, and take no choice.
+///
+/// A leftover row (DESIGN.md "Leftover rows") adds "· Task done" after the
+/// time until it's ticked here. Its chips are Tomorrow · Drop, with no
+/// Backlog, so its ⋯ menu holds only Worked on It; while that isn't offered
+/// (Drop chosen) a hidden copy of the menu keeps the row from shifting. Its
+/// Drop ends only the session, and the closed row reads "Dropped · Task
+/// done".
 private struct QuickReviewRow: View {
     let block: Block
     let choice: QuickReview.Choice?
     /// Marked Worked on It, held while the block is unchanged; it only
     /// applies at Finish to a row that isn't done.
     let isWorked: Bool
+    /// An open leftover not ticked here (`QuickReview.showsLeftoverMarker`):
+    /// "· Task done", and Drop in place of Backlog.
+    let showsLeftover: Bool
     /// "Tomorrow", or "Today" in the morning after a missed evening.
     let carryTitle: String
     let onToggle: () -> Void
@@ -142,7 +154,9 @@ private struct QuickReviewRow: View {
                 Button(isDone ? "Mark as Not Done" : "Mark as Done", action: onToggle)
                 if !isDone {
                     Button(carryTitle) { onChoose(choice == .tomorrow ? nil : .tomorrow) }
-                    Button("Backlog") { onChoose(choice == .backlog ? nil : .backlog) }
+                    if !showsLeftover {
+                        Button("Backlog") { onChoose(choice == .backlog ? nil : .backlog) }
+                    }
                     if offersWorked {
                         Button(isWorked ? "Remove Worked on It" : "Worked on It", action: onToggleWorked)
                     }
@@ -178,8 +192,9 @@ private struct QuickReviewRow: View {
         }
     }
 
-    /// Tomorrow · Backlog, plus Drop once it's chosen; stacked when they
-    /// don't fit on one line (a long carry title, Drop, accessibility sizes).
+    /// Tomorrow · Backlog, plus Drop once it's chosen, or Tomorrow · Drop on
+    /// a leftover; stacked when they don't fit on one line (a long carry
+    /// title, Drop, accessibility sizes).
     private var chips: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: ReviewStyle.outcomeSpacing) { chipButtons }
@@ -188,9 +203,19 @@ private struct QuickReviewRow: View {
     }
 
     @ViewBuilder private var chipButtons: some View {
-        chip(carryTitle, .tomorrow)
-        chip("Backlog", .backlog)
-        if choice == .drop { chip("Drop", .drop) }
+        let outcomes = QuickReview.outcomes(leftover: showsLeftover)
+        ForEach(outcomes, id: \.self) { chip($0) }
+        if choice == .drop, !outcomes.contains(.drop) { chip(.drop) }
+    }
+
+    private func chip(_ candidate: QuickReview.Choice) -> some View {
+        let title = switch candidate {
+        case .tomorrow: carryTitle
+        case .backlog: "Backlog"
+        case .drop: "Drop"
+        case .done: "Done"
+        }
+        return chip(title, candidate)
     }
 
     private func chip(_ title: String, _ candidate: QuickReview.Choice) -> some View {
@@ -200,14 +225,35 @@ private struct QuickReviewRow: View {
             .fixedSize()
     }
 
-    private var menu: some View {
-        Menu {
-            if offersWorked {
-                Toggle("Worked on It", systemImage: "clock", isOn: Binding(get: { isWorked }, set: { _ in onToggleWorked() }))
+    /// Worked on It and Drop. On a leftover, Drop is a chip and red is kept
+    /// for what destroys something, so the menu holds Worked on It alone;
+    /// with nothing to offer, a hidden, disabled copy holds its place.
+    @ViewBuilder private var menu: some View {
+        if showsLeftover, !offersWorked {
+            styledMenu { EmptyView() }
+                .hidden()
+                .disabled(true)
+        } else {
+            styledMenu {
+                if offersWorked {
+                    Toggle("Worked on It", systemImage: "clock", isOn: Binding(get: { isWorked }, set: { _ in onToggleWorked() }))
+                }
+                if !showsLeftover {
+                    Button(
+                        choice == .drop ? "Don't Drop" : "Drop", systemImage: "xmark.circle",
+                        role: choice == .drop ? nil : .destructive
+                    ) {
+                        onChoose(choice == .drop ? nil : .drop)
+                    }
+                }
             }
-            Button(choice == .drop ? "Don't Drop" : "Drop", systemImage: "xmark.circle", role: choice == .drop ? nil : .destructive) {
-                onChoose(choice == .drop ? nil : .drop)
-            }
+        }
+    }
+
+    private func styledMenu(@ViewBuilder _ items: () -> some View) -> some View {
+        let items = items()
+        return Menu {
+            items
         } label: {
             Image(systemName: "ellipsis.circle")
                 .font(ReviewStyle.menuFont)
@@ -228,17 +274,18 @@ private struct QuickReviewRow: View {
         return "\(TimelineHours.label(forMinute: start)) – \(TimelineHours.label(forMinute: end))"
     }
 
-    /// The time, with "· Worked on it" while Finish would keep the mark.
+    /// The time, then "· Task done" on a leftover and "· Worked on it" while
+    /// Finish would keep the mark. No line limit: at large sizes it wraps,
+    /// and neither suffix is cut.
     private var timeLine: String {
-        showsWorked ? "\(time) · \(Self.workedSuffix)" : time
+        BlockText.reviewTimeLine(time, leftover: showsLeftover, worked: showsWorked)
     }
 
-    /// "Moved", or "Moved · Worked on it" when an earlier review kept effort.
+    /// "Moved", "Moved · Worked on it" when an earlier review kept effort, or
+    /// "Dropped · Task done" for a leftover's session drop.
     private var lockedLine: String {
-        keptEffort ? "\(lockedText) · \(Self.workedSuffix)" : lockedText
+        BlockText.reviewLockedLine(lockedText, leftover: block.isDroppedLeftover, worked: keptEffort)
     }
-
-    private static let workedSuffix = "Worked on it"
 
     private var lockedGlyph: String {
         switch block.outcome {
@@ -270,8 +317,11 @@ private struct QuickReviewRow: View {
             case nil: "Not done"
             }
         }
-        let worked = showsWorked || (isLocked && keptEffort) ? ", worked on it" : ""
-        return "\(title), \(isLocked ? "" : time + ", ")\(state)\(worked)"
+        return BlockText.reviewAccessibilityLabel(
+            title: title, time: isLocked ? nil : time, state: state,
+            leftover: isLocked ? block.isDroppedLeftover : showsLeftover,
+            worked: showsWorked || (isLocked && keptEffort)
+        )
     }
 }
 

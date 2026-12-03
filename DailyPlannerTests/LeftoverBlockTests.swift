@@ -162,6 +162,64 @@ struct LeftoverBlockTests {
         #expect(BlockText.listTime("30m", leftover: true) == "30m · Task done")
     }
 
+    // MARK: Evening review rows
+
+    /// The review row's time line: ordinary rows as before, a leftover's
+    /// marker before Worked on It.
+    @Test func reviewTimeLine() {
+        #expect(BlockText.reviewTimeLine("9:00 – 9:30", leftover: false, worked: false) == "9:00 – 9:30")
+        #expect(BlockText.reviewTimeLine("9:00 – 9:30", leftover: false, worked: true) == "9:00 – 9:30 · Worked on it")
+        #expect(BlockText.reviewTimeLine("9:00 – 9:30", leftover: true, worked: false) == "9:00 – 9:30 · Task done")
+        #expect(BlockText.reviewTimeLine("9:00 – 9:30", leftover: true, worked: true)
+            == "9:00 – 9:30 · Task done · Worked on it")
+        #expect(BlockText.reviewTimeLine("Anytime", leftover: true, worked: false) == "Anytime · Task done")
+    }
+
+    /// Plan's order: the state, then the leftover, then Worked on It. A nil
+    /// time is a locked row.
+    @Test func reviewAccessibilityLabel() {
+        #expect(BlockText.reviewAccessibilityLabel(
+            title: "Title", time: "9:00 – 9:30", state: "Not done", leftover: false, worked: false
+        ) == "Title, 9:00 – 9:30, Not done")
+        #expect(BlockText.reviewAccessibilityLabel(
+            title: "Title", time: "9:00 – 9:30", state: "Not done", leftover: true, worked: false
+        ) == "Title, 9:00 – 9:30, Not done, task already done")
+        #expect(BlockText.reviewAccessibilityLabel(
+            title: "Title", time: "9:00 – 9:30", state: "Tomorrow", leftover: false, worked: true
+        ) == "Title, 9:00 – 9:30, Tomorrow, worked on it")
+        #expect(BlockText.reviewAccessibilityLabel(
+            title: "Title", time: "9:00 – 9:30", state: "Tomorrow", leftover: true, worked: true
+        ) == "Title, 9:00 – 9:30, Tomorrow, task already done, worked on it")
+        #expect(BlockText.reviewAccessibilityLabel(
+            title: "Title", time: nil, state: "Dropped", leftover: true, worked: false
+        ) == "Title, Dropped, task already done")
+        #expect(BlockText.reviewAccessibilityLabel(
+            title: "Title", time: nil, state: "Moved", leftover: false, worked: true
+        ) == "Title, Moved, worked on it")
+    }
+
+    @Test func reviewLockedLine() {
+        #expect(BlockText.reviewLockedLine("Dropped", leftover: false, worked: false) == "Dropped")
+        #expect(BlockText.reviewLockedLine("Dropped", leftover: true, worked: false) == "Dropped · Task done")
+        #expect(BlockText.reviewLockedLine("Moved", leftover: false, worked: true) == "Moved · Worked on it")
+    }
+
+    /// A review's session-only Drop leaves the task done; a task's own Drop
+    /// cancels it.
+    @Test func droppedLeftover() {
+        let done = store.todo()
+        done.completedAt = store.now
+        #expect(store.block(done, day: 0, outcome: .dropped).isDroppedLeftover)
+        #expect(!store.block(done, day: 0).isDroppedLeftover)
+        #expect(!store.block(done, day: 0, outcome: .moved).isDroppedLeftover)
+
+        let cancelled = store.todo()
+        cancelled.completedAt = store.now
+        cancelled.cancelledAt = store.now
+        #expect(!store.block(cancelled, day: 0, outcome: .dropped).isDroppedLeftover)
+        #expect(!store.block(store.todo(), day: 0, outcome: .dropped).isDroppedLeftover)
+    }
+
     // MARK: Remove
 
     @Test func removalAnnouncement() {

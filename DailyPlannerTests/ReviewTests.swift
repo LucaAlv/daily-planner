@@ -1049,14 +1049,32 @@ struct ReviewTests {
         #expect(blocks(of: todo, on: 1).filter(\.isOpen).count == 1)
     }
 
-    // Value: protects=Drop closes only a task's open blocks, so a block it was done on keeps its outcome and actual time; fails_when=the drop loop closes every block of the todo, wiping an earlier done block; why_new=existing drop tests only plant open blocks; seam=none; no_claim=whether the task still counts as completed
+    // Value: protects=Drop closes only a task's open blocks, so a block it was done on keeps its outcome and actual time; fails_when=the drop loop closes every block of the todo, wiping an earlier done block; why_new=existing drop tests only plant open blocks; seam=none; no_claim=none
+    /// The dropped block is a leftover (the earlier done block completed the
+    /// task), so Drop ends only that session and the task stays done.
     @Test func dropLeavesAnEarlierDoneBlockOfTheTaskAlone() throws {
         let todo = store.todo()
         let earlier = doneBlock(todo, day: -2, actual: 30)
+        let completed = todo.completedAt
         let block = store.block(todo, day: -1)
         try finish(day: -1, try draft([(block, .drop)], day: -1))
         #expect(block.outcome == .dropped)
+        #expect(todo.cancelledAt == nil)
+        #expect(todo.completedAt == completed)
+        #expect(earlier.outcome == .done)
+        #expect(earlier.actualMinutes == 30)
+    }
+
+    // Value (added by the /gstack-ship review): protects=a task Drop on a done row cancels the task and closes its open blocks but leaves another done block's outcome and actual time; fails_when=the drop loop closes every block of the todo, or a done row's Drop is taken for a leftover's session drop; why_new=dropLeavesAnEarlierDoneBlockOfTheTaskAlone now drops a leftover, which skips this loop; seam=none; no_claim=none
+    @Test func taskDropOnADoneRowLeavesAnotherDoneBlockAlone() throws {
+        let todo = store.todo()
+        let earlier = doneBlock(todo, day: -2, actual: 30)
+        let row = doneBlock(todo, day: -1)
+        let later = store.block(todo, day: 1)
+        try finish(day: -1, try draft([(row, .drop)], day: -1))
+        #expect(row.outcome == .dropped)
         #expect(todo.cancelledAt == store.now)
+        #expect(later.outcome == .dropped)
         #expect(earlier.outcome == .done)
         #expect(earlier.actualMinutes == 30)
     }

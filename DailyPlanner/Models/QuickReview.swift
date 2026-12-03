@@ -12,21 +12,30 @@ import SwiftData
 ///
 /// A done block counts as ticked until the row says otherwise. Each choice
 /// remembers the state its block was in when it was made (open, or done with
-/// a given tick), so a tick or untick on the Timeline meanwhile asks again,
-/// as `ReviewDraft` does.
+/// a given tick, and whether it was a leftover), so a tick or untick on the
+/// Timeline meanwhile asks again, as `ReviewDraft` does.
+///
+/// A leftover row (`Block.isLeftover`, an open block of a completed task)
+/// offers Tomorrow and Drop, not Backlog (`outcomes(leftover:)`), and its
+/// Drop ends only that session: the task stays done.
 nonisolated struct QuickReview: Equatable, Sendable {
-    enum Choice: Equatable, Sendable {
+    enum Choice: Hashable, Sendable {
         case done, tomorrow, backlog, drop
     }
 
     private struct Basis: Equatable, Sendable {
         let isOpen: Bool
         let completedAt: Date?
+        /// A Backlog chosen on an ordinary row no longer applies once another
+        /// block completes the task, nor a Drop on a leftover once the task
+        /// reopens (a Drop would then cancel it): the row asks again.
+        let isLeftover: Bool
 
         init?(_ block: Block) {
             guard !block.isReviewLocked else { return nil }
             isOpen = block.isOpen
             completedAt = block.completedAt
+            isLeftover = block.isLeftover
         }
     }
 
@@ -66,6 +75,21 @@ nonisolated struct QuickReview: Equatable, Sendable {
         } else {
             entries[block.id] = (choice, basis)
         }
+    }
+
+    /// Whether the row shows the leftover's "· Task done" and speaks "task
+    /// already done": an open row of a completed task, until it's ticked
+    /// here, when it reads as an ordinary done row (DESIGN.md "Leftover").
+    /// Read live, so a tick or untick elsewhere restyles the row.
+    func showsLeftoverMarker(for block: Block) -> Bool {
+        !block.isReviewLocked && choice(for: block) != .done && block.isLeftover
+    }
+
+    /// The outcome chips a row offers, in order: Tomorrow and Backlog, or on
+    /// a leftover Tomorrow and Drop, since its task is in no list to go back
+    /// to.
+    static func outcomes(leftover: Bool) -> [Choice] {
+        leftover ? [.tomorrow, .drop] : [.tomorrow, .backlog]
     }
 
     /// Whether Worked on It holds `block`: marked here while the block was
@@ -128,7 +152,9 @@ nonisolated struct QuickReview: Equatable, Sendable {
     /// Tomorrow or Backlog row marked Worked on It with its planned length as
     /// effort. A row without a choice gets
     /// `fill` (Skip passes `.backlog`), or none, which leaves the draft
-    /// incomplete.
+    /// incomplete. The fill reaches a leftover too: `DayReview.finish`
+    /// applies a Backlog on a leftover as its session drop, keeping no
+    /// effort.
     func draft(for blocks: [Block], filling fill: Choice? = nil) -> ReviewDraft {
         var draft = ReviewDraft()
         for block in blocks where !block.isReviewLocked {
@@ -262,18 +288,36 @@ extension DayReview {
     /// day saves on its own, so a failure leaves the days before it reviewed
     /// and rethrows; `onFinish` hears of each day as it's saved, so a caller
     /// knows them even then. Returns the days it finished.
+    ///
+    /// Every day's rows, drafts and leftover blocks are read before any day
+    /// changes, so the choices apply against the screen the user saw: an
+    /// older day's Backlog or untick that reopens a task neither turns a
+    /// later leftover's session drop into a cancel nor makes its choice stale
+    /// (`QuickReview.Basis`), which would skip that day without a word. A
+    /// retry after a partly failed Finish reads the store afresh, so a row
+    /// may ask again.
     @discardableResult
     static func finishQuick(
         days: [CalendarDay], reviews: [CalendarDay: QuickReview], filling fill: QuickReview.Choice? = nil,
         targetDay: CalendarDay, now: Date, in context: ModelContext, onFinish: (CalendarDay) -> Void = { _ in }
     ) throws -> [CalendarDay] {
-        var finished: [CalendarDay] = []
+        var plans: [(day: CalendarDay, blocks: [Block], draft: ReviewDraft)] = []
+        var leftovers: Set<UUID> = []
         for day in days.sorted() {
             let fetched = try context.fetch(FetchDescriptor(predicate: Block.onDay(day)))
             let blocks = Block.review(on: day, from: fetched)
-            let draft = (reviews[day] ?? QuickReview()).draft(for: blocks, filling: fill)
+            leftovers.formUnion(blocks.lazy.filter(\.isLeftover).map(\.id))
+            plans.append((day, blocks, (reviews[day] ?? QuickReview()).draft(for: blocks, filling: fill)))
+        }
+        var finished: [CalendarDay] = []
+        for (day, fetched, draft) in plans {
+            // An earlier day's Finish can delete a block (D16), so look again.
+            let blocks = Block.review(on: day, from: fetched.filter { !$0.isGone })
             guard draft.isComplete(for: blocks) else { continue }
-            try finish(day: day, blocks: blocks, draft: draft, targetDay: targetDay, now: now, carry: .preferredDay, in: context)
+            try finish(
+                day: day, blocks: blocks, draft: draft, targetDay: targetDay, now: now, carry: .preferredDay,
+                leftovers: leftovers, in: context
+            )
             finished.append(day)
             onFinish(day)
         }
