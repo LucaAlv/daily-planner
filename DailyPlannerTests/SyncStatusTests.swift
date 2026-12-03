@@ -302,6 +302,77 @@ struct SyncStatusTests {
         #expect(state.hasSucceeded)
     }
 
+    /// The Mac checks again whenever the app comes to the front, so a second
+    /// check can start before the first one answers.
+    // Value: protects=a new account's Storage Full recorded during an earlier, still unanswered check survives a newer check; fails_when=beginCheck empties the window while a check is pending;
+    // why_new=anAnswerNamingAnotherAccountStateKeepsEventsFromDuringItsCheck has one check; seam=none; no_claim=how often the Mac activates during a check
+    @Test func anOverlappingCheckKeepsEventsFromTheOldestUnansweredOne() {
+        var state = SyncState()
+        state.accountRead(.noAccount, generation: state.beginCheck())
+        state.accountChanged()
+        let first = state.beginCheck()
+        state.record(.setup, error: nil)
+        state.record(.export, error: .storageFull)
+        let second = state.beginCheck()
+        state.accountRead(.available, generation: first)
+        state.accountRead(.available, generation: second)
+        #expect(state.failures.worst == SyncFailure(problem: .storageFull, kind: .export))
+        #expect(state.hasSucceeded)
+    }
+
+    /// Signing out and into another account posts a notice each way, so the
+    /// sign-out's check is stale before it answers `noAccount`.
+    // Value: protects=account B starts with nothing of account A's when the sign-out answer is dropped; fails_when=accountRead compares account states only;
+    // why_new=anAnswerNamingAnotherAccountStateStartsOver needs the noAccount answer to land; seam=none; no_claim=how fast iCloud posts the two notices on a device
+    @Test func anotherAccountStartsOverWhenTheSignOutAnswerIsDropped() {
+        var state = SyncState()
+        state.accountRead(.available, user: "A", generation: state.beginCheck())
+        state.record(.setup, error: nil)
+        state.record(.export, error: .storageFull)
+        state.accountChanged()
+        let signOut = state.beginCheck()
+        state.accountChanged()
+        let signIn = state.beginCheck()
+        state.accountRead(.noAccount, generation: signOut)
+        state.accountRead(.available, user: "B", generation: signIn)
+        #expect(state.account == .available)
+        #expect(state.failures.isEmpty)
+        #expect(!state.hasSucceeded)
+    }
+
+    // Value: protects=a check begun before the account changed doesn't keep the old account's events for the new one; fails_when=accountChanged keeps the pending checks;
+    // why_new=anOverlappingCheckKeepsEventsFromTheOldestUnansweredOne has both checks after the change; seam=none; no_claim=whether the old check answers before the new one starts
+    @Test func aCheckFromBeforeAnAccountChangeDoesntHoldItsEventsForTheNextAccount() {
+        var state = SyncState()
+        state.accountRead(.available, user: "A", generation: state.beginCheck())
+        let before = state.beginCheck()
+        state.record(.setup, error: nil)
+        state.record(.export, error: .storageFull)
+        state.accountChanged()
+        let after = state.beginCheck()
+        state.accountRead(.available, user: "A", generation: before)
+        state.accountRead(.available, user: "B", generation: after)
+        #expect(state.failures.isEmpty)
+        #expect(!state.hasSucceeded)
+    }
+
+    // Value: protects=a user that couldn't be read is the same account, and the one remembered still tells a later switch; fails_when=a nil user replaces the remembered one or counts as another;
+    // why_new=anotherAccountStartsOverWhenTheSignOutAnswerIsDropped reads every user; seam=none; no_claim=when userRecordID fails on a device
+    @Test func anUnreadUserKeepsWhatWasRecordedAndTheUserToCompare() {
+        var state = SyncState()
+        state.accountRead(.available, user: "A", generation: state.beginCheck())
+        state.record(.setup, error: nil)
+        state.record(.export, error: .storageFull)
+        state.accountRead(.available, user: nil, generation: state.beginCheck())
+        #expect(state.failures.worst?.problem == .storageFull)
+        state.accountRead(.available, user: "A", generation: state.beginCheck())
+        #expect(state.failures.worst?.problem == .storageFull)
+        state.accountRead(.available, user: nil, generation: state.beginCheck())
+        state.accountRead(.available, user: "B", generation: state.beginCheck())
+        #expect(state.failures.isEmpty)
+        #expect(!state.hasSucceeded)
+    }
+
     @Test func anOlderCheckLandingLateIsIgnored() {
         var state = SyncState()
         let first = state.beginCheck()

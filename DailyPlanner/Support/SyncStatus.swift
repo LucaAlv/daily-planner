@@ -154,49 +154,74 @@ nonisolated struct SyncState: Equatable, Sendable {
     /// The last answer that named an account state, which a later answer is
     /// compared with.
     private(set) var lastDefiniteAccount: SyncAccount?
-    /// What the events since the latest check began recorded: they're the
-    /// account's that check answers for, so they survive its start-over.
+    /// The signed-in user that answer or an earlier one of the same state
+    /// named, when it could be read.
+    private var lastDefiniteUser: String?
+    /// What the events since the oldest unanswered check began recorded:
+    /// they're the account's that the checks answer for, so they survive its
+    /// start-over.
     private var failuresSinceCheck = SyncFailures()
     private var succeededSinceCheck = false
+    /// The checks begun since the last account change that haven't answered.
+    private var pendingChecks: Set<Int> = []
 
     /// The account may have changed (`.CKAccountChanged`), so a check already
     /// started answers for the old one. The notice also comes when the account
     /// is only briefly unavailable (Apple's `CKAccountStatus` docs), so it
     /// forgets nothing itself: the next answer starts over when it names
-    /// another account state. A switch of account passes through `noAccount`.
+    /// another account.
     mutating func accountChanged() {
         account = .checking
         generation += 1
+        pendingChecks = []
     }
 
-    /// Starts an account check; pass its tag to the answer.
+    /// Starts an account check; pass its tag to the answer. The Mac checks
+    /// on every switch back to the app, so a check can start while another
+    /// is unanswered: the window then stays open from the older one, whose
+    /// events are the same account's.
     mutating func beginCheck() -> Int {
         generation += 1
-        failuresSinceCheck.reset()
-        succeededSinceCheck = false
+        if pendingChecks.isEmpty {
+            failuresSinceCheck.reset()
+            succeededSinceCheck = false
+        }
+        pendingChecks.insert(generation)
         return generation
     }
 
-    /// An answer that names a different account state than the last one
-    /// means the account changed, so what was recorded before its check began
-    /// is forgotten; the events since are the new account's. The first answer
-    /// after launch doesn't start over: the events before it are this
-    /// account's. `temporarilyUnavailable` names no account state either: the
-    /// same account comes back from it.
-    mutating func accountRead(_ status: SyncAccount, generation: Int) {
+    /// An answer that names another account than the last one means the
+    /// account changed, so what was recorded before its check began is
+    /// forgotten; the events since are the new account's. Another account is
+    /// another account state, or another signed-in user: a switch posts a
+    /// notice for the sign-out and one for the sign-in, so the sign-out's
+    /// `noAccount` answer can come too late to count, and only the user tells
+    /// the two accounts apart. A user that couldn't be read (nil) is taken to
+    /// be the last one. The first answer after launch doesn't start over: the
+    /// events before it are this account's. `temporarilyUnavailable` names no
+    /// account state either: the same account comes back from it.
+    ///
+    /// - Parameter user: the signed-in user's record name
+    ///   (`CKContainer.userRecordID()`), for an available account.
+    mutating func accountRead(_ status: SyncAccount, user: String? = nil, generation: Int) {
+        pendingChecks.remove(generation)
         guard generation == self.generation else { return }
         if status != .checking, status != .couldNotDetermine, status != .temporarilyUnavailable {
-            if let lastDefiniteAccount, lastDefiniteAccount != status {
+            let sameState = lastDefiniteAccount == status
+            let sameUser = user == nil || lastDefiniteUser == nil || user == lastDefiniteUser
+            if lastDefiniteAccount != nil, !(sameState && sameUser) {
                 failures = failuresSinceCheck
                 hasSucceeded = succeededSinceCheck
             }
             lastDefiniteAccount = status
+            lastDefiniteUser = sameState ? user ?? lastDefiniteUser : user
         }
         account = status
     }
 
     /// Names no account state, so nothing starts over.
     mutating func accountCheckFailed(generation: Int) {
+        pendingChecks.remove(generation)
         guard generation == self.generation else { return }
         account = .couldNotDetermine
     }

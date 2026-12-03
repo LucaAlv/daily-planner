@@ -91,8 +91,11 @@ final class SyncStatusMonitor {
         update { generation = $0.beginCheck() }
         Task { [weak self] in
             do {
-                let status = try await container.accountStatus()
-                self?.update { $0.accountRead(SyncAccount(status), generation: generation) }
+                let status = SyncAccount(try await container.accountStatus())
+                // Tells a switch to another account from the same one back.
+                // Unread (offline, say) is taken to be the last user.
+                let user = status == .available ? try? await container.userRecordID().recordName : nil
+                self?.update { $0.accountRead(status, user: user, generation: generation) }
             } catch {
                 self?.update { $0.accountCheckFailed(generation: generation) }
             }
