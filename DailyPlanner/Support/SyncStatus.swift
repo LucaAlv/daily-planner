@@ -97,8 +97,10 @@ nonisolated struct SyncFailures: Equatable, Sendable {
     /// A failure replaces its kind's, except that `offline` or `busy` doesn't
     /// replace a worse one: a success clears them, and the worse one, still
     /// unresolved, would go with them. A success clears its kind's, and
-    /// `offline` and `busy` under every kind, since it proves the network
-    /// and the service work. Only an export, an upload, proves there's room
+    /// `offline`, `busy` and `notAuthenticated` under every kind, since it
+    /// proves the network, the service and the sign-in work (a sign-in
+    /// failure can finish after the account changed, from an operation that
+    /// started before). Only an export, an upload, proves there's room
     /// in iCloud again, so only it clears `storageFull`, under every kind.
     mutating func record(_ kind: SyncEventKind, error: SyncProblem?) {
         if let error {
@@ -108,7 +110,7 @@ nonisolated struct SyncFailures: Equatable, Sendable {
         }
         byKind = byKind.filter { recorded, problem in
             switch problem {
-            case .offline, .busy: false
+            case .offline, .busy, .notAuthenticated: false
             case .storageFull: kind != .export
             default: recorded != kind
             }
@@ -166,10 +168,11 @@ nonisolated struct SyncState: Equatable, Sendable {
     /// An answer that names a different account state than the last one
     /// means the account changed unwatched, in the background, so it starts
     /// over. The first answer after launch doesn't: the events before it are
-    /// this account's.
+    /// this account's. `temporarilyUnavailable` names no account state
+    /// either: the same account comes back from it.
     mutating func accountRead(_ status: SyncAccount, generation: Int) {
         guard generation == self.generation else { return }
-        if status != .checking, status != .couldNotDetermine {
+        if status != .checking, status != .couldNotDetermine, status != .temporarilyUnavailable {
             if let lastDefiniteAccount, lastDefiniteAccount != status { startOver() }
             lastDefiniteAccount = status
         }

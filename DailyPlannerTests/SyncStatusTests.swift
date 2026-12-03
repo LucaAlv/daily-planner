@@ -340,6 +340,34 @@ struct SyncStatusTests {
         #expect(state.hasSucceeded)
     }
 
+    // Value: protects=a sign-in failure from before the account change clears once any sync works; fails_when=a success clears notAuthenticated only under its own kind;
+    // why_new=the change no longer starts over on its first answer, so a late failure stays; seam=none; no_claim=how late a signed-out event can finish
+    @Test func aLateSignInFailureClearsWhenSyncWorks() {
+        var state = SyncState()
+        state.accountRead(.noAccount, generation: state.beginCheck())
+        state.accountChanged()
+        let check = state.beginCheck()
+        state.record(.export, error: .notAuthenticated)
+        state.accountRead(.available, generation: check)
+        state.record(.import, error: nil)
+        #expect(state.failures.worst == nil)
+        #expect(state.hasSucceeded)
+    }
+
+    // Value: protects=an account that is briefly unavailable and back is the same account, so Storage Full stays; fails_when=temporarilyUnavailable counts as an account state;
+    // why_new=anAnswerNamingAnotherAccountStateStartsOver covers a real change only; seam=none; no_claim=whether iCloud reports this round trip on a device
+    @Test func aBrieflyUnavailableAccountKeepsWhatWasRecorded() {
+        var state = SyncState()
+        state.accountRead(.available, generation: state.beginCheck())
+        state.record(.setup, error: nil)
+        state.record(.export, error: .storageFull)
+        state.accountRead(.temporarilyUnavailable, generation: state.beginCheck())
+        #expect(state.account == .temporarilyUnavailable)
+        state.accountRead(.available, generation: state.beginCheck())
+        #expect(state.failures.worst?.problem == .storageFull)
+        #expect(state.hasSucceeded)
+    }
+
     // MARK: Status
 
     nonisolated static let signOut = "Signing out of iCloud removes the synced data from this device. What reached iCloud stays there and comes back when you sign in again with the same Apple Account."
