@@ -60,4 +60,33 @@ struct EveningSessionRequestTests {
         #expect(!dropped)
         #expect(request == EveningSessionRequest())
     }
+
+    /// Siri over the app: it has already resigned active when the open
+    /// arrives, so no resign-active follows. Going to the background drops
+    /// it instead, and the reason goes to the log.
+    @Test func goingToTheBackgroundDropsAnOpenThatArrivedWhileInactive() {
+        var request = EveningSessionRequest()
+        _ = request.appLeft(.resignActive)
+        request.open(from: .intent)
+        let dropped = request.appLeft(.enterBackground)
+        #expect(dropped)
+        #expect(!request.isPending)
+        #expect(EveningSessionRequest.Departure.enterBackground.rawValue == "background")
+    }
+
+    @Test func resigningActiveDropsAPendingOpen() {
+        var request = EveningSessionRequest()
+        request.open(from: .reminder)
+        let dropped = request.appLeft(.resignActive)
+        #expect(dropped)
+        #expect(!request.isPending)
+        #expect(EveningSessionRequest.Departure.resignActive.rawValue == "resign-active")
+    }
+
+    @Test func leavingWithNothingPendingChangesNothing() {
+        var request = EveningSessionRequest()
+        let dropped = request.appLeft(.enterBackground)
+        #expect(!dropped)
+        #expect(request == EveningSessionRequest())
+    }
 }

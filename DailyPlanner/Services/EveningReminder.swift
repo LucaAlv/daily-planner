@@ -139,6 +139,14 @@ final class EveningReminder {
         _ = notificationCenter.addObserver(forName: resign, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.appWillResignActive() }
         }
+        #if os(iOS)
+        // An open that arrives while the app is already inactive (Siri over
+        // the app) gets no resign-active after it; going to the background
+        // drops it instead. App-level too: it posts once no scene is left.
+        _ = notificationCenter.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.dropUntakenSession(.enterBackground) }
+        }
+        #endif
         refresh()
         // Before any intent can perform: this runs in `DailyPlannerApp.init`.
         AppDependencyManager.shared.add(dependency: self)
@@ -521,12 +529,15 @@ final class EveningReminder {
         // An app switch with Plan still selected must put its window back
         // when the app returns (`RootView` does, on activation).
         presence.appResigned()
-        // Resigning active is frequent: `drop()` only when one is waiting,
-        // since a mutating call notifies every view reading `session`.
-        if session.isPending {
-            _ = session.drop()
-            Self.logger.error("reminder.tap dropped reason=resign-active windows=0")
-        }
+        dropUntakenSession(.resignActive)
+    }
+
+    private func dropUntakenSession(_ departure: EveningSessionRequest.Departure) {
+        // Resigning active is frequent: drop only when one is waiting, since
+        // a mutating call notifies every view reading `session`.
+        guard session.isPending else { return }
+        _ = session.appLeft(departure)
+        Self.logger.error("reminder.tap dropped reason=\(departure.rawValue, privacy: .public) windows=0")
     }
 
     // MARK: DEBUG arguments
