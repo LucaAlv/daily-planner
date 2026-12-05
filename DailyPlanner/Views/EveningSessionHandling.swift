@@ -19,7 +19,8 @@ extension Notification.Name {
 ///   Settings closes (or at the next activation), all at once: P and review eligibility change
 ///   together, and a review open behind the iOS sheet isn't pulled away while
 ///   the time moves.
-/// - **A reminder tap** opens Plan on its standard day, review first. It works
+/// - **Opening the evening session**, from a reminder tap or the Open Evening
+///   Session intent, opens Plan on its standard day, review first. It works
 ///   like the morning gate: there's no window routing. The service holds a
 ///   pending flag, and one `RootView` takes it at the places below.
 /// - **Plan in front** keeps the service's `planWindows` current, so a reminder
@@ -43,19 +44,20 @@ struct EveningSessionHandling: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: .settingsClosed)) { _ in
                 applyEveningStart()
             }
-            // The tap's take points. A tap that launches the app or brings it
-            // forward is an activation; one while the app is in front changes
-            // the flag; a window that appears after the tap takes it as it
-            // appears (a flag set with no window waits for one).
+            // The take points for an open (a reminder tap or the intent). One
+            // that launches the app or brings it forward is an activation; one
+            // while the app is in front changes the flag; a window that
+            // appears after the open takes it as it appears (a flag set with
+            // no window waits for one).
             .onChange(of: reminder?.pendingEveningSession) { _, pending in
-                if pending == true { takeTapIfMine() }
+                if pending == true { takeSessionIfMine() }
             }
             .onChange(of: scenePhase, initial: true) { _, _ in
-                takeTapIfMine()
+                takeSessionIfMine()
                 updatePlanPresence()
             }
             .onAppear {
-                takeTapIfMine()
+                takeSessionIfMine()
                 updatePlanPresence()
             }
             .onChange(of: selection) { updatePlanPresence() }
@@ -63,22 +65,22 @@ struct EveningSessionHandling: ViewModifier {
             #if os(macOS)
             // The Mac's scene phase doesn't change on an app switch.
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                takeTapIfMine()
+                takeSessionIfMine()
                 updatePlanPresence()
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
                 updatePlanPresence()
             }
-            // A tap that launched the app can land before any window has
+            // An open that launched the app can land before any window has
             // attached, after the last activation: the reader reports
             // attaching, and the window becoming key is the last take point.
             .onReceive(NotificationCenter.default.publisher(for: .hostWindowAttached, object: host)) { _ in
-                takeTapIfMine()
+                takeSessionIfMine()
                 updatePlanPresence()
             }
             .onReceive(windowChanges) { note in
                 guard let window = host.window, note.object as AnyObject? === window else { return }
-                if note.name == NSWindow.didBecomeKeyNotification { takeTapIfMine() }
+                if note.name == NSWindow.didBecomeKeyNotification { takeSessionIfMine() }
                 updatePlanPresence()
             }
             #endif
@@ -101,13 +103,13 @@ struct EveningSessionHandling: ViewModifier {
         if result != plan { plan = result }
     }
 
-    // MARK: The tap
+    // MARK: Opening the session
 
-    /// Takes a pending tap if this is the window the rules pick: on iOS the
-    /// first whose own scene is active (a retained iPad scene in the
-    /// background never takes it), on the Mac the key main window, else the
-    /// frontmost one, raised.
-    private func takeTapIfMine() {
+    /// Takes a pending open (a reminder tap or the intent) if this is the
+    /// window the rules pick: on iOS the first whose own scene is active (a
+    /// retained iPad scene in the background never takes it), on the Mac the
+    /// key main window, else the frontmost one, raised.
+    private func takeSessionIfMine() {
         guard let reminder, reminder.pendingEveningSession else { return }
         #if os(macOS)
         guard let window = host.window else {
@@ -126,7 +128,8 @@ struct EveningSessionHandling: ViewModifier {
         openEveningSession()
     }
 
-    /// Selects Plan and applies the tap: P on the standard day for this moment
+    /// Selects Plan and applies `.tap` (any open of the session, the intent's
+    /// too): P on the standard day for this moment
     /// (even over a side picked by hand), the instant recorded so a skip made
     /// before it doesn't hide review. It goes through `PlanActivation` like
     /// activation and Settings closing, so the three commute.

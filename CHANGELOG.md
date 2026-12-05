@@ -41,6 +41,7 @@ check. You never need a refresh button.
 - A capacity bar that counts calendar events; on today a task can be dropped in the past, to record something already done.
 - A tap opens a block's task; its detail removes the block from the plan or moves it to Anytime.
 - An evening cue on Timeline from the evening start, and a badge on Plan while days wait for review.
+- Open the evening session from Shortcuts, Siri or the Action button: "Evening Session" is in the Shortcuts app with no setup, on iPhone, iPad and the Mac, and works in automations too. It does exactly what tapping the evening reminder does.
 
 ### Goals
 - A Goals tab, second in the tab bar and the sidebar: set goals for the week, the month or a whole project, and see each one's tasks done out of all on a progress bar.

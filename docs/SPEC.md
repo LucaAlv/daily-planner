@@ -123,7 +123,10 @@ the weekly session is due (below). It plans the
 **standard day**: tomorrow from the evening start (Settings, default 18:00),
 today before it. If the evening session was skipped, the first time the app
 opens on a new day it shows the Plan tab, which then reviews the missed day and
-plans today. The evening reminder opens it too.
+plans today. The evening reminder opens it too, and so does **Open Evening
+Session** from Shortcuts (an automation too), Siri or the Action button, the
+same way a tap on the reminder does: "Evening Session" is in the Shortcuts app
+with no setup, on iPhone, iPad and the Mac.
 
 1. **Intro:** "Let's review today and plan tomorrow." After a missed evening:
    "Let's review yesterday and plan today." With nothing to review: "Let's plan
@@ -467,6 +470,8 @@ Derived state:
   the app in front (`StoreSyncRefresh`). There is no refresh button.
 - **EventKit** (read-only) for calendar events.
 - **UserNotifications** for the evening reminder.
+- **App Intents** for Open Evening Session, the App Shortcut that Shortcuts,
+  Siri and the Action button run (app target only).
 - **TipKit** for one-time hints: moving and resizing blocks, and the offer of
   the evening reminder.
 - The Mac app is unsandboxed. Its store is
