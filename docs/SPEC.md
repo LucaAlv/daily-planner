@@ -337,6 +337,13 @@ tab. A new evening start applies when you leave it.
   a timeline range changed from the default is copied in, so the bar keeps
   counting the same hours.
 - Calendar events: access, and which calendars show.
+- **iCloud Sync** (last on iPhone and iPad, its own iCloud tab on the Mac):
+  whether sync works, what that means for your data, and how to fix it
+  (§ Tech stack). When the fix is in the Apple Account settings (iCloud off,
+  storage full, a sign-in), the Mac shows Open System Settings and iPhone and
+  iPad name the path in the Settings app. Once iCloud reports a signed-in
+  account, the footer says that signing out of iCloud removes the synced
+  data from the device.
 
 ## Device layout
 
@@ -468,11 +475,12 @@ Derived state:
   while a Mac window is visible behind another app; a Mac with nothing on screen
   (every window closed or minimized, or none showing) doesn't check, even with
   the app in front (`StoreSyncRefresh`). There is no refresh button. Settings
-  shows whether sync works (`SyncStatus`): no iCloud account, iCloud storage
-  full, a sign-in to confirm, a failed import or export with its error code,
-  offline, and On once an event has succeeded. Signing out of iCloud removes
-  the synced data from the device (Core Data's purge), which the section's
-  footer says.
+  shows whether sync works (`SyncStatus`): no iCloud account, iCloud
+  restricted, an account that couldn't be read, iCloud storage full, a
+  sign-in to confirm, a failed setup, import or export with its error code,
+  offline, iCloud busy, and On once an event has succeeded. Signing out of
+  iCloud removes the synced data from the device (Core Data's purge), which
+  the section's footer says.
 - **EventKit** (read-only) for calendar events.
 - **UserNotifications** for the evening reminder.
 - **App Intents** for Open Evening Session, the App Shortcut that Shortcuts,
