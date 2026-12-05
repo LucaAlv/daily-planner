@@ -18,8 +18,8 @@ import Foundation
 ///   the first activation). Like the evening start it moves only on an event,
 ///   so a planning day changed in Settings doesn't swap the pages of a session
 ///   open behind it.
-/// - `sessionOpenedAt` is the instant of the last evening reminder tap (nil
-///   if none): `PlanStep` ignores a skip made before it.
+/// - `sessionOpenedAt` is the instant the evening session was last opened (a
+///   reminder tap or the Open Evening Session intent; nil if none): `PlanStep` ignores a skip made before it.
 nonisolated struct PlanActivation: Equatable, Sendable {
     var planDay: CalendarDay
     var appliedStandard: CalendarDay?
@@ -43,7 +43,8 @@ nonisolated struct PlanActivation: Equatable, Sendable {
         case activate
         /// Settings closed: the sheet on iOS, the window on the Mac.
         case settingsClosed
-        /// The evening reminder was tapped.
+        /// The evening session was opened: the reminder tapped, or the Open
+        /// Evening Session intent.
         case tap
     }
 

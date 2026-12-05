@@ -1,4 +1,5 @@
 @preconcurrency import UserNotifications
+import AppIntents
 import Foundation
 import Observation
 import os
@@ -25,11 +26,12 @@ extension NotificationAccess {
     }
 }
 
-/// What the Mac's safety net found when a tap arrived with nobody to take it.
+/// What the Mac's safety net found when the evening session was opened with
+/// nobody to take it.
 enum MainWindowOutcome {
-    /// A main window is open: it takes the tap itself.
+    /// A main window is open: it takes the session itself.
     case present
-    /// No main window has attached since launch: the tap launched the app,
+    /// No main window has attached since launch: the open launched the app,
     /// and SwiftUI opens or restores the launch window, which takes it.
     case notYet
     /// None was open, and one has been.
@@ -37,8 +39,10 @@ enum MainWindowOutcome {
     case failed
 }
 
-/// The evening reminder: permission, scheduling, and the tap that opens
-/// the evening session. App-lifetime like `CalendarEventStore`.
+/// The evening reminder: permission, scheduling, and opening the evening
+/// session, from the reminder's tap or the Open Evening Session intent
+/// (`openSession(from:)`, one path for both). App-lifetime like
+/// `CalendarEventStore`.
 ///
 /// The decisions live in `EveningReminderMachine` (a pure reducer, tested
 /// hostless); this class runs its effects against the notification center
@@ -61,17 +65,21 @@ final class EveningReminder {
     private(set) var access: NotificationAccess = .checking
     private(set) var request: EveningReminderMachine.RequestState = .idle
     private(set) var schedule: EveningReminderMachine.ScheduleState = .ok
-    /// Goes up on every reminder tap; the iOS Settings sheet and the
-    /// Backlog's Recently Completed sheet close when it changes.
-    private(set) var tapCount = 0
     /// Goes up when a reminder arrives while Plan is up and is suppressed,
     /// so Plan redraws: the arrival is the evening start, and `DayClock`
     /// isn't observed.
     private(set) var arrivals = 0
-    /// Set by every tap; the `RootView` the rules pick takes it once. Cleared
-    /// when the app resigns active, so a tap nobody took never pulls you to
-    /// Plan hours later.
-    private(set) var pendingEveningSession = false
+    /// Every open of the evening session, from a reminder tap or the intent:
+    /// what's pending and how many there have been.
+    private(set) var session = EveningSessionRequest()
+
+    /// Goes up on every open of the evening session (a reminder tap or the
+    /// intent); the Backlog's Recently Completed sheet closes when it changes.
+    var sessionOpens: Int { session.opens }
+    /// Set by every open; the `RootView` the rules pick takes it once.
+    /// Cleared when the app resigns active, so an open nobody took never pulls
+    /// you to Plan hours later.
+    var pendingEveningSession: Bool { session.isPending }
 
     @ObservationIgnored private var machine: EveningReminderMachine
     @ObservationIgnored private let center: UNUserNotificationCenter?
@@ -87,7 +95,7 @@ final class EveningReminder {
     @ObservationIgnored private var loggedCorruptStart = false
     /// The center holds its delegate weakly, so this is the strong reference.
     @ObservationIgnored private(set) var forwarder: EveningReminderDelegate?
-    /// The Mac's safety net for a tap with no window to take it (E4). Set by
+    /// The Mac's safety net for an open with no window to take it (E4). Set by
     /// the App; the service never touches views.
     @ObservationIgnored var openMainWindowIfNone: () -> MainWindowOutcome = { .present }
     #if DEBUG
@@ -131,7 +139,17 @@ final class EveningReminder {
         _ = notificationCenter.addObserver(forName: resign, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.appWillResignActive() }
         }
+        #if os(iOS)
+        // An open that arrives while the app is already inactive (Siri over
+        // the app) gets no resign-active after it; going to the background
+        // drops it instead. App-level too: it posts once no scene is left.
+        _ = notificationCenter.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.dropUntakenSession(.enterBackground) }
+        }
+        #endif
         refresh()
+        // Before any intent can perform: this runs in `DailyPlannerApp.init`.
+        AppDependencyManager.shared.add(dependency: self)
     }
 
     #if DEBUG
@@ -393,18 +411,20 @@ final class EveningReminder {
     /// completion handler only then.
     func received(category: String, action: String) async {
         switch EveningReminderResponse(category: category, action: action, defaultAction: UNNotificationDefaultActionIdentifier) {
-        case .openSession: receivedTap()
+        case .openSession: openSession(from: .reminder)
         case .snooze: await snooze()
         case .ignore: return
         }
     }
 
-    /// A tap on the reminder (its default action): the session opens in the
-    /// window the rules pick, taken by `takePendingEveningSession()`.
-    private func receivedTap() {
-        Self.logger.notice("reminder.tap received main=\(Thread.isMainThread, privacy: .public)")
-        tapCount += 1
-        pendingEveningSession = true
+    /// Opens the evening session: a tap on the reminder (its default action)
+    /// or the Open Evening Session intent, one path for both. The session
+    /// opens in the window the rules pick, taken by
+    /// `takePendingEveningSession()`. The log keeps its `reminder.tap` prefix
+    /// for both sources, so searches for it still find every open.
+    func openSession(from source: EveningSessionRequest.Source) {
+        Self.logger.notice("reminder.tap received source=\(source.rawValue, privacy: .public) main=\(Thread.isMainThread, privacy: .public)")
+        session.open(from: source)
         #if os(macOS)
         // One turn later, so a window that appears for the tap (or already
         // exists) has taken it; otherwise open one.
@@ -471,33 +491,35 @@ final class EveningReminder {
         return EveningReminderRequest.snoozeSeconds
     }
 
-    /// Whether a tap is waiting, clearing it: the `RootView` that takes it opens the session.
+    /// Whether an open is waiting, clearing it: the `RootView` that takes it
+    /// opens the session.
     func takePendingEveningSession() -> Bool {
-        let was = pendingEveningSession
-        pendingEveningSession = false
-        return was
+        // Only when one is waiting: a mutating call on `session` notifies
+        // every view reading it, even when nothing changes.
+        guard session.isPending else { return false }
+        return session.take()
     }
 
-    /// For the log: which window took the tap.
+    /// For the log: which window took the open.
     func logTapTaken(by window: String) {
         Self.logger.notice("reminder.tap taken by window \(window, privacy: .public)")
     }
 
-    /// For the log: a tap is waiting and nothing can take it yet.
+    /// For the log: an open is waiting and nothing can take it yet.
     func logTapWaiting(reason: String) {
         Self.logger.notice("reminder.tap waiting reason=\(reason, privacy: .public)")
     }
 
     #if os(macOS)
     private func openWindowForUntakenTap() {
-        guard pendingEveningSession else { return }
+        guard session.isPending else { return }
         switch openMainWindowIfNone() {
         case .present, .opened:
             break
         case .notYet:
             Self.logger.notice("reminder.tap waiting reason=no-attached-window")
         case .failed:
-            pendingEveningSession = false
+            _ = session.drop()
             Self.logger.error("reminder.tap dropped reason=no-window windows=0")
         }
     }
@@ -507,10 +529,15 @@ final class EveningReminder {
         // An app switch with Plan still selected must put its window back
         // when the app returns (`RootView` does, on activation).
         presence.appResigned()
-        if pendingEveningSession {
-            pendingEveningSession = false
-            Self.logger.error("reminder.tap dropped reason=resign-active windows=0")
-        }
+        dropUntakenSession(.resignActive)
+    }
+
+    private func dropUntakenSession(_ departure: EveningSessionRequest.Departure) {
+        // Resigning active is frequent: drop only when one is waiting, since
+        // a mutating call notifies every view reading `session`.
+        guard session.isPending else { return }
+        _ = session.appLeft(departure)
+        Self.logger.error("reminder.tap dropped reason=\(departure.rawValue, privacy: .public) windows=0")
     }
 
     // MARK: DEBUG arguments
@@ -571,7 +598,9 @@ final class EveningReminder {
 /// `nonisolated(unsafe)` copy; it's called exactly once.
 ///
 /// Set as the center's delegate in `DailyPlannerApp.init`, before launch
-/// finishes, so a tap that launches the app is delivered.
+/// finishes, so a tap that launches the app is delivered. A notification
+/// response can't run an App Intent, so the tap reaches the intent's path
+/// through `openSession(from: .reminder)` instead.
 nonisolated final class EveningReminderDelegate: NSObject, UNUserNotificationCenterDelegate {
     private weak var service: EveningReminder?
 

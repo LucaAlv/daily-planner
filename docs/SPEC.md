@@ -123,7 +123,10 @@ the weekly session is due (below). It plans the
 **standard day**: tomorrow from the evening start (Settings, default 18:00),
 today before it. If the evening session was skipped, the first time the app
 opens on a new day it shows the Plan tab, which then reviews the missed day and
-plans today. The evening reminder opens it too.
+plans today. The evening reminder opens it too, and so does **Open Evening
+Session** from Shortcuts (an automation too), Siri or the Action button, the
+same way a tap on the reminder does: "Evening Session" is in the Shortcuts app
+with no setup, on iPhone, iPad and the Mac.
 
 1. **Intro:** "Let's review today and plan tomorrow." After a missed evening:
    "Let's review yesterday and plan today." With nothing to review: "Let's plan
@@ -189,6 +192,14 @@ plan tomorrow." A week counts towards the month holding most of its days
 (its fourth): the week of Monday 30 November is December's. While that
 month's goals aren't set, Goals for the Month comes before the week's, and
 the intro reads "…set the month's and week's goals…".
+
+The weekly session counts as due only once the store has heard from iCloud,
+so a week planned on another device isn't offered again: after launch, and
+on iPhone and iPad after a return from the background, it waits until an
+import started since then ends (a failed one included), or 10 seconds at
+most (`LaunchImport`). While a week is due on this device meanwhile, Start
+waits and reads "Checking iCloud…". A session already past its intro keeps
+its pages, and a build that doesn't sync never waits.
 
 - **Close the Week:** every goal left open from a week before the planned
   one, oldest week first, then every monthly goal left open from a month
@@ -464,6 +475,8 @@ Derived state:
   footer says.
 - **EventKit** (read-only) for calendar events.
 - **UserNotifications** for the evening reminder.
+- **App Intents** for Open Evening Session, the App Shortcut that Shortcuts,
+  Siri and the Action button run (app target only).
 - **TipKit** for one-time hints: moving and resizing blocks, and the offer of
   the evening reminder.
 - The Mac app is unsandboxed. Its store is
