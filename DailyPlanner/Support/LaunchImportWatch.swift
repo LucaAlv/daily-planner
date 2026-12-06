@@ -25,8 +25,11 @@ final class LaunchImportWatch {
     private var tick = 0
     @ObservationIgnored private let center: NotificationCenter
     @ObservationIgnored private let now: () -> LaunchImport.Moment
-    /// The iCloud account as `SyncStatusMonitor` last heard it, from `start`.
-    @ObservationIgnored private var account: () -> SyncAccount = { .checking }
+    /// The iCloud account as `SyncStatusMonitor` last heard it, and when,
+    /// from `start`.
+    @ObservationIgnored private var account: () -> LaunchImport.AccountAnswer = {
+        .init(account: .checking, readAt: nil)
+    }
     @ObservationIgnored private var capTask: Task<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
@@ -44,7 +47,7 @@ final class LaunchImportWatch {
     /// background, and reads the iCloud `account` on each check, so the
     /// views that read it redraw when the account's answer comes. Call once,
     /// before the `ModelContainer` opens; a second call does nothing.
-    func start(account: @escaping () -> SyncAccount) {
+    func start(account: @escaping () -> LaunchImport.AccountAnswer) {
         guard state.syncs, observers.isEmpty else { return }
         self.account = account
         observers.append(center.addObserver(
@@ -94,14 +97,14 @@ final class LaunchImportWatch {
     /// the caller's `PeriodPlan` fetch was made at (`LaunchImport.isReady`).
     func isReady(fetchedThrough: Int) -> Bool {
         _ = tick
-        return state.isReady(now: now(), account: account(), fetchedThrough: fetchedThrough)
+        return state.isReady(now: now(), account: state.account(from: account()), fetchedThrough: fetchedThrough)
     }
 
     /// Whether the store is still waiting to hear from iCloud
     /// (`LaunchImport.isHolding`), for Plan's Start.
     var isHolding: Bool {
         _ = tick
-        return state.isHolding(now: now(), account: account())
+        return state.isHolding(now: now(), account: state.account(from: account()))
     }
 
     private func rearm() {

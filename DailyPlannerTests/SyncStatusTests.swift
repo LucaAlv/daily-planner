@@ -238,6 +238,24 @@ struct SyncStatusTests {
         #expect(state.account == .noAccount)
     }
 
+    // Value: protects=the import hold telling a fresh "no account" from one read before a return (LaunchImport.account(from:), review 2026-12-06); fails_when=an answer doesn't record when it came, a stale check's answer moves it, or an account change keeps it; why_new=answers had no time; seam=SyncState; no_claim=that SyncStatusMonitor passes the time the answer reached it
+    /// Each answer records when it came, on the continuous clock; an answer
+    /// to an older check doesn't, and an account change forgets it.
+    @Test func anAnswerRecordsWhenItCame() {
+        let start = ContinuousClock.Instant.now
+        var state = SyncState()
+        #expect(state.accountReadAt == nil)
+        let older = state.beginCheck()
+        state.accountRead(.noAccount, generation: state.beginCheck(), at: start + .seconds(1))
+        #expect(state.accountReadAt == start + .seconds(1))
+        state.accountRead(.available, generation: older, at: start + .seconds(2))
+        #expect(state.accountReadAt == start + .seconds(1))
+        state.accountCheckFailed(generation: state.beginCheck(), at: start + .seconds(3))
+        #expect(state.accountReadAt == start + .seconds(3))
+        state.accountChanged()
+        #expect(state.accountReadAt == nil)
+    }
+
     @Test func aFailedCheckCouldNotDetermine() {
         var state = SyncState()
         state.accountCheckFailed(generation: state.beginCheck())

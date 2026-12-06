@@ -57,15 +57,39 @@ struct LaunchImportTests {
         #expect(!launched(syncs: false).isHolding(now: at(0), account: account))
     }
 
+    // Value: protects=Plan's Start holding on a return after the person signed in to iCloud while the app was in the background (review 2026-12-06, Codex: SyncState keeps the old noAccount until the return's account check answers); fails_when=a noAccount answer read before the arming skips the hold, or a fresh one doesn't; why_new=the account had no time; seam=LaunchImport; no_claim=that CKContainer answers the return's check before the cap
+    /// A "no account" answer read before a return may be stale: the person
+    /// may have signed in meanwhile. It counts as still being checked until
+    /// one read after the return comes; other answers count as they are.
+    @Test func aNoAccountAnswerFromBeforeAReturnDoesNotSkipItsHold() {
+        var imports = launched()
+        let beforeReturn = LaunchImport.AccountAnswer(account: .noAccount, readAt: at(5).instant)
+        #expect(imports.account(from: beforeReturn) == .noAccount)
+
+        imports.rearm(at: at(100))
+        #expect(imports.account(from: beforeReturn) == .checking)
+        #expect(imports.isHolding(now: at(101), account: imports.account(from: beforeReturn)))
+        let unread = LaunchImport.AccountAnswer(account: .noAccount, readAt: nil)
+        #expect(imports.account(from: unread) == .checking)
+
+        let afterReturn = LaunchImport.AccountAnswer(account: .noAccount, readAt: at(101).instant)
+        #expect(imports.account(from: afterReturn) == .noAccount)
+        #expect(!imports.isHolding(now: at(102), account: imports.account(from: afterReturn)))
+        #expect(imports.account(from: .init(account: .available, readAt: at(5).instant)) == .available)
+    }
+
     /// The watcher asks the account `start` gave it on every check, so the
-    /// account's answer arriving after launch lets Start go at once.
+    /// account's answer arriving after launch lets Start go at once, and an
+    /// answer from before the arming doesn't.
     @MainActor @Test func theWatcherReadsTheAccountItWasStartedWith() {
-        var account = SyncAccount.checking
+        var answer = LaunchImport.AccountAnswer(account: .checking, readAt: nil)
         let watch = LaunchImportWatch(syncs: true, center: NotificationCenter(), now: { self.at(1) })
-        watch.start(account: { account })
+        watch.start(account: { answer })
         watch.arm(at: at(0))
         #expect(watch.isHolding)
-        account = .noAccount
+        answer = .init(account: .noAccount, readAt: at(-1).instant)
+        #expect(watch.isHolding)
+        answer = .init(account: .noAccount, readAt: at(0.5).instant)
         #expect(!watch.isHolding)
         #expect(watch.isReady(fetchedThrough: 0))
     }

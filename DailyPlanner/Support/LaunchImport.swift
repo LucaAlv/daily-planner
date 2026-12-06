@@ -13,7 +13,8 @@ import Foundation
 /// It holds from arming, when the store has opened at launch, until the first
 /// import after it ends, a failed one included (offline fails fast), or until
 /// `cap` has passed (an import that never comes, or an event the watcher
-/// missed). Without an iCloud account it doesn't hold at all. Not armed,
+/// missed). Without an iCloud account, read since arming, it doesn't hold
+/// at all (`account(from:)`). Not armed,
 /// and in a build that doesn't sync (`StoreSync.syncs`), it never holds. Run
 /// by `LaunchImportWatch`.
 nonisolated struct LaunchImport: Equatable, Sendable {
@@ -28,6 +29,13 @@ nonisolated struct LaunchImport: Equatable, Sendable {
         var instant: ContinuousClock.Instant
 
         static var now: Moment { Moment(date: .now, instant: .now) }
+    }
+
+    /// An iCloud account answer, and when it came on the continuous clock
+    /// (`SyncState.accountReadAt`); nil before any.
+    struct AccountAnswer: Equatable, Sendable {
+        var account: SyncAccount
+        var readAt: ContinuousClock.Instant?
     }
 
     let syncs: Bool
@@ -87,11 +95,23 @@ nonisolated struct LaunchImport: Equatable, Sendable {
     /// Whether the store is still waiting to hear from iCloud: no import has
     /// ended since arming and `cap` hasn't passed on the continuous clock.
     /// Plan's Start waits while it holds. Without an iCloud account
-    /// (`SyncStatus`) no import comes, so it doesn't; asked each time, so a
-    /// sign-in later (the account checked again) holds again within the cap.
+    /// (`account(from:)`) no import comes, so it doesn't; asked each time,
+    /// so a sign-in later (the account checked again) holds again within the
+    /// cap.
     func isHolding(now: Moment, account: SyncAccount) -> Bool {
         guard syncs, account != .noAccount, !settledByImport, let capEnds else { return false }
         return now.instant < capEnds
+    }
+
+    /// The account the hold goes by. A "no account" answer read before the
+    /// current arming may be stale: back from the background, the person
+    /// may have signed in meanwhile, and the return's own check hasn't
+    /// answered yet. It counts as still being checked until one read since
+    /// comes; every other answer counts as it is.
+    func account(from answer: AccountAnswer) -> SyncAccount {
+        guard answer.account == .noAccount, let armed = armedAt?.instant else { return answer.account }
+        guard let readAt = answer.readAt, readAt >= armed else { return .checking }
+        return .noAccount
     }
 
     /// Whether the weekly session may be offered. `fetchedThrough` is the
