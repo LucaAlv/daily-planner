@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 #if os(iOS)
@@ -8,12 +9,13 @@ import AppKit
 
 /// The app's settings: when the evening session starts, the hour range Timeline
 /// and Plan show, the working hours the capacity bar counts, which calendar
-/// events Timeline shows, and whether iCloud sync works.
+/// events Timeline shows, the checklist templates, and whether iCloud sync
+/// works.
 ///
 /// A window of its own on the Mac (Daily Planner › Settings…, ⌘,), with a
-/// General, a Calendars and an iCloud tab. On iPhone and iPad it's the
-/// Settings tab; there the calendars are a row that pushes their list, and
-/// iCloud Sync is the last section.
+/// General, a Calendars, a Templates and an iCloud tab. On iPhone and iPad
+/// it's the Settings tab; there the templates and the calendars are rows
+/// that push their lists, and iCloud Sync is the last section.
 struct SettingsView: View {
     /// Nil in previews without one; the calendar part then doesn't show.
     @Environment(CalendarEventStore.self) private var calendarEvents: CalendarEventStore?
@@ -41,6 +43,8 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
             .tabItem { Label("Calendars", systemImage: "calendar") }
+            NavigationStack { ChecklistTemplatesView() }
+                .tabItem { Label("Templates", systemImage: "list.bullet.clipboard") }
             // A tab of its own: last in General it would sit below the fold.
             if let syncStatus {
                 Form { SyncSettingsSection(status: syncStatus.status) }
@@ -55,6 +59,7 @@ struct SettingsView: View {
             WeeklyGoalsSettingsSection()
             TimelineSettingsSection()
             WorkingHoursSettingsSection()
+            ChecklistTemplatesSettingsSection()
             if let calendarEvents {
                 CalendarAccessSection(store: calendarEvents, header: "Calendar Events") {
                     if calendarEvents.access == .granted {
@@ -75,6 +80,22 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .task { calendarEvents?.listCalendars() }
         #endif
+    }
+}
+
+/// The checklist templates, on a page of their own: iOS only; the Mac has a
+/// Templates tab.
+private struct ChecklistTemplatesSettingsSection: View {
+    @Query private var templates: [ChecklistTemplate]
+
+    var body: some View {
+        Section {
+            NavigationLink {
+                ChecklistTemplatesView()
+            } label: {
+                LabeledContent("Checklist Templates", value: templates.isEmpty ? "None" : "\(templates.count)")
+            }
+        }
     }
 }
 

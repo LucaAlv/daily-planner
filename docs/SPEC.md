@@ -21,6 +21,7 @@ around one habit: **review today and plan tomorrow, every evening.**
 | Concept | Meaning |
 | --- | --- |
 | **Task** | Something to do. It has a title, optional notes, an optional checklist and an optional duration estimate. |
+| **Checklist template** | A named list of checklist items (a packing list for the trip home, say) that can be added to any task's checklist in one go. Adding copies the items. |
 | **Backlog** | All open tasks with no upcoming block. This is the brain dump. |
 | **Block** | One placement of a task on a specific day: a start time and a planned duration, or "anytime" (no time). A task can have several blocks over its life (for example: planned Tuesday, missed, planned again Wednesday). |
 | **Goal** | An outcome to reach, holding the tasks that get it there. It has a horizon: a week, a month, or a project with no end date. Goals nest: a weekly goal can be part of a monthly goal or a project, a monthly goal part of a project. A task belongs to at most one goal. |
@@ -33,7 +34,10 @@ around one habit: **review today and plan tomorrow, every evening.**
   the task is saved.
 - Optional duration buttons when adding a task: **15m · 30m · 1h · 2h · custom**.
 - Tasks open into a detail view with notes and a **checklist** (checkable items
-  that can be reordered). Its **Goal** row attaches the task to an open goal;
+  that can be reordered). The checklist's **Templates** menu adds a
+  template's items to it (unticked, after the items already there, skipping
+  any it already has) or saves it as a template; a name already taken, in any
+  case, replaces that template's items. Its **Goal** row attaches the task to an open goal;
   a row in the backlog shows its goal's name under the title. On the Mac a
   row's context menu has Add to Goal too.
 - Manual drag-to-reorder. Tasks without an estimate show a subtle marker.
@@ -392,6 +396,12 @@ ChecklistItem
   isDone: Bool = false
   sortIndex: Double = 0
   todo: Todo?
+
+ChecklistTemplate                     // copied onto a task's checklist, never linked to it
+  id: UUID
+  name: String = ""                   // unique, ignoring case and surrounding spaces
+  items: [String] = []                // titles in order, unique ignoring case
+  createdAt: Date
 
 Block                                 // one placement of a task on a day
   id: UUID

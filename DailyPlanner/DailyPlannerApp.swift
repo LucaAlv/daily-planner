@@ -155,6 +155,14 @@ struct DailyPlannerApp: App {
                 print("Inserting sample goals failed: \(error)")
             }
         }
+        // `-sampleTemplates`: on a store without templates, two of them.
+        if allowsTestData, ProcessInfo.processInfo.arguments.contains(SampleTemplates.launchArgument) {
+            do {
+                try SampleTemplates.insert(into: container.mainContext)
+            } catch {
+                print("Inserting sample templates failed: \(error)")
+            }
+        }
         if ProcessInfo.processInfo.arguments.contains(SampleEvents.launchArgument) {
             let defaults = UserDefaults.standard
             let allDay = defaults.object(forKey: SampleEvents.allDayCountKey) == nil

@@ -22,7 +22,7 @@ import SwiftData
 /// older than V1, and one with it that matches no version is newer, and is
 /// refused (`Refusal`) with the store left as it was.
 ///
-/// A store that already matches V1, V2 or V3 is left alone: opening a V2 or V3
+/// A store that already matches V1, V2, V3 or V4 is left alone: opening a later
 /// store with the V1 models would migrate it backwards and drop its days.
 enum StoreUpgrade {
     /// In the store's metadata once a build with the plan has opened it.
@@ -46,7 +46,7 @@ enum StoreUpgrade {
         guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else {
             do {
                 _ = try ModelContainer(
-                    for: Schema(versionedSchema: SchemaV3.self),
+                    for: AppSchema.schema,
                     configurations: ModelConfiguration(url: url, cloudKitDatabase: .none)
                 )
             }

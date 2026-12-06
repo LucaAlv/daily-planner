@@ -35,6 +35,8 @@ struct TodoDetailView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// For the Goal menu.
     @Query private var goals: [Goal]
+    /// For the checklist's Templates menu.
+    @Query private var templates: [ChecklistTemplate]
     @AppStorage(PlanningDay.key) private var planningWeekday = PlanningDay.default.weekday
 
     /// Title and notes are drafts, written on return, focus loss, leaving the
@@ -48,6 +50,9 @@ struct TodoDetailView: View {
     @State private var choice: EstimateChoice
     @FocusState private var focus: Field?
     @State private var confirmingDelete = false
+    /// Save as Template's alert, and the name typed in it.
+    @State private var savingTemplate = false
+    @State private var templateName = ""
     /// Where Reopen Task sent the task (`ReopenNote`), while this view shows.
     @State private var reopenNote: String?
 
@@ -106,6 +111,7 @@ struct TodoDetailView: View {
                     .focused($focus, equals: .newItem)
                     .submitLabel(.done)
                     .onSubmit(addItem)
+                templatesMenu
             }
             Section("Notes") {
                 TextField("Notes", text: $notesDraft, axis: .vertical)
@@ -168,6 +174,42 @@ struct TodoDetailView: View {
             if phase != .active { commitDrafts() }
         }
         .onDisappear(perform: commitDrafts)
+    }
+
+    // MARK: Templates
+
+    /// Adds a template's items to the checklist, or saves the checklist as
+    /// one. Left out while there's neither to do.
+    @ViewBuilder
+    private var templatesMenu: some View {
+        let ordered = ChecklistTemplate.inOrder(templates)
+        let canSave = !todo.sortedChecklist.isEmpty
+        if !ordered.isEmpty || canSave {
+            Menu {
+                if !ordered.isEmpty {
+                    Section("Add Items From") {
+                        ForEach(ordered) { template in
+                            Button(template.name) { addItems(from: template) }
+                        }
+                    }
+                }
+                if canSave {
+                    Button("Save as Template…", systemImage: "square.and.arrow.down") {
+                        templateName = todo.title
+                        savingTemplate = true
+                    }
+                }
+            } label: {
+                Label("Templates", systemImage: "list.bullet.clipboard")
+            }
+            .alert("Save as Template", isPresented: $savingTemplate) {
+                TextField("Name", text: $templateName)
+                Button("Cancel", role: .cancel) {}
+                Button("Save", action: saveTemplate)
+            } message: {
+                Text("If a template already has this name, this checklist replaces its items.")
+            }
+        }
     }
 
     // MARK: Goal
@@ -297,6 +339,25 @@ struct TodoDetailView: View {
         newItemDraft = ""
         save("checklist item")
         focus = .newItem
+    }
+
+    /// Items already on the checklist are skipped (`addChecklistItems`), so
+    /// VoiceOver hears how many came, also when none did.
+    private func addItems(from template: ChecklistTemplate) {
+        guard !todo.isGone, !template.isGone else { return }
+        let added = withAnimation(BacklogStyle.choiceAnimation(reduceMotion: reduceMotion)) {
+            todo.addChecklistItems(from: template, in: modelContext)
+        }
+        save("template items")
+        AccessibilityNotification.Announcement(
+            added == 0 ? "The checklist already has every item" : "\(added) \(added == 1 ? "item" : "items") added"
+        ).post()
+    }
+
+    private func saveTemplate() {
+        guard !todo.isGone else { return }
+        ChecklistTemplate.save(checklistOf: todo, named: templateName, among: templates, in: modelContext)
+        save("template")
     }
 
     private func toggle(_ item: ChecklistItem) {
