@@ -10,22 +10,39 @@ import UIKit
 /// offer the weekly session (`PlanView`, `EveningStatusReader`) read it
 /// themselves, so an import redraws them and not the root.
 ///
-/// Starts at first access, which `EveningStatusReader` makes at launch from
-/// `RootView`'s background; `LaunchImport.cap` covers a later start.
+/// The app starts it before the `ModelContainer`, whose first import can
+/// begin as it opens, and arms it once the container has opened, so the cap
+/// counts from launch and a store upgrade doesn't use it up
+/// (`DailyPlannerApp.init`). It must be armed before any view reads it.
+/// Until then it doesn't hold: a missing `arm` leaves the weekly session
+/// unheld, never Start disabled for good.
 @MainActor @Observable
 final class LaunchImportWatch {
-    static let shared = LaunchImportWatch()
+    static let shared = LaunchImportWatch(syncs: StoreSync.syncs)
 
     private(set) var state: LaunchImport
     /// Moves when the cap passes, so `isReady` is read again then.
     private var tick = 0
+    @ObservationIgnored private let center: NotificationCenter
+    @ObservationIgnored private let now: () -> LaunchImport.Moment
     @ObservationIgnored private var capTask: Task<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
-    private init() {
-        state = LaunchImport(syncs: StoreSync.syncs, launchedAt: .now)
-        guard StoreSync.syncs else { return }
-        let center = NotificationCenter.default
+    /// `center` and `now` are for tests; the app uses `shared`.
+    init(
+        syncs: Bool, center: NotificationCenter = .default,
+        now: @escaping () -> LaunchImport.Moment = { .now }
+    ) {
+        state = LaunchImport(syncs: syncs)
+        self.center = center
+        self.now = now
+    }
+
+    /// Observes import events, and on iPhone and iPad returns from the
+    /// background. Call once, before the `ModelContainer` opens; a second
+    /// call does nothing.
+    func start() {
+        guard state.syncs, observers.isEmpty else { return }
         observers.append(center.addObserver(
             forName: NSPersistentCloudKitContainer.eventChangedNotification, object: nil, queue: .main
         ) { [weak self] note in
@@ -35,7 +52,7 @@ final class LaunchImportWatch {
                   event.type == .import, let end = event.endDate
             else { return }
             let start = event.startDate
-            MainActor.assumeIsolated { self?.state.importEnded(startedAt: start, endedAt: end) }
+            MainActor.assumeIsolated { self?.importEnded(startedAt: start, endedAt: end) }
         })
         #if os(iOS)
         // Only the system posts this: `StoreSyncRefresher` posts
@@ -49,7 +66,21 @@ final class LaunchImportWatch {
             MainActor.assumeIsolated { self?.rearm() }
         })
         #endif
+    }
+
+    /// Holds from `moment`, when the store has opened, until an import ends
+    /// or the cap passes. Call once, right after the `ModelContainer` opens;
+    /// a second call does nothing.
+    func arm(at moment: LaunchImport.Moment) {
+        guard state.armedAt == nil else { return }
+        state.arm(at: moment)
         scheduleCap()
+    }
+
+    /// An import ended (its CloudKit event): every one counts towards
+    /// `importsEnded`, and one ending after arming settles the hold.
+    func importEnded(startedAt start: Date, endedAt end: Date) {
+        state.importEnded(startedAt: start, endedAt: end)
     }
 
     /// Every import end since launch, for the views' fresh fetch.
@@ -59,26 +90,27 @@ final class LaunchImportWatch {
     /// the caller's `PeriodPlan` fetch was made at (`LaunchImport.isReady`).
     func isReady(fetchedThrough: Int) -> Bool {
         _ = tick
-        return state.isReady(now: .now, fetchedThrough: fetchedThrough)
+        return state.isReady(now: now(), fetchedThrough: fetchedThrough)
     }
 
     /// Whether the store is still waiting to hear from iCloud
     /// (`LaunchImport.isHolding`), for Plan's Start.
     var isHolding: Bool {
         _ = tick
-        return state.isHolding(now: .now)
+        return state.isHolding(now: now())
     }
 
     private func rearm() {
-        state.rearm(at: .now)
+        state.rearm(at: now())
         scheduleCap()
     }
 
     private func scheduleCap() {
+        guard state.syncs, let capEnds = state.capEnds else { return }
         capTask?.cancel()
         // A little past the cap, so `isReady` reads it as passed. On the
         // continuous clock, which the cap is measured on.
-        let wake = state.capEnds + .milliseconds(100)
+        let wake = capEnds + .milliseconds(100)
         capTask = Task { [weak self] in
             try? await Task.sleep(until: wake, clock: .continuous)
             guard !Task.isCancelled else { return }

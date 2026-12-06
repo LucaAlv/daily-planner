@@ -10,10 +10,11 @@ import Foundation
 /// Coming back from the background imports within about 2 s too
 /// (`StoreSyncRefresh`), and a late or offline device takes longer.
 ///
-/// It holds until the first import after arming ends, a failed one included
-/// (offline fails fast), or until `cap` has passed (no account, or an event
-/// the watcher missed). A build that doesn't sync (`StoreSync.syncs`) never
-/// holds. Run by `LaunchImportWatch`.
+/// It holds from arming, when the store has opened at launch, until the first
+/// import after it ends, a failed one included (offline fails fast), or until
+/// `cap` has passed (no account, or an event the watcher missed). Not armed,
+/// and in a build that doesn't sync (`StoreSync.syncs`), it never holds. Run
+/// by `LaunchImportWatch`.
 nonisolated struct LaunchImport: Equatable, Sendable {
     /// How long it holds without an import.
     static let cap: Duration = .seconds(10)
@@ -29,10 +30,9 @@ nonisolated struct LaunchImport: Equatable, Sendable {
     }
 
     let syncs: Bool
-    /// Launch, or the last return from the background.
-    private(set) var armedAt: Date
-    /// `armedAt` on the continuous clock, which the cap counts from.
-    private(set) var armedInstant: ContinuousClock.Instant
+    /// Launch, or the last return from the background; nil until armed,
+    /// when nothing holds.
+    private(set) var armedAt: Moment?
     private(set) var settledByImport = false
     /// Every import end since launch, never reset.
     private(set) var importsEnded = 0
@@ -42,10 +42,23 @@ nonisolated struct LaunchImport: Equatable, Sendable {
     /// any import ending after it counts.
     private(set) var needsNewImport = false
 
-    init(syncs: Bool, launchedAt: Moment) {
+    /// Not armed yet: it doesn't hold until `arm(at:)`.
+    init(syncs: Bool) {
         self.syncs = syncs
-        armedAt = launchedAt.date
-        armedInstant = launchedAt.instant
+    }
+
+    /// Armed at launch.
+    init(syncs: Bool, launchedAt: Moment) {
+        self.init(syncs: syncs)
+        arm(at: launchedAt)
+    }
+
+    /// The store has opened: holds until an import ends after `moment`, or
+    /// `cap` passes. One that ended before doesn't settle it.
+    mutating func arm(at moment: Moment) {
+        armedAt = moment
+        settledByImport = false
+        needsNewImport = false
     }
 
     /// An import ended, successful or not: settles the current hold if it
@@ -55,26 +68,27 @@ nonisolated struct LaunchImport: Equatable, Sendable {
     /// hold then, and the cap ends it.
     mutating func importEnded(startedAt start: Date, endedAt end: Date) {
         importsEnded += 1
-        if end >= armedAt, !needsNewImport || start >= armedAt { settledByImport = true }
+        guard let armed = armedAt?.date else { return }
+        if end >= armed, !needsNewImport || start >= armed { settledByImport = true }
     }
 
     /// Back from the background (iPhone and iPad): holds again until an
     /// import that starts from now ends, or `cap` passes.
     mutating func rearm(at moment: Moment) {
-        armedAt = moment.date
-        armedInstant = moment.instant
+        armedAt = moment
         settledByImport = false
         needsNewImport = true
     }
 
     /// When the hold ends without an import.
-    var capEnds: ContinuousClock.Instant { armedInstant + Self.cap }
+    var capEnds: ContinuousClock.Instant? { armedAt.map { $0.instant + Self.cap } }
 
     /// Whether the store is still waiting to hear from iCloud: no import has
     /// ended since arming and `cap` hasn't passed on the continuous clock.
     /// Plan's Start waits while it holds.
     func isHolding(now: Moment) -> Bool {
-        syncs && !settledByImport && now.instant < capEnds
+        guard syncs, !settledByImport, let capEnds else { return false }
+        return now.instant < capEnds
     }
 
     /// Whether the weekly session may be offered. `fetchedThrough` is the

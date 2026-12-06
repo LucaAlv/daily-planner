@@ -147,4 +147,35 @@ struct LaunchImportTests {
 
         #expect(!launched(syncs: false).isHolding(now: at(0)))
     }
+
+    // Value: protects=the 10 s cap counting from launch, when the store opens, not from the evening cue's first read of the watcher (TODOS "Import hold, smaller follow-ups": the hold started at the watcher's first access); fails_when=the watcher arms itself when built or read, or an import ending before arming settles the hold, or an unarmed watcher holds; why_new=the watcher wasn't compiled into the tests; seam=LaunchImportWatch; no_claim=that DailyPlannerApp.init calls start and arm (no hostless test can see the App)
+    /// Built and read before the store has opened, the watcher doesn't
+    /// hold: a missing `arm` never leaves Start disabled. Armed, it holds for
+    /// the cap from then, and an import that ended before doesn't settle it;
+    /// the next one does.
+    @MainActor @Test func theHoldCountsFromArmingNotFromTheFirstRead() {
+        var current = at(-30)
+        let watch = LaunchImportWatch(syncs: true, center: NotificationCenter(), now: { current })
+        #expect(!watch.isHolding)
+        #expect(watch.isReady(fetchedThrough: 0))
+
+        watch.importEnded(startedAt: date(-2), endedAt: date(-1))
+        #expect(watch.importsEnded == 1)
+        watch.arm(at: at(0))
+        current = at(1)
+        #expect(watch.isHolding)
+        current = at(9.9)
+        #expect(watch.isHolding)
+        current = at(10)
+        #expect(!watch.isHolding)
+        #expect(watch.isReady(fetchedThrough: 1))
+
+        current = at(-30)
+        let settled = LaunchImportWatch(syncs: true, center: NotificationCenter(), now: { current })
+        settled.arm(at: at(0))
+        current = at(2)
+        settled.importEnded(startedAt: date(1), endedAt: date(2))
+        #expect(!settled.isHolding)
+        #expect(settled.isReady(fetchedThrough: 1))
+    }
 }
