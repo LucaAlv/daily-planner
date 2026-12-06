@@ -119,6 +119,74 @@ struct ChecklistTemplateTests {
         #expect(ChecklistTemplate.named("Trip abroad", among: [old]) == nil)
     }
 
+    /// Two devices can each make a "Trip home", and sync keeps both until
+    /// `SyncRepair` merges them. Meanwhile the name finds the oldest, the one
+    /// the merge keeps, whatever order the query handed them over in.
+    @Test(arguments: [false, true])
+    func aNameSharedByTwoTemplatesFindsTheOldest(newerFirst: Bool) {
+        let older = template(["Charger"])
+        older.createdAt = store.instant(0)
+        let newer = template(["Passport"], name: "trip home")
+        newer.createdAt = store.instant(1)
+        let fetched = newerFirst ? [newer, older] : [older, newer]
+        #expect(ChecklistTemplate.named("Trip home", among: fetched) === older)
+    }
+
+    // MARK: Merging same-named templates after sync
+
+    func templates() throws -> [ChecklistTemplate] {
+        try store.fetch(FetchDescriptor<ChecklistTemplate>())
+    }
+
+    /// Made `day` days apart, as on two devices that each made a "Trip home".
+    func template(_ items: [String], name: String, madeOn day: Int) -> ChecklistTemplate {
+        let template = template(items, name: name)
+        template.createdAt = store.instant(day)
+        return template
+    }
+
+    /// The oldest stays, under its own name, and gets the items only the
+    /// others had, after its own and in their order.
+    @Test(arguments: [false, true])
+    func sameNamedTemplatesMergeIntoTheOldest(insertedNewestFirst: Bool) throws {
+        let made: [([String], String, Int)] = [
+            (["Charger", "Laundry"], "Trip home", 0),
+            (["laundry ", "Gift for Mum"], " trip HOME", 1),
+            (["Passport", "Gift for mum", "Charger"], "Trip home", 2),
+        ]
+        let all = (insertedNewestFirst ? made.reversed() : made).map { template($0.0, name: $0.1, madeOn: $0.2) }
+        let oldest = try #require(all.first { $0.createdAt == store.instant(0) })
+        let other = template(["Towel"], name: "Gym bag", madeOn: 3)
+        try store.context.save()
+        let result = try SyncRepair.run(in: store.context)
+        #expect(result.mergedTemplates == 2)
+        #expect(Set(try templates().map(ObjectIdentifier.init)) == [ObjectIdentifier(oldest), ObjectIdentifier(other)])
+        #expect(oldest.name == "Trip home")
+        #expect(oldest.items == ["Charger", "Laundry", "Gift for Mum", "Passport"])
+        #expect(other.items == ["Towel"])
+        #expect(!store.context.hasChanges)
+    }
+
+    /// Made too close together for every device to agree which is older
+    /// (sync may round `createdAt`), so neither is deleted: two devices
+    /// each keeping its own would delete both.
+    @Test func templatesMadeAtOnceStay() throws {
+        let first = template(["Charger"], name: "Trip home", madeOn: 0)
+        let second = template(["Passport"], name: "Trip home", madeOn: 0)
+        second.createdAt = first.createdAt.addingTimeInterval(SyncRepair.minimumCopyGap / 2)
+        try store.context.save()
+        #expect(try SyncRepair.run(in: store.context).mergedTemplates == 0)
+        #expect(try templates().count == 2)
+    }
+
+    @Test func differentlyNamedTemplatesStay() throws {
+        template(["Charger"], name: "Trip home", madeOn: 0)
+        template(["Charger"], name: "Trip abroad", madeOn: 1)
+        try store.context.save()
+        #expect(try SyncRepair.run(in: store.context) == SyncRepair.Result())
+        #expect(try templates().count == 2)
+    }
+
     // MARK: Editing a template
 
     @Test func renamingTrimsAndKeepsTheOldNameWhenBlankOrTaken() {
@@ -172,6 +240,30 @@ struct ChecklistTemplateTests {
         let trip = template(["A", "B", "C"])
         trip.moveItems(fromOffsets: IndexSet(source), toOffset: destination)
         #expect(trip.items == expected)
+    }
+
+    /// A row's Delete can arrive after its item moved or went (here, or on
+    /// another device): it deletes that item, never the one now in its place.
+    @Test func deletingAnItemByTitleFollowsItAndIgnoresOneThatIsGone() {
+        let trip = template(["Charger", "Laundry", "Towel"])
+        trip.moveItems(fromOffsets: IndexSet(integer: 2), toOffset: 0)
+        trip.deleteItem("Laundry")
+        #expect(trip.items == ["Towel", "Charger"])
+        trip.deleteItem("Laundry")
+        #expect(trip.items == ["Towel", "Charger"])
+    }
+
+    /// A drag that ends after another device's shorter list arrived carries
+    /// offsets past the end: nothing moves, rather than the app trapping.
+    @Test(arguments: [
+        ([3], 0),
+        ([0, 4], 1),
+        ([0], 4),
+    ] as [([Int], Int)])
+    func aMoveThatNoLongerFitsChangesNothing(source: [Int], destination: Int) {
+        let trip = template(["A", "B", "C"])
+        trip.moveItems(fromOffsets: IndexSet(source), toOffset: destination)
+        #expect(trip.items == ["A", "B", "C"])
     }
 
     @Test func deleteItems() {

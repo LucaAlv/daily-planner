@@ -48,10 +48,19 @@ extension Todo {
 // MARK: - Saving a task's checklist
 
 extension ChecklistTemplate {
-    /// The one of `templates` called `name`, trimmed and in any case.
+    /// The one of `templates` called `name`, trimmed and in any case. Sync
+    /// can leave several (made on two devices) until `SyncRepair` merges
+    /// them: then the oldest (`isOlder`), the one the merge keeps, whatever
+    /// order `templates` is in.
     static func named(_ name: String, among templates: [ChecklistTemplate]) -> ChecklistTemplate? {
         let key = ChecklistTitle.key(name)
-        return templates.first { ChecklistTitle.key($0.name) == key }
+        return templates.filter { ChecklistTitle.key($0.name) == key }.min(by: isOlder)
+    }
+
+    /// Made first, then by id: an order every device agrees on, since
+    /// neither changes.
+    static func isOlder(_ lhs: ChecklistTemplate, _ rhs: ChecklistTemplate) -> Bool {
+        (lhs.createdAt, lhs.id) < (rhs.createdAt, rhs.id)
     }
 
     /// Saves `todo`'s checklist, in its order and ticked or not, as the
@@ -87,7 +96,7 @@ extension ChecklistTemplate {
             switch lhs.name.localizedStandardCompare(rhs.name) {
             case .orderedAscending: true
             case .orderedDescending: false
-            case .orderedSame: (lhs.createdAt, lhs.id) < (rhs.createdAt, rhs.id)
+            case .orderedSame: isOlder(lhs, rhs)
             }
         }
     }
@@ -128,9 +137,20 @@ extension ChecklistTemplate {
         return true
     }
 
-    /// With `List.onMove` semantics.
+    /// With `List.onMove` semantics. Offsets that no longer fit `items` (a
+    /// drag that ends after another device's shorter list arrived) move
+    /// nothing.
     func moveItems(fromOffsets source: IndexSet, toOffset destination: Int) {
+        guard source.allSatisfy(items.indices.contains), (0...items.count).contains(destination) else { return }
         items = items.reordered(fromOffsets: source, toOffset: destination)
+    }
+
+    /// Deletes the item called `title`. By title, as `retitleItem`: a
+    /// Delete that arrives after its item moved can't take another one, and
+    /// one whose item went does nothing.
+    func deleteItem(_ title: String) {
+        guard let index = items.firstIndex(of: title) else { return }
+        items.remove(at: index)
     }
 
     func deleteItems(atOffsets offsets: IndexSet) {

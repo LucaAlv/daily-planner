@@ -132,12 +132,10 @@ struct ChecklistTemplateEditor: View {
             }
             Section("Items") {
                 // Titles are unique within a template (`addItem`, `retitleItem`).
-                ForEach(Array(template.items.enumerated()), id: \.element) { index, title in
+                ForEach(template.items, id: \.self) { title in
                     TemplateItemRow(title: title) { new in retitleItem(title, to: new) }
                         .contextMenu {
-                            Button("Delete", systemImage: "trash", role: .destructive) {
-                                deleteItems(at: IndexSet(integer: index))
-                            }
+                            Button("Delete", systemImage: "trash", role: .destructive) { deleteItem(title) }
                         }
                 }
                 .onMove(perform: moveItems)
@@ -209,6 +207,13 @@ struct ChecklistTemplateEditor: View {
         guard !template.isGone else { return }
         template.moveItems(fromOffsets: source, toOffset: destination)
         save("template order")
+    }
+
+    /// By title, not the row's position when the menu opened (`deleteItem`).
+    private func deleteItem(_ title: String) {
+        guard !template.isGone else { return }
+        template.deleteItem(title)
+        save("template item delete")
     }
 
     private func deleteItems(at offsets: IndexSet) {
