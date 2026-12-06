@@ -16,11 +16,23 @@ import Foundation
 /// holds. Run by `LaunchImportWatch`.
 nonisolated struct LaunchImport: Equatable, Sendable {
     /// How long it holds without an import.
-    static let cap: TimeInterval = 10
+    static let cap: Duration = .seconds(10)
+
+    /// A point in time on both clocks: the wall clock, which CloudKit's
+    /// import events are dated on, and the continuous clock, which the cap
+    /// is measured on, so setting the clock back doesn't stretch the hold.
+    struct Moment: Equatable, Sendable {
+        var date: Date
+        var instant: ContinuousClock.Instant
+
+        static var now: Moment { Moment(date: .now, instant: .now) }
+    }
 
     let syncs: Bool
     /// Launch, or the last return from the background.
     private(set) var armedAt: Date
+    /// `armedAt` on the continuous clock, which the cap counts from.
+    private(set) var armedInstant: ContinuousClock.Instant
     private(set) var settledByImport = false
     /// Every import end since launch, never reset.
     private(set) var importsEnded = 0
@@ -30,13 +42,17 @@ nonisolated struct LaunchImport: Equatable, Sendable {
     /// any import ending after it counts.
     private(set) var needsNewImport = false
 
-    init(syncs: Bool, launchedAt: Date) {
+    init(syncs: Bool, launchedAt: Moment) {
         self.syncs = syncs
-        armedAt = launchedAt
+        armedAt = launchedAt.date
+        armedInstant = launchedAt.instant
     }
 
     /// An import ended, successful or not: settles the current hold if it
-    /// ended after arming and, after a return, started after it too.
+    /// ended after arming and, after a return, started after it too. Event
+    /// dates are wall-clock, so after the clock is set back during a hold an
+    /// import's end can read earlier than `armedAt`: it doesn't settle the
+    /// hold then, and the cap ends it.
     mutating func importEnded(startedAt start: Date, endedAt end: Date) {
         importsEnded += 1
         if end >= armedAt, !needsNewImport || start >= armedAt { settledByImport = true }
@@ -44,27 +60,28 @@ nonisolated struct LaunchImport: Equatable, Sendable {
 
     /// Back from the background (iPhone and iPad): holds again until an
     /// import that starts from now ends, or `cap` passes.
-    mutating func rearm(at date: Date) {
-        armedAt = date
+    mutating func rearm(at moment: Moment) {
+        armedAt = moment.date
+        armedInstant = moment.instant
         settledByImport = false
         needsNewImport = true
     }
 
     /// When the hold ends without an import.
-    var capEnds: Date { armedAt.addingTimeInterval(Self.cap) }
+    var capEnds: ContinuousClock.Instant { armedInstant + Self.cap }
 
     /// Whether the store is still waiting to hear from iCloud: no import has
-    /// ended since arming and `cap` hasn't passed. Plan's Start waits while
-    /// it holds.
-    func isHolding(now: Date) -> Bool {
-        syncs && !settledByImport && now < capEnds
+    /// ended since arming and `cap` hasn't passed on the continuous clock.
+    /// Plan's Start waits while it holds.
+    func isHolding(now: Moment) -> Bool {
+        syncs && !settledByImport && now.instant < capEnds
     }
 
     /// Whether the weekly session may be offered. `fetchedThrough` is the
     /// `importsEnded` the caller's fresh `PeriodPlan` fetch was made at: the
     /// gate stays shut until that fetch has caught up, so the pages never
     /// show for a frame between an import and the fetch after it.
-    func isReady(now: Date, fetchedThrough: Int) -> Bool {
+    func isReady(now: Moment, fetchedThrough: Int) -> Bool {
         fetchedThrough == importsEnded && !isHolding(now: now)
     }
 }

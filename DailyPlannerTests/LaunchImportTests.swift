@@ -5,9 +5,15 @@ import Testing
 /// after a return from the background (`LaunchImport`).
 @Suite("Launch import")
 struct LaunchImportTests {
-    let launch = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    let launch = LaunchImport.Moment(date: Date(timeIntervalSinceReferenceDate: 800_000_000), instant: .now)
 
-    func at(_ seconds: TimeInterval) -> Date { launch.addingTimeInterval(seconds) }
+    /// `seconds` after launch, on both clocks alike.
+    func at(_ seconds: TimeInterval) -> LaunchImport.Moment {
+        LaunchImport.Moment(date: launch.date.addingTimeInterval(seconds), instant: launch.instant + .seconds(seconds))
+    }
+
+    /// `seconds` after launch on the wall clock, as CloudKit dates its events.
+    func date(_ seconds: TimeInterval) -> Date { launch.date.addingTimeInterval(seconds) }
 
     func launched(syncs: Bool = true) -> LaunchImport { LaunchImport(syncs: syncs, launchedAt: launch) }
 
@@ -18,7 +24,7 @@ struct LaunchImportTests {
         var imports = launched()
         #expect(!imports.isReady(now: at(0), fetchedThrough: 0))
         #expect(!imports.isReady(now: at(1.9), fetchedThrough: 0))
-        imports.importEnded(startedAt: at(1), endedAt: at(2))
+        imports.importEnded(startedAt: date(1), endedAt: date(2))
         #expect(imports.isReady(now: at(2), fetchedThrough: 1))
     }
 
@@ -27,6 +33,17 @@ struct LaunchImportTests {
     @Test(arguments: [(9.0, false), (10.0, true), (60.0, true)])
     func withoutAnImportItOpensAtTheCap(seconds: TimeInterval, ready: Bool) {
         #expect(launched().isReady(now: at(seconds), fetchedThrough: 0) == ready)
+    }
+
+    // Value: protects=Plan's Start not staying disabled past the cap when the clock is set back during the hold (TODOS "Import hold, smaller follow-ups": Codex on PR 107); fails_when=isHolding compares the cap on the wall clock; why_new=every other test moves both clocks together; seam=LaunchImport; no_claim=that the watcher's cap tick wakes on time (Task.sleep on the continuous clock)
+    /// Setting the clock back an hour during the hold doesn't stretch it:
+    /// 11 s after launch it's over, whatever the wall clock reads.
+    @Test func aBackwardClockChangeDoesNotExtendTheHold() {
+        let setBack = LaunchImport.Moment(
+            date: launch.date.addingTimeInterval(-3600 + 11), instant: launch.instant + .seconds(11)
+        )
+        #expect(!launched().isHolding(now: setBack))
+        #expect(launched().isReady(now: setBack, fetchedThrough: 0))
     }
 
     /// Simulators and Debug Mac apps don't sync: nothing to wait for.
@@ -39,7 +56,7 @@ struct LaunchImportTests {
     /// gate stays shut until it has fetched again.
     @Test func itHoldsUntilTheFetchHasCaughtUp() {
         var imports = launched()
-        imports.importEnded(startedAt: at(1), endedAt: at(2))
+        imports.importEnded(startedAt: date(1), endedAt: date(2))
         #expect(!imports.isReady(now: at(2), fetchedThrough: 0))
         #expect(!imports.isReady(now: at(30), fetchedThrough: -1))
         #expect(imports.isReady(now: at(2), fetchedThrough: 1))
@@ -50,14 +67,14 @@ struct LaunchImportTests {
     /// one or the cap from the return does.
     @Test func aReturnHoldsAgainUntilTheNextImportOrTheCap() {
         var imports = launched()
-        imports.importEnded(startedAt: at(1), endedAt: at(2))
+        imports.importEnded(startedAt: date(1), endedAt: date(2))
         imports.rearm(at: at(100))
         #expect(!imports.isReady(now: at(101), fetchedThrough: 1))
         #expect(!imports.isReady(now: at(109), fetchedThrough: 1))
         #expect(imports.isReady(now: at(110), fetchedThrough: 1))
 
         imports.rearm(at: at(200))
-        imports.importEnded(startedAt: at(201), endedAt: at(202))
+        imports.importEnded(startedAt: date(201), endedAt: date(202))
         #expect(imports.isReady(now: at(202), fetchedThrough: 2))
     }
 
@@ -68,13 +85,13 @@ struct LaunchImportTests {
     @Test func anImportThatEndedBeforeTheReturnDoesNotSettleIt() {
         var imports = launched()
         imports.rearm(at: at(100))
-        imports.importEnded(startedAt: at(98), endedAt: at(99))
+        imports.importEnded(startedAt: date(98), endedAt: date(99))
         #expect(imports.importsEnded == 1)
         #expect(!imports.isReady(now: at(101), fetchedThrough: 1))
         #expect(imports.isReady(now: at(110), fetchedThrough: 1))
 
         imports.rearm(at: at(200))
-        imports.importEnded(startedAt: at(200), endedAt: at(201))
+        imports.importEnded(startedAt: date(200), endedAt: date(201))
         #expect(imports.isReady(now: at(201), fetchedThrough: 2))
     }
 
@@ -86,13 +103,13 @@ struct LaunchImportTests {
     /// watcher did still counts.
     @Test func aReturnIgnoresAnImportThatStartedBeforeIt() {
         var imports = launched()
-        imports.importEnded(startedAt: at(-1), endedAt: at(2))
+        imports.importEnded(startedAt: date(-1), endedAt: date(2))
         #expect(!imports.isHolding(now: at(2)))
 
         imports.rearm(at: at(100))
-        imports.importEnded(startedAt: at(95), endedAt: at(101))
+        imports.importEnded(startedAt: date(95), endedAt: date(101))
         #expect(imports.isHolding(now: at(101)))
-        imports.importEnded(startedAt: at(102), endedAt: at(103))
+        imports.importEnded(startedAt: date(102), endedAt: date(103))
         #expect(!imports.isHolding(now: at(103)))
     }
 
@@ -100,10 +117,10 @@ struct LaunchImportTests {
     /// before the return's import never passes for one made after it.
     @Test func importsKeepCountingAcrossReturns() {
         var imports = launched()
-        imports.importEnded(startedAt: at(1), endedAt: at(2))
-        imports.importEnded(startedAt: at(24), endedAt: at(25))
+        imports.importEnded(startedAt: date(1), endedAt: date(2))
+        imports.importEnded(startedAt: date(24), endedAt: date(25))
         imports.rearm(at: at(100))
-        imports.importEnded(startedAt: at(101), endedAt: at(102))
+        imports.importEnded(startedAt: date(101), endedAt: date(102))
         #expect(imports.importsEnded == 3)
         #expect(!imports.isReady(now: at(102), fetchedThrough: 2))
         #expect(imports.isReady(now: at(102), fetchedThrough: 3))
@@ -119,13 +136,13 @@ struct LaunchImportTests {
         #expect(imports.isHolding(now: at(9.9)))
         #expect(!imports.isHolding(now: at(10)))
 
-        imports.importEnded(startedAt: at(1), endedAt: at(2))
+        imports.importEnded(startedAt: date(1), endedAt: date(2))
         #expect(!imports.isHolding(now: at(2)))
         #expect(!imports.isReady(now: at(2), fetchedThrough: 0))
 
         imports.rearm(at: at(100))
         #expect(imports.isHolding(now: at(101)))
-        imports.importEnded(startedAt: at(101), endedAt: at(102))
+        imports.importEnded(startedAt: date(101), endedAt: date(102))
         #expect(!imports.isHolding(now: at(102)))
 
         #expect(!launched(syncs: false).isHolding(now: at(0)))

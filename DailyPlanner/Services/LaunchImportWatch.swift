@@ -76,10 +76,11 @@ final class LaunchImportWatch {
 
     private func scheduleCap() {
         capTask?.cancel()
-        // A little past the cap, so `isReady` reads it as passed.
-        let delay = state.capEnds.timeIntervalSinceNow + 0.1
+        // A little past the cap, so `isReady` reads it as passed. On the
+        // continuous clock, which the cap is measured on.
+        let wake = state.capEnds + .milliseconds(100)
         capTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(max(delay, 0)))
+            try? await Task.sleep(until: wake, clock: .continuous)
             guard !Task.isCancelled else { return }
             self?.tick += 1
         }
