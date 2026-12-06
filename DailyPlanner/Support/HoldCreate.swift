@@ -106,5 +106,20 @@ extension HoldCreate {
             resized.minutes = BlockDrag.steppedMinutes(start: start, minutes: minutes, by: direction, bounds: bounds)
             return resized
         }
+
+        /// What the Time stepper reads: "9:30 to 10:00", then ", overlapping
+        /// Breakfast" (and " and 2 more") when it lands on any of `spans`,
+        /// the day's timed blocks and busy events, as `PlanAnnouncement.overlap`
+        /// says it. The earliest is named. A span that only touches the range
+        /// doesn't overlap it.
+        func spokenTime(overlapping spans: [(title: String, span: Range<Int>)], locale: Locale = .current) -> String {
+            let time = "\(TimelineHours.label(forMinute: start, locale: locale)) to "
+                + TimelineHours.label(forMinute: end, locale: locale)
+            let overlapping = spans.filter { $0.span.overlaps(start..<end) }
+                .sorted { ($0.span.lowerBound, $0.span.upperBound) < ($1.span.lowerBound, $1.span.upperBound) }
+            guard let first = overlapping.first else { return time }
+            let more = overlapping.count - 1
+            return time + ", overlapping \(first.title)" + (more > 0 ? " and \(more) more" : "")
+        }
     }
 }

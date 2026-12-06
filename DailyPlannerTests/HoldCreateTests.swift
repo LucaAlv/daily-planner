@@ -249,6 +249,20 @@ struct HoldCreateLogRangeTests {
         }
     }
 
+    // Value: protects=a VoiceOver user hears that the range lands on something already on the day (a block logged by drag, a meeting); fails_when=an overlap goes unsaid, a range that only touches is called overlapping, or the first one named isn't the earliest; why_new=the log range's spoken value is new; seam=HoldCreate.LogRange.spokenTime; no_claim=which blocks and events the page passes
+    @Test("Time reads the range and what it overlaps")
+    func spokenTime() {
+        let de = Locale(identifier: "de_DE")
+        let log = range(570, 30)
+        #expect(log.spokenTime(overlapping: [], locale: de) == "9:30 to 10:00")
+        #expect(log.spokenTime(overlapping: [("Breakfast", 540..<570), ("Walk", 600..<630)], locale: de)
+            == "9:30 to 10:00")
+        #expect(log.spokenTime(overlapping: [("Cleaned my room", 570..<600)], locale: de)
+            == "9:30 to 10:00, overlapping Cleaned my room")
+        #expect(log.spokenTime(overlapping: [("Standup", 585..<615), ("Email", 555..<580), ("Walk", 600..<630)], locale: de)
+            == "9:30 to 10:00, overlapping Email and 1 more")
+    }
+
     @Test("A day starting at midnight logs from 0:00")
     func dayStartingAtMidnight() {
         #expect(initial(20, hours: TimelineHours.day(startingAt: 0)) == [0, 30, 0, 30])
