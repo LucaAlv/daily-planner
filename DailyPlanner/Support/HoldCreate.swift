@@ -100,10 +100,14 @@ extension HoldCreate {
 
         /// The range a grid line longer (or shorter, below 0), with its start
         /// kept: one of a block's accessibility resizes (`BlockDrag.steppedMinutes`), so
-        /// it stays one step long at least and never runs past the bounds.
+        /// it stays one step long at least and never runs past the bounds. It
+        /// stops at a day (`BlockLength.range`), which bounds widened to an
+        /// early block can pass after midnight: the block draws no longer, and
+        /// a move measures the range by that length.
         func resized(by direction: Int) -> LogRange {
             var resized = self
-            resized.minutes = BlockDrag.steppedMinutes(start: start, minutes: minutes, by: direction, bounds: bounds)
+            let stepped = BlockDrag.steppedMinutes(start: start, minutes: minutes, by: direction, bounds: bounds)
+            resized.minutes = min(stepped, max(minutes, BlockLength.range.upperBound))
             return resized
         }
 

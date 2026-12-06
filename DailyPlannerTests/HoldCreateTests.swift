@@ -222,6 +222,17 @@ struct HoldCreateLogRangeTests {
         #expect(range(540, 60).resized(by: 1) == range(540, 60))
     }
 
+    // Value: protects=a log is never longer than a block can be, so the saved length matches the block the timeline draws; fails_when=Length passes 24 hours on bounds wider than a day, or a Time move then runs past the bound; why_new=review found the stepper uncapped on a timeline widened to midnight, after midnight; seam=HoldCreate.LogRange.resized(by:) and moved(by:); no_claim=how often a timeline is that wide
+    @Test("Length stops at a day, though the bounds are wider")
+    func lengthStopsAtADay() {
+        let wide = 0..<1470
+        let day = BlockLength.range.upperBound
+        #expect(range(0, day - 15, wide).resized(by: 1) == range(0, day, wide))
+        #expect(range(0, day, wide).resized(by: 1) == range(0, day, wide))
+        #expect(range(15, day, wide).moved(by: 1) == range(30, day, wide))
+        #expect(range(30, day, wide).moved(by: 1) == range(30, day, wide))
+    }
+
     // Value: protects=every range the steppers reach saves as a done log, so the user never hears "Couldn't log"; fails_when=a stepped range starts at or after now, runs past the bound or latestMinute, or is under one step (createPlanned then returns nil); why_new=the steppers are new; seam=HoldCreate.LogRange; no_claim=the store write, which CreatePlannedLogTests covers
     @Test("Every range the steppers reach starts before now and fits a done log")
     func reachableRangesLog() {
