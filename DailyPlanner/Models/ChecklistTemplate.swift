@@ -111,12 +111,17 @@ extension ChecklistTemplate {
         return true
     }
 
-    /// Retitles the item at `index` to `rawTitle`, trimmed. Returns false,
-    /// and keeps the title, when it's blank or another item's.
+    /// Retitles the item called `oldTitle` to `rawTitle`, trimmed. By title,
+    /// which is unique, not by position: an edit that arrives after its item
+    /// moved or went can't land on another one. Returns false, and changes
+    /// nothing, when there's no such item or the new title is blank or
+    /// another item's.
     @discardableResult
-    func setItem(at index: Int, to rawTitle: String) -> Bool {
+    func retitleItem(_ oldTitle: String, to rawTitle: String) -> Bool {
         let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard items.indices.contains(index), !title.isEmpty, !hasItem(title, except: index) else { return false }
+        guard let index = items.firstIndex(of: oldTitle), !title.isEmpty, !hasItem(title, except: index) else {
+            return false
+        }
         if items[index] != title { items[index] = title }
         return true
     }

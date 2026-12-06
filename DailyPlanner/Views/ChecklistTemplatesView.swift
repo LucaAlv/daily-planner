@@ -130,9 +130,9 @@ struct ChecklistTemplateEditor: View {
                     .onSubmit(commitName)
             }
             Section("Items") {
-                // Titles are unique within a template (`addItem`, `setItem`).
+                // Titles are unique within a template (`addItem`, `retitleItem`).
                 ForEach(Array(template.items.enumerated()), id: \.element) { index, title in
-                    TemplateItemRow(title: title) { new in setItem(at: index, to: new) }
+                    TemplateItemRow(title: title) { new in retitleItem(title, to: new) }
                         .contextMenu {
                             Button("Delete", systemImage: "trash", role: .destructive) {
                                 deleteItems(at: IndexSet(integer: index))
@@ -198,8 +198,8 @@ struct ChecklistTemplateEditor: View {
     }
 
     /// Returns whether the title was taken; a refused one reverts its row.
-    private func setItem(at index: Int, to title: String) -> Bool {
-        guard !template.isGone, template.setItem(at: index, to: title) else { return false }
+    private func retitleItem(_ oldTitle: String, to title: String) -> Bool {
+        guard !template.isGone, template.retitleItem(oldTitle, to: title) else { return false }
         save("template item title")
         return true
     }
@@ -233,13 +233,16 @@ struct ChecklistTemplateEditor: View {
     }
 }
 
-/// A template item, typed over in place. Written on return or focus loss; a
-/// blank or doubled title reverts.
+/// A template item, typed over in place. Written on return, focus loss,
+/// leaving the editor or the app leaving the foreground (the system may end
+/// a backgrounded app without `onDisappear`); a blank or doubled title
+/// reverts.
 private struct TemplateItemRow: View {
     let title: String
     /// Returns whether the new title was kept.
     let onCommit: (String) -> Bool
 
+    @Environment(\.scenePhase) private var scenePhase
     @State private var draft: String
     @FocusState private var isFocused: Bool
 
@@ -257,6 +260,10 @@ private struct TemplateItemRow: View {
             .onChange(of: isFocused) { _, focused in
                 if !focused { commit() }
             }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { commit() }
+            }
+            .onDisappear(perform: commit)
             .onChange(of: title) { _, new in draft = new }
     }
 

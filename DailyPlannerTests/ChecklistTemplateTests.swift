@@ -125,12 +125,21 @@ struct ChecklistTemplateTests {
 
     @Test func anItemCanBeRetitledButNotBlankedOrDoubled() {
         let trip = template(["Charger", "Laundy"])
-        #expect(trip.setItem(at: 1, to: " Laundry "))
-        #expect(!trip.setItem(at: 1, to: ""))
-        #expect(!trip.setItem(at: 1, to: "CHARGER"))
+        #expect(trip.retitleItem("Laundy", to: " Laundry "))
+        #expect(!trip.retitleItem("Laundry", to: ""))
+        #expect(!trip.retitleItem("Laundry", to: "CHARGER"))
         // Its own title in another case is fine.
-        #expect(trip.setItem(at: 0, to: "charger"))
+        #expect(trip.retitleItem("Charger", to: "charger"))
         #expect(trip.items == ["charger", "Laundry"])
+    }
+
+    /// A row's edit can arrive after its item went (deleted here, or by
+    /// another device): it must not land on the item now in its place.
+    @Test func retitlingAnItemThatIsGoneChangesNothing() {
+        let trip = template(["Charger", "Laundry", "Towel"])
+        trip.deleteItems(atOffsets: IndexSet(integer: 1))
+        #expect(!trip.retitleItem("Laundry", to: "Washing"))
+        #expect(trip.items == ["Charger", "Towel"])
     }
 
     @Test(arguments: [

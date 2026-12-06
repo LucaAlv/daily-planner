@@ -233,6 +233,9 @@ struct DailyPlannerApp: App {
                 // start applies.
                 .background(SettingsCloseReader())
         }
+        // A scene of its own: without this, the Templates tab's queries
+        // would see none of the app's templates.
+        .modelContainer(container)
         #endif
     }
 }
