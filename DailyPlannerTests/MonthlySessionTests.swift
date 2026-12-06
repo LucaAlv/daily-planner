@@ -45,7 +45,7 @@ struct MonthlySessionTests {
         return todo
     }
 
-    func plans() throws -> [PeriodPlan] { try context.fetch(FetchDescriptor<PeriodPlan>()) }
+    func plans() throws -> [PlannedPeriod] { try context.fetch(FetchDescriptor<PeriodPlan>()).map(\.planned) }
 
     func dueMonth(planning weekStart: CalendarDay, planningDay: PlanningDay? = nil) throws -> Range<CalendarDay>? {
         WeeklySession.dueMonth(week: week(of: weekStart, planningDay: planningDay), plans: try plans())

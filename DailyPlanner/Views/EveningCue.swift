@@ -67,7 +67,7 @@ struct EveningStatusReader: View {
             planDay: planDay, now: now, today: clock.today, blocks: candidates, reviews: reviews,
             evening: evening, skippedAt: nil, sessionOpenedAt: nil
         )
-        let plans = periodPlans + fetchedPlans.plans
+        let plans = periodPlans.map(\.planned) + fetchedPlans.plans
         let dueWeek = WeeklySession.dueWeek(
             plannedDay: step.plannedDay, plans: plans, weekly: weekly, importSettled: importSettled
         )

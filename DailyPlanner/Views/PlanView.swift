@@ -109,7 +109,7 @@ struct PlanView: View {
 
     /// The query's plans with those fetched after the last import.
     /// Duplicates don't matter: a period is planned if any plan holds it.
-    private var plans: [PeriodPlan] { periodPlans + fetchedPlans.plans }
+    private var plans: [PlannedPeriod] { periodPlans.map(\.planned) + fetchedPlans.plans }
 
     @ViewBuilder
     private func content(_ candidates: [Block]) -> some View {

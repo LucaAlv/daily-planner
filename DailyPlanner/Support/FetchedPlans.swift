@@ -4,8 +4,13 @@ import Foundation
 /// (`LaunchImportWatch`), beside its `@Query`, which missed the import that
 /// ran during launch (28 November). `through` is the `importsEnded` they were
 /// fetched at, for `LaunchImportWatch.isReady`.
+///
+/// Kept as values, read right after the fetch: an iCloud sign-out can purge
+/// the plans from the store before the next import end, and a purged model
+/// traps on its first unread value. A purged plan still counts until then,
+/// which is harmless, since its period was planned.
 struct FetchedPlans {
-    private(set) var plans: [PeriodPlan] = []
+    private(set) var plans: [PlannedPeriod] = []
     /// None fetched yet at -1.
     private(set) var through = -1
 
@@ -17,7 +22,7 @@ struct FetchedPlans {
     mutating func refresh(through importsEnded: Int, fetch: () throws -> [PeriodPlan]) -> (any Error)? {
         defer { through = importsEnded }
         do {
-            plans = try fetch()
+            plans = try fetch().map(\.planned)
             return nil
         } catch {
             return error
