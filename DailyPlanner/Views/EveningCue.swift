@@ -35,8 +35,8 @@ struct EveningStatusReader: View {
     @Environment(\.modelContext) private var modelContext
     @Query private var reviews: [DayReview]
     @Query private var periodPlans: [PeriodPlan]
-    /// Holds the weekly session until the store has heard from iCloud. This
-    /// view is built at launch, so it starts the watcher.
+    /// Holds the weekly session until the store has heard from iCloud; the
+    /// app starts and arms it at launch.
     private let imports = LaunchImportWatch.shared
     /// The plans as fetched after the last import, as in `PlanView`.
     @State private var fetchedPlans = FetchedPlans()
@@ -67,7 +67,7 @@ struct EveningStatusReader: View {
             planDay: planDay, now: now, today: clock.today, blocks: candidates, reviews: reviews,
             evening: evening, skippedAt: nil, sessionOpenedAt: nil
         )
-        let plans = periodPlans + fetchedPlans.plans
+        let plans = periodPlans.map(\.planned) + fetchedPlans.plans
         let dueWeek = WeeklySession.dueWeek(
             plannedDay: step.plannedDay, plans: plans, weekly: weekly, importSettled: importSettled
         )

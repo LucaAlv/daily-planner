@@ -24,4 +24,27 @@ final class PeriodPlan {
         get { CalendarDay(number: periodStartNumber) }
         set { periodStartNumber = newValue.number }
     }
+
+    /// What the plan marks as planned, read now.
+    var planned: PlannedPeriod {
+        PlannedPeriod(horizonRaw: horizonRaw, periodStart: periodStart)
+    }
+}
+
+/// A `PeriodPlan`'s period as a value, for a view that keeps plans between
+/// fetches (`FetchedPlans`): a plan an iCloud sign-out purges from the store
+/// can trap on its first unread value (`isGone`), a value never does.
+nonisolated struct PlannedPeriod: Hashable, Sendable {
+    /// Raw `Horizon`, as `PeriodPlan` stores it.
+    var horizonRaw: String
+    var periodStart: CalendarDay
+
+    init(horizon: Horizon, periodStart: CalendarDay) {
+        self.init(horizonRaw: horizon.rawValue, periodStart: periodStart)
+    }
+
+    init(horizonRaw: String, periodStart: CalendarDay) {
+        self.horizonRaw = horizonRaw
+        self.periodStart = periodStart
+    }
 }

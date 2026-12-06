@@ -47,7 +47,7 @@ struct WeeklySessionTests {
         return todo
     }
 
-    func plans() throws -> [PeriodPlan] { try context.fetch(FetchDescriptor<PeriodPlan>()) }
+    func plans() throws -> [PlannedPeriod] { try context.fetch(FetchDescriptor<PeriodPlan>()).map(\.planned) }
 
     func due(
         plannedDay: CalendarDay, weekly: WeeklyPlanning? = nil, importSettled: Bool = true
@@ -148,6 +148,25 @@ struct WeeklySessionTests {
         #expect(fetched.through == 1)
     }
 
+    // Value: protects=the weekly session's fetched plans after an iCloud sign-out purges the store (TODOS "Import hold, smaller follow-ups": FetchedPlans kept PeriodPlan models until the next import end, and a model deleted in the store by another context traps on its first unread value, GoneModel); fails_when=FetchedPlans keeps models whose values are read only later; why_new=no test deleted a fetched plan; seam=FetchedPlans, WeeklySession.dueWeek; no_claim=that a second ModelContext's delete behaves like the mirroring container's store-level purge (here the fetched models' values stay cached and don't trap, 2026-12-06, so the test pins values over models)
+    /// A plan fetched after an import, then purged from the store before
+    /// anything read it: the week still reads as planned, until the next
+    /// import end fetches again. Harmless, since the week was planned.
+    @Test func fetchedPlansSurviveAPurge() throws {
+        context.insert(PeriodPlan(horizon: .week, periodStart: day(23)))
+        try context.save()
+        let view = ModelContext(store.container)
+        var fetched = FetchedPlans()
+        fetched.refresh(through: 0) { try view.fetch(FetchDescriptor<PeriodPlan>()) }
+
+        let purge = ModelContext(store.container)
+        for plan in try purge.fetch(FetchDescriptor<PeriodPlan>()) { purge.delete(plan) }
+        try purge.save()
+
+        #expect(fetched.plans == [PlannedPeriod(horizon: .week, periodStart: day(23))])
+        #expect(WeeklySession.dueWeek(plannedDay: day(28), plans: fetched.plans, weekly: weekly, importSettled: true) == nil)
+    }
+
     @Test func theWeekFollowsThePlanningDay() throws {
         // Planning on Wednesday: the goal week runs Thursday to Wednesday.
         let wednesday = WeeklyPlanning(planningDay: PlanningDay(weekday: 4), isOn: true)
@@ -163,7 +182,7 @@ struct WeeklySessionTests {
     @Test func aSkipWritesThePeriodPlanOnce() throws {
         try WeeklySession.finish(week: nextWeek, now: now, in: context)
         try WeeklySession.finish(week: nextWeek, now: now, in: context)
-        let plans = try plans()
+        let plans = try context.fetch(FetchDescriptor<PeriodPlan>())
         #expect(plans.count == 1)
         #expect(plans.first?.horizonRaw == "week")
         #expect(plans.first?.periodStart == day(23))

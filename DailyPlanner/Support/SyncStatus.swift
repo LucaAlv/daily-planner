@@ -145,6 +145,10 @@ nonisolated struct SyncFailures: Equatable, Sendable {
 /// tested here rather than in the monitor that feeds them.
 nonisolated struct SyncState: Equatable, Sendable {
     private(set) var account: SyncAccount = .checking
+    /// When `account` last took an answer, on the continuous clock; nil
+    /// while checking after launch or an account change. The import hold
+    /// tells a stale "no account" by it (`LaunchImport.account(from:)`).
+    private(set) var accountReadAt: ContinuousClock.Instant?
     private(set) var failures = SyncFailures()
     /// A setup, import or export worked since the last reset: until one has,
     /// nothing says sync works.
@@ -172,6 +176,7 @@ nonisolated struct SyncState: Equatable, Sendable {
     /// another account.
     mutating func accountChanged() {
         account = .checking
+        accountReadAt = nil
         generation += 1
         pendingChecks = []
     }
@@ -201,9 +206,13 @@ nonisolated struct SyncState: Equatable, Sendable {
     /// events before it are this account's. `temporarilyUnavailable` names no
     /// account state either: the same account comes back from it.
     ///
-    /// - Parameter user: the signed-in user's record name
-    ///   (`CKContainer.userRecordID()`), for an available account.
-    mutating func accountRead(_ status: SyncAccount, user: String? = nil, generation: Int) {
+    /// - Parameters:
+    ///   - user: the signed-in user's record name
+    ///     (`CKContainer.userRecordID()`), for an available account.
+    ///   - instant: when the answer came (`accountReadAt`).
+    mutating func accountRead(
+        _ status: SyncAccount, user: String? = nil, generation: Int, at instant: ContinuousClock.Instant = .now
+    ) {
         pendingChecks.remove(generation)
         guard generation == self.generation else { return }
         if status != .checking, status != .couldNotDetermine, status != .temporarilyUnavailable {
@@ -217,13 +226,15 @@ nonisolated struct SyncState: Equatable, Sendable {
             lastDefiniteUser = sameState ? user ?? lastDefiniteUser : user
         }
         account = status
+        accountReadAt = instant
     }
 
     /// Names no account state, so nothing starts over.
-    mutating func accountCheckFailed(generation: Int) {
+    mutating func accountCheckFailed(generation: Int, at instant: ContinuousClock.Instant = .now) {
         pendingChecks.remove(generation)
         guard generation == self.generation else { return }
         account = .couldNotDetermine
+        accountReadAt = instant
     }
 
     /// A finished event; `error` nil for a success.

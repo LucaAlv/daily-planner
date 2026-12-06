@@ -52,6 +52,13 @@ struct DailyPlannerApp: App {
         let syncMonitor = SyncStatusMonitor()
         syncMonitor.start()
         _syncStatus = State(initialValue: syncMonitor)
+        // Hears the container's first import; holds the weekly session once
+        // the container has opened, below.
+        LaunchImportWatch.shared.start(account: { [weak syncMonitor] in
+            LaunchImport.AccountAnswer(
+                account: syncMonitor?.state.account ?? .checking, readAt: syncMonitor?.state.accountReadAt
+            )
+        })
         do {
             #if os(macOS)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -68,6 +75,7 @@ struct DailyPlannerApp: App {
             // than the plan's first version is brought up to it first.
             try StoreUpgrade.bringToV1IfOlder(storeAt: config.url)
             container = try ModelContainer(for: schema, migrationPlan: AppMigrationPlan.self, configurations: config)
+            LaunchImportWatch.shared.arm(at: .now)
         } catch {
             fatalError("Could not create ModelContainer: \(error)")
         }

@@ -16,11 +16,26 @@ enum WeeklySession {
     /// on iPhone and iPad back from the background, the store may not have
     /// the plan another device made yet.
     static func dueWeek(
-        plannedDay: CalendarDay, plans: [PeriodPlan], weekly: WeeklyPlanning, importSettled: Bool
+        plannedDay: CalendarDay, plans: [PlannedPeriod], weekly: WeeklyPlanning, importSettled: Bool
     ) -> Range<CalendarDay>? {
         guard weekly.isOn, importSettled else { return nil }
         let week = GoalPeriod.week(containing: plannedDay, planningDay: weekly.planningDay)
         return isPlanned(week, .week, plans: plans) ? nil : week
+    }
+
+    /// The week and month the weekly session's pages are for, as due now.
+    nonisolated struct SessionPeriods: Equatable, Sendable {
+        var week: Range<CalendarDay>?
+        var month: Range<CalendarDay>?
+    }
+
+    /// What's due for `plannedDay`: the week (`dueWeek`) and, with it, its
+    /// month (`dueMonth`). Nothing until `importReady`.
+    static func duePeriods(
+        plannedDay: CalendarDay, plans: [PlannedPeriod], weekly: WeeklyPlanning, importReady: Bool
+    ) -> SessionPeriods {
+        let week = dueWeek(plannedDay: plannedDay, plans: plans, weekly: weekly, importSettled: importReady)
+        return SessionPeriods(week: week, month: week.flatMap { dueMonth(week: $0, plans: plans) })
     }
 
     /// Whether Plan's Start waits for the import: only while it isn't ready
@@ -28,7 +43,7 @@ enum WeeklySession {
     /// import can only add plans, so it can take the weekly pages away but
     /// never bring them.
     static func startWaits(
-        plannedDay: CalendarDay, plans: [PeriodPlan], weekly: WeeklyPlanning, importReady: Bool
+        plannedDay: CalendarDay, plans: [PlannedPeriod], weekly: WeeklyPlanning, importReady: Bool
     ) -> Bool {
         !importReady && dueWeek(plannedDay: plannedDay, plans: plans, weekly: weekly, importSettled: true) != nil
     }
@@ -37,14 +52,14 @@ enum WeeklySession {
     /// towards, unless it has a `PeriodPlan`. Asked only for a week whose
     /// pages show, so it's never due on its own, nor before the import has
     /// settled.
-    static func dueMonth(week: Range<CalendarDay>, plans: [PeriodPlan]) -> Range<CalendarDay>? {
+    static func dueMonth(week: Range<CalendarDay>, plans: [PlannedPeriod]) -> Range<CalendarDay>? {
         let month = GoalPeriod.month(ofWeek: week)
         return isPlanned(month, .month, plans: plans) ? nil : month
     }
 
     /// Whether a plan of `horizon` starts inside `period`.
     private static func isPlanned(
-        _ period: Range<CalendarDay>, _ horizon: Horizon, plans: [PeriodPlan]
+        _ period: Range<CalendarDay>, _ horizon: Horizon, plans: [PlannedPeriod]
     ) -> Bool {
         plans.contains {
             $0.horizonRaw == horizon.rawValue && period.contains($0.periodStart)
@@ -220,7 +235,7 @@ enum WeeklySession {
     private static func finish(
         _ period: Range<CalendarDay>, _ horizon: Horizon, now: Date, in context: ModelContext
     ) throws {
-        let plans = try context.fetch(FetchDescriptor<PeriodPlan>())
+        let plans = try context.fetch(FetchDescriptor<PeriodPlan>()).map(\.planned)
         guard !isPlanned(period, horizon, plans: plans) else { return }
         let plan = PeriodPlan(horizon: horizon, periodStart: period.lowerBound, plannedAt: now)
         context.insert(plan)

@@ -209,7 +209,8 @@ on iPhone and iPad after a return from the background, it waits until an
 import started since then ends (a failed one included), or 10 seconds at
 most (`LaunchImport`). While a week is due on this device meanwhile, Start
 waits and reads "Checking iCloud…". A session already past its intro keeps
-its pages, and a build that doesn't sync never waits.
+its pages. A build that doesn't sync never waits, and neither does a device
+without an iCloud account.
 
 - **Close the Week:** every goal left open from a week before the planned
   one, oldest week first, then every monthly goal left open from a month
