@@ -447,6 +447,20 @@ struct DayMigrationTests {
         #expect(todo.sortedChecklist.map(\.title) == ["Charger"])
         #expect(todo.blocks?.map(\.day) == [CalendarDay(year: 2026, month: 12, day: 18)])
         #expect(try context.fetch(FetchDescriptor<ChecklistTemplate>()).isEmpty)
+
+        // Extended. Value: protects=a template saved in the migrated store is there, with its
+        // items in order, on the next launch; fails_when=the V3→V4 stage leaves no usable
+        // template table or `items` doesn't come back from the file as it was written;
+        // why_new=every template test uses the in-memory store and this one only fetched none;
+        // seam=none; no_claim=CloudKit's copy of `items`
+        context.insert(ChecklistTemplate(name: "Trip home", items: ["Laundry", "Charger", "Gift for Mum"]))
+        try context.save()
+        let relaunched = try ModelContainer(
+            for: AppSchema.schema, migrationPlan: AppMigrationPlan.self, configurations: ModelConfiguration(url: url)
+        )
+        let template = try #require(try relaunched.mainContext.fetch(FetchDescriptor<ChecklistTemplate>()).first)
+        #expect(template.name == "Trip home")
+        #expect(template.items == ["Laundry", "Charger", "Gift for Mum"])
     }
 
     // Value: protects=a store this build creates is marked on its first launch, so a later

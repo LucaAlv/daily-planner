@@ -49,7 +49,7 @@ nonisolated enum StoreSync {
     /// that need an empty store would go in. The calendar's sample events
     /// (`-seedEvents`) never reach the store.
     static let testDataArguments: Set<String> = [
-        "-sampleBacklog", "-sampleBlocks", "-sampleGoals",
+        "-sampleBacklog", "-sampleBlocks", "-sampleGoals", "-sampleTemplates",
         "-clockOffsetDays", "-clockOffsetMinutes", "-clockTime",
     ]
 

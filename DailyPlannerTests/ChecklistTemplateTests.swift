@@ -65,13 +65,33 @@ struct ChecklistTemplateTests {
         return ChecklistTemplate.save(checklistOf: todo, named: name, among: existing, in: store.context)
     }
 
+    // Value (extended: the reorder): protects=a template keeps the checklist's order as shown,
+    // also after its items were dragged into a new one; fails_when=save reads the unordered
+    // `checklist` relationship or insertion order instead of `sortedChecklist`; why_new=the
+    // items were saved only in the order they were added, which both orders agree on;
+    // seam=none; no_claim=items reordered on another device and not yet synced
     @Test func savingKeepsTheChecklistsOrderUnderTheTrimmedName() throws {
-        for title in ["Charger", "Laundry"] { todo.addChecklistItem(title: title, in: store.context) }
+        for title in ["Charger", "Laundry", "Gift for Mum"] { todo.addChecklistItem(title: title, in: store.context) }
         todo.sortedChecklist.first?.isDone = true
+        todo.moveChecklistItems(fromOffsets: IndexSet(integer: 2), toOffset: 0)
         let saved = try #require(save("  Trip home \n"))
         #expect(saved.name == "Trip home")
-        #expect(saved.items == ["Charger", "Laundry"])
+        #expect(saved.items == ["Gift for Mum", "Charger", "Laundry"])
         #expect(try store.fetch(FetchDescriptor<ChecklistTemplate>()).count == 1)
+    }
+
+    // Value: protects=a template saved from a checklist that has an item twice (in any case)
+    // holds it once, so its titles stay unique for the editor's rows and `retitleItem`;
+    // fails_when=save stops dropping repeated titles; why_new=no test saves a checklist with a
+    // repeat, which `addChecklistItem` allows; seam=none; no_claim=the editor's row identity
+    @Test func savingHoldsARepeatedChecklistItemOnce() throws {
+        for title in ["Charger", "Laundry", "charger ", "Laundry"] {
+            todo.addChecklistItem(title: title, in: store.context)
+        }
+        let saved = try #require(save("Trip home"))
+        #expect(saved.items == ["Charger", "Laundry"])
+        #expect(saved.retitleItem("Charger", to: "Phone charger"))
+        #expect(saved.items == ["Phone charger", "Laundry"])
     }
 
     @Test(arguments: ["", "   "])
@@ -160,15 +180,20 @@ struct ChecklistTemplateTests {
         #expect(trip.items == ["B"])
     }
 
+    // Value (extended: same names): protects=two templates with one name, as two devices
+    // can make through sync, are listed oldest first; fails_when=the age tiebreak is dropped
+    // or inverted; why_new=the names here differed in case, which localizedStandardCompare
+    // orders, so the age branch never ran; seam=none; no_claim=how sync makes the duplicates
     @Test func templatesAreListedByNameThenAge() {
         let zebra = template([], name: "Zoo trip")
         let trip2 = template([], name: "Trip home")
         trip2.createdAt = store.instant(1)
-        let trip1 = template([], name: "trip home")
+        let trip1 = template([], name: "Trip home")
         trip1.createdAt = store.instant(0)
         let gym = template([], name: "Gym bag 10")
         let gym9 = template([], name: "Gym bag 9")
-        #expect(ChecklistTemplate.inOrder([zebra, trip2, trip1, gym, gym9]).map(\ChecklistTemplate.name)
-            == ["Gym bag 9", "Gym bag 10", "trip home", "Trip home", "Zoo trip"])
+        let ordered = ChecklistTemplate.inOrder([zebra, trip2, trip1, gym, gym9])
+        #expect(ordered.map(\ChecklistTemplate.name) == ["Gym bag 9", "Gym bag 10", "Trip home", "Trip home", "Zoo trip"])
+        #expect(ordered[2] === trip1 && ordered[3] === trip2)
     }
 }

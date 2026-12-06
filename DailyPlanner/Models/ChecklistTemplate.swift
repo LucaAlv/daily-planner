@@ -10,6 +10,8 @@ final class ChecklistTemplate {
     var name: String = ""
     /// The items' titles, in order. A list in one attribute rather than a
     /// model per item, since a template's items only ever change together.
+    /// Sync writes it whole: edited on two devices before they sync, one
+    /// device's list wins (kept as a known limit; docs/SPEC.md).
     var items: [String] = []
     var createdAt: Date = Date.now
 

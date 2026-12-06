@@ -50,11 +50,12 @@ struct ChecklistTemplatesView: View {
             TextField("Name", text: $newName)
             Button("Cancel", role: .cancel) {}
             Button("Create", action: create)
+                .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         } message: {
             Text("For example, Trip Home.")
         }
         .navigationDestination(item: $created) { template in
-            WhileStored(template) { ChecklistTemplateEditor(template: template) }
+            WhileStored(template, onGone: { created = nil }) { ChecklistTemplateEditor(template: template) }
         }
     }
 

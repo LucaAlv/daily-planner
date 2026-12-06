@@ -206,6 +206,7 @@ struct TodoDetailView: View {
                 TextField("Name", text: $templateName)
                 Button("Cancel", role: .cancel) {}
                 Button("Save", action: saveTemplate)
+                    .disabled(templateName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             } message: {
                 Text("If a template already has this name, this checklist replaces its items.")
             }

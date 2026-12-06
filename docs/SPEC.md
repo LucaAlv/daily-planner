@@ -400,7 +400,9 @@ ChecklistItem
 ChecklistTemplate                     // copied onto a task's checklist, never linked to it
   id: UUID
   name: String = ""                   // unique, ignoring case and surrounding spaces
-  items: [String] = []                // titles in order, unique ignoring case
+  items: [String] = []                // titles in order, unique ignoring case; one synced
+                                      // field, so the same template edited on two devices
+                                      // before they sync keeps one device's list (last write wins)
   createdAt: Date
 
 Block                                 // one placement of a task on a day
