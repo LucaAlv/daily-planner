@@ -7,15 +7,18 @@ import AppKit
 #endif
 
 /// The app's settings: when the evening session starts, the hour range Timeline
-/// and Plan show, the working hours the capacity bar counts, and which
-/// calendar events Timeline shows.
+/// and Plan show, the working hours the capacity bar counts, which calendar
+/// events Timeline shows, and whether iCloud sync works.
 ///
 /// A window of its own on the Mac (Daily Planner › Settings…, ⌘,), with a
-/// General and a Calendars tab. On iPhone and iPad it's the Settings tab;
-/// there the calendars are a row that pushes their list.
+/// General, a Calendars and an iCloud tab. On iPhone and iPad it's the
+/// Settings tab; there the calendars are a row that pushes their list, and
+/// iCloud Sync is the last section.
 struct SettingsView: View {
     /// Nil in previews without one; the calendar part then doesn't show.
     @Environment(CalendarEventStore.self) private var calendarEvents: CalendarEventStore?
+    /// Nil in previews without one; iCloud Sync then doesn't show.
+    @Environment(SyncStatusMonitor.self) private var syncStatus: SyncStatusMonitor?
 
     var body: some View {
         #if os(macOS)
@@ -38,6 +41,12 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
             .tabItem { Label("Calendars", systemImage: "calendar") }
+            // A tab of its own: last in General it would sit below the fold.
+            if let syncStatus {
+                Form { SyncSettingsSection(status: syncStatus.status) }
+                    .formStyle(.grouped)
+                    .tabItem { Label("iCloud", systemImage: "icloud") }
+            }
         }
         .task { calendarEvents?.listCalendars() }
         #else
@@ -58,6 +67,9 @@ struct SettingsView: View {
                         }
                     }
                 }
+            }
+            if let syncStatus {
+                SyncSettingsSection(status: syncStatus.status)
             }
         }
         .formStyle(.grouped)
@@ -493,6 +505,56 @@ private struct CalendarToggleSections: View {
     }
 }
 
+/// Whether iCloud sync works (`SyncStatus`): the state, what it means for
+/// the person's data and what to do, and in the footer what signing out of
+/// iCloud does to this device's data. All of it static text, so nothing is
+/// announced or animated when the status changes; every red state is named in
+/// words too.
+private struct SyncSettingsSection: View {
+    let status: SyncStatus
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: Spacing.half) {
+                // The value in the system's value style: a tint would read
+                // as something to tap.
+                LabeledContent("Status", value: status.value)
+                if let explanation = status.explanation {
+                    Text(explanation)
+                        .font(TypeScale.footnote)
+                        .foregroundStyle(status.isError ? AnyShapeStyle(Palette.error) : AnyShapeStyle(.secondary))
+                }
+            }
+            // One element with an explicit value, so VoiceOver reads the
+            // status and its line under a label that says which status.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("iCloud sync status")
+            .accessibilityValue([status.value, status.explanation].compactMap(\.self).joined(separator: ". "))
+
+            if status.showsSettingsButton {
+                Button("Open System Settings", action: openAppleAccountSettings)
+                    .accessibilityHint("Opens Apple Account settings")
+            }
+        } header: {
+            Text("iCloud Sync")
+        } footer: {
+            if !status.footer.isEmpty {
+                VStack(alignment: .leading, spacing: Spacing.s) {
+                    ForEach(status.footer, id: \.self) { Text($0) }
+                }
+            }
+        }
+    }
+
+    /// The Apple Account pane. Its id isn't documented; System Settings opens
+    /// on any `x-apple.systempreferences:` link, an unknown pane included.
+    private func openAppleAccountSettings() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.systempreferences.AppleIDSettings") else { return }
+        openURL(url)
+    }
+}
+
 #if os(macOS)
 /// Posts `.settingsClosed` when the window it sits in closes. The Mac's
 /// Settings window is hidden rather than torn down, so `onDisappear` may never
@@ -542,12 +604,13 @@ private struct SettingsPreview: View {
     let defaults: UserDefaults
     let calendarEvents = CalendarEventStore(fixedEvents: SampleEvents.events(now: .now))
     let reminder: EveningReminder
+    let syncStatus: SyncStatusMonitor
 
     init(
         hours: TimelineHours = .default, working: WorkingHours = .default, evening: EveningTime = .default,
         access: NotificationAccess = .notDetermined, request: EveningReminderMachine.RequestState = .idle,
         schedule: EveningReminderMachine.ScheduleState = .ok, reminderOn: Bool = false,
-        weekdays: EveningReminderWeekdays = .all
+        weekdays: EveningReminderWeekdays = .all, sync: SyncState = .preview(events: [(.import, nil)])
     ) {
         defaults = UserDefaults(
             suiteName: "SettingsPreview.\(hours.start).\(working.start)-\(working.end).\(evening.minuteOfDay).\(access).\(request).\(schedule).\(reminderOn).\(weekdays.rawValue)"
@@ -559,6 +622,7 @@ private struct SettingsPreview: View {
         defaults.set(reminderOn, forKey: EveningReminderRequest.isOnKey)
         defaults.set(weekdays.rawValue, forKey: EveningReminderWeekdays.key)
         reminder = EveningReminder(fixedAccess: access, request: request, schedule: schedule)
+        syncStatus = SyncStatusMonitor(fixed: sync)
     }
 
     var body: some View {
@@ -567,12 +631,14 @@ private struct SettingsPreview: View {
             .defaultAppStorage(defaults)
             .environment(calendarEvents)
             .environment(reminder)
+            .environment(syncStatus)
         #else
         SettingsView()
             .frame(width: 460)
             .defaultAppStorage(defaults)
             .environment(calendarEvents)
             .environment(reminder)
+            .environment(syncStatus)
         #endif
     }
 }
@@ -659,6 +725,97 @@ private struct SettingsPreview: View {
 
 #Preview("Evening 21:30, denied, accessibility5") {
     SettingsPreview(evening: EveningTime(minuteOfDay: 21 * 60 + 30), access: .denied, reminderOn: true)
+        .dynamicTypeSize(.accessibility5)
+}
+// iCloud Sync, one section per row of the status table, alone in a Form: it's
+// last on iOS, so in full Settings it would be off screen. Each preview shows
+// the platform it runs on (the iOS path in the line, or the Mac's button).
+
+extension SyncState {
+    /// A state reached the way the monitor reaches it: the account's answer,
+    /// then these finished events in order.
+    static func preview(
+        _ account: SyncAccount = .available, events: [(SyncEventKind, SyncProblem?)] = []
+    ) -> SyncState {
+        var state = SyncState()
+        if account != .checking { state.accountRead(account, generation: state.beginCheck()) }
+        for (kind, problem) in events { state.record(kind, error: problem) }
+        return state
+    }
+
+    /// Every row of the table, in its order.
+    static let previewRows: [(name: String, syncs: Bool, state: SyncState)] = [
+        ("1 Off", false, .preview()),
+        ("2 Checking, account", true, .preview(.checking)),
+        ("3 iCloud Off", true, .preview(.noAccount)),
+        ("4 Restricted", true, .preview(.restricted)),
+        ("5 Sign-In Needed, account", true, .preview(.temporarilyUnavailable)),
+        ("6 Couldn't Check", true, .preview(.couldNotDetermine)),
+        ("7 Storage Full", true, .preview(events: [(.setup, nil), (.export, .storageFull)])),
+        ("8 Sign-In Needed, event", true, .preview(events: [(.setup, nil), (.import, .notAuthenticated)])),
+        ("9a Setup failed", true, .preview(events: [(.setup, .other(domain: NSCocoaErrorDomain, code: 134_400))])),
+        ("9 Not Syncing", true, .preview(events: [(.setup, nil), (.import, .other(domain: "CKErrorDomain", code: 15))])),
+        ("9 Not Syncing, storage hint", true, .preview(events: [(.setup, nil), (.export, .unexplained)])),
+        ("10 Waiting for Network", true, .preview(events: [(.export, .offline)])),
+        ("10b iCloud Busy", true, .preview(events: [(.import, .busy)])),
+        ("11 On", true, .preview(events: [(.import, nil)])),
+        ("2b Checking, nothing worked yet", true, .preview()),
+    ]
+}
+
+private struct SyncSectionPreview: View {
+    let rows: [(name: String, syncs: Bool, state: SyncState)]
+
+    var body: some View {
+        Form {
+            ForEach(rows.indices, id: \.self) { index in
+                SyncSettingsSection(status: SyncStatus(syncs: rows[index].syncs, state: rows[index].state, platform: .current))
+            }
+        }
+        .formStyle(.grouped)
+        #if os(macOS)
+        .frame(width: 460)
+        #endif
+    }
+
+    init(_ names: String...) {
+        rows = SyncState.previewRows.filter { names.isEmpty || names.contains($0.name) }
+    }
+}
+
+// The table in four parts, each fitting an iPhone screen. Dark, Increased
+// Contrast and text sizes come from the canvas's variants.
+
+#Preview("Sync, rows 1–5") {
+    SyncSectionPreview("1 Off", "2 Checking, account", "3 iCloud Off", "4 Restricted", "5 Sign-In Needed, account")
+}
+
+#Preview("Sync, rows 6–9a") {
+    SyncSectionPreview("6 Couldn't Check", "7 Storage Full", "8 Sign-In Needed, event", "9a Setup failed")
+}
+
+#Preview("Sync, rows 9–10") {
+    SyncSectionPreview("9 Not Syncing", "9 Not Syncing, storage hint", "10 Waiting for Network")
+}
+
+#Preview("Sync, rows 10b–2b") {
+    SyncSectionPreview("10b iCloud Busy", "11 On", "2b Checking, nothing worked yet")
+}
+
+/// In place: last on iOS, its own tab on the Mac.
+#Preview("Sync, in Settings, storage full") {
+    SettingsPreview(sync: .preview(events: [(.setup, nil), (.export, .storageFull)]))
+}
+
+/// The longest line (iOS: with the path) at the largest text size: nothing
+/// truncates. (iPhone SE width: pick that device for the canvas.)
+#Preview("Sync, storage hint, accessibility5") {
+    SyncSectionPreview("9 Not Syncing, storage hint")
+        .dynamicTypeSize(.accessibility5)
+}
+
+#Preview("Sync, storage full, accessibility5") {
+    SyncSectionPreview("7 Storage Full")
         .dynamicTypeSize(.accessibility5)
 }
 #endif

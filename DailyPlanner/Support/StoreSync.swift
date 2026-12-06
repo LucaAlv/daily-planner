@@ -1,3 +1,4 @@
+import CloudKit
 import Foundation
 import SwiftData
 #if os(macOS)
@@ -23,6 +24,11 @@ nonisolated enum StoreSync {
     static var database: ModelConfiguration.CloudKitDatabase {
         syncs ? .private(containerID) : .none
     }
+
+    /// The one container the app asks CloudKit about (the account status),
+    /// made once, on first use; nil in a build that doesn't sync, where
+    /// `CKContainer(identifier:)` would trap. Never make one anywhere else.
+    static let cloudKitContainer: CKContainer? = syncs ? CKContainer(identifier: containerID) : nil
 
     static var syncs: Bool {
         #if targetEnvironment(simulator)
