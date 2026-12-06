@@ -156,3 +156,43 @@ struct CreatePlannedTests {
         #expect(try store.fetch(FetchDescriptor<Block>()).isEmpty)
     }
 }
+
+@Suite("Log range")
+struct HoldCreateLogRangeTests {
+    let hours = TimelineHours(start: 6, end: 30)
+
+    func initial(_ nowMinute: Int, hours: TimelineHours? = nil) -> [Int]? {
+        HoldCreate.LogRange.initial(nowMinute: nowMinute, hours: hours ?? self.hours)
+            .map { [$0.start, $0.minutes, $0.bounds.lowerBound, $0.bounds.upperBound] }
+    }
+
+    // Value: protects=Log Work Done opens on the same slot a drag at that minute marks done by default; fails_when=the range starts or ends anywhere but the 30 minutes ending at the first line at or after now; why_new=the VoiceOver log has its own range; seam=HoldCreate.LogRange.initial; no_claim=what the sheet shows
+    @Test("Starts on the 30 minutes ending at the first line at or after now")
+    func initialEndsAtNow() {
+        #expect(initial(9 * 60 + 58) == [570, 30, 360, 600])
+        #expect(initial(10 * 60) == [570, 30, 360, 600])
+        #expect(initial(6 * 60 + 5) == [360, 15, 360, 375])
+    }
+
+    @Test("Nothing to log at or before the timeline's start")
+    func nothingBeforeStart() {
+        #expect(initial(6 * 60) == nil)
+        #expect(initial(5 * 60) == nil)
+        #expect(initial(0, hours: TimelineHours.day(startingAt: 0)) == nil)
+    }
+
+    @Test("After midnight it counts on, on the evening's day")
+    func afterMidnight() {
+        #expect(initial(1480) == [1455, 30, 360, 1485])
+    }
+
+    @Test("Never past the drawn hours, though now may run past them")
+    func cappedAtHoursEnd() {
+        #expect(initial(23 * 60 + 10, hours: TimelineHours(start: 6, end: 22)) == [1290, 30, 360, 1320])
+    }
+
+    @Test("A day starting at midnight logs from 0:00")
+    func dayStartingAtMidnight() {
+        #expect(initial(20, hours: TimelineHours.day(startingAt: 0)) == [0, 30, 0, 30])
+    }
+}

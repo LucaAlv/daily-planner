@@ -53,3 +53,32 @@ nonisolated enum HoldCreate {
         return (Int(start), Int(end - start))
     }
 }
+
+extension HoldCreate {
+    /// A range of work already done that Log Work Done picks without a
+    /// drag, for VoiceOver and Switch Control: two steppers move it and
+    /// change its length, a grid step at a time, inside `bounds`, which end
+    /// by now. Saved like a drag's log (`Todo.createPlanned(done: true)`).
+    nonisolated struct LogRange: Equatable {
+        var start: Int
+        var minutes: Int
+        /// From the timeline's first line to the first line at or after now,
+        /// capped at the drawn hours' end.
+        let bounds: Range<Int>
+
+        var end: Int { start + minutes }
+
+        /// The `defaultMinutes` ending at the first line at or after
+        /// `nowMinute` (9:30–10:00 at 9:58, the slot a drag there marks done
+        /// by default), cut at the timeline's start. Nil when not one grid
+        /// step of `hours` lies before now. `nowMinute` counts on past
+        /// midnight, and can run past `hours`' end before today turns over.
+        static func initial(nowMinute: Int, hours: TimelineHours) -> LogRange? {
+            let lower = max(hours.startMinute, 0)
+            let upper = min(BlockDrag.firstLine(atOrAfter: nowMinute), hours.endMinute, TimelineHours.latestMinute)
+            guard upper - lower >= TimeGrid.step else { return nil }
+            let start = max(lower, upper - defaultMinutes)
+            return LogRange(start: start, minutes: upper - start, bounds: lower..<upper)
+        }
+    }
+}
