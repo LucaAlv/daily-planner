@@ -91,20 +91,6 @@ struct DayPage: View {
     /// sheet cuts an announcement off. Nil unless an add went through it.
     @State private var pendingAnnouncement: String?
 
-    /// Where a new task goes and how long it is, which the sheet's chips change.
-    struct NewTaskSlot: Equatable {
-        /// The day the hold was on. Kept, not read from the page: at midnight
-        /// today's page moves on to the next date under it.
-        let day: CalendarDay
-        var start: Int
-        var minutes: Int
-        /// A drag sized it, so the sheet asks only for the title, and the
-        /// block isn't cut at the day's end (the range already stops there).
-        var isRanged = false
-        /// The sheet's Done toggle, which saves it as work already done;
-        /// nil shows none (`Todo.logDefault`).
-        var done: Bool?
-    }
 
     /// A prompt waiting in `promptSwap`. The task is found again by its id
     /// once it's due; the title is for saying an add didn't happen.

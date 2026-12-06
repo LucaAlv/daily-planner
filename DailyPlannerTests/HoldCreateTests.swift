@@ -263,6 +263,19 @@ struct HoldCreateLogRangeTests {
             == "9:30 to 10:00, overlapping Email and 1 more")
     }
 
+    // Value: protects=Log Work Done saves through the drag's done path (a sized range, done, no chips or toggle); fails_when=the slot isn't ranged (the block gets cut and an estimate) or isn't done (it saves an open block that reads as missed); why_new=the log slot is new; seam=NewTaskSlot.log; no_claim=the sheet's layout
+    @Test("A log slot is a done range with the log's times")
+    func logSlot() {
+        let day = CalendarDay(year: 2026, month: 11, day: 30)
+        let slot = NewTaskSlot.log(day: day, range: range(570, 30))
+        #expect(slot.day == day)
+        #expect(slot.start == 570)
+        #expect(slot.minutes == 30)
+        #expect(slot.isRanged)
+        #expect(slot.done == true)
+        #expect(slot.logRange == range(570, 30))
+    }
+
     @Test("A day starting at midnight logs from 0:00")
     func dayStartingAtMidnight() {
         #expect(initial(20, hours: TimelineHours.day(startingAt: 0)) == [0, 30, 0, 30])
