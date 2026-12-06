@@ -13,7 +13,7 @@ check. You never need a refresh button.
 - Quick entry with duration buttons (15m, 30m, 1h, 2h, custom); Tab steps the estimate on a hardware keyboard.
 - Tasks as cards with a circle to tick one off (tap again within a moment to take it back), and a count and estimated total under the title. On iPhone and iPad, quick entry is a floating glass card with a send button.
 - Task detail with notes and a checklist you can reorder; drag to reorder the backlog.
-- Checklist templates: a task's Templates menu adds a saved list, such as everything to pack for the trip home, to its checklist in one tap, skipping items it already has, or saves the checklist as a template. Templates sync between your devices and can be renamed, reordered and deleted in Settings (a Templates tab on the Mac).
+- Checklist templates: a task's Templates menu adds a saved list, such as everything to pack for the trip home, to its checklist in one tap, skipping items it already has, or saves the checklist as a template. Templates sync between your devices and can be renamed, deleted and have their items edited and reordered in Settings (a Templates tab on the Mac).
 - Complete or delete a task from the list or its detail, and undo either (shake, or ⌘Z on the Mac). A full swipe deletes at once, and a swiped card keeps its rounded shape.
 - Pulling down on the list dismisses the keyboard gradually, with quick entry riding on top of it.
 - Recently Completed: reopen a task completed in the last 14 days; a block ticked by mistake goes back into its day's review.
