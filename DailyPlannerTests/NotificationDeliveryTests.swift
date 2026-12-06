@@ -35,11 +35,12 @@ struct NotificationDeliveryTests {
         #expect(delivery(style: style).isVisible)
     }
 
-    @Test func alertsTurnedOffHideItWhateverThePlaces() {
-        let hidden = delivery(
-            alert: .disabled, lockScreen: .enabled, notificationCenter: .enabled, style: .banner
-        )
-        #expect(!hidden.isVisible)
+    /// `alertSetting` gates banners and alerts only: a place that's on still
+    /// shows it, whatever the platform reports for alerts with style None.
+    @Test func alertsTurnedOffHideBannersButNotThePlaces() {
+        #expect(!delivery(alert: .disabled, style: .banner).isVisible)
+        #expect(delivery(alert: .disabled, notificationCenter: .enabled).isVisible)
+        #expect(delivery(alert: .disabled, lockScreen: .enabled).isVisible)
     }
 
     @Test func alertsNotSupportedStillCountThePlaces() {

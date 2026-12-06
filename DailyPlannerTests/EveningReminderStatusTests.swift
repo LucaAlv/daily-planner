@@ -104,7 +104,7 @@ struct EveningReminderStatusTests {
     nonisolated static let hidden = NotificationDelivery(isVisible: false, isSummarized: false)
     nonisolated static let summarised = NotificationDelivery(isVisible: true, isSummarized: true)
     static let iOSHiddenLine = "Won't show: Lock Screen, Notification Center and Banners are all off for Daily Planner."
-    static let macHiddenLine = "Won't show: Daily Planner's alert style is None, and it's off on the lock screen and in Notification Center."
+    static let macHiddenLine = "Won't show: Daily Planner's alert style is None, and its lock screen and Notification Center switches are off."
     static let summarisedLine = "May come late: Scheduled Summary holds it until your next summary."
 
     @Test func hiddenOniOSNamesTheThreeAlertsWithTheButton() {

@@ -29,10 +29,13 @@ nonisolated struct NotificationDelivery: Equatable, Sendable {
 
     /// From the raw settings. `.notSupported` never counts as on: a place the
     /// platform lacks doesn't show it, and a platform without Scheduled
-    /// Summary (the Mac) never summarises.
+    /// Summary (the Mac) never summarises. `alert` gates only banners and
+    /// alerts: the headers don't say how it relates to the other places, so a
+    /// place that's on counts whatever it reads, and "won't show" is never
+    /// said while the reminder still lands somewhere.
     init(alert: Setting, lockScreen: Setting, notificationCenter: Setting, style: Style, scheduledDelivery: Setting) {
-        isVisible = alert != .disabled
-            && (lockScreen == .enabled || notificationCenter == .enabled || style != .none)
+        isVisible = lockScreen == .enabled || notificationCenter == .enabled
+            || (alert != .disabled && style != .none)
         isSummarized = scheduledDelivery == .enabled
     }
 }

@@ -111,7 +111,7 @@ nonisolated struct EveningReminderStatus: Equatable, Sendable {
         case .iOS:
             "Won't show: Lock Screen, Notification Center and Banners are all off for Daily Planner."
         case .macOS:
-            "Won't show: Daily Planner's alert style is None, and it's off on the lock screen and in Notification Center."
+            "Won't show: Daily Planner's alert style is None, and its lock screen and Notification Center switches are off."
         }
     }
 
