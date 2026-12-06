@@ -340,6 +340,12 @@ tab. A new evening start applies when you leave it.
   device, like the day start. On first launch with this setting,
   a timeline range changed from the default is copied in, so the bar keeps
   counting the same hours.
+- **Checklist Templates** (a row with their count that opens the list on
+  iPhone and iPad, a Templates tab on the Mac): the templates by name, each
+  with its number of items. New Template asks for a name (a taken one opens
+  that template); a template opens to rename it, add, retype, reorder and
+  delete its items, or delete it. A swipe (the Mac's context menu) deletes
+  one too. Checklists already made from a template stay as they are.
 - Calendar events: access, and which calendars show.
 - **iCloud Sync** (last on iPhone and iPad, its own iCloud tab on the Mac):
   whether sync works, what that means for your data, and how to fix it
