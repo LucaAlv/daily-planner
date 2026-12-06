@@ -325,7 +325,12 @@ tab. A new evening start applies when you leave it.
   (off by default; every day, or the weekdays you choose) opens the evening
   session. The reminder offers Remind Me in 30 Minutes, which brings it back
   half an hour later (and can be chosen again); opening the session cancels
-  it, and turning the reminder off stops it. Plan offers the reminder once on each device, in a tip under Plan Again the
+  it, and turning the reminder off stops it. While it's on with days chosen,
+  the line under the toggle says when notification settings will keep it
+  from showing ("Won't show", naming the places that are off) or delay it
+  ("May come late" while Scheduled Summary holds it), with Open System
+  Settings; a Focus can't be read ahead of time, so the footer covers it.
+  Plan offers the reminder once on each device, in a tip under Plan Again the
   first time the finished session's screen shows ("Tomorrow is planned."), to
   someone who has never set it there and whose notifications aren't off;
   Turn On asks for permission as the Settings toggle does.

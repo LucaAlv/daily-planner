@@ -30,9 +30,12 @@ nonisolated enum EveningReminderOffer {
         evening: EveningTime, platform: EveningReminderStatus.Platform, locale: Locale = .current
     ) -> Outcome {
         // Settings' reading of the same state; its lines are reused where they
-        // also make sense on Plan, which has no toggle to retry with.
+        // also make sense on Plan, which has no toggle to retry with. Delivery
+        // stays normal: the tip speaks right after Turn On, and the rows it
+        // reuses are ones delivery doesn't change.
         let status = EveningReminderStatus(
-            access: access, isOn: isOn, weekdays: weekdays, request: request, schedule: schedule, platform: platform
+            access: access, isOn: isOn, weekdays: weekdays, request: request, schedule: schedule,
+            delivery: .normal, platform: platform
         )
         let settings = Outcome(line: status.line, isError: status.lineIsError)
         // The order is Settings': asking, a failed turn-on, denied, a failed

@@ -5,7 +5,9 @@ import Foundation
 /// the button. Pure so the hostless tests pin every row of the table.
 ///
 /// When several states apply, the first wins: checking, then asking, then a
-/// failed turn-on, then denied, then a failed schedule, then allowed.
+/// failed turn-on, then denied, then a failed schedule, then hidden, then
+/// summarised, then allowed. Hidden and summarised only speak while the
+/// reminder is on with at least one day chosen.
 nonisolated struct EveningReminderStatus: Equatable, Sendable {
     enum Platform: Equatable, Sendable { case iOS, macOS }
 
@@ -24,10 +26,14 @@ nonisolated struct EveningReminderStatus: Equatable, Sendable {
     ///   - isOn: the stored choice.
     ///   - weekdays: the stored days. With none chosen the toggle keeps the
     ///     stored choice and nothing is scheduled, which the line says.
+    ///   - delivery: how the system would show the reminder. Settings with
+    ///     every style off, or Scheduled Summary, replace "Scheduled daily."
+    ///     with what to change. Focus can't be read ahead of time; the
+    ///     section's footer covers it.
     init(
         access: NotificationAccess, isOn: Bool, weekdays: EveningReminderWeekdays,
         request: EveningReminderMachine.RequestState, schedule: EveningReminderMachine.ScheduleState,
-        platform: Platform
+        delivery: NotificationDelivery, platform: Platform
     ) {
         switch (access, request, schedule) {
         case (.checking, _, _):
@@ -78,6 +84,16 @@ nonisolated struct EveningReminderStatus: Equatable, Sendable {
                 isError: true
             )
 
+        case (.granted, _, .ok) where isOn && !weekdays.isEmpty && !delivery.isVisible:
+            // Not an error: it works, and the cause is a setting to change.
+            self.init(on: true, enabled: true, line: Self.hiddenLine(platform), button: true)
+
+        case (.granted, _, .ok) where isOn && !weekdays.isEmpty && delivery.isSummarized:
+            self.init(
+                on: true, enabled: true, line: "May come late: Scheduled Summary holds it until your next summary.",
+                button: true
+            )
+
         case (.granted, _, .ok):
             self.init(on: isOn, enabled: true, line: isOn ? Self.scheduledLine(weekdays) : nil)
 
@@ -85,6 +101,17 @@ nonisolated struct EveningReminderStatus: Equatable, Sendable {
             // Before permission was asked, off whatever was stored: turning
             // it on asks.
             self.init(on: false, enabled: true)
+        }
+    }
+
+    /// In the system's own setting names, so the user knows what to look for
+    /// after Open System Settings.
+    private static func hiddenLine(_ platform: Platform) -> String {
+        switch platform {
+        case .iOS:
+            "Won't show: Lock Screen, Notification Center and Banners are all off for Daily Planner."
+        case .macOS:
+            "Won't show: Daily Planner's alert style is None, and its lock screen and Notification Center switches are off."
         }
     }
 

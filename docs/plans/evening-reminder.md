@@ -137,8 +137,8 @@ things read it through `PlanDay.standard`:
 - **A Snooze action** on the notification (todo added). It needs a second,
   one-off request and a snooze length, which is a product call. Shipped
   later; see "Follow-up: Snooze" at the top.
-- **Time Sensitive delivery.** It needs an entitlement, which needs the Apple
-  Developer account (R6).
+- **Time Sensitive delivery.** It needs an entitlement (R6). The paid team
+  exists now; left open on 2026-12-06 (todo).
 - **Syncing the setting** (D8).
 - **Notification text that counts what's waiting** ("2 days to review"). A
   repeating request's text is fixed when it's scheduled, so it would go stale
@@ -153,7 +153,10 @@ things read it through `PlanDay.standard`:
   notification (todo added).
 - **A hint about Focus and Scheduled Summary**, which can hold the reminder
   back in the evening (R6), and an "allowed but silenced" state for a user
-  who turned every notification style off.
+  who turned every notification style off. Shipped later (2026-12-06) as
+  Settings' status line, for Scheduled Summary and all styles off; Focus
+  stays in the footer, since no notification setting says whether a Focus
+  will silence the app at the evening start.
 
 ## Constraints from the repo
 
@@ -1410,8 +1413,18 @@ was not got through.
   behind it. Accepted: closing them could lose input. The Settings sheet,
   which holds none, closes itself (E4).
 - **R6: Focus and Scheduled Summary** can hold the reminder back, and a user
-  can turn every notification style off. Time Sensitive delivery needs the
-  developer account. Accepted for now (a hint is a todo).
+  can turn every notification style off. Since 2026-12-06 Settings' status
+  line says so while the reminder is on, from `UNNotificationSettings`
+  (`NotificationDelivery`): "Won't show: …" names the places that are off
+  (iOS: Lock Screen, Notification Center and Banners; the Mac: the alert
+  style and its two switches), "May come late: Scheduled Summary holds it
+  until your next summary.", both with Open System Settings, in secondary
+  (not an error). A place that's on counts as shown whatever `alertSetting`
+  reads, so "won't show" is never said while the reminder still lands
+  somewhere; banners off with a place on isn't warned. Focus can't be read
+  ahead of time (`INFocusStatusCenter` only says whether one is on now), so
+  the footer's general sentence covers it. Time Sensitive delivery is
+  still open (todo).
 - **R7: Deep links into System Settings.** iOS's notification-settings URL
   should land on the app's page, but the general settings link already lands
   on the Settings root on the iOS 26 simulator (TODOS). The Mac's `id=`
