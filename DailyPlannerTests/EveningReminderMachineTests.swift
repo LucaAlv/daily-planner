@@ -296,6 +296,36 @@ struct EveningReminderMachineTests {
         #expect(machine.delivery == .normal)
     }
 
+    /// A denied read saw every setting off. After a permission reset
+    /// (`tccutil reset`) and Allow, with no read after it on the Mac, that
+    /// hidden delivery is out of date and must not say "Won't show".
+    @Test func aDeniedReadsDeliveryDoesntOutliveAResetAndAllow() {
+        var machine = Machine()
+        _ = machine.handle(.readStarted(id: 1))
+        _ = machine.handle(.statusRead(id: 1, access: .denied, delivery: Self.hidden))
+        _ = machine.handle(.readStarted(id: 2))
+        _ = machine.handle(.statusRead(id: 2, access: .notDetermined, delivery: Self.hidden))
+        _ = machine.handle(.turnOnTapped)
+        _ = machine.handle(.requestFinished(generation: 0, result: .granted))
+        #expect(machine.access == .granted)
+        #expect(machine.delivery == .normal)
+    }
+
+    /// The same when the request was abandoned (Off while asking) and its
+    /// late Allow lands.
+    @Test func anAbandonedAllowAfterAResetDropsTheDeniedDelivery() {
+        var machine = Machine()
+        _ = machine.handle(.readStarted(id: 1))
+        _ = machine.handle(.statusRead(id: 1, access: .denied, delivery: Self.hidden))
+        _ = machine.handle(.readStarted(id: 2))
+        _ = machine.handle(.statusRead(id: 2, access: .notDetermined, delivery: Self.hidden))
+        _ = machine.handle(.turnOnTapped)
+        _ = machine.handle(.turnOffTapped)
+        _ = machine.handle(.requestFinished(generation: 0, result: .granted))
+        #expect(machine.access == .granted)
+        #expect(machine.delivery == .normal)
+    }
+
     /// A read lagging right after Allow says not asked; `access` ignores
     /// it, and so does `delivery`.
     @Test func aLaggingNotAskedReadLeavesTheGrantedDelivery() {

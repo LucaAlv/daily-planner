@@ -160,6 +160,13 @@ nonisolated struct EveningReminderMachine: Equatable, Sendable {
         }
     }
 
+    /// A grant that lands before any read saw it: the stored delivery is from
+    /// before (a denied read sees every setting off), so it says nothing until
+    /// the next read. Allow starts no read of its own on the Mac.
+    private mutating func dropDeliveryNotSeenGranted() {
+        if access != .granted { delivery = .normal }
+    }
+
     private mutating func requestFinished(generation finished: Int, result: RequestResult, _ effects: inout [Effect]) {
         // Reads that started before now may describe the world before the
         // answer.
@@ -171,6 +178,7 @@ nonisolated struct EveningReminderMachine: Equatable, Sendable {
             // the reminder back on over your Off.
             switch result {
             case .granted:
+                dropDeliveryNotSeenGranted()
                 setAccess(.granted, &effects)
                 wantReconcile(&effects)
             case .denied:
@@ -188,6 +196,7 @@ nonisolated struct EveningReminderMachine: Equatable, Sendable {
 
         switch result {
         case .granted:
+            dropDeliveryNotSeenGranted()
             access = .granted
             request = .idle
             effects.append(.store(isOn: true))
