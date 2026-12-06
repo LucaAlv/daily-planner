@@ -83,3 +83,4 @@ check. You never need a refresh button.
 - The evening reminder's line says when your notification settings will keep it from showing ("Won't show", naming the places that are off) or delay it ("May come late" while Scheduled Summary holds it), with Open System Settings to change them.
 - Calendar access status and which calendars show.
 - iCloud Sync says whether sync works: On, iCloud Off, iCloud Storage Full, Sign-In Needed, Not Syncing with the error's code, Waiting for Network, and what each means for your data and how to fix it. It also says that signing out of iCloud removes the synced data from the device. On the Mac it's a tab of its own.
+- If iCloud's storage for the evening start and the planning day runs out of room, iCloud Sync adds an Evening & Weekly row saying those two settings aren't syncing and are saved on this device. Its iCloud Off, Restricted and Sign-In Needed lines now name them too.

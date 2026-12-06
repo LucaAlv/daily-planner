@@ -187,7 +187,9 @@ struct DailyPlannerApp: App {
         let syncsSettings = true
         #endif
         if syncsSettings {
-            SettingsSync.start(onPull: { keys in
+            // Debug only: a Mac run with `-syncSettings` syncs the settings
+            // while Settings' Status says "Off" (`StoreSync.syncs`).
+            SettingsSync.start(onReason: { syncMonitor.keyValueStoreChanged(reason: $0) }, onPull: { keys in
                 if keys.contains(EveningTime.key) { service.reconcile() }
             })
         }

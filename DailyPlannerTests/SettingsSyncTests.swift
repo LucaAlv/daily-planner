@@ -194,4 +194,33 @@ struct SettingsSyncTests {
         #expect(cloud.writes == 1)
         #expect(cloud.values[PlanningDay.key] as? Int == 6)
     }
+
+    // MARK: The reason of a change
+
+    @Test(arguments: [
+        NSUbiquitousKeyValueStoreServerChange, NSUbiquitousKeyValueStoreInitialSyncChange,
+        NSUbiquitousKeyValueStoreQuotaViolationChange, NSUbiquitousKeyValueStoreAccountChange, 99,
+    ])
+    func theReasonIsReadFromTheNotification(reason: Int) {
+        #expect(SettingsSync.reason(from: [NSUbiquitousKeyValueStoreChangeReasonKey: reason]) == reason)
+    }
+
+    @Test func aMissingOrMalformedReasonIsNil() {
+        #expect(SettingsSync.reason(from: nil) == nil)
+        #expect(SettingsSync.reason(from: [:]) == nil)
+        #expect(SettingsSync.reason(from: [NSUbiquitousKeyValueStoreChangeReasonKey: "2"]) == nil)
+        #expect(SettingsSync.reason(from: ["other": 2]) == nil)
+    }
+
+    /// Settings hears of the quota violation separately; the settings stay.
+    @Test func aQuotaViolationOrNoReasonChangesNothing() {
+        local.set(21 * 60, forKey: EveningTime.key)
+        cloud.set(19 * 60, forKey: EveningTime.key)
+        for reason in [NSUbiquitousKeyValueStoreQuotaViolationChange, nil] as [Int?] {
+            #expect(SettingsSync.externalChange(
+                reason: reason, keys: [EveningTime.key], local: local, cloud: cloud
+            ).isEmpty)
+        }
+        #expect(local.integer(forKey: EveningTime.key) == 21 * 60)
+    }
 }

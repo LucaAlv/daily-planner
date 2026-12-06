@@ -168,6 +168,14 @@ nonisolated struct SyncState: Equatable, Sendable {
     private var succeededSinceCheck = false
     /// The checks begun since the last account change that haven't answered.
     private var pendingChecks: Set<Int> = []
+    /// iCloud's key-value store, which carries the evening start and the
+    /// planning day (`SettingsSync`), reported a quota violation. Nothing
+    /// reports it clearing, so it stays until the next launch or until the
+    /// store reports an account change (`keyValueStoreChanged`), since the
+    /// quota belongs to the account. Not reset by the CloudKit account's
+    /// answers (`accountChanged`, `accountRead`) or events: those can be a
+    /// passing outage of the same account.
+    private(set) var settingsQuotaExceeded = false
 
     /// The account may have changed (`.CKAccountChanged`), so a check already
     /// started answers for the old one. The notice also comes when the account
@@ -237,6 +245,20 @@ nonisolated struct SyncState: Equatable, Sendable {
         accountReadAt = instant
     }
 
+    /// iCloud's key-value store reported a change
+    /// (`NSUbiquitousKeyValueStore.didChangeExternallyNotification`). Only a
+    /// quota violation is a problem. An account change clears it: the quota
+    /// belongs to the account, and the new one starts empty. The other
+    /// reasons (server, initial download), a missing one and unknown ones
+    /// change nothing.
+    mutating func keyValueStoreChanged(reason: Int?) {
+        switch reason {
+        case NSUbiquitousKeyValueStoreQuotaViolationChange: settingsQuotaExceeded = true
+        case NSUbiquitousKeyValueStoreAccountChange: settingsQuotaExceeded = false
+        default: break
+        }
+    }
+
     /// A finished event; `error` nil for a success.
     mutating func record(_ kind: SyncEventKind, error: SyncProblem?) {
         failures.record(kind, error: error)
@@ -267,8 +289,29 @@ nonisolated struct SyncStatus: Equatable, Sendable {
     let footer: [String]
     /// "Open System Settings", on the Mac.
     let showsSettingsButton: Bool
+    /// A second row, when iCloud's key-value store can't take the settings it
+    /// carries. Only with an available account: otherwise the Status row
+    /// already says why nothing syncs, and names the settings.
+    private(set) var settingsNote: SettingsNote?
+
+    struct SettingsNote: Equatable, Sendable {
+        let value: String
+        let explanation: String
+    }
 
     init(syncs: Bool, state: SyncState, platform: Platform) {
+        self.init(rowFor: syncs, state: state, platform: platform)
+        if syncs, state.account == .available, state.settingsQuotaExceeded {
+            // Not Storage Full's words or advice: this is the app's own
+            // key-value limit, and nothing the person can free up.
+            settingsNote = SettingsNote(
+                value: "Not Syncing",
+                explanation: "iCloud has no more room for Daily Planner's settings, so the evening session's start time and the planning day don't reach your other devices. They're saved on this device."
+            )
+        }
+    }
+
+    private init(rowFor syncs: Bool, state: SyncState, platform: Platform) {
         guard syncs else {
             self.init("Off", "This build keeps its data on this device and doesn't sync.")
             return
@@ -280,12 +323,12 @@ nonisolated struct SyncStatus: Equatable, Sendable {
             // Nothing synced is on the device, so the footer has nothing to say.
             self.init(
                 "iCloud Off",
-                "This device isn't signed in to iCloud, or iCloud is off for Daily Planner. New changes stay on this device. What was synced before is still in iCloud and comes back when iCloud is on again with the same Apple Account.",
+                "This device isn't signed in to iCloud, or iCloud is off for Daily Planner. New changes stay on this device, and so do the evening session's start time and the planning day. What was synced before is still in iCloud and comes back when iCloud is on again with the same Apple Account.",
                 path: "To turn it on, open the Settings app and sign in at the top, or tap your name, then iCloud.",
                 platform: platform
             )
         case .restricted:
-            self.init("Restricted", "Screen Time or a device profile blocks iCloud for Daily Planner. Your data stays on this device.")
+            self.init("Restricted", "Screen Time or a device profile blocks iCloud for Daily Planner. Your data stays on this device, the evening session's start time and planning day included.")
         case .temporarilyUnavailable:
             self.init(signInNeededOn: platform)
         case .couldNotDetermine:
@@ -355,7 +398,7 @@ nonisolated struct SyncStatus: Equatable, Sendable {
     private init(signInNeededOn platform: Platform) {
         self.init(
             "Sign-In Needed",
-            "iCloud needs you to confirm your Apple Account before sync continues. Your changes are saved on this device.",
+            "iCloud needs you to confirm your Apple Account before sync continues. Your changes, the evening session's start time and the planning day included, are saved on this device.",
             isError: true, footer: [Self.signOutNote, Self.lossNote],
             path: "Open the Settings app and tap your name.", platform: platform
         )
