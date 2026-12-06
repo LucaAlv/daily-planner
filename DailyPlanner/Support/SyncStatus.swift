@@ -166,9 +166,11 @@ nonisolated struct SyncState: Equatable, Sendable {
     private var pendingChecks: Set<Int> = []
     /// iCloud's key-value store, which carries the evening start and the
     /// planning day (`SettingsSync`), reported a quota violation. Nothing
-    /// reports it clearing, so it stays until the next launch. Not reset by
-    /// an account change: that has its own handling (the launch rule runs
-    /// again) and isn't a status.
+    /// reports it clearing, so it stays until the next launch or until the
+    /// store reports an account change (`keyValueStoreChanged`), since the
+    /// quota belongs to the account. Not reset by the CloudKit account's
+    /// answers (`accountChanged`, `accountRead`) or events: those can be a
+    /// passing outage of the same account.
     private(set) var settingsQuotaExceeded = false
 
     /// The account may have changed (`.CKAccountChanged`), so a check already
@@ -234,11 +236,16 @@ nonisolated struct SyncState: Equatable, Sendable {
 
     /// iCloud's key-value store reported a change
     /// (`NSUbiquitousKeyValueStore.didChangeExternallyNotification`). Only a
-    /// quota violation is a problem; the other reasons (server, initial
-    /// download, account change), a missing one and unknown ones change
-    /// nothing.
+    /// quota violation is a problem. An account change clears it: the quota
+    /// belongs to the account, and the new one starts empty. The other
+    /// reasons (server, initial download), a missing one and unknown ones
+    /// change nothing.
     mutating func keyValueStoreChanged(reason: Int?) {
-        if reason == NSUbiquitousKeyValueStoreQuotaViolationChange { settingsQuotaExceeded = true }
+        switch reason {
+        case NSUbiquitousKeyValueStoreQuotaViolationChange: settingsQuotaExceeded = true
+        case NSUbiquitousKeyValueStoreAccountChange: settingsQuotaExceeded = false
+        default: break
+        }
     }
 
     /// A finished event; `error` nil for a success.

@@ -717,11 +717,10 @@ struct SyncStatusTests {
         #expect(state.settingsQuotaExceeded)
     }
 
-    /// Server (0), initial (1) and account change (3) say nothing is wrong;
-    /// a missing or unknown reason says nothing at all.
+    /// Server (0) and initial (1) say nothing is wrong; a missing or unknown
+    /// reason says nothing at all.
     @Test(arguments: [
-        NSUbiquitousKeyValueStoreServerChange, NSUbiquitousKeyValueStoreInitialSyncChange,
-        NSUbiquitousKeyValueStoreAccountChange, nil, 99,
+        NSUbiquitousKeyValueStoreServerChange, NSUbiquitousKeyValueStoreInitialSyncChange, nil, 99,
     ] as [Int?])
     func anyOtherReasonLeavesItUnchanged(reason: Int?) {
         var fine = SyncState()
@@ -735,7 +734,23 @@ struct SyncStatusTests {
         #expect(over.settingsQuotaExceeded)
     }
 
-    /// Nothing reports the quota clearing, so only a relaunch does.
+    /// The quota belongs to the iCloud account: another account starts with
+    /// an empty one, so a violation reported under the old account is no
+    /// longer true, and a new one sets it again.
+    @Test func anAccountChangeOfTheKeyValueStoreClearsTheQuotaFlag() {
+        var state = SyncState()
+        state.keyValueStoreChanged(reason: Self.quota)
+        state.keyValueStoreChanged(reason: NSUbiquitousKeyValueStoreAccountChange)
+        #expect(!state.settingsQuotaExceeded)
+        #expect(state == SyncState())
+
+        state.keyValueStoreChanged(reason: Self.quota)
+        #expect(state.settingsQuotaExceeded)
+    }
+
+    /// Nothing reports the quota clearing, so only the key-value store's own
+    /// account change or a relaunch does: not the account's answers, nor the
+    /// CloudKit events.
     @Test func theQuotaFlagSurvivesAccountAnswersAndEvents() {
         var state = SyncState()
         state.keyValueStoreChanged(reason: Self.quota)
