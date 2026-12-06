@@ -55,7 +55,9 @@ nonisolated struct EveningReminderMachine: Equatable, Sendable {
         case requestFinished(generation: Int, result: RequestResult)
         /// A status read started; reads are numbered in the order they start.
         case readStarted(id: Int)
-        case statusRead(id: Int, access: NotificationAccess)
+        /// `delivery` is how the system would show the reminder; it drives no
+        /// effects, only Settings' line.
+        case statusRead(id: Int, access: NotificationAccess, delivery: NotificationDelivery = .normal)
         /// Something changed what should be scheduled: a Starts edit, an
         /// activation, the toggle.
         case reconcileWanted
@@ -79,6 +81,9 @@ nonisolated struct EveningReminderMachine: Equatable, Sendable {
     private(set) var access: NotificationAccess = .checking
     private(set) var request: RequestState = .idle
     private(set) var schedule: ScheduleState = .ok
+    /// What the latest accepted read saw: kept here so a stale read can't
+    /// overwrite it, by the same ordering as `access`.
+    private(set) var delivery: NotificationDelivery = .normal
 
     /// Bumped only by an abandon, so an abandoned request's late answer can
     /// tell it isn't the current one.
@@ -95,10 +100,14 @@ nonisolated struct EveningReminderMachine: Equatable, Sendable {
     init() {}
 
     /// A machine in a given state, for previews and tests.
-    init(access: NotificationAccess, request: RequestState = .idle, schedule: ScheduleState = .ok) {
+    init(
+        access: NotificationAccess, request: RequestState = .idle, schedule: ScheduleState = .ok,
+        delivery: NotificationDelivery = .normal
+    ) {
         self.access = access
         self.request = request
         self.schedule = schedule
+        self.delivery = delivery
     }
 
     mutating func handle(_ event: Event) -> [Effect] {
@@ -119,8 +128,8 @@ nonisolated struct EveningReminderMachine: Equatable, Sendable {
             requestFinished(generation: finishedGeneration, result: result, &effects)
         case .readStarted(let id):
             latestRead = max(latestRead, id)
-        case .statusRead(let id, let read):
-            statusRead(id: id, access: read, &effects)
+        case .statusRead(let id, let read, let delivery):
+            statusRead(id: id, access: read, delivery: delivery, &effects)
         case .reconcileWanted:
             wantReconcile(&effects)
         case .reconcileFinished(let error):
@@ -195,11 +204,15 @@ nonisolated struct EveningReminderMachine: Equatable, Sendable {
 
     // MARK: Status reads
 
-    private mutating func statusRead(id: Int, access read: NotificationAccess, _ effects: inout [Effect]) {
+    private mutating func statusRead(
+        id: Int, access read: NotificationAccess, delivery: NotificationDelivery, _ effects: inout [Effect]
+    ) {
         // An older read landing after a newer one (the first read and an
         // activation's overlap) must not undo what the newer one saw, and one
         // from before a request finished is out of date.
         guard id == latestRead, id > staleThroughRead else { return }
+        // Before the branches below, so their early returns keep it too.
+        self.delivery = delivery
 
         switch request {
         case .requesting:
