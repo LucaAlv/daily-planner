@@ -22,17 +22,17 @@ struct LaunchImportTests {
     /// import ends too (offline fails fast), and settles the same way.
     @Test func itHoldsUntilTheFirstImportEnds() {
         var imports = launched()
-        #expect(!imports.isReady(now: at(0), fetchedThrough: 0))
-        #expect(!imports.isReady(now: at(1.9), fetchedThrough: 0))
+        #expect(!imports.isReady(now: at(0), account: .available, fetchedThrough: 0))
+        #expect(!imports.isReady(now: at(1.9), account: .available, fetchedThrough: 0))
         imports.importEnded(startedAt: date(1), endedAt: date(2))
-        #expect(imports.isReady(now: at(2), fetchedThrough: 1))
+        #expect(imports.isReady(now: at(2), account: .available, fetchedThrough: 1))
     }
 
     /// No account, or an import event the watcher missed: it opens anyway
     /// once the cap has passed.
     @Test(arguments: [(9.0, false), (10.0, true), (60.0, true)])
     func withoutAnImportItOpensAtTheCap(seconds: TimeInterval, ready: Bool) {
-        #expect(launched().isReady(now: at(seconds), fetchedThrough: 0) == ready)
+        #expect(launched().isReady(now: at(seconds), account: .available, fetchedThrough: 0) == ready)
     }
 
     // Value: protects=Plan's Start not staying disabled past the cap when the clock is set back during the hold (TODOS "Import hold, smaller follow-ups": Codex on PR 107); fails_when=isHolding compares the cap on the wall clock; why_new=every other test moves both clocks together; seam=LaunchImport; no_claim=that the watcher's cap tick wakes on time (Task.sleep on the continuous clock)
@@ -42,13 +42,37 @@ struct LaunchImportTests {
         let setBack = LaunchImport.Moment(
             date: launch.date.addingTimeInterval(-3600 + 11), instant: launch.instant + .seconds(11)
         )
-        #expect(!launched().isHolding(now: setBack))
-        #expect(launched().isReady(now: setBack, fetchedThrough: 0))
+        #expect(!launched().isHolding(now: setBack, account: .available))
+        #expect(launched().isReady(now: setBack, account: .available, fetchedThrough: 0))
+    }
+
+    // Value: protects=Plan's Start not waiting the full 10 s on a device without an iCloud account, which no import will ever reach (TODOS "Import hold, smaller follow-ups"); fails_when=isHolding ignores the account, or skips the hold for an account still being checked or one that's there, or the watcher doesn't pass the account it was started with; why_new=the hold had no account input; seam=LaunchImport, LaunchImportWatch; no_claim=that CKContainer.accountStatus never answers noAccount early in a launch that has an account
+    /// Without an iCloud account no import comes: it's ready at once. While
+    /// the account is still being checked, or is there, it holds as before;
+    /// a later sign-in holds again within the cap.
+    @Test(arguments: [(SyncAccount.noAccount, false), (.checking, true), (.available, true)])
+    func withoutAnAccountItDoesNotHold(account: SyncAccount, holds: Bool) {
+        #expect(launched().isHolding(now: at(0), account: account) == holds)
+        #expect(launched().isReady(now: at(0), account: account, fetchedThrough: 0) == !holds)
+        #expect(!launched(syncs: false).isHolding(now: at(0), account: account))
+    }
+
+    /// The watcher asks the account `start` gave it on every check, so the
+    /// account's answer arriving after launch lets Start go at once.
+    @MainActor @Test func theWatcherReadsTheAccountItWasStartedWith() {
+        var account = SyncAccount.checking
+        let watch = LaunchImportWatch(syncs: true, center: NotificationCenter(), now: { self.at(1) })
+        watch.start(account: { account })
+        watch.arm(at: at(0))
+        #expect(watch.isHolding)
+        account = .noAccount
+        #expect(!watch.isHolding)
+        #expect(watch.isReady(fetchedThrough: 0))
     }
 
     /// Simulators and Debug Mac apps don't sync: nothing to wait for.
     @Test func aBuildThatDoesNotSyncIsReadyAtOnce() {
-        #expect(launched(syncs: false).isReady(now: at(0), fetchedThrough: 0))
+        #expect(launched(syncs: false).isReady(now: at(0), account: .available, fetchedThrough: 0))
     }
 
     // Value: protects=the pages not flashing for one frame between the import ending and the view's re-fetch of PeriodPlan; fails_when=isReady ignores fetchedThrough; why_new=new rule; seam=LaunchImport; no_claim=SwiftUI's onChange ordering
@@ -57,9 +81,9 @@ struct LaunchImportTests {
     @Test func itHoldsUntilTheFetchHasCaughtUp() {
         var imports = launched()
         imports.importEnded(startedAt: date(1), endedAt: date(2))
-        #expect(!imports.isReady(now: at(2), fetchedThrough: 0))
-        #expect(!imports.isReady(now: at(30), fetchedThrough: -1))
-        #expect(imports.isReady(now: at(2), fetchedThrough: 1))
+        #expect(!imports.isReady(now: at(2), account: .available, fetchedThrough: 0))
+        #expect(!imports.isReady(now: at(30), account: .available, fetchedThrough: -1))
+        #expect(imports.isReady(now: at(2), account: .available, fetchedThrough: 1))
     }
 
     /// Back from the background on iPhone and iPad, the store may again lag
@@ -69,13 +93,13 @@ struct LaunchImportTests {
         var imports = launched()
         imports.importEnded(startedAt: date(1), endedAt: date(2))
         imports.rearm(at: at(100))
-        #expect(!imports.isReady(now: at(101), fetchedThrough: 1))
-        #expect(!imports.isReady(now: at(109), fetchedThrough: 1))
-        #expect(imports.isReady(now: at(110), fetchedThrough: 1))
+        #expect(!imports.isReady(now: at(101), account: .available, fetchedThrough: 1))
+        #expect(!imports.isReady(now: at(109), account: .available, fetchedThrough: 1))
+        #expect(imports.isReady(now: at(110), account: .available, fetchedThrough: 1))
 
         imports.rearm(at: at(200))
         imports.importEnded(startedAt: date(201), endedAt: date(202))
-        #expect(imports.isReady(now: at(202), fetchedThrough: 2))
+        #expect(imports.isReady(now: at(202), account: .available, fetchedThrough: 2))
     }
 
     // Value: protects=a return's hold not settled by an import that ended before the return but whose event arrives after it; fails_when=importEnded settles without comparing its end to armedAt; why_new=every importEnded call in this suite ends after the arming; seam=none; no_claim=the order NotificationCenter delivers events in
@@ -87,12 +111,12 @@ struct LaunchImportTests {
         imports.rearm(at: at(100))
         imports.importEnded(startedAt: date(98), endedAt: date(99))
         #expect(imports.importsEnded == 1)
-        #expect(!imports.isReady(now: at(101), fetchedThrough: 1))
-        #expect(imports.isReady(now: at(110), fetchedThrough: 1))
+        #expect(!imports.isReady(now: at(101), account: .available, fetchedThrough: 1))
+        #expect(imports.isReady(now: at(110), account: .available, fetchedThrough: 1))
 
         imports.rearm(at: at(200))
         imports.importEnded(startedAt: date(200), endedAt: date(201))
-        #expect(imports.isReady(now: at(201), fetchedThrough: 2))
+        #expect(imports.isReady(now: at(201), account: .available, fetchedThrough: 2))
     }
 
     // Value: protects=a return's hold not settled by an import that was already running when the app went to the background (review 2026-11-30); fails_when=importEnded settles on its end alone after a return; why_new=every return test's import starts after the return; seam=none; no_claim=that CloudKit reports an import's start as when it fetched
@@ -104,13 +128,13 @@ struct LaunchImportTests {
     @Test func aReturnIgnoresAnImportThatStartedBeforeIt() {
         var imports = launched()
         imports.importEnded(startedAt: date(-1), endedAt: date(2))
-        #expect(!imports.isHolding(now: at(2)))
+        #expect(!imports.isHolding(now: at(2), account: .available))
 
         imports.rearm(at: at(100))
         imports.importEnded(startedAt: date(95), endedAt: date(101))
-        #expect(imports.isHolding(now: at(101)))
+        #expect(imports.isHolding(now: at(101), account: .available))
         imports.importEnded(startedAt: date(102), endedAt: date(103))
-        #expect(!imports.isHolding(now: at(103)))
+        #expect(!imports.isHolding(now: at(103), account: .available))
     }
 
     /// Every import end counts, before and after a return, so a fetch made
@@ -122,8 +146,8 @@ struct LaunchImportTests {
         imports.rearm(at: at(100))
         imports.importEnded(startedAt: date(101), endedAt: date(102))
         #expect(imports.importsEnded == 3)
-        #expect(!imports.isReady(now: at(102), fetchedThrough: 2))
-        #expect(imports.isReady(now: at(102), fetchedThrough: 3))
+        #expect(!imports.isReady(now: at(102), account: .available, fetchedThrough: 2))
+        #expect(imports.isReady(now: at(102), account: .available, fetchedThrough: 3))
     }
 
     // Value: protects=Plan's Start waiting, as "Checking iCloud", only while the store hasn't heard from iCloud (review 2026-11-30: a Start tapped in the hold skipped or showed stale weekly pages); fails_when=isHolding ignores the import, the cap, a return or a build that doesn't sync, or a fetch lag reads as holding; why_new=new rule; seam=LaunchImport; no_claim=that PlanView disables Start on it
@@ -132,20 +156,20 @@ struct LaunchImportTests {
     /// hold, so Start doesn't flash "Checking iCloud" after every import.
     @Test func itHoldsStartOnlyUntilTheImportOrTheCap() {
         var imports = launched()
-        #expect(imports.isHolding(now: at(0)))
-        #expect(imports.isHolding(now: at(9.9)))
-        #expect(!imports.isHolding(now: at(10)))
+        #expect(imports.isHolding(now: at(0), account: .available))
+        #expect(imports.isHolding(now: at(9.9), account: .available))
+        #expect(!imports.isHolding(now: at(10), account: .available))
 
         imports.importEnded(startedAt: date(1), endedAt: date(2))
-        #expect(!imports.isHolding(now: at(2)))
-        #expect(!imports.isReady(now: at(2), fetchedThrough: 0))
+        #expect(!imports.isHolding(now: at(2), account: .available))
+        #expect(!imports.isReady(now: at(2), account: .available, fetchedThrough: 0))
 
         imports.rearm(at: at(100))
-        #expect(imports.isHolding(now: at(101)))
+        #expect(imports.isHolding(now: at(101), account: .available))
         imports.importEnded(startedAt: date(101), endedAt: date(102))
-        #expect(!imports.isHolding(now: at(102)))
+        #expect(!imports.isHolding(now: at(102), account: .available))
 
-        #expect(!launched(syncs: false).isHolding(now: at(0)))
+        #expect(!launched(syncs: false).isHolding(now: at(0), account: .available))
     }
 
     // Value: protects=the 10 s cap counting from launch, when the store opens, not from the evening cue's first read of the watcher (TODOS "Import hold, smaller follow-ups": the hold started at the watcher's first access); fails_when=the watcher arms itself when built or read, or an import ending before arming settles the hold, or an unarmed watcher holds; why_new=the watcher wasn't compiled into the tests; seam=LaunchImportWatch; no_claim=that DailyPlannerApp.init calls start and arm (no hostless test can see the App)

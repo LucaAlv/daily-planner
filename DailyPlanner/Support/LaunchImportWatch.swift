@@ -25,6 +25,8 @@ final class LaunchImportWatch {
     private var tick = 0
     @ObservationIgnored private let center: NotificationCenter
     @ObservationIgnored private let now: () -> LaunchImport.Moment
+    /// The iCloud account as `SyncStatusMonitor` last heard it, from `start`.
+    @ObservationIgnored private var account: () -> SyncAccount = { .checking }
     @ObservationIgnored private var capTask: Task<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
@@ -39,10 +41,12 @@ final class LaunchImportWatch {
     }
 
     /// Observes import events, and on iPhone and iPad returns from the
-    /// background. Call once, before the `ModelContainer` opens; a second
-    /// call does nothing.
-    func start() {
+    /// background, and reads the iCloud `account` on each check, so the
+    /// views that read it redraw when the account's answer comes. Call once,
+    /// before the `ModelContainer` opens; a second call does nothing.
+    func start(account: @escaping () -> SyncAccount) {
         guard state.syncs, observers.isEmpty else { return }
+        self.account = account
         observers.append(center.addObserver(
             forName: NSPersistentCloudKitContainer.eventChangedNotification, object: nil, queue: .main
         ) { [weak self] note in
@@ -90,14 +94,14 @@ final class LaunchImportWatch {
     /// the caller's `PeriodPlan` fetch was made at (`LaunchImport.isReady`).
     func isReady(fetchedThrough: Int) -> Bool {
         _ = tick
-        return state.isReady(now: now(), fetchedThrough: fetchedThrough)
+        return state.isReady(now: now(), account: account(), fetchedThrough: fetchedThrough)
     }
 
     /// Whether the store is still waiting to hear from iCloud
     /// (`LaunchImport.isHolding`), for Plan's Start.
     var isHolding: Bool {
         _ = tick
-        return state.isHolding(now: now())
+        return state.isHolding(now: now(), account: account())
     }
 
     private func rearm() {

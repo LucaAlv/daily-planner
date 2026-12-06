@@ -54,7 +54,7 @@ struct DailyPlannerApp: App {
         _syncStatus = State(initialValue: syncMonitor)
         // Hears the container's first import; holds the weekly session once
         // the container has opened, below.
-        LaunchImportWatch.shared.start()
+        LaunchImportWatch.shared.start(account: { [weak syncMonitor] in syncMonitor?.state.account ?? .checking })
         do {
             #if os(macOS)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

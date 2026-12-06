@@ -12,7 +12,8 @@ import Foundation
 ///
 /// It holds from arming, when the store has opened at launch, until the first
 /// import after it ends, a failed one included (offline fails fast), or until
-/// `cap` has passed (no account, or an event the watcher missed). Not armed,
+/// `cap` has passed (an import that never comes, or an event the watcher
+/// missed). Without an iCloud account it doesn't hold at all. Not armed,
 /// and in a build that doesn't sync (`StoreSync.syncs`), it never holds. Run
 /// by `LaunchImportWatch`.
 nonisolated struct LaunchImport: Equatable, Sendable {
@@ -85,9 +86,11 @@ nonisolated struct LaunchImport: Equatable, Sendable {
 
     /// Whether the store is still waiting to hear from iCloud: no import has
     /// ended since arming and `cap` hasn't passed on the continuous clock.
-    /// Plan's Start waits while it holds.
-    func isHolding(now: Moment) -> Bool {
-        guard syncs, !settledByImport, let capEnds else { return false }
+    /// Plan's Start waits while it holds. Without an iCloud account
+    /// (`SyncStatus`) no import comes, so it doesn't; asked each time, so a
+    /// sign-in later (the account checked again) holds again within the cap.
+    func isHolding(now: Moment, account: SyncAccount) -> Bool {
+        guard syncs, account != .noAccount, !settledByImport, let capEnds else { return false }
         return now.instant < capEnds
     }
 
@@ -95,7 +98,7 @@ nonisolated struct LaunchImport: Equatable, Sendable {
     /// `importsEnded` the caller's fresh `PeriodPlan` fetch was made at: the
     /// gate stays shut until that fetch has caught up, so the pages never
     /// show for a frame between an import and the fetch after it.
-    func isReady(now: Moment, fetchedThrough: Int) -> Bool {
-        fetchedThrough == importsEnded && !isHolding(now: now)
+    func isReady(now: Moment, account: SyncAccount, fetchedThrough: Int) -> Bool {
+        fetchedThrough == importsEnded && !isHolding(now: now, account: account)
     }
 }
