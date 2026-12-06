@@ -536,6 +536,21 @@ private struct SyncSettingsSection: View {
                 Button("Open System Settings", action: openAppleAccountSettings)
                     .accessibilityHint("Opens Apple Account settings")
             }
+
+            // A row of its own, not part of the Status one: its own
+            // separator, VoiceOver element and wrapping. Only when iCloud's
+            // key-value store can't take the settings it carries.
+            if let note = status.settingsNote {
+                VStack(alignment: .leading, spacing: Spacing.half) {
+                    LabeledContent("Evening & Weekly", value: note.value)
+                    Text(note.explanation)
+                        .font(TypeScale.footnote)
+                        .foregroundStyle(Palette.error)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Evening and weekly settings sync status")
+                .accessibilityValue("\(note.value). \(note.explanation)")
+            }
         } header: {
             Text("iCloud Sync")
         } footer: {
@@ -735,11 +750,13 @@ extension SyncState {
     /// A state reached the way the monitor reaches it: the account's answer,
     /// then these finished events in order.
     static func preview(
-        _ account: SyncAccount = .available, events: [(SyncEventKind, SyncProblem?)] = []
+        _ account: SyncAccount = .available, events: [(SyncEventKind, SyncProblem?)] = [],
+        keyValueStoreReasons: [Int?] = []
     ) -> SyncState {
         var state = SyncState()
         if account != .checking { state.accountRead(account, generation: state.beginCheck()) }
         for (kind, problem) in events { state.record(kind, error: problem) }
+        for reason in keyValueStoreReasons { state.keyValueStoreChanged(reason: reason) }
         return state
     }
 
@@ -759,6 +776,12 @@ extension SyncState {
         ("10 Waiting for Network", true, .preview(events: [(.export, .offline)])),
         ("10b iCloud Busy", true, .preview(events: [(.import, .busy)])),
         ("11 On", true, .preview(events: [(.import, nil)])),
+        ("12 Settings Not Syncing", true, .preview(
+            events: [(.setup, nil), (.import, nil)], keyValueStoreReasons: [NSUbiquitousKeyValueStoreQuotaViolationChange]
+        )),
+        ("12b Storage Full + Settings Not Syncing", true, .preview(
+            events: [(.setup, nil), (.export, .storageFull)], keyValueStoreReasons: [NSUbiquitousKeyValueStoreQuotaViolationChange]
+        )),
         ("2b Checking, nothing worked yet", true, .preview()),
     ]
 }
@@ -802,6 +825,10 @@ private struct SyncSectionPreview: View {
     SyncSectionPreview("10b iCloud Busy", "11 On", "2b Checking, nothing worked yet")
 }
 
+#Preview("Sync, rows 12–12b, settings") {
+    SyncSectionPreview("12 Settings Not Syncing", "12b Storage Full + Settings Not Syncing")
+}
+
 /// In place: last on iOS, its own tab on the Mac.
 #Preview("Sync, in Settings, storage full") {
     SettingsPreview(sync: .preview(events: [(.setup, nil), (.export, .storageFull)]))
@@ -816,6 +843,11 @@ private struct SyncSectionPreview: View {
 
 #Preview("Sync, storage full, accessibility5") {
     SyncSectionPreview("7 Storage Full")
+        .dynamicTypeSize(.accessibility5)
+}
+
+#Preview("Sync, settings quota, accessibility5") {
+    SyncSectionPreview("12b Storage Full + Settings Not Syncing")
         .dynamicTypeSize(.accessibility5)
 }
 #endif

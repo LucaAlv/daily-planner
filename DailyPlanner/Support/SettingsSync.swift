@@ -80,6 +80,12 @@ nonisolated enum SettingsSync {
         return pulled
     }
 
+    /// The reason in a `didChangeExternallyNotification`'s `userInfo`, if it
+    /// names one as an integer.
+    static func reason(from userInfo: [AnyHashable: Any]?) -> Int? {
+        userInfo?[NSUbiquitousKeyValueStoreChangeReasonKey] as? Int
+    }
+
     /// iCloud's report of a change (`didChangeExternallyNotification`), by
     /// its `reason` and changed keys. Returns the keys whose local value
     /// changed.

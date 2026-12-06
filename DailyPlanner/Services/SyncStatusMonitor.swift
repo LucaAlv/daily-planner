@@ -102,6 +102,11 @@ final class SyncStatusMonitor {
         }
     }
 
+    /// iCloud's key-value store reported a change, for its quota violation.
+    func keyValueStoreChanged(reason: Int?) {
+        update { $0.keyValueStoreChanged(reason: reason) }
+    }
+
     /// Writes `state` only when it changed: imports succeed every 20 s while
     /// the app is in front, and an open Settings shouldn't redraw for them.
     private func update(_ change: (inout SyncState) -> Void) {

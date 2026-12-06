@@ -495,11 +495,12 @@ struct SyncStatusTests {
     /// A build that syncs, the account answered, then these events in order.
     private func status(
         _ account: SyncAccount = .available, events: [(SyncEventKind, SyncProblem?)] = [(.setup, nil)],
-        platform: SyncStatus.Platform = .iOS, syncs: Bool = true
+        platform: SyncStatus.Platform = .iOS, syncs: Bool = true, keyValueStoreReasons: [Int?] = []
     ) -> SyncStatus {
         var state = SyncState()
         if account != .checking { state.accountRead(account, generation: state.beginCheck()) }
         for (kind, problem) in events { state.record(kind, error: problem) }
+        for reason in keyValueStoreReasons { state.keyValueStoreChanged(reason: reason) }
         return SyncStatus(syncs: syncs, state: state, platform: platform)
     }
 
@@ -527,7 +528,7 @@ struct SyncStatusTests {
     @Test func noAccountIsICloudOffWithTheWayToTurnItOn() {
         let ios = status(.noAccount, platform: .iOS)
         let mac = status(.noAccount, platform: .macOS)
-        let lead = "This device isn't signed in to iCloud, or iCloud is off for Daily Planner. New changes stay on this device. What was synced before is still in iCloud and comes back when iCloud is on again with the same Apple Account."
+        let lead = "This device isn't signed in to iCloud, or iCloud is off for Daily Planner. New changes stay on this device, and so do the evening session's start time and the planning day. What was synced before is still in iCloud and comes back when iCloud is on again with the same Apple Account."
         #expect(ios.value == "iCloud Off")
         #expect(ios.explanation == lead + " To turn it on, open the Settings app and sign in at the top, or tap your name, then iCloud.")
         #expect(!ios.showsSettingsButton)
@@ -544,13 +545,13 @@ struct SyncStatusTests {
     func restrictedSaysWhatBlocksIt(platform: SyncStatus.Platform) {
         let status = status(.restricted, platform: platform)
         #expect(status.value == "Restricted")
-        #expect(status.explanation == "Screen Time or a device profile blocks iCloud for Daily Planner. Your data stays on this device.")
+        #expect(status.explanation == "Screen Time or a device profile blocks iCloud for Daily Planner. Your data stays on this device, the evening session's start time and planning day included.")
         #expect(!status.isError)
         #expect(status.footer.isEmpty)
         #expect(!status.showsSettingsButton)
     }
 
-    private static let signIn = "iCloud needs you to confirm your Apple Account before sync continues. Your changes are saved on this device."
+    private static let signIn = "iCloud needs you to confirm your Apple Account before sync continues. Your changes, the evening session's start time and the planning day included, are saved on this device."
 
     /// From the account check, or from a failed event.
     @Test func anAccountToConfirmIsSignInNeeded() {
@@ -703,5 +704,89 @@ struct SyncStatusTests {
     @Test func storageFullBeatsSignIn() {
         let status = status(events: [(.import, .notAuthenticated), (.export, .storageFull)])
         #expect(status.value == "iCloud Storage Full")
+    }
+
+    // MARK: The key-value store
+
+    private static let quota = NSUbiquitousKeyValueStoreQuotaViolationChange
+
+    @Test func aQuotaViolationMarksTheSettingsNotSyncing() {
+        var state = SyncState()
+        #expect(!state.settingsQuotaExceeded)
+        state.keyValueStoreChanged(reason: Self.quota)
+        #expect(state.settingsQuotaExceeded)
+    }
+
+    /// Server (0), initial (1) and account change (3) say nothing is wrong;
+    /// a missing or unknown reason says nothing at all.
+    @Test(arguments: [
+        NSUbiquitousKeyValueStoreServerChange, NSUbiquitousKeyValueStoreInitialSyncChange,
+        NSUbiquitousKeyValueStoreAccountChange, nil, 99,
+    ] as [Int?])
+    func anyOtherReasonLeavesItUnchanged(reason: Int?) {
+        var fine = SyncState()
+        fine.keyValueStoreChanged(reason: reason)
+        #expect(!fine.settingsQuotaExceeded)
+        #expect(fine == SyncState())
+
+        var over = SyncState()
+        over.keyValueStoreChanged(reason: Self.quota)
+        over.keyValueStoreChanged(reason: reason)
+        #expect(over.settingsQuotaExceeded)
+    }
+
+    /// Nothing reports the quota clearing, so only a relaunch does.
+    @Test func theQuotaFlagSurvivesAccountAnswersAndEvents() {
+        var state = SyncState()
+        state.keyValueStoreChanged(reason: Self.quota)
+        state.accountChanged()
+        state.accountRead(.noAccount, generation: state.beginCheck())
+        state.accountRead(.available, user: "me", generation: state.beginCheck())
+        state.accountRead(.available, user: "someone else", generation: state.beginCheck())
+        state.record(.export, error: .storageFull)
+        state.record(.export, error: nil)
+        #expect(state.settingsQuotaExceeded)
+    }
+
+    private static let settingsNoteExplanation = "iCloud has no more room for Daily Planner's settings, so the evening session's start time and the planning day don't reach your other devices. They're saved on this device."
+
+    @Test(arguments: platforms)
+    func theSettingsNoteNamesWhatWontSync(platform: SyncStatus.Platform) {
+        let note = status(platform: platform, keyValueStoreReasons: [Self.quota]).settingsNote
+        #expect(note?.value == "Not Syncing")
+        #expect(note?.explanation == Self.settingsNoteExplanation)
+    }
+
+    @Test(arguments: [
+        SyncAccount.checking, .noAccount, .restricted, .temporarilyUnavailable, .couldNotDetermine,
+    ])
+    func noNoteWhenTheAccountItselfIsTheCause(account: SyncAccount) {
+        #expect(status(account, keyValueStoreReasons: [Self.quota]).settingsNote == nil)
+    }
+
+    @Test func noNoteInABuildThatDoesntSyncOrWhenAllIsFine() {
+        #expect(status(syncs: false, keyValueStoreReasons: [Self.quota]).settingsNote == nil)
+        #expect(status(events: [(.setup, nil), (.import, nil)]).settingsNote == nil)
+        #expect(status(keyValueStoreReasons: [0, 1, 3, nil, 99]).settingsNote == nil)
+    }
+
+    /// The note is a row of its own: the Status row reads as it did.
+    @Test(arguments: [
+        [(SyncEventKind.setup, SyncProblem?.none), (.import, nil)],
+        [(.setup, nil), (.export, .storageFull)],
+        [(.setup, nil), (.import, .notAuthenticated)],
+        [],
+    ] as [[(SyncEventKind, SyncProblem?)]])
+    func theNoteLeavesTheStatusRowAlone(events: [(SyncEventKind, SyncProblem?)]) {
+        for platform in Self.platforms {
+            let without = status(events: events, platform: platform)
+            let with = status(events: events, platform: platform, keyValueStoreReasons: [Self.quota])
+            #expect(with.value == without.value)
+            #expect(with.explanation == without.explanation)
+            #expect(with.footer == without.footer)
+            #expect(with.isError == without.isError)
+            #expect(with.showsSettingsButton == without.showsSettingsButton)
+            #expect(with.settingsNote != nil)
+        }
     }
 }
