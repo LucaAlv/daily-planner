@@ -66,9 +66,9 @@ enum MainWindowOutcome {
 }
 
 /// The evening reminder: permission, scheduling, and opening the evening
-/// session, from the reminder's tap or the Open Evening Session intent
-/// (`openSession(from:)`, one path for both). App-lifetime like
-/// `CalendarEventStore`.
+/// session, from the reminder's tap, the Open Evening Session intent or
+/// the Evening Session control (`openSession(from:)`, one path for all
+/// three). App-lifetime like `CalendarEventStore`.
 ///
 /// The decisions live in `EveningReminderMachine` (a pure reducer, tested
 /// hostless); this class runs its effects against the notification center
@@ -98,12 +98,13 @@ final class EveningReminder {
     /// so Plan redraws: the arrival is the evening start, and `DayClock`
     /// isn't observed.
     private(set) var arrivals = 0
-    /// Every open of the evening session, from a reminder tap or the intent:
+    /// Every open of the evening session, from a reminder tap, the intent or
+    /// the control:
     /// what's pending and how many there have been.
     private(set) var session = EveningSessionRequest()
 
-    /// Goes up on every open of the evening session (a reminder tap or the
-    /// intent); the Backlog's Recently Completed sheet closes when it changes.
+    /// Goes up on every open of the evening session (a reminder tap, the
+    /// intent or the control); the Backlog's Recently Completed sheet closes when it changes.
     var sessionOpens: Int { session.opens }
     /// Set by every open; the `RootView` the rules pick takes it once.
     /// Cleared when the app resigns active, so an open nobody took never pulls
@@ -450,10 +451,11 @@ final class EveningReminder {
     }
 
     /// Opens the evening session: a tap on the reminder (its default action)
-    /// or the Open Evening Session intent, one path for both. The session
+    /// the Open Evening Session intent or the Evening Session control, one path
+    /// for all three. The session
     /// opens in the window the rules pick, taken by
     /// `takePendingEveningSession()`. The log keeps its `reminder.tap` prefix
-    /// for both sources, so searches for it still find every open.
+    /// for every source, so searches for it still find every open.
     func openSession(from source: EveningSessionRequest.Source) {
         Self.logger.notice("reminder.tap received source=\(source.rawValue, privacy: .public) main=\(Thread.isMainThread, privacy: .public)")
         session.open(from: source)
@@ -565,6 +567,13 @@ final class EveningReminder {
     }
 
     private func dropUntakenSession(_ departure: EveningSessionRequest.Departure) {
+        // The Evening Session control's request waits in `ScreenRequest` until
+        // a `RootView` passes it on; one the intent left before any
+        // `RootView` existed (a cold launch sent back before it became
+        // active) is dropped here too.
+        if ScreenRequest.shared.appLeft() {
+            Self.logger.error("reminder.tap dropped reason=\(departure.rawValue, privacy: .public) source=control unforwarded")
+        }
         // Resigning active is frequent: drop only when one is waiting, since
         // a mutating call notifies every view reading `session`.
         guard session.isPending else { return }

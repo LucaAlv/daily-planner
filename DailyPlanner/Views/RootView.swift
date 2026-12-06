@@ -19,6 +19,9 @@ struct RootView: View {
     @Environment(DayClock.self) private var clock
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
+    /// Read only when the Evening Session control's request is taken, never
+    /// in `body`, so it adds no redraws.
+    @Environment(EveningReminder.self) private var reminder: EveningReminder?
 
     @State private var selection: Section = Self.launchSection
     /// The Plan tab's day, P, with the standard day and evening start last
@@ -39,7 +42,7 @@ struct RootView: View {
     @State private var host = HostWindow()
     /// Plan's badge and Today's evening cue (`EveningStatusReader`).
     @State private var evening = EveningStatus()
-    /// The Lock Screen's Backlog button asks for a tab here.
+    /// The Backlog and Evening Session controls ask for a screen here.
     private let screenRequest = ScreenRequest.shared
 
     /// Timeline, or in Debug builds the tab `-openTab backlog|goals|timeline|plan|settings`
@@ -117,7 +120,7 @@ struct RootView: View {
             activate()
         }
         #endif
-        // The Lock Screen button's intent can run after the activation.
+        // A control's intent can run after the activation.
         .onChange(of: screenRequest.pending) { _, pending in
             if pending != nil { openRequestedScreen() }
         }
@@ -150,13 +153,22 @@ struct RootView: View {
         openPlanIfGateIsDue()
     }
 
-    /// Opens the screen the Lock Screen button asked for, if any.
+    /// Opens the screen a control asked for, if any. The evening session goes
+    /// through `EveningReminder.openSession`, like the Open Evening Session
+    /// intent: `EveningSessionHandling` takes it once the scene is active and
+    /// picks the window, so this takes it whatever the scene phase.
     @discardableResult
     private func openRequestedScreen() -> Bool {
         switch screenRequest.take() {
         case .backlog:
             selection = .backlog
             backlogPath.removeAll()
+            return true
+        case .eveningSession:
+            // Every scene injects the reminder; without one nothing opens,
+            // so the morning gate still runs.
+            guard let reminder else { return false }
+            reminder.openSession(from: .control)
             return true
         case nil:
             return false

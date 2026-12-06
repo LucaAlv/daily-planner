@@ -1,7 +1,8 @@
 import Testing
 
-/// The open evening session request: what a reminder tap or the Open Evening
-/// Session intent leaves for the `RootView` the rules pick.
+/// The open evening session request: what a reminder tap, the Open Evening
+/// Session intent or the Evening Session control leaves for the `RootView`
+/// the rules pick.
 @Suite("Evening session request")
 struct EveningSessionRequestTests {
     @Test func nothingIsPendingAtFirst() {
@@ -15,6 +16,19 @@ struct EveningSessionRequestTests {
         request.open(from: .intent)
         #expect(request.isPending)
         #expect(request.opens == 1)
+    }
+
+    /// The Evening Session control opens it like the intent; the log names it.
+    @Test func aControlOpensLikeTheIntent() {
+        var request = EveningSessionRequest()
+        request.open(from: .control)
+        #expect(request.isPending)
+        #expect(request.opens == 1)
+        let first = request.take()
+        #expect(first)
+        let second = request.take()
+        #expect(!second)
+        #expect(EveningSessionRequest.Source.control.rawValue == "control")
     }
 
     @Test func oneTakeTakesTheOpenAndASecondFindsNothing() {

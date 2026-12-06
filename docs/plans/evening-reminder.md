@@ -943,9 +943,20 @@ the front cancels a pending snooze, as for a tap. The intent reaches the
 service through `@Dependency`, registered with `AppDependencyManager` at the
 end of `EveningReminder`'s production `init`.
 
+The Evening Session control (`OpenEveningSessionControl`, iOS: Control
+Center, the Lock Screen and the Action button) reaches the same call. Its
+intent, `OpenEveningSessionControlIntent`, has to compile in the widget
+extension, which has no `EveningReminder`, so it only records
+`ScreenRequest.shared.open(.eveningSession)` in the app's process; `RootView`
+takes that and calls `openSession(from: .control)`. One no `RootView` passed
+on before the app left the front (a cold launch sent back before it became
+active) is dropped at the same departures as an untaken open
+(`ScreenRequest.appLeft()`, logged `source=control unforwarded`); a Backlog
+request still waits for the next activation.
+
 The `reminder.tap received/taken/waiting/dropped` log lines keep their
-prefix for both sources; `received` adds `source=reminder` or
-`source=intent`.
+prefix for every source; `received` adds `source=reminder`,
+`source=intent` or `source=control`.
 
 ## Steps
 

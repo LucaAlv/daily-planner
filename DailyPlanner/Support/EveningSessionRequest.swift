@@ -1,10 +1,12 @@
 /// A request to open the evening session, decided purely. `EveningReminder`
-/// holds one; both entry points open it: a tap on the evening reminder and
-/// the Open Evening Session intent (Shortcuts, Siri, the Action button).
+/// holds one; three entry points open it: a tap on the evening reminder, the
+/// Open Evening Session intent (Shortcuts, Siri, the Action button) and the
+/// Evening Session control (Control Center, the Lock Screen, the Action
+/// button), which reaches it through `ScreenRequest` and `RootView`.
 nonisolated struct EveningSessionRequest: Equatable, Sendable {
-    /// Where an open came from, for the log. The request treats both alike.
+    /// Where an open came from, for the log. The request treats all alike.
     enum Source: String, Sendable {
-        case reminder, intent
+        case reminder, intent, control
     }
 
     /// The app-level moments that drop an open nobody took. The raw value is

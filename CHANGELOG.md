@@ -43,6 +43,7 @@ check. You never need a refresh button.
 - A tap opens a block's task; its detail removes the block from the plan or moves it to Anytime.
 - An evening cue on Timeline from the evening start, and a badge on Plan while days wait for review.
 - Open the evening session from Shortcuts, Siri or the Action button: "Evening Session" is in the Shortcuts app with no setup, on iPhone, iPad and the Mac, and works in automations too. It does exactly what tapping the evening reminder does.
+- Open the evening session from Control Center, the Lock Screen or the Action button on iPhone and iPad with the "Evening Session" control, which sits next to the Backlog one. It opens the same screen as the reminder and the shortcut.
 
 ### Goals
 - A Goals tab, second in the tab bar and the sidebar: set goals for the week, the month or a whole project, and see each one's tasks done out of all on a progress bar.

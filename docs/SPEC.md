@@ -134,7 +134,9 @@ opens on a new day it shows the Plan tab, which then reviews the missed day and
 plans today. The evening reminder opens it too, and so does **Open Evening
 Session** from Shortcuts (an automation too), Siri or the Action button, the
 same way a tap on the reminder does: "Evening Session" is in the Shortcuts app
-with no setup, on iPhone, iPad and the Mac.
+with no setup, on iPhone, iPad and the Mac. On iPhone and iPad the **Evening
+Session** control, in Control Center, on the Lock Screen or on the Action
+button, opens it the same way too.
 
 1. **Intro:** "Let's review today and plan tomorrow." After a missed evening:
    "Let's review yesterday and plan today." With nothing to review: "Let's plan
@@ -497,7 +499,9 @@ Derived state:
 - **EventKit** (read-only) for calendar events.
 - **UserNotifications** for the evening reminder.
 - **App Intents** for Open Evening Session, the App Shortcut that Shortcuts,
-  Siri and the Action button run (app target only).
+  Siri and the Action button run (app target only), and for the Backlog and
+  Evening Session controls, whose intents build in the widget extension too
+  and only pass the screen to open to the app (`ScreenRequest`).
 - **TipKit** for one-time hints: moving and resizing blocks, and the offer of
   the evening reminder.
 - The Mac app is unsandboxed. Its store is

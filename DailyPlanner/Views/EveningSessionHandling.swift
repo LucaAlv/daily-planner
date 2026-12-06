@@ -44,7 +44,8 @@ struct EveningSessionHandling: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: .settingsClosed)) { _ in
                 applyEveningStart()
             }
-            // The take points for an open (a reminder tap or the intent). One
+            // The take points for an open (a reminder tap, the intent or the
+            // control). One
             // that launches the app or brings it forward is an activation; one
             // while the app is in front changes the flag; a window that
             // appears after the open takes it as it appears (a flag set with
@@ -105,7 +106,8 @@ struct EveningSessionHandling: ViewModifier {
 
     // MARK: Opening the session
 
-    /// Takes a pending open (a reminder tap or the intent) if this is the
+    /// Takes a pending open (a reminder tap, the intent or the control) if
+    /// this is the
     /// window the rules pick: on iOS the first whose own scene is active (a
     /// retained iPad scene in the background never takes it), on the Mac the
     /// key main window, else the frontmost one, raised.
@@ -128,8 +130,8 @@ struct EveningSessionHandling: ViewModifier {
         openEveningSession()
     }
 
-    /// Selects Plan and applies `.tap` (any open of the session, the intent's
-    /// too): P on the standard day for this moment
+    /// Selects Plan and applies `.tap` (any open of the session: the intent's
+    /// and the control's too): P on the standard day for this moment
     /// (even over a side picked by hand), the instant recorded so a skip made
     /// before it doesn't hide review. It goes through `PlanActivation` like
     /// activation and Settings closing, so the three commute.
