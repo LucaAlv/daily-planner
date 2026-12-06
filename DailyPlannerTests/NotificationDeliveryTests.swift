@@ -43,8 +43,11 @@ struct NotificationDeliveryTests {
         #expect(delivery(alert: .disabled, lockScreen: .enabled).isVisible)
     }
 
+    // Value: protects=an alert switch the platform doesn't report never hides banners or alerts, so no false "Won't show"; fails_when=the alert gate is tightened to `alert == .enabled`, as ".notSupported never counts as on" invites; why_new=only the Notification Center row read alert as not supported; seam=none; no_claim=what any real platform reports for alertSetting (values hand-built; the UNNotificationSettings mapping is untested)
     @Test func alertsNotSupportedStillCountThePlaces() {
         #expect(delivery(alert: .notSupported, notificationCenter: .enabled).isVisible)
+        #expect(delivery(alert: .notSupported, style: .banner).isVisible)
+        #expect(delivery(alert: .notSupported, style: .alert).isVisible)
     }
 
     @Test func placesThePlatformLacksDontMakeItVisible() {
