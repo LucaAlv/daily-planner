@@ -23,6 +23,21 @@ enum WeeklySession {
         return isPlanned(week, .week, plans: plans) ? nil : week
     }
 
+    /// The week and month the weekly session's pages are for, as due now.
+    nonisolated struct SessionPeriods: Equatable, Sendable {
+        var week: Range<CalendarDay>?
+        var month: Range<CalendarDay>?
+    }
+
+    /// What's due for `plannedDay`: the week (`dueWeek`) and, with it, its
+    /// month (`dueMonth`). Nothing until `importReady`.
+    static func duePeriods(
+        plannedDay: CalendarDay, plans: [PlannedPeriod], weekly: WeeklyPlanning, importReady: Bool
+    ) -> SessionPeriods {
+        let week = dueWeek(plannedDay: plannedDay, plans: plans, weekly: weekly, importSettled: importReady)
+        return SessionPeriods(week: week, month: week.flatMap { dueMonth(week: $0, plans: plans) })
+    }
+
     /// Whether Plan's Start waits for the import: only while it isn't ready
     /// (`LaunchImportWatch.isReady`) and the local plans leave a week due. An
     /// import can only add plans, so it can take the weekly pages away but

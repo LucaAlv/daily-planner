@@ -57,7 +57,9 @@ struct PlanView: View {
     /// misses.
     @State private var fetchedPlans = FetchedPlans()
 
-    @State private var page = Page.intro
+    /// The page shown, and the weekly periods the session keeps past the
+    /// intro. Every page change goes through `go(to:due:)`.
+    @State private var progress = SessionProgress()
     /// Each unreviewed day's choices, until Next or Skip applies them.
     @State private var choices = EveningChoices()
     /// Rows left to decide, as the review page counts them; nil until it has.
@@ -92,6 +94,11 @@ struct PlanView: View {
     #endif
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Plan")
+
+    private var page: Page { progress.page }
+
+    /// No periods: what entering the intro passes, which clears the pins.
+    private static let nothingDue = WeeklySession.SessionPeriods()
 
     var body: some View {
         // Only the blocks that can make a day up to today unreviewed
@@ -139,7 +146,7 @@ struct PlanView: View {
                 Group {
                     switch page {
                     case .intro:
-                        intro(words: words, plannedDay: plannedDay, pages: pages)
+                        intro(words: words, plannedDay: plannedDay, pages: pages, due: week.due)
                     case .review:
                         if step.unreviewed.isEmpty {
                             reviewed(words: words)
@@ -220,10 +227,10 @@ struct PlanView: View {
         .onChange(of: sessionOpenedAt) {
             if endedOn != nil {
                 endedOn = nil
-                page = .intro
+                go(to: .intro, due: Self.nothingDue)
             }
         }
-        .animation(ReviewStyle.dayAnimation(reduceMotion: reduceMotion), value: page)
+        .animation(ReviewStyle.dayAnimation(reduceMotion: reduceMotion), value: progress.page)
         #if os(iOS)
         .sensoryFeedback(.success, trigger: finishedCount)
         #endif
@@ -231,15 +238,18 @@ struct PlanView: View {
 
     // MARK: Pages
 
-    private func intro(words: EveningWords, plannedDay: CalendarDay, pages: SessionPages) -> some View {
+    private func intro(
+        words: EveningWords, plannedDay: CalendarDay, pages: SessionPages, due: WeeklySession.SessionPeriods
+    ) -> some View {
         let isEnded = endedOn == plannedDay
         return CenteredScroll {
-            introStack(words: words, plannedDay: plannedDay, pages: pages, isEnded: isEnded)
+            introStack(words: words, plannedDay: plannedDay, pages: pages, due: due, isEnded: isEnded)
         }
     }
 
     private func introStack(
-        words: EveningWords, plannedDay: CalendarDay, pages: SessionPages, isEnded: Bool
+        words: EveningWords, plannedDay: CalendarDay, pages: SessionPages, due: WeeklySession.SessionPeriods,
+        isEnded: Bool
     ) -> some View {
         VStack(spacing: Spacing.l) {
             Spacer(minLength: Spacing.xl)
@@ -257,7 +267,7 @@ struct PlanView: View {
                 .multilineTextAlignment(.center)
             Group {
                 if isEnded {
-                    Button("Plan Again") { go(to: .plan) }
+                    Button("Plan Again") { go(to: .plan, due: due) }
                         .buttonStyle(.bordered)
                 } else {
                     // Waits while an import could still take the weekly
@@ -267,7 +277,7 @@ struct PlanView: View {
                         plannedDay: plannedDay, plans: plans, weekly: weekly,
                         importReady: imports.isReady(fetchedThrough: fetchedPlans.through)
                     )
-                    Button(waits && imports.isHolding ? "Checking iCloud…" : "Start") { advance(pages) }
+                    Button(waits && imports.isHolding ? "Checking iCloud…" : "Start") { advance(pages, due: due) }
                         .buttonStyle(.borderedProminent)
                         .tint(Palette.accentFill)
                         .disabled(waits)
@@ -321,16 +331,18 @@ struct PlanView: View {
     private func toolbar(step: PlanStep, week: WeekState, pages: SessionPages) -> some ToolbarContent {
         if page != .intro {
             ToolbarItem(placement: .navigation) {
-                Button("Back", systemImage: "chevron.left") { go(to: pages.previous(before: page) ?? .intro) }
+                Button("Back", systemImage: "chevron.left") {
+                    go(to: pages.previous(before: page) ?? .intro, due: week.due)
+                }
             }
         }
         // One builder per page: a single chain of them is more than the type
         // checker gets through.
-        if page == .review { reviewItems(step: step, pages: pages) }
+        if page == .review { reviewItems(step: step, pages: pages, due: week.due) }
         if page == .closeGoals { closeGoalsItems(week: week, pages: pages) }
         if page == .monthGoals { prominentItem("Next") { finishMonth(week, pages: pages) } }
         if page == .weekGoals { prominentItem("Next") { finishWeek(week, pages: pages) } }
-        if page == .plan { prominentItem("Next") { go(to: .result) } }
+        if page == .plan { prominentItem("Next") { go(to: .result, due: week.due) } }
         if page == .result { prominentItem("Done") { done(plannedDay: step.plannedDay) } }
     }
 
@@ -343,10 +355,12 @@ struct PlanView: View {
     }
 
     @ToolbarContentBuilder
-    private func reviewItems(step: PlanStep, pages: SessionPages) -> some ToolbarContent {
+    private func reviewItems(
+        step: PlanStep, pages: SessionPages, due: WeeklySession.SessionPeriods
+    ) -> some ToolbarContent {
         if !step.unreviewed.isEmpty {
             ToolbarItem {
-                Button("Skip") { finishReview(step: step, filling: .backlog, pages: pages) }
+                Button("Skip") { finishReview(step: step, filling: .backlog, pages: pages, due: due) }
                     .accessibilityHint("Sends every task without a choice to the backlog")
             }
         }
@@ -355,9 +369,9 @@ struct PlanView: View {
             let left = step.unreviewed.isEmpty ? 0 : reviewLeft ?? 1
             Button("Next") {
                 if step.unreviewed.isEmpty {
-                    advance(pages)
+                    advance(pages, due: due)
                 } else {
-                    finishReview(step: step, filling: nil, pages: pages)
+                    finishReview(step: step, filling: nil, pages: pages, due: due)
                 }
             }
             .buttonStyle(.borderedProminent)
@@ -387,25 +401,32 @@ struct PlanView: View {
 
     // MARK: Moving between pages
 
-    private func go(to newPage: Page) {
-        page = newPage
+    /// Shows `newPage`. `due` is what the render the action came from found
+    /// due: leaving the intro, the session keeps it (`SessionProgress`).
+    private func go(to newPage: Page, due: WeeklySession.SessionPeriods) {
+        progress.go(to: newPage, due: due)
     }
 
     /// On to the session's next page (`SessionPages`).
-    private func advance(_ pages: SessionPages) {
-        if let next = pages.next(after: page) { go(to: next) }
+    private func advance(_ pages: SessionPages, due: WeeklySession.SessionPeriods) {
+        if let next = pages.next(after: page) { go(to: next, due: due) }
     }
 
     /// What the weekly pages show for the planned day.
     private struct WeekState {
-        /// The goal week the pages are for: the one due, or the one this
-        /// session already marked as planned. Nil without weekly pages.
+        /// What's due in this render, for the page change an action makes.
+        var due = WeeklySession.SessionPeriods()
+        /// The goal week the pages are for: the one due on the intro, the
+        /// one the session left the intro with past it (`SessionProgress`),
+        /// or the one this session already marked as planned. Nil without
+        /// weekly pages.
         var week: Range<CalendarDay>?
-        /// Still to be marked as planned.
+        /// Still to be marked as planned, or past the intro, a week the
+        /// session kept.
         var isDue = false
-        /// The month Goals for the Month is for: the week's month while it's
-        /// due, or the one this session marked as planned. Nil without the
-        /// page.
+        /// The month Goals for the Month is for, likewise: the week's month
+        /// while it's due or kept, or the one this session marked as planned.
+        /// Nil without the page.
         var month: Range<CalendarDay>?
         var monthIsDue = false
         /// Open goals of earlier weeks, oldest week first.
@@ -426,24 +447,24 @@ struct PlanView: View {
     }
 
     private func weekState(plannedDay: CalendarDay) -> WeekState {
-        // A session past its intro left it once the store had heard from
-        // iCloud or with no week due locally, which an import can't change
-        // (`WeeklySession.startWaits`). It keeps its pages when a return from
-        // the background holds the session again.
-        let settled = imports.isReady(fetchedThrough: fetchedPlans.through) || page != .intro
-        let due = WeeklySession.dueWeek(plannedDay: plannedDay, plans: plans, weekly: weekly, importSettled: settled)
-        guard let week = due ?? finishedWeek else { return WeekState() }
+        let due = WeeklySession.duePeriods(
+            plannedDay: plannedDay, plans: plans, weekly: weekly,
+            importReady: imports.isReady(fetchedThrough: fetchedPlans.through)
+        )
+        // Past the intro, the periods the session left it with: a return's
+        // hold or a plan imported mid-session would blank the page shown.
+        let shown = progress.periods(due: due)
+        guard let week = shown.week ?? finishedWeek else { return WeekState(due: due) }
         let planningDay = weekly.planningDay
         let toClose = WeeklySession.goalsToClose(from: goals, before: week, planningDay: planningDay)
         let closed = closedGoalIDs.compactMap { id in goals.first { $0.id == id } }
-        let dueMonth = WeeklySession.dueMonth(week: week, plans: plans)
         // A month this session planned stays only while its week is the one
         // shown.
-        let month = dueMonth ?? finishedMonth.flatMap {
+        let month = shown.month ?? finishedMonth.flatMap {
             $0 == GoalPeriod.month(ofWeek: week) ? $0 : nil
         }
         return WeekState(
-            week: week, isDue: due != nil, month: month, monthIsDue: dueMonth != nil,
+            due: due, week: week, isDue: shown.week != nil, month: month, monthIsDue: shown.month != nil,
             toClose: toClose, closed: closed,
             reviewed: WeeklySession.goalsInResult(
                 from: goals, periodsOf: toClose + closed, planningDay: planningDay
@@ -461,7 +482,7 @@ struct PlanView: View {
     /// Close the Week's Next (every goal decided) or Skip (`fill` for the
     /// rest): closes the goals in one save, then goes on.
     private func closeWeek(_ week: WeekState, filling fill: Goal.Outcome?, pages: SessionPages) {
-        guard let range = week.week else { return advance(pages) }
+        guard let range = week.week else { return advance(pages, due: week.due) }
         do {
             let closed = try withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
                 try WeeklySession.close(
@@ -473,7 +494,7 @@ struct PlanView: View {
             closing = WeekClosing()
             // By order, so it holds although closing the goals may have
             // taken this page out of `pages`, which was built before.
-            advance(pages)
+            advance(pages, due: week.due)
         } catch {
             Self.logger.error("Closing the week's goals failed: \(error, privacy: .public)")
             goalsSaveFailed = true
@@ -483,11 +504,11 @@ struct PlanView: View {
     /// Goals for the Week's Next: marks the week as planned, with or without
     /// goals, so the weekly pages don't return tomorrow.
     private func finishWeek(_ week: WeekState, pages: SessionPages) {
-        guard let range = week.week else { return go(to: .plan) }
+        guard let range = week.week else { return go(to: .plan, due: week.due) }
         do {
             try WeeklySession.finish(week: range, now: clock.currentDate, in: modelContext)
             finishedWeek = range
-            go(to: .plan)
+            go(to: .plan, due: week.due)
         } catch {
             Self.logger.error("Marking the week as planned failed: \(error, privacy: .public)")
             goalsSaveFailed = true
@@ -497,11 +518,11 @@ struct PlanView: View {
     /// Goals for the Month's Next: marks the month as planned, with or
     /// without goals, so the page doesn't return with the month's next week.
     private func finishMonth(_ week: WeekState, pages: SessionPages) {
-        guard let range = week.month else { return advance(pages) }
+        guard let range = week.month else { return advance(pages, due: week.due) }
         do {
             try WeeklySession.finish(month: range, now: clock.currentDate, in: modelContext)
             finishedMonth = range
-            advance(pages)
+            advance(pages, due: week.due)
         } catch {
             Self.logger.error("Marking the month as planned failed: \(error, privacy: .public)")
             goalsSaveFailed = true
@@ -510,7 +531,9 @@ struct PlanView: View {
 
     /// Next (every row decided) or Skip (`fill` for the rest): applies each
     /// day's choices, oldest first, then goes on.
-    private func finishReview(step: PlanStep, filling fill: QuickReview.Choice?, pages: SessionPages) {
+    private func finishReview(
+        step: PlanStep, filling fill: QuickReview.Choice?, pages: SessionPages, due: WeeklySession.SessionPeriods
+    ) {
         do {
             try choices.finishing {
                 try withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
@@ -527,7 +550,7 @@ struct PlanView: View {
             }
             // `pages` was built with the review in it, which is all the next
             // page depends on.
-            advance(pages)
+            advance(pages, due: due)
         } catch {
             Self.logger.error("Finishing the evening review failed: \(error, privacy: .public)")
             saveFailed = true
@@ -537,11 +560,11 @@ struct PlanView: View {
     private func done(plannedDay: CalendarDay) {
         finishedCount += 1
         endedOn = plannedDay
-        go(to: .intro)
+        go(to: .intro, due: Self.nothingDue)
     }
 
     private func restart() {
-        page = .intro
+        go(to: .intro, due: Self.nothingDue)
         choices.removeAll()
         reviewedDays = []
         closing = WeekClosing()
