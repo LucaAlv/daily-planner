@@ -6,6 +6,7 @@ import WidgetKit
 struct DailyPlannerWidgets: WidgetBundle {
     var body: some Widget {
         OpenBacklogControl()
+        OpenEveningSessionControl()
         BacklogShortcutWidget()
     }
 }
@@ -61,5 +62,20 @@ struct OpenBacklogControl: ControlWidget {
         }
         .displayName("Open Backlog")
         .description("Opens Daily Planner on the Backlog.")
+    }
+}
+
+/// A button for the Lock Screen's bottom corners, Control Center and the
+/// Action button that opens the app on the evening session: Plan on the
+/// standard day, review first, as the Open Evening Session shortcut does.
+struct OpenEveningSessionControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "de.lucaveh.DailyPlanner.OpenEveningSession") {
+            ControlWidgetButton(action: OpenEveningSessionControlIntent()) {
+                Label("Evening Session", systemImage: "moon.stars")
+            }
+        }
+        .displayName("Open Evening Session")
+        .description("Opens Daily Planner on the evening session.")
     }
 }
