@@ -26,6 +26,32 @@ extension NotificationAccess {
     }
 }
 
+extension NotificationDelivery {
+    /// An unknown future setting reads as not supported, and an unknown alert
+    /// style as none: neither makes the reminder look visible or summarised.
+    nonisolated init(_ settings: UNNotificationSettings) {
+        func setting(_ value: UNNotificationSetting) -> Setting {
+            switch value {
+            case .enabled: .enabled
+            case .disabled: .disabled
+            case .notSupported: .notSupported
+            @unknown default: .notSupported
+            }
+        }
+        let style: Style = switch settings.alertStyle {
+        case .none: .none
+        case .banner: .banner
+        case .alert: .alert
+        @unknown default: .none
+        }
+        self.init(
+            alert: setting(settings.alertSetting), lockScreen: setting(settings.lockScreenSetting),
+            notificationCenter: setting(settings.notificationCenterSetting), style: style,
+            scheduledDelivery: setting(settings.scheduledDeliverySetting)
+        )
+    }
+}
+
 /// What the Mac's safety net found when the evening session was opened with
 /// nobody to take it.
 enum MainWindowOutcome {
@@ -65,6 +91,9 @@ final class EveningReminder {
     private(set) var access: NotificationAccess = .checking
     private(set) var request: EveningReminderMachine.RequestState = .idle
     private(set) var schedule: EveningReminderMachine.ScheduleState = .ok
+    /// How the system would show the reminder: every style off, or held for
+    /// Scheduled Summary. Settings' line says so.
+    private(set) var delivery: NotificationDelivery = .normal
     /// Goes up when a reminder arrives while Plan is up and is suppressed,
     /// so Plan redraws: the arrival is the evening start, and `DayClock`
     /// isn't observed.
@@ -157,14 +186,15 @@ final class EveningReminder {
     /// toggle does nothing; each D6 preview builds its state from this.
     init(
         fixedAccess: NotificationAccess, request: EveningReminderMachine.RequestState = .idle,
-        schedule: EveningReminderMachine.ScheduleState = .ok
+        schedule: EveningReminderMachine.ScheduleState = .ok, delivery: NotificationDelivery = .normal
     ) {
         center = nil
         defaults = UserDefaults(suiteName: "EveningReminderPreview")!
-        machine = EveningReminderMachine(access: fixedAccess, request: request, schedule: schedule)
+        machine = EveningReminderMachine(access: fixedAccess, request: request, schedule: schedule, delivery: delivery)
         access = fixedAccess
         self.request = request
         self.schedule = schedule
+        self.delivery = delivery
     }
     #endif
 
@@ -203,7 +233,8 @@ final class EveningReminder {
         // The settings are mapped inside the callback: they aren't Sendable.
         center.getNotificationSettings { settings in
             let read = NotificationAccess(settings.authorizationStatus)
-            Task { @MainActor in self.send(.statusRead(id: id, access: read)) }
+            let delivery = NotificationDelivery(settings)
+            Task { @MainActor in self.send(.statusRead(id: id, access: read, delivery: delivery)) }
         }
     }
 
@@ -228,6 +259,7 @@ final class EveningReminder {
         if access != machine.access { access = machine.access }
         if request != machine.request { request = machine.request }
         if schedule != machine.schedule { schedule = machine.schedule }
+        if delivery != machine.delivery { delivery = machine.delivery }
         for effect in effects { run(effect) }
         #if DEBUG
         scheduleTestReminderIfReady()

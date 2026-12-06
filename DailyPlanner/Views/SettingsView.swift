@@ -127,12 +127,13 @@ private struct EveningSettingsSection: View {
     private var status: EveningReminderStatus {
         guard let reminder else {
             return EveningReminderStatus(
-                access: .checking, isOn: false, weekdays: weekdays, request: .idle, schedule: .ok, platform: .current
+                access: .checking, isOn: false, weekdays: weekdays, request: .idle, schedule: .ok, delivery: .normal,
+                platform: .current
             )
         }
         return EveningReminderStatus(
             access: reminder.access, isOn: reminderIsOn, weekdays: weekdays, request: reminder.request,
-            schedule: reminder.schedule, platform: .current
+            schedule: reminder.schedule, delivery: reminder.delivery, platform: .current
         )
     }
 
@@ -609,11 +610,11 @@ private struct SettingsPreview: View {
     init(
         hours: TimelineHours = .default, working: WorkingHours = .default, evening: EveningTime = .default,
         access: NotificationAccess = .notDetermined, request: EveningReminderMachine.RequestState = .idle,
-        schedule: EveningReminderMachine.ScheduleState = .ok, reminderOn: Bool = false,
-        weekdays: EveningReminderWeekdays = .all, sync: SyncState = .preview(events: [(.import, nil)])
+        schedule: EveningReminderMachine.ScheduleState = .ok, delivery: NotificationDelivery = .normal,
+        reminderOn: Bool = false, weekdays: EveningReminderWeekdays = .all, sync: SyncState = .preview(events: [(.import, nil)])
     ) {
         defaults = UserDefaults(
-            suiteName: "SettingsPreview.\(hours.start).\(working.start)-\(working.end).\(evening.minuteOfDay).\(access).\(request).\(schedule).\(reminderOn).\(weekdays.rawValue)"
+            suiteName: "SettingsPreview.\(hours.start).\(working.start)-\(working.end).\(evening.minuteOfDay).\(access).\(request).\(schedule).\(delivery.isVisible)\(delivery.isSummarized).\(reminderOn).\(weekdays.rawValue)"
         )!
         defaults.set(hours.start, forKey: TimelineHours.startKey)
         defaults.set(working.start, forKey: WorkingHours.startKey)
@@ -621,7 +622,7 @@ private struct SettingsPreview: View {
         defaults.set(evening.minuteOfDay, forKey: EveningTime.key)
         defaults.set(reminderOn, forKey: EveningReminderRequest.isOnKey)
         defaults.set(weekdays.rawValue, forKey: EveningReminderWeekdays.key)
-        reminder = EveningReminder(fixedAccess: access, request: request, schedule: schedule)
+        reminder = EveningReminder(fixedAccess: access, request: request, schedule: schedule, delivery: delivery)
         syncStatus = SyncStatusMonitor(fixed: sync)
     }
 
@@ -709,6 +710,25 @@ private struct SettingsPreview: View {
     SettingsPreview(
         access: .granted, schedule: .scheduleFailed(domain: "UNErrorDomain", code: 1), reminderOn: true
     )
+}
+
+#Preview("Reminder, allowed, hidden") {
+    SettingsPreview(
+        access: .granted, delivery: NotificationDelivery(isVisible: false, isSummarized: false), reminderOn: true
+    )
+}
+
+#Preview("Reminder, allowed, summarised") {
+    SettingsPreview(
+        access: .granted, delivery: NotificationDelivery(isVisible: true, isSummarized: true), reminderOn: true
+    )
+}
+
+#Preview("Reminder, hidden, accessibility5") {
+    SettingsPreview(
+        access: .granted, delivery: NotificationDelivery(isVisible: false, isSummarized: false), reminderOn: true
+    )
+    .dynamicTypeSize(.accessibility5)
 }
 
 /// A 21:30 evening start at the largest text size, with the longest status
