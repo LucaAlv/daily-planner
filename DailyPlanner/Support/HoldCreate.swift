@@ -53,3 +53,77 @@ nonisolated enum HoldCreate {
         return (Int(start), Int(end - start))
     }
 }
+
+extension HoldCreate {
+    /// A range of work already done that Log Work Done picks without a
+    /// drag, for VoiceOver and Switch Control: two steppers move it and
+    /// change its length, a grid step at a time, inside `bounds`, which end
+    /// by now. Saved like a drag's log (`Todo.createPlanned(done: true)`).
+    nonisolated struct LogRange: Equatable {
+        var start: Int
+        var minutes: Int
+        /// From the timeline's first line to the first line at or after now,
+        /// capped at the drawn hours' end.
+        let bounds: Range<Int>
+
+        var end: Int { start + minutes }
+
+        /// The `defaultMinutes` ending at the first line at or after
+        /// `nowMinute` (9:30–10:00 at 9:58, the slot a drag there marks done
+        /// by default), cut at the timeline's start. Nil when not one grid
+        /// step of `hours` lies before now. `nowMinute` counts on past
+        /// midnight, and can run past `hours`' end before today turns over.
+        static func initial(nowMinute: Int, hours: TimelineHours) -> LogRange? {
+            let lower = max(hours.startMinute, 0)
+            let upper = min(BlockDrag.firstLine(atOrAfter: nowMinute), hours.endMinute, TimelineHours.latestMinute)
+            guard upper - lower >= TimeGrid.step else { return nil }
+            let start = max(lower, upper - defaultMinutes)
+            return LogRange(start: start, minutes: upper - start, bounds: lower..<upper)
+        }
+
+        /// The grid steps in an hour, for the Time stepper's hour actions.
+        static let hourSteps = 60 / TimeGrid.step
+
+        /// The range `steps` grid lines later (or earlier, below 0), with its
+        /// length kept. Each step is one of a block's accessibility moves
+        /// (`BlockDrag.steppedStart`), so it stops at the bounds and never
+        /// moves against the direction.
+        func moved(by steps: Int) -> LogRange {
+            var moved = self
+            for _ in 0..<abs(steps) {
+                moved.start = BlockDrag.steppedStart(
+                    start: moved.start, minutes: minutes, by: steps.signum(), bounds: bounds
+                )
+            }
+            return moved
+        }
+
+        /// The range a grid line longer (or shorter, below 0), with its start
+        /// kept: one of a block's accessibility resizes (`BlockDrag.steppedMinutes`), so
+        /// it stays one step long at least and never runs past the bounds. It
+        /// stops at a day (`BlockLength.range`), which bounds widened to an
+        /// early block can pass after midnight: the block draws no longer, and
+        /// a move measures the range by that length.
+        func resized(by direction: Int) -> LogRange {
+            var resized = self
+            let stepped = BlockDrag.steppedMinutes(start: start, minutes: minutes, by: direction, bounds: bounds)
+            resized.minutes = min(stepped, max(minutes, BlockLength.range.upperBound))
+            return resized
+        }
+
+        /// What the Time stepper reads: "9:30 to 10:00", then ", overlapping
+        /// Breakfast" (and " and 2 more") when it lands on any of `spans`,
+        /// the day's timed blocks and busy events, as `PlanAnnouncement.overlap`
+        /// says it. The earliest is named. A span that only touches the range
+        /// doesn't overlap it.
+        func spokenTime(overlapping spans: [(title: String, span: Range<Int>)], locale: Locale = .current) -> String {
+            let time = "\(TimelineHours.label(forMinute: start, locale: locale)) to "
+                + TimelineHours.label(forMinute: end, locale: locale)
+            let overlapping = spans.filter { $0.span.overlaps(start..<end) }
+                .sorted { ($0.span.lowerBound, $0.span.upperBound) < ($1.span.lowerBound, $1.span.upperBound) }
+            guard let first = overlapping.first else { return time }
+            let more = overlapping.count - 1
+            return time + ", overlapping \(first.title)" + (more > 0 ? " and \(more) more" : "")
+        }
+    }
+}

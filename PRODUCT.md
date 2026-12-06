@@ -82,7 +82,7 @@ Voice in the app and docs so far is plain and literal: short labels that name th
 
 Treated as a requirement throughout the existing code and TODOs:
 - Dynamic Type through the accessibility sizes (the dense timeline is capped at accessibility1).
-- VoiceOver actions and announcements for every drag interaction (add, move, resize, remove), so no task needs a drag.
+- VoiceOver actions and announcements for every drag interaction (add, log, move, resize, remove), so no task needs a drag.
 - Reduce Motion fallbacks for every animation and scroll.
 - 44 pt hit targets, with the dense timeline as a documented exception for short or narrow blocks.
 - System light and dark appearance, since the app is used both by day and in the evening.
