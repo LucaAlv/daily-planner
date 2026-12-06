@@ -7,10 +7,12 @@ struct EveningReminderStatusTests {
 
     func status(
         _ access: NotificationAccess, isOn: Bool, request: Machine.RequestState = .idle,
-        schedule: Machine.ScheduleState = .ok, platform: EveningReminderStatus.Platform = .iOS
+        schedule: Machine.ScheduleState = .ok, weekdays: EveningReminderWeekdays = .all,
+        delivery: NotificationDelivery = .normal, platform: EveningReminderStatus.Platform = .iOS
     ) -> EveningReminderStatus {
         EveningReminderStatus(
-            access: access, isOn: isOn, weekdays: .all, request: request, schedule: schedule, platform: platform
+            access: access, isOn: isOn, weekdays: weekdays, request: request, schedule: schedule,
+            delivery: delivery, platform: platform
         )
     }
 
@@ -70,7 +72,7 @@ struct EveningReminderStatusTests {
     @Test func allowedAndOnForSomeDaysSaysSo() {
         let status = EveningReminderStatus(
             access: .granted, isOn: true, weekdays: EveningReminderWeekdays(2...6), request: .idle, schedule: .ok,
-            platform: .iOS
+            delivery: .normal, platform: .iOS
         )
         #expect(status.toggleIsOn)
         #expect(status.line == "Scheduled on the days chosen below.")
@@ -81,7 +83,8 @@ struct EveningReminderStatusTests {
     /// nothing is scheduled.
     @Test func allowedAndOnWithNoDaysSchedulesNothing() {
         let status = EveningReminderStatus(
-            access: .granted, isOn: true, weekdays: .none, request: .idle, schedule: .ok, platform: .iOS
+            access: .granted, isOn: true, weekdays: .none, request: .idle, schedule: .ok, delivery: .normal,
+            platform: .iOS
         )
         #expect(status.toggleIsOn)
         #expect(status.toggleIsEnabled)
@@ -94,6 +97,63 @@ struct EveningReminderStatusTests {
         #expect(!status.toggleIsOn)
         #expect(status.toggleIsEnabled)
         #expect(status.line == nil)
+    }
+
+    // MARK: Allowed, but hidden or late
+
+    nonisolated static let hidden = NotificationDelivery(isVisible: false, isSummarized: false)
+    nonisolated static let summarised = NotificationDelivery(isVisible: true, isSummarized: true)
+    static let iOSHiddenLine = "Won't show: Lock Screen, Notification Center and Banners are all off for Daily Planner."
+    static let macHiddenLine = "Won't show: Daily Planner's alert style is None, and its lock screen and Notification Center switches are off."
+    static let summarisedLine = "May come late: Scheduled Summary holds it until your next summary."
+
+    @Test func hiddenOniOSNamesTheThreeAlertsWithTheButton() {
+        let status = status(.granted, isOn: true, delivery: Self.hidden, platform: .iOS)
+        #expect(status.toggleIsOn)
+        #expect(status.toggleIsEnabled)
+        #expect(status.line == Self.iOSHiddenLine)
+        #expect(!status.lineIsError)
+        #expect(status.showsSettingsButton)
+    }
+
+    @Test func hiddenOnTheMacNamesTheAlertStyleAndCheckboxes() {
+        let status = status(.granted, isOn: true, delivery: Self.hidden, platform: .macOS)
+        #expect(status.line == Self.macHiddenLine)
+        #expect(!status.lineIsError)
+        #expect(status.showsSettingsButton)
+    }
+
+    @Test func hiddenOnSomeDaysSaysItWontShow() {
+        let status = status(.granted, isOn: true, weekdays: EveningReminderWeekdays(2...6), delivery: Self.hidden)
+        #expect(status.line == Self.iOSHiddenLine)
+    }
+
+    @Test(arguments: [EveningReminderStatus.Platform.iOS, .macOS])
+    func summarisedSaysItMayComeLate(platform: EveningReminderStatus.Platform) {
+        let status = status(.granted, isOn: true, delivery: Self.summarised, platform: platform)
+        #expect(status.toggleIsOn)
+        #expect(status.line == Self.summarisedLine)
+        #expect(!status.lineIsError)
+        #expect(status.showsSettingsButton)
+    }
+
+    @Test func hiddenBeatsSummarised() {
+        let both = NotificationDelivery(isVisible: false, isSummarized: true)
+        #expect(status(.granted, isOn: true, delivery: both).line == Self.iOSHiddenLine)
+    }
+
+    @Test(arguments: [hidden, summarised])
+    func offSaysNothingWhateverTheDelivery(delivery: NotificationDelivery) {
+        let status = status(.granted, isOn: false, delivery: delivery)
+        #expect(status.line == nil)
+        #expect(!status.showsSettingsButton)
+    }
+
+    @Test(arguments: [hidden, summarised])
+    func noDaysBeatsTheDelivery(delivery: NotificationDelivery) {
+        let status = status(.granted, isOn: true, weekdays: .none, delivery: delivery)
+        #expect(status.line == "No days chosen, so none is scheduled.")
+        #expect(!status.showsSettingsButton)
     }
 
     // MARK: Denied
@@ -171,6 +231,22 @@ struct EveningReminderStatusTests {
     @Test func deniedBeatsAFailedSchedule() {
         let status = status(.denied, isOn: true, schedule: .scheduleFailed(domain: "d", code: 1))
         #expect(status.line?.hasPrefix("Blocked") == true)
+    }
+
+    @Test func aFailedScheduleBeatsHidden() {
+        let status = status(.granted, isOn: true, schedule: .scheduleFailed(domain: "d", code: 1), delivery: Self.hidden)
+        #expect(status.line?.hasPrefix("Couldn't set the reminder") == true)
+        #expect(status.lineIsError)
+    }
+
+    @Test func deniedBeatsHidden() {
+        let status = status(.denied, isOn: true, delivery: Self.hidden)
+        #expect(status.line?.hasPrefix("Blocked") == true)
+    }
+
+    @Test func checkingBeatsHidden() {
+        let status = status(.checking, isOn: true, delivery: Self.hidden)
+        #expect(status.line == nil)
     }
 
     @Test func aFailedScheduleBeatsScheduledDaily() {

@@ -235,6 +235,117 @@ struct EveningReminderMachineTests {
         #expect(machine.access == .denied)
     }
 
+    // MARK: Delivery
+
+    static let hidden = NotificationDelivery(isVisible: false, isSummarized: false)
+    static let summarised = NotificationDelivery(isVisible: true, isSummarized: true)
+
+    @Test func deliveryIsNormalBeforeAnyRead() {
+        #expect(Machine().delivery == .normal)
+    }
+
+    @Test func anAcceptedReadStoresItsDelivery() {
+        var machine = machine(.granted)
+        _ = machine.handle(.readStarted(id: 1))
+        _ = machine.handle(.statusRead(id: 1, access: .granted, delivery: Self.hidden))
+        #expect(machine.delivery == Self.hidden)
+        _ = machine.handle(.readStarted(id: 2))
+        _ = machine.handle(.statusRead(id: 2, access: .granted, delivery: Self.summarised))
+        #expect(machine.delivery == Self.summarised)
+    }
+
+    @Test func anOlderReadLandingAfterANewerOneLeavesItsDelivery() {
+        var machine = machine(.granted)
+        _ = machine.handle(.readStarted(id: 1))
+        _ = machine.handle(.readStarted(id: 2))
+        _ = machine.handle(.statusRead(id: 2, access: .granted, delivery: Self.summarised))
+        _ = machine.handle(.statusRead(id: 1, access: .granted, delivery: Self.hidden))
+        #expect(machine.delivery == Self.summarised)
+    }
+
+    @Test func aReadStartedBeforeARequestFinishedLeavesItsDelivery() {
+        var machine = machine()
+        _ = machine.handle(.turnOnTapped)
+        _ = machine.handle(.readStarted(id: 1))
+        _ = machine.handle(.requestFinished(generation: 0, result: .granted))
+        _ = machine.handle(.statusRead(id: 1, access: .granted, delivery: Self.hidden))
+        #expect(machine.delivery == .normal)
+    }
+
+    /// The iOS race: the read that sees the grant first settles the request
+    /// and keeps what it saw.
+    @Test func aReadSettlingTheRequestStoresItsDelivery() {
+        var machine = machine()
+        _ = machine.handle(.turnOnTapped)
+        _ = machine.handle(.readStarted(id: 1))
+        _ = machine.handle(.statusRead(id: 1, access: .granted, delivery: Self.summarised))
+        #expect(machine.request == .idle)
+        #expect(machine.delivery == Self.summarised)
+    }
+
+    /// Before permission is asked the system reports every setting as not
+    /// supported, which reads as hidden. Allow, with no read after it (the
+    /// Mac's banner doesn't reactivate the app), must not keep that.
+    @Test func aNotAskedReadsDeliveryDoesntOutliveAllow() {
+        var machine = Machine()
+        _ = machine.handle(.readStarted(id: 1))
+        _ = machine.handle(.statusRead(id: 1, access: .notDetermined, delivery: Self.hidden))
+        _ = machine.handle(.turnOnTapped)
+        _ = machine.handle(.requestFinished(generation: 0, result: .granted))
+        #expect(machine.access == .granted)
+        #expect(machine.delivery == .normal)
+    }
+
+    /// A denied read saw every setting off. After a permission reset
+    /// (`tccutil reset`) and Allow, with no read after it on the Mac, that
+    /// hidden delivery is out of date and must not say "Won't show".
+    @Test func aDeniedReadsDeliveryDoesntOutliveAResetAndAllow() {
+        var machine = Machine()
+        _ = machine.handle(.readStarted(id: 1))
+        _ = machine.handle(.statusRead(id: 1, access: .denied, delivery: Self.hidden))
+        _ = machine.handle(.readStarted(id: 2))
+        _ = machine.handle(.statusRead(id: 2, access: .notDetermined, delivery: Self.hidden))
+        _ = machine.handle(.turnOnTapped)
+        _ = machine.handle(.requestFinished(generation: 0, result: .granted))
+        #expect(machine.access == .granted)
+        #expect(machine.delivery == .normal)
+    }
+
+    /// The same when the request was abandoned (Off while asking) and its
+    /// late Allow lands.
+    @Test func anAbandonedAllowAfterAResetDropsTheDeniedDelivery() {
+        var machine = Machine()
+        _ = machine.handle(.readStarted(id: 1))
+        _ = machine.handle(.statusRead(id: 1, access: .denied, delivery: Self.hidden))
+        _ = machine.handle(.readStarted(id: 2))
+        _ = machine.handle(.statusRead(id: 2, access: .notDetermined, delivery: Self.hidden))
+        _ = machine.handle(.turnOnTapped)
+        _ = machine.handle(.turnOffTapped)
+        _ = machine.handle(.requestFinished(generation: 0, result: .granted))
+        #expect(machine.access == .granted)
+        #expect(machine.delivery == .normal)
+    }
+
+    /// A read lagging right after Allow says not asked; `access` ignores
+    /// it, and so does `delivery`.
+    @Test func aLaggingNotAskedReadLeavesTheGrantedDelivery() {
+        var machine = machine(.granted)
+        _ = machine.handle(.readStarted(id: 1))
+        _ = machine.handle(.statusRead(id: 1, access: .granted, delivery: Self.summarised))
+        _ = machine.handle(.readStarted(id: 2))
+        _ = machine.handle(.statusRead(id: 2, access: .notDetermined, delivery: Self.hidden))
+        #expect(machine.access == .granted)
+        #expect(machine.delivery == Self.summarised)
+    }
+
+    @Test func aReadSeeingDenialWhileAskingStoresItsDelivery() {
+        var machine = machine()
+        _ = machine.handle(.turnOnTapped)
+        _ = machine.handle(.readStarted(id: 1))
+        _ = machine.handle(.statusRead(id: 1, access: .denied, delivery: Self.hidden))
+        #expect(machine.delivery == Self.hidden)
+    }
+
     // MARK: Abandoning
 
     /// The Mac: turn the toggle off while the banner is unanswered, then

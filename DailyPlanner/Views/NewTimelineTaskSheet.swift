@@ -7,7 +7,20 @@ import SwiftUI
 /// slot that has started on today adds a Done toggle, which saves it as
 /// work already done. Add (or return) saves the task with its block; Cancel
 /// makes nothing.
+///
+/// Log Work Done, VoiceOver's and Switch Control's way to log a range
+/// without a drag, opens it in log mode (`log`): Time and Length steppers
+/// set the range in place of the chips, there's no toggle (it's done), and
+/// Log saves it as a drag's log does.
 struct NewTimelineTaskSheet: View {
+    /// Log mode's range, which ends by now, and what else is on the day, for
+    /// saying when the range overlaps it.
+    struct Log {
+        let range: Binding<HoldCreate.LogRange>
+        /// The day's timed blocks and busy events.
+        let onDay: [(title: String, span: Range<Int>)]
+    }
+
     /// "Today", "Tomorrow" or the weekday, before the times.
     let dayName: String
     let start: Int
@@ -19,11 +32,14 @@ struct NewTimelineTaskSheet: View {
     let picksLength: Bool
     /// Saves the task as done; nil hides the toggle (`Todo.logDefault`).
     let done: Binding<Bool>?
+    /// Log mode; nil for a hold or a drag.
+    var log: Log? = nil
     /// Saves; true when the sheet is done (saved, or refused for good), false
     /// when the save failed, and the sheet stays for a retry.
     let onAdd: (String) -> Bool
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var title = ""
     @State private var choice = EstimateChoice(minutes: HoldCreate.defaultMinutes)
     @State private var failed = false
@@ -56,7 +72,7 @@ struct NewTimelineTaskSheet: View {
                 // by its own height.
                 .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { barHeight = $0 }
                 #endif
-                .navigationTitle("New Task")
+                .navigationTitle(log == nil ? "New Task" : "Log Work Done")
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
                 #endif
@@ -65,7 +81,7 @@ struct NewTimelineTaskSheet: View {
                         Button("Cancel", role: .cancel) { dismiss() }
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Add", action: add)
+                        Button(log == nil ? "Add" : "Log", action: add)
                             .disabled(trimmedTitle.isEmpty)
                     }
                 }
@@ -111,6 +127,8 @@ struct NewTimelineTaskSheet: View {
                     .font(TypeScale.subhead)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+                    // The Time stepper reads it in log mode.
+                    .accessibilityHidden(log != nil)
                 if let done {
                     Toggle("Done", isOn: done)
                         .font(TypeScale.body)
@@ -126,6 +144,9 @@ struct NewTimelineTaskSheet: View {
                 .padding(.vertical, Spacing.s)
                 .padding(.horizontal, Spacing.m)
                 .background(.fill.tertiary, in: .rect(cornerRadius: Radius.panel))
+            if let log {
+                logSteppers(log)
+            }
             if picksLength {
                 EstimatePicker(choice: choice) { new in
                     // A block always has a length: a chip tapped off goes
@@ -147,6 +168,47 @@ struct NewTimelineTaskSheet: View {
         #endif
     }
 
+    /// Time moves the range and keeps its length; Length moves its end.
+    /// Each stops at its bound, where that way is disabled.
+    private func logSteppers(_ log: Log) -> some View {
+        let range = log.range.wrappedValue
+        func change(_ new: HoldCreate.LogRange) -> (() -> Void)? {
+            new == range ? nil : { log.range.wrappedValue = new }
+        }
+        let hour = HoldCreate.LogRange.hourSteps
+        return VStack(alignment: .leading, spacing: Spacing.s) {
+            Stepper(onIncrement: change(range.moved(by: 1)), onDecrement: change(range.moved(by: -1))) {
+                // The times are the line above, which follows the steps.
+                Text("Time")
+                    .font(TypeScale.body)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .accessibilityLabel("Time")
+            .accessibilityValue(range.spokenTime(overlapping: log.onDay))
+            .accessibilityActions {
+                if let earlier = change(range.moved(by: -hour)) { Button("1 Hour Earlier", action: earlier) }
+                if let later = change(range.moved(by: hour)) { Button("1 Hour Later", action: later) }
+            }
+            Stepper(onIncrement: change(range.resized(by: 1)), onDecrement: change(range.resized(by: -1))) {
+                // Stacked at accessibility sizes, where "Length" beside its
+                // value would break mid-word.
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.half))
+                    : AnyLayout(HStackLayout(spacing: Spacing.s))
+                layout {
+                    Text("Length")
+                        .font(TypeScale.body)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(Estimate.short(minutes: range.minutes))
+                        .font(TypeScale.duration)
+                        .contentTransition(.numericText())
+                }
+            }
+            .accessibilityLabel("Length")
+            .accessibilityValue(Estimate.spoken(minutes: range.minutes))
+        }
+    }
+
     private func add() {
         guard !trimmedTitle.isEmpty else { return }
         if onAdd(trimmedTitle) {
@@ -156,3 +218,33 @@ struct NewTimelineTaskSheet: View {
         }
     }
 }
+
+#if DEBUG
+/// Log Work Done at 9:58, on 9:30–10:00 over a block logged by drag.
+private struct LogPreview: View {
+    var size: DynamicTypeSize = .large
+    @State private var range = HoldCreate.LogRange(start: 570, minutes: 30, bounds: 360..<600)
+
+    var body: some View {
+        Color.clear.sheet(isPresented: .constant(true)) {
+            NewTimelineTaskSheet(
+                dayName: "Today", start: range.start, dayEnd: TimelineHours.latestMinute,
+                minutes: Binding(get: { range.minutes }, set: { range.minutes = $0 }),
+                picksLength: false, done: nil,
+                log: .init(range: $range, onDay: [("Cleaned my room", 570..<600)]),
+                onAdd: { _ in true }
+            )
+            // On the sheet: a size set outside doesn't reach into it.
+            .dynamicTypeSize(size)
+        }
+    }
+}
+
+#Preview("Log work done") {
+    LogPreview()
+}
+
+#Preview("Log work done, accessibility5") {
+    LogPreview(size: .accessibility5)
+}
+#endif

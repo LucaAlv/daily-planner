@@ -156,3 +156,139 @@ struct CreatePlannedTests {
         #expect(try store.fetch(FetchDescriptor<Block>()).isEmpty)
     }
 }
+
+@Suite("Log range")
+struct HoldCreateLogRangeTests {
+    let hours = TimelineHours(start: 6, end: 30)
+
+    func initial(_ nowMinute: Int, hours: TimelineHours? = nil) -> [Int]? {
+        HoldCreate.LogRange.initial(nowMinute: nowMinute, hours: hours ?? self.hours)
+            .map { [$0.start, $0.minutes, $0.bounds.lowerBound, $0.bounds.upperBound] }
+    }
+
+    // Value: protects=Log Work Done opens on the same slot a drag at that minute marks done by default; fails_when=the range starts or ends anywhere but the 30 minutes ending at the first line at or after now; why_new=the VoiceOver log has its own range; seam=HoldCreate.LogRange.initial; no_claim=what the sheet shows
+    @Test("Starts on the 30 minutes ending at the first line at or after now")
+    func initialEndsAtNow() {
+        #expect(initial(9 * 60 + 58) == [570, 30, 360, 600])
+        #expect(initial(10 * 60) == [570, 30, 360, 600])
+        #expect(initial(6 * 60 + 5) == [360, 15, 360, 375])
+    }
+
+    @Test("Nothing to log at or before the timeline's start")
+    func nothingBeforeStart() {
+        #expect(initial(6 * 60) == nil)
+        #expect(initial(5 * 60) == nil)
+        #expect(initial(0, hours: TimelineHours.day(startingAt: 0)) == nil)
+    }
+
+    @Test("After midnight it counts on, on the evening's day")
+    func afterMidnight() {
+        #expect(initial(1480) == [1455, 30, 360, 1485])
+    }
+
+    @Test("Never past the drawn hours, though now may run past them")
+    func cappedAtHoursEnd() {
+        #expect(initial(23 * 60 + 10, hours: TimelineHours(start: 6, end: 22)) == [1290, 30, 360, 1320])
+    }
+
+    func range(_ start: Int, _ minutes: Int, _ bounds: Range<Int> = 360..<600) -> HoldCreate.LogRange {
+        HoldCreate.LogRange(start: start, minutes: minutes, bounds: bounds)
+    }
+
+    // Value: protects=the Time stepper keeps the length and stays before now; fails_when=a step changes the length, leaves the bounds or moves the wrong way at a bound; why_new=the log range is new; seam=HoldCreate.LogRange.moved(by:); no_claim=how VoiceOver reads it
+    @Test("Time moves the range a step at a time and keeps its length")
+    func moves() {
+        #expect(range(570, 30).moved(by: -1) == range(555, 30))
+        #expect(range(555, 30).moved(by: 1) == range(570, 30))
+        #expect(range(570, 30).moved(by: 1) == range(570, 30))
+        #expect(range(360, 30).moved(by: -1) == range(360, 30))
+    }
+
+    @Test("An hour's move stops at the bounds too")
+    func movesAnHour() {
+        let hour = HoldCreate.LogRange.hourSteps
+        #expect(range(570, 30).moved(by: -hour) == range(510, 30))
+        #expect(range(390, 30).moved(by: -hour) == range(360, 30))
+        #expect(range(540, 30).moved(by: hour) == range(570, 30))
+        #expect(range(570, 30).moved(by: hour) == range(570, 30))
+    }
+
+    // Value: protects=the Length stepper keeps the start and stays before now; fails_when=a step moves the start, goes under one step or past the upper bound; why_new=the log range is new; seam=HoldCreate.LogRange.resized(by:); no_claim=how VoiceOver reads it
+    @Test("Length changes the end a step at a time, from one step up to the bound")
+    func resizes() {
+        #expect(range(540, 30).resized(by: 1) == range(540, 45))
+        #expect(range(540, 30).resized(by: -1) == range(540, 15))
+        #expect(range(540, 15).resized(by: -1) == range(540, 15))
+        #expect(range(540, 60).resized(by: 1) == range(540, 60))
+    }
+
+    // Value: protects=a log is never longer than a block can be, so the saved length matches the block the timeline draws; fails_when=Length passes 24 hours on bounds wider than a day, or a Time move then runs past the bound; why_new=review found the stepper uncapped on a timeline widened to midnight, after midnight; seam=HoldCreate.LogRange.resized(by:) and moved(by:); no_claim=how often a timeline is that wide
+    @Test("Length stops at a day, though the bounds are wider")
+    func lengthStopsAtADay() {
+        let wide = 0..<1470
+        let day = BlockLength.range.upperBound
+        #expect(range(0, day - 15, wide).resized(by: 1) == range(0, day, wide))
+        #expect(range(0, day, wide).resized(by: 1) == range(0, day, wide))
+        #expect(range(15, day, wide).moved(by: 1) == range(30, day, wide))
+        #expect(range(30, day, wide).moved(by: 1) == range(30, day, wide))
+    }
+
+    // Value: protects=every range the steppers reach saves as a done log, so the user never hears "Couldn't log"; fails_when=a stepped range starts at or after now, runs past the bound or latestMinute, or is under one step (createPlanned then returns nil); why_new=the steppers are new; seam=HoldCreate.LogRange; no_claim=the store write, which CreatePlannedLogTests covers
+    @Test("Every range the steppers reach starts before now and fits a done log")
+    func reachableRangesLog() {
+        for nowMinute in (6 * 60)..<(30 * 60) {
+            guard let first = HoldCreate.LogRange.initial(nowMinute: nowMinute, hours: hours) else {
+                #expect(nowMinute == 6 * 60)
+                continue
+            }
+            // A bounded walk: from the initial range, each way and an hour.
+            var seen: Set<[Int]> = []
+            var frontier = [first]
+            for _ in 0..<6 {
+                frontier = frontier.flatMap { range in
+                    [range.moved(by: 1), range.moved(by: -1), range.moved(by: -HoldCreate.LogRange.hourSteps),
+                     range.resized(by: 1), range.resized(by: -1)]
+                }.filter { seen.insert([$0.start, $0.minutes]).inserted }
+                for range in frontier {
+                    #expect(range.start < nowMinute)
+                    #expect(range.start >= range.bounds.lowerBound)
+                    #expect(range.end <= range.bounds.upperBound)
+                    #expect(range.bounds.upperBound <= TimelineHours.latestMinute)
+                    #expect(range.minutes >= TimeGrid.step)
+                }
+            }
+        }
+    }
+
+    // Value: protects=a VoiceOver user hears that the range lands on something already on the day (a block logged by drag, a meeting); fails_when=an overlap goes unsaid, a range that only touches is called overlapping, or the first one named isn't the earliest; why_new=the log range's spoken value is new; seam=HoldCreate.LogRange.spokenTime; no_claim=which blocks and events the page passes
+    @Test("Time reads the range and what it overlaps")
+    func spokenTime() {
+        let de = Locale(identifier: "de_DE")
+        let log = range(570, 30)
+        #expect(log.spokenTime(overlapping: [], locale: de) == "9:30 to 10:00")
+        #expect(log.spokenTime(overlapping: [("Breakfast", 540..<570), ("Walk", 600..<630)], locale: de)
+            == "9:30 to 10:00")
+        #expect(log.spokenTime(overlapping: [("Cleaned my room", 570..<600)], locale: de)
+            == "9:30 to 10:00, overlapping Cleaned my room")
+        #expect(log.spokenTime(overlapping: [("Standup", 585..<615), ("Email", 555..<580), ("Walk", 600..<630)], locale: de)
+            == "9:30 to 10:00, overlapping Email and 1 more")
+    }
+
+    // Value: protects=Log Work Done saves through the drag's done path (a sized range, done, no chips or toggle); fails_when=the slot isn't ranged (the block gets cut and an estimate) or isn't done (it saves an open block that reads as missed); why_new=the log slot is new; seam=NewTaskSlot.log; no_claim=the sheet's layout
+    @Test("A log slot is a done range with the log's times")
+    func logSlot() {
+        let day = CalendarDay(year: 2026, month: 11, day: 30)
+        let slot = NewTaskSlot.log(day: day, range: range(570, 30))
+        #expect(slot.day == day)
+        #expect(slot.start == 570)
+        #expect(slot.minutes == 30)
+        #expect(slot.isRanged)
+        #expect(slot.done == true)
+        #expect(slot.logRange == range(570, 30))
+    }
+
+    @Test("A day starting at midnight logs from 0:00")
+    func dayStartingAtMidnight() {
+        #expect(initial(20, hours: TimelineHours.day(startingAt: 0)) == [0, 30, 0, 30])
+    }
+}

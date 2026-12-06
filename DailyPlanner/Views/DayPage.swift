@@ -87,24 +87,11 @@ struct DayPage: View {
     @State private var promptSwap = PromptSwap<QueuedPrompt>()
     /// A dragged task is over the grid, which hides the empty-day message.
     @State private var dragOverTimeline = false
-    /// What VoiceOver hears once the estimate prompt has closed: a dismissing
-    /// sheet cuts an announcement off. Nil unless an add went through it.
+    /// What VoiceOver hears once the estimate prompt or the new-task sheet
+    /// has closed: a dismissing sheet cuts an announcement off. Nil unless
+    /// an add went through one.
     @State private var pendingAnnouncement: String?
 
-    /// Where a new task goes and how long it is, which the sheet's chips change.
-    struct NewTaskSlot: Equatable {
-        /// The day the hold was on. Kept, not read from the page: at midnight
-        /// today's page moves on to the next date under it.
-        let day: CalendarDay
-        var start: Int
-        var minutes: Int
-        /// A drag sized it, so the sheet asks only for the title, and the
-        /// block isn't cut at the day's end (the range already stops there).
-        var isRanged = false
-        /// The sheet's Done toggle, which saves it as work already done;
-        /// nil shows none (`Todo.logDefault`).
-        var done: Bool?
-    }
 
     /// A prompt waiting in `promptSwap`. The task is found again by its id
     /// once it's due; the title is for saying an add didn't happen.
@@ -294,8 +281,12 @@ struct DayPage: View {
                     flow: flow
                 )
                 .environment(\.blockMoveTipAnchor, BlockMoveTipAnchor(blockID: showsMoveTip ? missed?.id : nil))
-                // A plain action rather than the hold, which VoiceOver can't
-                // make: a new task after the day's last block (after now on today).
+                // Plain actions rather than the hold and the drag, which
+                // VoiceOver can't make: a new task after the day's last block
+                // (after now on today), and on the Timeline's today a range
+                // of work already done, while some of the drawn day lies
+                // before now. Built each minute, so Log Work Done comes with
+                // the clock.
                 .accessibilityActions {
                     // Only where a task can be made: not on a past day.
                     if create != nil {
@@ -304,6 +295,10 @@ struct DayPage: View {
                                 minutes: HoldCreate.defaultMinutes, hours: hours, blocks: blocks, events: dayEvents
                             )
                             if let start { beginNewTask(at: start, minutes: nil) } else { announceEdit("No room left before the day ends") }
+                        }
+                        if planning == nil, let nowMinute,
+                           HoldCreate.LogRange.initial(nowMinute: nowMinute, hours: hours) != nil {
+                            Button("Log Work Done") { beginLog(hours: hours) }
                         }
                     }
                 }
@@ -329,7 +324,10 @@ struct DayPage: View {
                 }
             }
         }
-        .sheet(isPresented: Binding(get: { newTask != nil }, set: { if !$0 { newTask = nil } })) {
+        .sheet(
+            isPresented: Binding(get: { newTask != nil }, set: { if !$0 { newTask = nil } }),
+            onDismiss: postPendingAnnouncement
+        ) {
             if let slot = newTask {
                 NewTimelineTaskSheet(
                     dayName: DayTitle(day: slot.day, today: today).title,
@@ -338,8 +336,20 @@ struct DayPage: View {
                     minutes: Binding(get: { newTask?.minutes ?? slot.minutes }, set: { newTask?.minutes = $0 }),
                     // A sized range has its length; a hold let go in place picks one.
                     picksLength: !slot.isRanged,
-                    done: slot.done.map { initial in
+                    // A log is done already: it has no toggle to turn off.
+                    done: slot.logRange != nil ? nil : slot.done.map { initial in
                         Binding(get: { newTask?.done ?? initial }, set: { newTask?.done = $0 })
+                    },
+                    log: slot.logRange.map { initial in
+                        NewTimelineTaskSheet.Log(
+                            range: Binding(get: { newTask?.logRange ?? initial }, set: { range in
+                                newTask?.logRange = range
+                                newTask?.start = range.start
+                                newTask?.minutes = range.minutes
+                            }),
+                            onDay: blocks.compactMap { block in block.minuteSpan.map { (block.todo?.title ?? "", $0) } }
+                                + dayEvents.busyTimed.map { ($0.event.title, $0.span) }
+                        )
                     },
                     onAdd: { addNewTask(titled: $0) }
                 )
@@ -416,7 +426,11 @@ struct DayPage: View {
         // A new task for a day that's now past can't be made (`createPlanned`);
         // one for tomorrow at 23:59 is today's at 00:00, which still can.
         .onChange(of: today) { _, today in
-            if let slot = newTask, slot.day < today { newTask = nil }
+            if let slot = newTask, slot.day < today {
+                // Heard once the sheet has closed.
+                if slot.logRange != nil { pendingAnnouncement = "Couldn't log the work: the day ended" }
+                newTask = nil
+            }
         }
         // The timeline's `onHover` is nil once the strip is hidden, so a block
         // held over the strip as its last row went can't report leaving it.
@@ -705,6 +719,11 @@ struct DayPage: View {
     /// dismissing sheet would have cut it off.
     private func promptDismissed() {
         onPromptChange(false)
+        postPendingAnnouncement()
+    }
+
+    /// Says what an add through a sheet did, once the sheet has closed.
+    private func postPendingAnnouncement() {
         guard let text = pendingAnnouncement else { return }
         pendingAnnouncement = nil
         // High priority: the added task's bubble row disappears and takes
@@ -766,10 +785,24 @@ struct DayPage: View {
         )
     }
 
-    /// Saves the new task and its block, reveals it, and says where it went.
-    /// True when the sheet is done: saved, or refused for good (the day
-    /// passed, no room), which says why. False only for a failed save, which
-    /// a retry may fix.
+    /// Log Work Done's sheet, on the range ending by now. Its bounds are
+    /// taken now, not from the minute the timeline last drew.
+    private func beginLog(hours: TimelineHours) {
+        guard !TimelineGeometry.clockIsBehind(day: day, today: today, now: clock.currentDate),
+              let nowMinute = TimelineGeometry.minute(of: clock.currentDate, on: today),
+              let range = HoldCreate.LogRange.initial(nowMinute: nowMinute, hours: hours)
+        else {
+            announceEdit("Nothing to log yet today")
+            return
+        }
+        pendingAnnouncement = nil
+        newTask = .log(day: day, range: range)
+    }
+
+    /// Saves the new task and its block, reveals it, and says where it went
+    /// once the sheet has closed. True when the sheet is done: saved, or
+    /// refused for good (the day passed, no room), which says why. False only
+    /// for a failed save, which a retry may fix.
     private func addNewTask(titled title: String) -> Bool {
         guard let slot = newTask else { return true }
         // The block stops at the day's end and the estimate keeps the picked
@@ -786,18 +819,18 @@ struct DayPage: View {
             }
             guard let block else {
                 Self.logger.debug("A task made on the timeline was refused: its day passed, it didn't fit or its log went stale")
-                newTask = nil
-                announceEdit(logs
+                pendingAnnouncement = logs
                     ? "Couldn't log \(title): its time is no longer before now"
-                    : "Couldn't add \(title): its day has passed or there's no room before the day ends")
+                    : "Couldn't add \(title): its day has passed or there's no room before the day ends"
+                newTask = nil
                 return true
             }
             if slot.day == day { revealedID = block.id }
-            newTask = nil
             let start = TimelineHours.label(forMinute: slot.start)
-            announceEdit(logs
+            pendingAnnouncement = logs
                 ? "\(title) logged, \(start) – \(TimelineHours.label(forMinute: BlockLength.end(start: slot.start, minutes: minutes)))"
-                : "\(title) added at \(start)")
+                : "\(title) added at \(start)"
+            newTask = nil
             return true
         } catch {
             Self.logger.error("Saving a task made on the timeline failed: \(error, privacy: .public)")
