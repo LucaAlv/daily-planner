@@ -343,7 +343,12 @@ tab. A new evening start applies when you leave it.
   storage full, a sign-in), the Mac shows Open System Settings and iPhone and
   iPad name the path in the Settings app. Once iCloud reports a signed-in
   account, the footer says that signing out of iCloud removes the synced
-  data from the device.
+  data from the device. If iCloud's key-value store, which carries the evening
+  start and the planning day, reports it has no room, an Evening & Weekly row
+  under Status reads Not Syncing and says those two settings are saved on this
+  device; it stays until the next launch or until the store reports an account
+  change. The iCloud Off, Restricted and Sign-In Needed lines name the evening
+  start and the planning day as staying on the device.
 
 ## Device layout
 
@@ -478,7 +483,8 @@ Derived state:
   shows whether sync works (`SyncStatus`): no iCloud account, iCloud
   restricted, an account that couldn't be read, iCloud storage full, a
   sign-in to confirm, a failed setup, import or export with its error code,
-  offline, iCloud busy, and On once an event has succeeded. Signing out of
+  offline, iCloud busy, and On once an event has succeeded; a quota violation
+  of iCloud's key-value store adds an Evening & Weekly row. Signing out of
   iCloud removes the synced data from the device (Core Data's purge), which
   the section's footer says.
 - **EventKit** (read-only) for calendar events.
