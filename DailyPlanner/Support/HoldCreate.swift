@@ -80,5 +80,22 @@ extension HoldCreate {
             let start = max(lower, upper - defaultMinutes)
             return LogRange(start: start, minutes: upper - start, bounds: lower..<upper)
         }
+
+        /// The grid steps in an hour, for the Time stepper's hour actions.
+        static let hourSteps = 60 / TimeGrid.step
+
+        /// The range `steps` grid lines later (or earlier, below 0), with its
+        /// length kept. Each step is a block's Move Earlier/Later
+        /// (`BlockDrag.steppedStart`), so it stops at the bounds and never
+        /// moves against the direction.
+        func moved(by steps: Int) -> LogRange {
+            var moved = self
+            for _ in 0..<abs(steps) {
+                moved.start = BlockDrag.steppedStart(
+                    start: moved.start, minutes: minutes, by: steps.signum(), bounds: bounds
+                )
+            }
+            return moved
+        }
     }
 }

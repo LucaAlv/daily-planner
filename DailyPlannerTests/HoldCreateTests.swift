@@ -191,6 +191,28 @@ struct HoldCreateLogRangeTests {
         #expect(initial(23 * 60 + 10, hours: TimelineHours(start: 6, end: 22)) == [1290, 30, 360, 1320])
     }
 
+    func range(_ start: Int, _ minutes: Int, _ bounds: Range<Int> = 360..<600) -> HoldCreate.LogRange {
+        HoldCreate.LogRange(start: start, minutes: minutes, bounds: bounds)
+    }
+
+    // Value: protects=the Time stepper keeps the length and stays before now; fails_when=a step changes the length, leaves the bounds or moves the wrong way at a bound; why_new=the log range is new; seam=HoldCreate.LogRange.moved(by:); no_claim=how VoiceOver reads it
+    @Test("Time moves the range a step at a time and keeps its length")
+    func moves() {
+        #expect(range(570, 30).moved(by: -1) == range(555, 30))
+        #expect(range(555, 30).moved(by: 1) == range(570, 30))
+        #expect(range(570, 30).moved(by: 1) == range(570, 30))
+        #expect(range(360, 30).moved(by: -1) == range(360, 30))
+    }
+
+    @Test("An hour's move stops at the bounds too")
+    func movesAnHour() {
+        let hour = HoldCreate.LogRange.hourSteps
+        #expect(range(570, 30).moved(by: -hour) == range(510, 30))
+        #expect(range(390, 30).moved(by: -hour) == range(360, 30))
+        #expect(range(540, 30).moved(by: hour) == range(570, 30))
+        #expect(range(570, 30).moved(by: hour) == range(570, 30))
+    }
+
     @Test("A day starting at midnight logs from 0:00")
     func dayStartingAtMidnight() {
         #expect(initial(20, hours: TimelineHours.day(startingAt: 0)) == [0, 30, 0, 30])
