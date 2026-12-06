@@ -86,8 +86,8 @@ around one habit: **review today and plan tomorrow, every evening.**
   the chips and no Done toggle; Log saves it as a done block, as the toggle
   does. Time moves the range 15 minutes at a time (an hour with its actions)
   and says when it overlaps a block or busy event; Length moves its end;
-  neither goes past now. What a new task did is announced once its sheet has
-  closed.
+  neither goes past the coming quarter hour. What a new task did is announced
+  once its sheet has closed.
 - **Backlog bubble:** a tray button at the top right grows a glass bubble out
   of itself, about a third of the screen tall, over the all-day row and the
   Anytime strip. Drag a task out of it and the bubble gets out of the way: an
