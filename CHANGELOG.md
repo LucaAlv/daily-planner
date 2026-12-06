@@ -22,6 +22,7 @@ check. You never need a refresh button.
 - Settings is a tab of its own on iPhone and iPad, instead of a button on Today and Plan.
 - Hold on empty space to make a task right there, with a title and a length; double-click on the Mac.
 - Hold and drag on empty space (just drag on the Mac) to make a task that fills the range you drag, up or down; it then asks only for a title. A range that has already started gets a Done toggle, on by default once it has ended, which logs it as done with that range as its actual time ("cleaned my room 9:30–10:00"), so it isn't missed and doesn't come back in the evening review.
+- Log work you've already done without dragging, for VoiceOver, Switch Control and the keyboard. On today's timeline, the Log Work Done action opens the new task on the 30 minutes up to the coming quarter hour. Time moves it 15 minutes or an hour at a time and says when it overlaps something already on the day; Length sets its end. Neither goes past now. Log saves it as done, as a drag does. VoiceOver now reads what a new task did once its sheet has closed, so the sheet closing no longer cuts it off.
 - A backlog bubble from the tray button at the top right: drag a task out of it onto the day or the Anytime strip.
 - Timeline with a now-line, blocks sized to their length, and overlaps side by side.
 - Tick, move, resize and open blocks; keyboard moves and resizes; auto-scroll at the edges; a Calendar-style grabber for short blocks on touch.
