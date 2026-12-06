@@ -85,7 +85,7 @@ extension HoldCreate {
         static let hourSteps = 60 / TimeGrid.step
 
         /// The range `steps` grid lines later (or earlier, below 0), with its
-        /// length kept. Each step is a block's Move Earlier/Later
+        /// length kept. Each step is one of a block's accessibility moves
         /// (`BlockDrag.steppedStart`), so it stops at the bounds and never
         /// moves against the direction.
         func moved(by steps: Int) -> LogRange {
@@ -96,6 +96,15 @@ extension HoldCreate {
                 )
             }
             return moved
+        }
+
+        /// The range a grid line longer (or shorter, below 0), with its start
+        /// kept: one of a block's accessibility resizes (`BlockDrag.steppedMinutes`), so
+        /// it stays one step long at least and never runs past the bounds.
+        func resized(by direction: Int) -> LogRange {
+            var resized = self
+            resized.minutes = BlockDrag.steppedMinutes(start: start, minutes: minutes, by: direction, bounds: bounds)
+            return resized
         }
     }
 }

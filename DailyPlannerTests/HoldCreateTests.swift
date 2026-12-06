@@ -213,6 +213,42 @@ struct HoldCreateLogRangeTests {
         #expect(range(570, 30).moved(by: hour) == range(570, 30))
     }
 
+    // Value: protects=the Length stepper keeps the start and stays before now; fails_when=a step moves the start, goes under one step or past the upper bound; why_new=the log range is new; seam=HoldCreate.LogRange.resized(by:); no_claim=how VoiceOver reads it
+    @Test("Length changes the end a step at a time, from one step up to the bound")
+    func resizes() {
+        #expect(range(540, 30).resized(by: 1) == range(540, 45))
+        #expect(range(540, 30).resized(by: -1) == range(540, 15))
+        #expect(range(540, 15).resized(by: -1) == range(540, 15))
+        #expect(range(540, 60).resized(by: 1) == range(540, 60))
+    }
+
+    // Value: protects=every range the steppers reach saves as a done log, so the user never hears "Couldn't log"; fails_when=a stepped range starts at or after now, runs past the bound or latestMinute, or is under one step (createPlanned then returns nil); why_new=the steppers are new; seam=HoldCreate.LogRange; no_claim=the store write, which CreatePlannedLogTests covers
+    @Test("Every range the steppers reach starts before now and fits a done log")
+    func reachableRangesLog() {
+        for nowMinute in (6 * 60)..<(30 * 60) {
+            guard let first = HoldCreate.LogRange.initial(nowMinute: nowMinute, hours: hours) else {
+                #expect(nowMinute == 6 * 60)
+                continue
+            }
+            // A bounded walk: from the initial range, each way and an hour.
+            var seen: Set<[Int]> = []
+            var frontier = [first]
+            for _ in 0..<6 {
+                frontier = frontier.flatMap { range in
+                    [range.moved(by: 1), range.moved(by: -1), range.moved(by: -HoldCreate.LogRange.hourSteps),
+                     range.resized(by: 1), range.resized(by: -1)]
+                }.filter { seen.insert([$0.start, $0.minutes]).inserted }
+                for range in frontier {
+                    #expect(range.start < nowMinute)
+                    #expect(range.start >= range.bounds.lowerBound)
+                    #expect(range.end <= range.bounds.upperBound)
+                    #expect(range.bounds.upperBound <= TimelineHours.latestMinute)
+                    #expect(range.minutes >= TimeGrid.step)
+                }
+            }
+        }
+    }
+
     @Test("A day starting at midnight logs from 0:00")
     func dayStartingAtMidnight() {
         #expect(initial(20, hours: TimelineHours.day(startingAt: 0)) == [0, 30, 0, 30])
