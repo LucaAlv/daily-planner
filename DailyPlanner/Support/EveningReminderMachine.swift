@@ -211,8 +211,11 @@ nonisolated struct EveningReminderMachine: Equatable, Sendable {
         // activation's overlap) must not undo what the newer one saw, and one
         // from before a request finished is out of date.
         guard id == latestRead, id > staleThroughRead else { return }
-        // Before the branches below, so their early returns keep it too.
-        self.delivery = delivery
+        // Before the branches below, so their early returns keep it too. A
+        // not-asked read says nothing: before permission every setting reads
+        // not supported (hidden), and it can lag right after Allow, which
+        // starts no read of its own.
+        if read != .notDetermined { self.delivery = delivery }
 
         switch request {
         case .requesting:

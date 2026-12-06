@@ -283,6 +283,31 @@ struct EveningReminderMachineTests {
         #expect(machine.delivery == Self.summarised)
     }
 
+    /// Before permission is asked the system reports every setting as not
+    /// supported, which reads as hidden. Allow, with no read after it (the
+    /// Mac's banner doesn't reactivate the app), must not keep that.
+    @Test func aNotAskedReadsDeliveryDoesntOutliveAllow() {
+        var machine = Machine()
+        _ = machine.handle(.readStarted(id: 1))
+        _ = machine.handle(.statusRead(id: 1, access: .notDetermined, delivery: Self.hidden))
+        _ = machine.handle(.turnOnTapped)
+        _ = machine.handle(.requestFinished(generation: 0, result: .granted))
+        #expect(machine.access == .granted)
+        #expect(machine.delivery == .normal)
+    }
+
+    /// A read lagging right after Allow says not asked; `access` ignores
+    /// it, and so does `delivery`.
+    @Test func aLaggingNotAskedReadLeavesTheGrantedDelivery() {
+        var machine = machine(.granted)
+        _ = machine.handle(.readStarted(id: 1))
+        _ = machine.handle(.statusRead(id: 1, access: .granted, delivery: Self.summarised))
+        _ = machine.handle(.readStarted(id: 2))
+        _ = machine.handle(.statusRead(id: 2, access: .notDetermined, delivery: Self.hidden))
+        #expect(machine.access == .granted)
+        #expect(machine.delivery == Self.summarised)
+    }
+
     @Test func aReadSeeingDenialWhileAskingStoresItsDelivery() {
         var machine = machine()
         _ = machine.handle(.turnOnTapped)
