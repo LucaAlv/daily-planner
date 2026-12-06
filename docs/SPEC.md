@@ -79,7 +79,15 @@ around one habit: **review today and plan tomorrow, every evening.**
   on by default when it ends by the coming quarter hour: on, it saves as a
   done block with its range as the actual time, so it isn't missed and needs
   no review. Plan's planning page has no Done toggle. VoiceOver has a New Task action,
-  which places it after the day's last block.
+  which places it after the day's last block. On the Timeline's today, while
+  some of the day lies before now, a **Log Work Done** action (VoiceOver,
+  Switch Control, Full Keyboard Access) opens the sheet on the 30 minutes
+  ending at the coming quarter hour, with Time and Length steppers in place of
+  the chips and no Done toggle; Log saves it as a done block, as the toggle
+  does. Time moves the range 15 minutes at a time (an hour with its actions)
+  and says when it overlaps a block or busy event; Length moves its end;
+  neither goes past now. What a new task did is announced once its sheet has
+  closed.
 - **Backlog bubble:** a tray button at the top right grows a glass bubble out
   of itself, about a third of the screen tall, over the all-day row and the
   Anytime strip. Drag a task out of it and the bubble gets out of the way: an
@@ -399,7 +407,7 @@ Block                                 // one placement of a task on a day
   startMinute: Int?                   // minutes after the day's midnight, 1440+ the night after; nil = anytime
   plannedMinutes: Int = 30            // copied from the estimate, adjustable
   outcome: String?                    // nil (open) | done | moved | backlog | dropped
-  actualMinutes: Int?                 // the planned time, set in review or by the Timeline's Done on a new task (older reviews: entered by hand); cleared when a done block is unticked
+  actualMinutes: Int?                 // the planned time, set in review or when the Timeline logs a new task as done (its Done toggle, Log Work Done) (older reviews: entered by hand); cleared when a done block is unticked
   completedAt: Date?
   movedTo: CalendarDay?               // where Tomorrow sent it
   copyID: UUID                        // tells apart sync's copies of one id (SyncRepair)
