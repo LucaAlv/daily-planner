@@ -6,7 +6,8 @@ import AppIntents
 
 /// Opens the evening session from Shortcuts (an automation, too), Siri or the
 /// Action button, exactly as tapping the evening reminder does: both go
-/// through `EveningReminder.openSession(from:)`.
+/// through `EveningReminder.openSession(from:)`, as the Evening Session
+/// control does (`OpenEveningSessionControlIntent`).
 struct OpenEveningSessionIntent: AppIntent {
     static let title: LocalizedStringResource = "Open Evening Session"
     static let description = IntentDescription("Opens Daily Planner on the evening session.")

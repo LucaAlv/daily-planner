@@ -165,7 +165,10 @@ struct RootView: View {
             backlogPath.removeAll()
             return true
         case .eveningSession:
-            reminder?.openSession(from: .control)
+            // Every scene injects the reminder; without one nothing opens,
+            // so the morning gate still runs.
+            guard let reminder else { return false }
+            reminder.openSession(from: .control)
             return true
         case nil:
             return false
