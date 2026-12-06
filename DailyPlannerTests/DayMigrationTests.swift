@@ -412,6 +412,57 @@ struct DayMigrationTests {
         #expect(plan.periodStart == CalendarDay(year: 2026, month: 11, day: 23))
     }
 
+    // Value: protects=every task, block and goal written before checklist templates opens
+    // unchanged in V4, which adds them; fails_when=V3 isn't kept as its own version (the
+    // store then matches none and is refused or can't open); why_new=every other test
+    // starts from V2 or older; seam=StoreUpgrade + AppMigrationPlan; no_claim=CloudKit
+    @Test func aV3StoreOpensWithItsTasksAndNoTemplates() throws {
+        let url = try temporaryStore("v3")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        do {
+            let container = try ModelContainer(
+                for: Schema(versionedSchema: SchemaV3.self), configurations: ModelConfiguration(url: url)
+            )
+            let todo = SchemaV3.Todo()
+            todo.title = "Pack things"
+            let item = SchemaV3.ChecklistItem()
+            item.title = "Charger"
+            item.todo = todo
+            let block = SchemaV3.Block()
+            block.dayNumber = CalendarDay(year: 2026, month: 12, day: 18).number
+            block.todo = todo
+            insert([todo, item, block], into: container.mainContext)
+            try container.mainContext.save()
+        }
+
+        #expect(StoreUpgrade.matchesAVersion(try metadata(url)))
+        try StoreUpgrade.bringToV1IfOlder(storeAt: url)
+        let container = try ModelContainer(
+            for: AppSchema.schema, migrationPlan: AppMigrationPlan.self, configurations: ModelConfiguration(url: url)
+        )
+        let context = container.mainContext
+
+        let todo = try #require(try context.fetch(FetchDescriptor<Todo>()).first)
+        #expect(todo.title == "Pack things")
+        #expect(todo.sortedChecklist.map(\.title) == ["Charger"])
+        #expect(todo.blocks?.map(\.day) == [CalendarDay(year: 2026, month: 12, day: 18)])
+        #expect(try context.fetch(FetchDescriptor<ChecklistTemplate>()).isEmpty)
+
+        // Extended. Value: protects=a template saved in the migrated store is there, with its
+        // items in order, on the next launch; fails_when=the V3→V4 stage leaves no usable
+        // template table or `items` doesn't come back from the file as it was written;
+        // why_new=every template test uses the in-memory store and this one only fetched none;
+        // seam=none; no_claim=CloudKit's copy of `items`
+        context.insert(ChecklistTemplate(name: "Trip home", items: ["Laundry", "Charger", "Gift for Mum"]))
+        try context.save()
+        let relaunched = try ModelContainer(
+            for: AppSchema.schema, migrationPlan: AppMigrationPlan.self, configurations: ModelConfiguration(url: url)
+        )
+        let template = try #require(try relaunched.mainContext.fetch(FetchDescriptor<ChecklistTemplate>()).first)
+        #expect(template.name == "Trip home")
+        #expect(template.items == ["Laundry", "Charger", "Gift for Mum"])
+    }
+
     // Value: protects=a store this build creates is marked on its first launch, so a later
     // build's one-launch store is refused, not opened with the V1 models; fails_when=the
     // no-store branch returns without creating and marking the store; why_new=the mark was
@@ -604,7 +655,7 @@ enum SchemaFirstRelease {
 
 /// A schema a later build might have: the live models and one more.
 enum SchemaLater {
-    static var models: [any PersistentModel.Type] { SchemaV3.models + [Note.self] }
+    static var models: [any PersistentModel.Type] { AppSchema.models + [Note.self] }
 
     @Model nonisolated final class Note {
         var text: String = ""

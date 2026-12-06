@@ -49,9 +49,15 @@ struct StoreSyncTests {
     }
 
     /// A sample added later must be listed too, or it would sync.
+    // Value (extended: -sampleTemplates): protects=the checklist templates' sample, which
+    // writes the store, is one of the test data arguments a build that syncs ignores and
+    // names; fails_when=a new store-writing sample is left out of `testDataArguments`;
+    // why_new=the list was checked only for the samples before templates; seam=none;
+    // no_claim=that the seed reaches iCloud (the app also gates it on `allowsTestData`)
     @Test func everySampleThatWritesTheStoreIsListed() {
         #expect(StoreSync.testDataArguments.isSuperset(of: [
             SampleBacklog.launchArgument, SampleBlocks.launchArgument, SampleGoals.launchArgument,
+            SampleTemplates.launchArgument,
         ]))
         #expect(!StoreSync.testDataArguments.contains(SampleEvents.launchArgument))
     }

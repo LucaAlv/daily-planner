@@ -40,6 +40,10 @@ _Avoid_: Carried over (that's the old Tomorrow, which planned a block straight a
 Time recorded on a block that wasn't finished: Worked on It in the evening review keeps the block's planned length when it goes to Tomorrow or the backlog. It counts toward estimate accuracy once the task is finished, on its last done block, as actual time only.
 _Avoid_: Actual time (that's a done block's), progress, time spent
 
+**Checklist template**:
+A named list of checklist items, such as Trip home, that a task's Templates menu adds to its checklist in one go, unticked and skipping items the checklist already has. The items are copied: changing or deleting the template later leaves those checklists as they were. Made from a task's checklist (Save as Template) or in Settings, where they are changed and deleted. Synced through iCloud, like tasks, but its items as one list: edited on two devices before they sync, it keeps one device's list and the other's edits are lost.
+_Avoid_: Preset, checklist (alone; that's a task's own list), linked list
+
 **Goal**:
 An outcome to reach, holding the tasks that get it there, with a horizon. Goals nest under goals of a longer horizon. A task has at most one goal, the most specific.
 _Avoid_: Objective, target, milestone
