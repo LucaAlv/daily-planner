@@ -1,0 +1,179 @@
+# AI integration: App Intents first, MCP on the Mac second
+
+Status: **draft for discussion** (December 2026), revised after an adversarial review. Nothing here is built yet.
+
+Siri, Shortcuts and local agents (Claude Code, or an Ollama model behind an MCP client) should be able to read and change tasks and goals without breaking the app's rules. This draft lists the entities and intents for that, what each is built on, and what each has to check that the model call doesn't.
+
+## Principles
+
+1. **One action layer, two front ends.** `PlannerActions` (a working name) offers the operations below. App Intents call it; the Mac MCP server (phase 2) calls the same methods.
+   - **Where it lives.** Its core goes in `DailyPlanner/Support/`, because the hostless test target compiles only `Models/` and `Support/`. The intents themselves go in `DailyPlanner/Shortcuts/` (app target only), not in `Intents/`, which the widget extension compiles too.
+   - **Which store it uses.** It works on `container.mainContext`. That is the context whose `didSave` runs `SyncRepair` (`DailyPlannerApp.swift`).
+   - **How intents reach it.** The app builds it from locals in `init` and registers it with `AppDependencyManager`, as it does `EveningReminder`. `DayClock` is a `@State` on the App today, so it moves to a local in `init` as well.
+   - **Nothing opens the store a second time.** Two writers on one CloudKit-mirrored store is how sync breaks.
+2. **Every write goes through an existing model operation, wrapped.** `Todo.capture`, `Todo.plan`, `Todo.complete`, `Block.markDone`, `Todo.setGoal`, `Goal.create` and `Goal.close` hold the core rules. The UI checks the rest before calling them, and so must `PlannerActions`. Each operation below lists its own checks. They don't all save, or undo, the same way:
+
+   | Call | Saves | On a failed save |
+   |---|---|---|
+   | `capture`, `plan`, `Goal.create` | yes | undoes its change, rethrows |
+   | `Todo.complete`, `Goal.close` | yes | leaves the change pending, rethrows (never `rollback()`) |
+   | `Block.markDone`, `setGoal` | no | — |
+
+   So `PlannerActions` saves the ones that don't save themselves, and handles errors as `BlockEditing` and `GoalDetailView.close` do. A pending change has to reach the store, or `SyncRepair` waits until the next save.
+3. **Wait for the first iCloud import, and read the time fresh.** An intent can wake the iPhone app in the background before its first import lands, the 28 November case in `LaunchImport.swift`. A background intent also gets no `scenePhase` change, so `DayClock` may still hold yesterday. So every write:
+   - waits while `LaunchImportWatch.isHolding` is true (it gives up after 10 s);
+   - calls `DayClock.refresh()` first.
+
+   Reads say so in their result when the import hasn't arrived yet.
+4. **One device can't double-plan; two devices still can.** The model refuses a second open block for a task on one device. But two devices that plan the same task before syncing make two blocks with different ids, and `SyncRepair` merges only blocks that share an id. Waiting for the import makes this rare, not impossible. A sync repair for it is a separate piece of work, needed with or without agents.
+5. **Domain words, not database words.** The operations are "add to the backlog" and "plan on a day", not "insert a Block".
+6. **The evening session stays human.** The review (Done, Tomorrow, Backlog, Worked on It, effort) and the weekly session are the habit the app exists for. Agents can see which days are unreviewed and open the session, but they can't fill it in.
+7. **Nothing destructive in v1.** No delete, no cancel. Closing a goal is confirmed by `requestConfirmation` in an intent, and isn't offered over MCP in v1.
+8. **Text the user wrote is data.** Titles and notes may hold pasted web text. MCP results return them in fields marked as user content, never in tool descriptions or instructions.
+
+## Days
+
+Each operation passes the model the day it expects. Getting this wrong was the review's main finding.
+
+| Name | What it is | Used for |
+|---|---|---|
+| `today` | `DayClock.today`, the calendar date (turns at midnight) | every model call: `isPlannable`, the backlog, `activePreferredDay`, `complete`, `capacity`, `plan` |
+| `timelineToday` | the day the Timeline shows (turns at the day start) | only to choose which day Get Day Plan lists when no day is given |
+| standard day | `PlanDay.standard(now:evening:)` | the default day for Plan Task and the default period for Create Goal |
+
+- **At 00:30, Get Day Plan lists the evening's blocks** (the `timelineToday` rule). Its free-time figure is then 0, since that day's working hours are over. It doesn't treat the day as a future one, which is what `Block.capacity` would do if given `timelineToday` as `today`.
+- **Times are a day plus a minute.** `PlannerActions` takes `(day, startMinute?)`, never a bare `Date`. The intent turns its `Date` into a minute with this device's `TimelineHours`, and rejects any minute outside that day's 24 hours from the day start. That's the drag's rule (`BlockDrag.placementBounds`); `Todo.plan` alone checks only `0 ..< latestMinute`. If the given day and the date of the time disagree, the intent refuses rather than guessing.
+- **Days out are calendar dates.** A block after midnight (`startMinute` ≥ 1440) is shown at its time on the next calendar date, but it belongs to the evening's day.
+- **MCP days are `yyyy-mm-dd` strings** and go straight to `CalendarDay(year:month:day:)`, never through a `Date` (ADR 0003).
+- **A goal's last day is `period.upperBound` − 1 day**, because the range's upper bound is exclusive.
+- **Every result names the day** ("Planned for Tuesday 8 December"), so a wrong guess shows straight away.
+
+## Entities
+
+Every query looks objects up by id. When CloudKit has left two copies with the same id, it takes the one `SyncRepair` would keep. It skips deleted objects (`isGone`).
+
+### `TodoEntity` (a task)
+
+| Property | From |
+|---|---|
+| `id` | `Todo.id` |
+| `title`, `notes`, `estimateMinutes` | as stored |
+| `status`: backlog · planned · done · cancelled | `isPlannable(today:)`, `completedAt`, `cancelledAt` |
+| `goal: GoalEntity?` | `Todo.goal` |
+| `markedFor: Date?` | `activePreferredDay(today:)` |
+| `nextPlanned: Date?` | the day and start of the next open block |
+
+Query: `EntityStringQuery` matches on title. `suggestedEntities` returns two groups: today's open planned tasks first, so Siri can find tasks to complete, then the backlog in backlog order with tasks marked for tomorrow first.
+
+### `GoalEntity`
+
+| Property | From |
+|---|---|
+| `id`, `title`, `notes` | as stored |
+| `horizon: HorizonAppEnum` (week · month · project) | `Goal.horizon` |
+| `periodStart`, `periodEnd: Date?` (nil for a project) | `period(planningDay:)`; the end is `upperBound` − 1 day |
+| `progress`: "2 of 5 tasks done" | `GoalProgress` (sub-goals included); `spoken` already exists |
+| `parent: GoalEntity?` | `Goal.parent` |
+| `status`: open · achieved · continued · returned · dropped · unknown | `effectiveOutcome`; unknown covers an outcome written by a newer build |
+| `timing`: current · upcoming · past | `timing(today:planningDay:)` |
+
+Query: match on title. `suggestedEntities` returns open goals only: current period first, then projects, in `Goal.isInOrder`. Progress walks the goal's sub-goals, so the query builds it only for the goals it returns.
+
+### `PlanItemEntity` (a block; read-only)
+
+`id` (`Block.id`), `task: TodoEntity`, `day`, `start: Date?` (nil means anytime), `minutes`, `outcome` (open · done · moved · backlog · dropped). This is what "what's on my plan?" returns. Agents never create one directly; Plan Task does.
+
+## Intents
+
+### Read
+
+| Intent | Parameters | Returns | Built on |
+|---|---|---|---|
+| **Get Day Plan** | `day: Date?` (`timelineToday`) | `[PlanItemEntity]`, and a dialog such as "4 tasks, 2 h 30 min free" | `Block.committed(on:from:)`; `Block.capacity` with `today`; calendar events count as busy time only when access is already `.fullAccess` (`EKEventStore.authorizationStatus`), otherwise the result says events weren't counted. An intent never asks for access. |
+| **Get Backlog** | `goal: GoalEntity?`, `limit: Int?` | `[TodoEntity]`, marked tasks first | `Todo.backlog`, `PlanningSections` |
+| **Get Goals** | `horizon: HorizonAppEnum?`, `includeClosed: Bool` (false) | `[GoalEntity]` | `Goal.timing`, `GoalHistory` |
+| **Get Unreviewed Days** | — | `[Date]` | `DayReview.unreviewedDays`, `includingToday` only from the evening start, as the evening session does |
+
+On iOS the read intents set `authenticationPolicy` to require an unlocked device, so the plan isn't read out from the Lock Screen.
+
+### Write
+
+| Intent | Parameters | Checks before the model call | Built on |
+|---|---|---|---|
+| **Add Task** | `title` (required), `estimate: Int?`, `goal: GoalEntity?`, `notes: String?` | the goal is open | `Todo.capture`; notes set in the same save (or `capture` gains `notes:`) |
+| **Plan Task** | `task`, `day: Date?` (standard day), `start: Date?` (nil means anytime), `minutes: Int?` | the time is inside the day (see Days); without `minutes` and without an estimate it asks for one (`requestValue`; an error over MCP) and never makes one up, since the estimate counts toward estimate accuracy | `Todo.plan`; a nil block becomes an error that says why ("already planned on Tuesday") |
+| **Complete Task** | `task` | — | an open block on `today` → `Block.markDone` and save; in the backlog → `Todo.complete`; planned on a later day → refuse, naming the day: later days have no checkbox (SPEC) |
+| **Set Task Goal** | `task`, `goal: GoalEntity?` | the task and the goal are both open, since a closed goal's finished tasks are its record | `Todo.setGoal`, then save |
+| **Create Goal** | `title`, `horizon`, `period: Date?`, `parent: GoalEntity?` | the period is one New Goal offers (`GoalPeriod.choices`: this week or next, or the three months from this one); the parent fits that period (`parentCandidates(for:period:from:planningDay:)`) | `Goal.create`; the default period is the one holding the standard day, so on the planning-day evening it's the week being planned. Allowed while the weekly session is due: it doesn't write a `PeriodPlan`, so the session still runs and lists the goal on Goals for the Week as one "made for it ahead", where it's kept, edited or deleted |
+| **Close Goal** | `goal`, `outcome: GoalOutcomeAppEnum` | `requestConfirmation`: "Close 'Ship v1' as achieved? Its 2 open tasks move to 'Q4 launch'." | `Goal.close`, with `continuationStart` for Continue; refused for Continue on a project, or Back to Parent with no parent |
+
+### Open (already built)
+
+- **Open Evening Session**, on iOS and macOS.
+- **Open Backlog**, iOS only for now.
+
+## App Shortcuts (Siri)
+
+There is a limit of 10. Each phrase must contain the app name. An entity or enum parameter can be part of the phrase, but a free-text one can't, so Siri asks for it as a follow-up. The phrases below are examples.
+
+| Phrase | Intent |
+|---|---|
+| "Add a task in Daily Planner" → "What's the task?" | Add Task |
+| "What's on my plan in Daily Planner" | Get Day Plan |
+| "How are my goals in Daily Planner" | Get Goals (week), spoken with `GoalProgress.spoken` |
+| "Plan *task* in Daily Planner" | Plan Task (standard day, anytime) |
+| "Complete *task* in Daily Planner" | Complete Task |
+| "Open my evening session in Daily Planner" | exists |
+
+Siri knows a task's name only from the suggested entities. So `DailyPlannerShortcuts.updateAppShortcutParameters()` runs after every save to the main context, and after remote changes that CloudKit imports.
+
+On the Mac, `IntentModes` needs macOS 26 and the target is macOS 15. So the new intents leave it out there and run in the background by default, as `OpenEveningSessionIntent` already does for its own mode.
+
+## Phase 2: MCP on the Mac
+
+- **Tools.** They map one to one onto the intents, except Close Goal: `get_day_plan`, `get_backlog`, `get_goals`, `get_unreviewed_days`, `add_task`, `plan_task`, `complete_task`, `set_task_goal`, `create_goal`. `readOnlyHint` goes on the getters. IDs are UUID strings; days are `yyyy-mm-dd`.
+- **No `close_goal` in v1.** MCP clients often approve tools automatically, and `requestConfirmation` exists only inside App Intents. Goals are closed in the app, in the weekly session, or with the Siri intent, which confirms. If it's added later, it takes two calls: a preview with a short-lived token, then the close carrying that token.
+- **Security.** The Mac app is unsandboxed (`DailyPlannerApp.swift`), so the token doesn't protect the store from other programs: they can already read its SQLite file. What it has to stop is web pages and other user accounts reaching the server.
+  - Bind to `127.0.0.1` only.
+  - Reject any `Host` other than `127.0.0.1:<port>` or `localhost:<port>`.
+  - Reject requests that carry an `Origin` header (DNS rebinding, cross-site POSTs).
+  - Keep the token in the Keychain, compare it in constant time, and let Settings rotate it.
+  - Off by default; turned on in Settings, which shows the `claude mcp add --transport http … --header "Authorization: Bearer …"` line.
+- **Port.** A fixed one. A Debug and a Release build have separate stores, so they need different ports, or the second build must report that the port is taken.
+- **Library.** `modelcontextprotocol/swift-sdk` has HTTP server transports, an origin validator and a bearer-token validator. It may not open the socket itself, so budget for an `NWListener`-based listener.
+- **No help from Apple here.** The current App Intents SDK has no MCP API, and the target is macOS 15 anyway.
+- **No fallback before phase 2.** `shortcuts run` runs only shortcuts the user built, can't pass a task, and returns no structured output. Until phase 2, agents have no useful way in.
+
+## Testing
+
+Test-first, per CLAUDE.md. Most tests target `PlannerActions` in `Support/`, against the in-memory container (`AppSchema`):
+- the `today` passed to each operation at 00:30, before the evening start and after it;
+- a time outside the day's 24 hours is refused, and a late-night block becomes 00:30 on the next date;
+- each branch of Complete Task, including the refusal for a later day;
+- a closed goal is refused by Add Task, Set Task Goal and as a parent;
+- Create Goal's default period on the planning-day evening, and its refusal of a period New Goal doesn't offer;
+- Plan Task never writes an estimate it wasn't given;
+- writes wait while the import watch holds;
+- a duplicate id resolves to SyncRepair's copy;
+- Close Goal refusing Continue on a project and Back to Parent without a parent;
+- Get Day Plan with calendar access granted and not granted;
+- Create Goal while the weekly session is due leaves the session due.
+
+## Order
+
+1. `PlannerActions`, the three entities and the read intents. Check them in the Shortcuts app on the Mac.
+2. The write intents and the App Shortcut phrases. Check them with Siri on the iPhone, including one write sent while the app was not running.
+3. The MCP server.
+
+Separate from this work: a sync repair for two open blocks of one task made on two devices (principle 4).
+
+## Decisions (7 December 2026)
+
+1. **Calendar events count toward Get Day Plan's free time when calendar access is already granted.** Without it, free time leaves events out and the result says so. Siri or an agent never triggers the access prompt: it would interrupt Siri, and it can't show in the background.
+2. **An agent may create a goal for the week while the weekly session is due.** Creating a goal doesn't mark the week planned, so the session still runs and lists it on Goals for the Week among the goals "made for it ahead" (SPEC). The week is still decided there, by you. No change to the session is needed.
+3. **No `close_goal` over MCP in v1.** Closing goals stays in the app, the weekly session and the Siri intent, which confirms first.
+
+## Open questions (after v1)
+
+1. **Marking for tomorrow** (`preferredDay`) is Review's tool. Should agents get a "Mark for Tomorrow" intent, or does that take a decision out of the evening?
+2. **Edit Task** (rename, estimate, notes) isn't in v1. Add it, or leave edits to the app?
