@@ -25,6 +25,8 @@ Siri, Shortcuts and local agents (Claude Code, or an Ollama model behind an MCP 
    - calls `DayClock.refresh()` first.
 
    Reads say so in their result when the import hasn't arrived yet.
+
+   The watch holds only after a launch and, on iPhone, after `willEnterForeground`. An intent that wakes a suspended app in the background triggers neither, so its store may be hours behind with nothing holding. `LaunchImportWatch` therefore gets a way to hold again (its `rearm`, made callable), which `PlannerActions` calls before a write when the app was woken from suspension rather than launched. On the Mac, where the watch never holds again after launch, the same applies to an app that has been in the background.
 4. **One device can't double-plan; two devices still can.** The model refuses a second open block for a task on one device. But two devices that plan the same task before syncing make two blocks with different ids, and `SyncRepair` merges only blocks that share an id. Waiting for the import makes this rare, not impossible. A sync repair for it is a separate piece of work, needed with or without agents.
 5. **Domain words, not database words.** The operations are "add to the backlog" and "plan on a day", not "insert a Block".
 6. **The evening session stays human.** The review (Done, Tomorrow, Backlog, Worked on It, effort) and the weekly session are the habit the app exists for. Agents can see which days are unreviewed and open the session, but they can't fill it in.
@@ -38,10 +40,10 @@ Each operation passes the model the day it expects. Getting this wrong was the r
 | Name | What it is | Used for |
 |---|---|---|
 | `today` | `DayClock.today`, the calendar date (turns at midnight) | every model call: `isPlannable`, the backlog, `activePreferredDay`, `complete`, `capacity`, `plan` |
-| `timelineToday` | the day the Timeline shows (turns at the day start) | only to choose which day Get Day Plan lists when no day is given |
+| `timelineToday` | the day the Timeline shows (turns at the day start) | which day Get Day Plan lists when no day is given, and which blocks Complete Task may tick (the Timeline's checkboxes) |
 | standard day | `PlanDay.standard(now:evening:)` | the default day for Plan Task and the default period for Create Goal |
 
-- **At 00:30, Get Day Plan lists the evening's blocks** (the `timelineToday` rule). Its free-time figure is then 0, since that day's working hours are over. It doesn't treat the day as a future one, which is what `Block.capacity` would do if given `timelineToday` as `today`.
+- **At 00:30, Get Day Plan lists the evening's blocks** (the `timelineToday` rule), and reports no free time, since that day's working hours are over. `Block.capacity` doesn't do that by itself: for any day other than the calendar `today` it counts the whole day's working hours, and passing `timelineToday` changes nothing, because `now` is no longer on it. So `PlannerActions` gives the free-time figure only for `today` and later days, and says a day before `today` is over.
 - **Times are a day plus a minute.** `PlannerActions` takes `(day, startMinute?)`, never a bare `Date`. The intent turns its `Date` into a minute with this device's `TimelineHours`, and rejects any minute outside that day's 24 hours from the day start. That's the drag's rule (`BlockDrag.placementBounds`); `Todo.plan` alone checks only `0 ..< latestMinute`. If the given day and the date of the time disagree, the intent refuses rather than guessing.
 - **Days out are calendar dates.** A block after midnight (`startMinute` ≥ 1440) is shown at its time on the next calendar date, but it belongs to the evening's day.
 - **MCP days are `yyyy-mm-dd` strings** and go straight to `CalendarDay(year:month:day:)`, never through a `Date` (ADR 0003).
@@ -63,7 +65,7 @@ Every query looks objects up by id. When CloudKit has left two copies with the s
 | `markedFor: Date?` | `activePreferredDay(today:)` |
 | `nextPlanned: Date?` | the day and start of the next open block |
 
-Query: `EntityStringQuery` matches on title. `suggestedEntities` returns two groups: today's open planned tasks first, so Siri can find tasks to complete, then the backlog in backlog order with tasks marked for tomorrow first.
+Query: `EntityStringQuery` matches on title. `suggestedEntities` returns two groups: the open planned tasks on `timelineToday` first (the evening's, at 00:30), so Siri can find tasks to complete, then the backlog in backlog order with tasks marked for tomorrow first.
 
 ### `GoalEntity`
 
@@ -102,7 +104,7 @@ On iOS the read intents set `authenticationPolicy` to require an unlocked device
 |---|---|---|---|
 | **Add Task** | `title` (required), `estimate: Int?`, `goal: GoalEntity?`, `notes: String?` | the goal is open | `Todo.capture`; notes set in the same save (or `capture` gains `notes:`) |
 | **Plan Task** | `task`, `day: Date?` (standard day), `start: Date?` (nil means anytime), `minutes: Int?` | the time is inside the day (see Days); without `minutes` and without an estimate it asks for one (`requestValue`; an error over MCP) and never makes one up, since the estimate counts toward estimate accuracy | `Todo.plan`; a nil block becomes an error that says why ("already planned on Tuesday") |
-| **Complete Task** | `task` | — | an open block on `today` → `Block.markDone` and save; in the backlog → `Todo.complete`; planned on a later day → refuse, naming the day: later days have no checkbox (SPEC) |
+| **Complete Task** | `task` | — | an open block on `timelineToday` or earlier → `Block.markDone` on the latest one and save, as the Timeline's checkbox does (at 00:30 that's the evening's block, not the backlog); otherwise in the backlog → `Todo.complete`; planned only after `timelineToday` → refuse, naming the day: later days have no checkbox (SPEC) |
 | **Set Task Goal** | `task`, `goal: GoalEntity?` | the task and the goal are both open, since a closed goal's finished tasks are its record | `Todo.setGoal`, then save |
 | **Create Goal** | `title`, `horizon`, `period: Date?`, `parent: GoalEntity?` | the period is one New Goal offers (`GoalPeriod.choices`: this week or next, or the three months from this one); the parent fits that period (`parentCandidates(for:period:from:planningDay:)`) | `Goal.create`; the default period is the one holding the standard day, so on the planning-day evening it's the week being planned. Allowed while the weekly session is due: it doesn't write a `PeriodPlan`, so the session still runs and lists the goal on Goals for the Week as one "made for it ahead", where it's kept, edited or deleted |
 | **Close Goal** | `goal`, `outcome: GoalOutcomeAppEnum` | `requestConfirmation`: "Close 'Ship v1' as achieved? Its 2 open tasks move to 'Q4 launch'." | `Goal.close`, with `continuationStart` for Continue; refused for Continue on a project, or Back to Parent with no parent |
@@ -127,7 +129,7 @@ There is a limit of 10. Each phrase must contain the app name. An entity or enum
 
 Siri knows a task's name only from the suggested entities. So `DailyPlannerShortcuts.updateAppShortcutParameters()` runs after every save to the main context, and after remote changes that CloudKit imports.
 
-On the Mac, `IntentModes` needs macOS 26 and the target is macOS 15. So the new intents leave it out there and run in the background by default, as `OpenEveningSessionIntent` already does for its own mode.
+On the Mac, `IntentModes` needs macOS 26 and the target is macOS 15. So on the Mac the new intents leave out both `supportedModes` and `openAppWhenRun`, and run in the background by default. `OpenEveningSessionIntent` isn't the pattern here: on the Mac it sets `openAppWhenRun`, because it opens the app.
 
 ## Phase 2: MCP on the Mac
 
@@ -148,12 +150,13 @@ On the Mac, `IntentModes` needs macOS 26 and the target is macOS 15. So the new 
 
 Test-first, per CLAUDE.md. Most tests target `PlannerActions` in `Support/`, against the in-memory container (`AppSchema`):
 - the `today` passed to each operation at 00:30, before the evening start and after it;
+- Get Day Plan at 00:30 lists the evening's blocks with no free time;
 - a time outside the day's 24 hours is refused, and a late-night block becomes 00:30 on the next date;
-- each branch of Complete Task, including the refusal for a later day;
+- each branch of Complete Task, including the evening's block at 00:30 and the refusal for a later day;
 - a closed goal is refused by Add Task, Set Task Goal and as a parent;
 - Create Goal's default period on the planning-day evening, and its refusal of a period New Goal doesn't offer;
-- Plan Task never writes an estimate it wasn't given;
-- writes wait while the import watch holds;
+- Plan Task never makes up an estimate: with no `minutes` and no estimate it asks, and given `minutes` for an unestimated task, `Todo.plan` keeps them as the estimate, as a drag does;
+- writes wait while the import watch holds, including after a wake from suspension;
 - a duplicate id resolves to SyncRepair's copy;
 - Close Goal refusing Continue on a project and Back to Parent without a parent;
 - Get Day Plan with calendar access granted and not granted;
