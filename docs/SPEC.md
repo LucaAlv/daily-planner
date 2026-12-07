@@ -426,11 +426,16 @@ ChecklistItem
 
 ChecklistTemplate                     // copied onto a task's checklist, never linked to it
   id: UUID
-  name: String = ""                   // unique, ignoring case and surrounding spaces
+  name: String = ""                   // unique, ignoring case and surrounding spaces; one made
+                                      // on each of two devices merge after sync (SyncRepair):
+                                      // the oldest stays and gets the items only the others had;
+                                      // copies made within a second go by id. Known limit: an
+                                      // offline edit to a copy that goes is lost when the
+                                      // deletion syncs in, and its open editor closes
   items: [String] = []                // titles in order, unique ignoring case; one synced
                                       // field, so the same template edited on two devices
                                       // before they sync keeps one device's list (last write wins)
-  createdAt: Date
+  createdAt: Date                     // never changed: picks the template that stays (SyncRepair)
 
 Block                                 // one placement of a task on a day
   id: UUID

@@ -25,6 +25,15 @@ import SwiftData
 ///   itself stays.
 /// - A closed goal never keeps open work, whether a merge or another device's
 ///   edit left it there (`moveOpenWorkOffClosedGoals`).
+/// - One checklist template per name (trimmed, in any case). Two devices can
+///   each make a "Trip home". The oldest stays, under its own name, and gets
+///   the items only the others had, after its own; the others are deleted.
+///   Copies made closer than `minimumCopyGap` go by id instead
+///   (`ChecklistTemplate.mergeOrder`), since their ids differ. One limit, as
+///   with goals: what another device changes offline in a copy that goes,
+///   after this device merged it, is lost when the deletion arrives; and
+///   that copy's editor here closes, taking an unfinished name or item
+///   with it.
 ///
 /// The changes come out the same on every device, so running it on several
 /// at once is safe. The app runs it at launch and after store changes.
@@ -38,11 +47,13 @@ nonisolated enum SyncRepair {
         /// Blocks.
         var merged = 0
         var mergedGoals = 0
+        /// Checklist templates deleted into one of the same name.
+        var mergedTemplates = 0
         /// Open tasks and goals taken off a closed goal (`SyncRepairGoals`).
         var movedOffClosedGoals = 0
         /// Not run: the context had unsaved changes.
         var skipped = false
-        var changed: Bool { closed + merged + mergedGoals + movedOffClosedGoals > 0 }
+        var changed: Bool { closed + merged + mergedGoals + mergedTemplates + movedOffClosedGoals > 0 }
     }
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "SyncRepair")
@@ -60,6 +71,7 @@ nonisolated enum SyncRepair {
             result.closed = try closeOpenBlocksOfDroppedTasks(in: context)
             result.merged = try mergeDuplicateBlocks(in: context)
             result.mergedGoals = try mergeDuplicateGoals(in: context)
+            result.mergedTemplates = try mergeSameNamedTemplates(in: context)
             // After the merge: a copy of a closed goal can bring open work.
             result.movedOffClosedGoals = try moveOpenWorkOffClosedGoals(in: context)
             guard result.changed else { return result }
@@ -68,7 +80,7 @@ nonisolated enum SyncRepair {
             context.rollback()
             throw error
         }
-        logger.info("Closed \(result.closed, privacy: .public) blocks of dropped tasks, merged \(result.merged, privacy: .public) duplicate blocks and \(result.mergedGoals, privacy: .public) duplicate goals, moved \(result.movedOffClosedGoals, privacy: .public) off closed goals")
+        logger.info("Closed \(result.closed, privacy: .public) blocks of dropped tasks, merged \(result.merged, privacy: .public) duplicate blocks, \(result.mergedGoals, privacy: .public) duplicate goals and \(result.mergedTemplates, privacy: .public) same-named templates, moved \(result.movedOffClosedGoals, privacy: .public) off closed goals")
         return result
     }
 
@@ -124,10 +136,11 @@ nonisolated enum SyncRepair {
         return merged
     }
 
-    /// How far apart the first two copies of a goal must have been made for
-    /// `createdAt` to order them the same on every device: sync may round it
-    /// (CloudKit keeps milliseconds). Closer ones stay, since two devices
-    /// that order them differently would delete both.
+    /// How far apart two copies must have been made for `createdAt` to
+    /// order them the same on every device: sync may round it (CloudKit
+    /// keeps milliseconds). Goals whose first two copies are closer stay,
+    /// since two devices that order them differently would delete both;
+    /// checklist templates that close go by id (`ChecklistTemplate.mergeOrder`).
     static let minimumCopyGap: TimeInterval = 1
 
     /// The groups of copies, each after the group of the goal it continues:
@@ -173,6 +186,29 @@ nonisolated enum SyncRepair {
                 context.delete(copy)
                 merged += 1
             }
+        }
+        return merged
+    }
+}
+
+nonisolated extension SyncRepair {
+    /// Templates are few, so they're all fetched.
+    private static func mergeSameNamedTemplates(in context: ModelContext) throws -> Int {
+        let byName = Dictionary(grouping: try context.fetch(FetchDescriptor<ChecklistTemplate>())) {
+            ChecklistTitle.key($0.name)
+        }
+        var merged = 0
+        for copies in byName.values where copies.count > 1 {
+            let sorted = ChecklistTemplate.mergeOrder(copies)
+            let keeper = sorted[0]
+            var items = keeper.items
+            var present = Set(items.map(ChecklistTitle.key))
+            for copy in sorted.dropFirst() {
+                items += copy.items.filter { present.insert(ChecklistTitle.key($0)).inserted }
+                context.delete(copy)
+                merged += 1
+            }
+            if items != keeper.items { keeper.items = items }
         }
         return merged
     }
