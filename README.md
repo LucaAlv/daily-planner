@@ -67,7 +67,8 @@ Debug builds only; set them in the scheme or pass them after `--args`.
 ## Documentation
 
 - [docs/SPEC.md](docs/SPEC.md): what the app does and why
-- [docs/TODOS.md](docs/TODOS.md): one item per feature, ticked as it ships
+- [docs/TODOS.md](docs/TODOS.md): what has shipped, one item per feature, and parked ideas
+- [GitHub Issues](https://github.com/LucaAlv/daily-planner/issues): open work
 - [CONTEXT.md](CONTEXT.md): domain terms
 - [DESIGN.md](DESIGN.md): the design system: colours, type, layout and components
 - [CHANGELOG.md](CHANGELOG.md): what changed, release by release

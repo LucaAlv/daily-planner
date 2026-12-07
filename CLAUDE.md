@@ -30,3 +30,11 @@ Uses the five default triage labels (`needs-triage`, `needs-info`, `ready-for-ag
 ### Domain docs
 
 Single-context: one `CONTEXT.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+### /gstack-ship and TODOs
+
+Ship's TODOS.md steps run against GitHub Issues here; `docs/TODOS.md` stays as shipped history.
+
+- When ship asks to create `TODOS.md`, choose Skip.
+- File each approved deferral, and each pre-existing test failure kept as a P0 TODO, as an issue labelled `needs-triage`, and list the new issue numbers under `## TODOS` in the PR body.
+- For the scope check, take the branch's stated intent from the issue it fixes (`gh issue view <n>`).
