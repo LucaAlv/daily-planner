@@ -26,10 +26,14 @@ import SwiftData
 /// - A closed goal never keeps open work, whether a merge or another device's
 ///   edit left it there (`moveOpenWorkOffClosedGoals`).
 /// - One checklist template per name (trimmed, in any case). Two devices can
-///   each make a "Trip home". The oldest (`ChecklistTemplate.isOlder`) stays,
-///   under its own name, and gets the items only the others had, after its
-///   own; the others are deleted. As with goals, copies made closer than
-///   `minimumCopyGap` stay.
+///   each make a "Trip home". The oldest stays, under its own name, and gets
+///   the items only the others had, after its own; the others are deleted.
+///   Copies made closer than `minimumCopyGap` go by id instead
+///   (`ChecklistTemplate.mergeOrder`), since their ids differ. One limit, as
+///   with goals: what another device changes offline in a copy that goes,
+///   after this device merged it, is lost when the deletion arrives; and
+///   that copy's editor here closes, taking an unfinished name or item
+///   with it.
 ///
 /// The changes come out the same on every device, so running it on several
 /// at once is safe. The app runs it at launch and after store changes.
@@ -132,10 +136,11 @@ nonisolated enum SyncRepair {
         return merged
     }
 
-    /// How far apart the first two copies of a goal must have been made for
-    /// `createdAt` to order them the same on every device: sync may round it
-    /// (CloudKit keeps milliseconds). Closer ones stay, since two devices
-    /// that order them differently would delete both.
+    /// How far apart two copies must have been made for `createdAt` to
+    /// order them the same on every device: sync may round it (CloudKit
+    /// keeps milliseconds). Goals whose first two copies are closer stay,
+    /// since two devices that order them differently would delete both;
+    /// checklist templates that close go by id (`ChecklistTemplate.mergeOrder`).
     static let minimumCopyGap: TimeInterval = 1
 
     /// The groups of copies, each after the group of the goal it continues:
@@ -194,10 +199,8 @@ nonisolated extension SyncRepair {
         }
         var merged = 0
         for copies in byName.values where copies.count > 1 {
-            let sorted = copies.sorted(by: ChecklistTemplate.isOlder)
+            let sorted = ChecklistTemplate.mergeOrder(copies)
             let keeper = sorted[0]
-            // As for goals: copies made too close together stay.
-            guard sorted[1].createdAt.timeIntervalSince(keeper.createdAt) >= minimumCopyGap else { continue }
             var items = keeper.items
             var present = Set(items.map(ChecklistTitle.key))
             for copy in sorted.dropFirst() {

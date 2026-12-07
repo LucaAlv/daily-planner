@@ -41,7 +41,7 @@ Time recorded on a block that wasn't finished: Worked on It in the evening revie
 _Avoid_: Actual time (that's a done block's), progress, time spent
 
 **Checklist template**:
-A named list of checklist items, such as Trip home, that a task's Templates menu adds to its checklist in one go, unticked and skipping items the checklist already has. The items are copied: changing or deleting the template later leaves those checklists as they were. Made from a task's checklist (Save as Template) or in Settings, where they are changed and deleted. Synced through iCloud, like tasks, but its items as one list: edited on two devices before they sync, it keeps one device's list and the other's edits are lost. Two made with one name, one on each device, become one after sync: the older, with the items only the newer had added at the end.
+A named list of checklist items, such as Trip home, that a task's Templates menu adds to its checklist in one go, unticked and skipping items the checklist already has. The items are copied: changing or deleting the template later leaves those checklists as they were. Made from a task's checklist (Save as Template) or in Settings, where they are changed and deleted. Synced through iCloud, like tasks, but its items as one list: edited on two devices before they sync, it keeps one device's list and the other's edits are lost. Two made with one name, one on each device, become one after sync: the older, with the items only the newer had added at the end. The newer is deleted, so what a third device changes in it before that deletion reaches it is lost, and an open editor for it closes.
 _Avoid_: Preset, checklist (alone; that's a task's own list), linked list
 
 **Goal**:

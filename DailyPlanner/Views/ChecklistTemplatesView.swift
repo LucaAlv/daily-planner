@@ -18,9 +18,12 @@ struct ChecklistTemplatesView: View {
     private var ordered: [ChecklistTemplate] { ChecklistTemplate.inOrder(templates) }
 
     var body: some View {
+        // The rows as drawn, which swipe to delete's offsets count: a
+        // template synced in since mustn't shift them onto another.
+        let shown = ordered
         List {
             Section {
-                ForEach(ordered) { template in
+                ForEach(shown) { template in
                     NavigationLink {
                         WhileStored(template) { ChecklistTemplateEditor(template: template) }
                     } label: {
@@ -31,8 +34,7 @@ struct ChecklistTemplatesView: View {
                     }
                 }
                 .onDelete { offsets in
-                    let ordered = ordered
-                    for offset in offsets { delete(ordered[offset]) }
+                    for offset in offsets where shown.indices.contains(offset) { delete(shown[offset]) }
                 }
                 Button("New Template", systemImage: "plus") {
                     newName = ""
@@ -122,6 +124,9 @@ struct ChecklistTemplateEditor: View {
     }
 
     var body: some View {
+        // The items as drawn, which drag and swipe offsets count
+        // (`moveItems(fromOffsets:toOffset:shown:)`).
+        let shown = template.items
         List {
             Section {
                 TextField("Name", text: $nameDraft)
@@ -132,14 +137,14 @@ struct ChecklistTemplateEditor: View {
             }
             Section("Items") {
                 // Titles are unique within a template (`addItem`, `retitleItem`).
-                ForEach(template.items, id: \.self) { title in
+                ForEach(shown, id: \.self) { title in
                     TemplateItemRow(title: title) { new in retitleItem(title, to: new) }
                         .contextMenu {
                             Button("Delete", systemImage: "trash", role: .destructive) { deleteItem(title) }
                         }
                 }
-                .onMove(perform: moveItems)
-                .onDelete(perform: deleteItems)
+                .onMove { source, destination in moveItems(from: source, to: destination, shown: shown) }
+                .onDelete { offsets in deleteItems(at: offsets, shown: shown) }
                 TextField("Add Item", text: $newItemDraft)
                     .focused($focus, equals: .newItem)
                     .submitLabel(.done)
@@ -203,9 +208,9 @@ struct ChecklistTemplateEditor: View {
         return true
     }
 
-    private func moveItems(from source: IndexSet, to destination: Int) {
+    private func moveItems(from source: IndexSet, to destination: Int, shown: [String]) {
         guard !template.isGone else { return }
-        template.moveItems(fromOffsets: source, toOffset: destination)
+        template.moveItems(fromOffsets: source, toOffset: destination, shown: shown)
         save("template order")
     }
 
@@ -216,9 +221,10 @@ struct ChecklistTemplateEditor: View {
         save("template item delete")
     }
 
-    private func deleteItems(at offsets: IndexSet) {
+    /// By title too (`deleteItems(atOffsets:shown:)`).
+    private func deleteItems(at offsets: IndexSet, shown: [String]) {
         guard !template.isGone else { return }
-        template.deleteItems(atOffsets: offsets)
+        template.deleteItems(atOffsets: offsets, shown: shown)
         save("template item delete")
     }
 
