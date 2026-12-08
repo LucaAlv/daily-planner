@@ -22,10 +22,10 @@
       "timeout_s": 900
     },
     {
-      "id": "no-usernotifications-in-hostless-code",
+      "id": "no-notification-center-in-hostless-code",
       "when": ["DailyPlanner/Support/**", "DailyPlanner/Models/**"],
-      "command": "! grep -rlE '^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*import([[:space:]]+(struct|class|enum|protocol|func|var|let|typealias))?[[:space:]]+UserNotifications' DailyPlanner/Support DailyPlanner/Models",
-      "fix": "UserNotifications can't be used in the hostless DailyPlannerTests bundle (no app to belong to). Keep Support and Models Foundation-only and move the framework mapping to DailyPlanner/Services, as CalendarAccess/CalendarEventStore do",
+      "command": "! grep -rlw UNUserNotificationCenter DailyPlanner/Support DailyPlanner/Models",
+      "fix": "UNUserNotificationCenter needs an app to belong to, and the DailyPlannerTests bundle is hostless (it compiles Support and Models without one). Building notification requests and content there is fine; keep the center itself in DailyPlanner/Services, as EveningReminder does",
       "timeout_s": 30
     }
   ]
