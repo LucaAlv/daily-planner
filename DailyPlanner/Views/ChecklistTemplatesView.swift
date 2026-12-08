@@ -16,6 +16,9 @@ struct ChecklistTemplatesView: View {
     @State private var created: ChecklistTemplate?
     /// Shown when a template fails to save, here or in its editor as it closes.
     @State private var failures = SaveFailureAlert()
+    /// The template New Template just made failed to save: its editor says
+    /// so, since the push would swallow an alert raised here.
+    @State private var createFailed = false
 
     private var ordered: [ChecklistTemplate] { ChecklistTemplate.inOrder(templates) }
 
@@ -62,7 +65,9 @@ struct ChecklistTemplatesView: View {
         }
         .navigationDestination(item: $created) { template in
             WhileStored(template, onGone: { created = nil }) {
-                ChecklistTemplateEditor(template: template, onSaveFailed: reportAfterClose)
+                ChecklistTemplateEditor(
+                    template: template, onSaveFailed: reportAfterClose, opensWithSaveFailure: createFailed
+                )
             }
         }
         .saveFailureAlert($failures)
@@ -79,12 +84,20 @@ struct ChecklistTemplatesView: View {
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
         if let existing = ChecklistTemplate.named(name, among: templates) {
+            createFailed = false
             created = existing
             return
         }
         let template = ChecklistTemplate(name: name)
         modelContext.insert(template)
-        save("new template")
+        do {
+            try modelContext.save()
+            failures.succeeded()
+            createFailed = false
+        } catch {
+            Self.logger.error("Saving new template failed: \(error.localizedDescription, privacy: .public)")
+            createFailed = true
+        }
         created = template
     }
 
@@ -132,9 +145,14 @@ struct ChecklistTemplateEditor: View {
         case name, newItem
     }
 
-    init(template: ChecklistTemplate, onSaveFailed: (() -> Void)? = nil) {
+    /// New Template made this template but couldn't save it: the editor
+    /// shows the alert once it's on screen.
+    private let opensWithSaveFailure: Bool
+
+    init(template: ChecklistTemplate, onSaveFailed: (() -> Void)? = nil, opensWithSaveFailure: Bool = false) {
         self.template = template
         self.onSaveFailed = onSaveFailed
+        self.opensWithSaveFailure = opensWithSaveFailure
         _nameDraft = State(initialValue: template.name)
     }
 
@@ -195,6 +213,9 @@ struct ChecklistTemplateEditor: View {
         }
         .onDisappear(perform: commitName)
         .saveFailureAlert($failures)
+        .task {
+            if opensWithSaveFailure { failures.report() }
+        }
     }
 
     /// A blank name, or another template's, reverts.
