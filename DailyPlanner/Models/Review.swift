@@ -59,8 +59,10 @@ extension Block {
 /// `nonisolated` because the target's default isolation is the main actor
 /// and `ReviewDraft` isn't.
 nonisolated enum CarryOutcome: Equatable, Sendable {
-    /// Planned on the target day: a block with the reviewed one's start and
-    /// length, unless the task already has an open block there.
+    /// For the target day: the task goes back to the backlog marked for it
+    /// (`Todo.preferredDay`). A leftover (`Block.isLeftover`) is planned
+    /// there instead, as a block with the reviewed one's start and length,
+    /// unless the task already has an open block there.
     case carry(to: CalendarDay)
     /// The task's open block on this later day moves to the target, keeping
     /// its own start and length (the morning gate).
@@ -232,8 +234,8 @@ nonisolated struct ReviewDraft: Sendable {
     ///   reviewed one, from `today` on, and before `target`.
     /// - `moves(from:)`: such a block after `target` (the morning gate), and
     ///   none on it.
-    /// - `carry(to:)` otherwise; Finish adds nothing when the task already
-    ///   has an open block on `target`.
+    /// - `carry(to:)` otherwise: Finish marks the task for `target`, or plans
+    ///   a leftover there unless the task already has an open block on it.
     ///
     /// Blocks on the reviewed day never count as planned: Finish closes or
     /// ticks each of them. `blocks` are the reviewed day's; any superset gives
@@ -393,25 +395,22 @@ extension DayReview {
             case .done:
                 continue
             case .tomorrow:
-                switch category {
-                // Already planned on another day: the task stays on the
-                // earlier day, or its later block moves to the target. A mark
-                // there would be answered at once and do nothing.
-                case .stays(let day):
-                    carry(block, todo: todo, outcome: .stays(on: day), target: target, carried: &carried, in: context)
-                case .moves(let day):
-                    carry(block, todo: todo, outcome: .moves(from: day), target: target, carried: &carried, in: context)
-                // A task this review finishes has nothing left to plan.
-                case .wontCarry:
-                    close(block, as: .moved)
-                    block.movedTo = target
+                // Set for every Tomorrow row above; the fallback only
+                // satisfies the optional.
+                switch category ?? .carry(to: target) {
                 // Marking a completed task plans nothing: plan the session.
-                case .carry where isLeftover, nil where isLeftover:
+                case .carry where isLeftover:
                     carry(block, todo: todo, outcome: .carry(to: target), target: target, carried: &carried, in: context)
-                case .carry, nil:
+                case .carry:
                     close(block, as: .moved)
                     block.movedTo = target
                     todo.preferredDay = target
+                // Already planned on another day, where the task stays on the
+                // earlier day or its later block moves to the target (a mark
+                // there would be answered at once and do nothing), or
+                // finished by this review, with nothing left to plan.
+                case let outcome:
+                    carry(block, todo: todo, outcome: outcome, target: target, carried: &carried, in: context)
                 }
             // A leftover's session only; the task stays done, with no effort.
             case .backlog where isLeftover, .drop where isLeftover:

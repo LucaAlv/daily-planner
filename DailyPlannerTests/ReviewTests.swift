@@ -335,6 +335,25 @@ struct ReviewTests {
         #expect(blocks(of: todo, on: 0).map(\.startMinute) == [15 * 60])
     }
 
+    /// The one Tomorrow that still adds a block, a leftover's, then a task
+    /// Drop on a done row of the same day: the Drop cancels the task and
+    /// closes the block the carry-over just put on today, so nothing is left
+    /// planned for a cancelled task.
+    @Test func taskDropClosesALeftoverJustCarriedToToday() throws {
+        let todo = store.todo()
+        let row = doneBlock(todo, day: -1)
+        let block = leftover(todo, day: -1, startMinute: 15 * 60)
+        try DayReview.finish(
+            day: store.day(-1), blocks: try store.fetch(),
+            draft: try draft([(block, .tomorrow), (row, .drop)], day: -1),
+            targetDay: store.day(0), now: store.now, in: store.context
+        )
+        let carried = try #require(blocks(of: todo, on: 0).first)
+        #expect(carried.outcome == .dropped)
+        #expect(todo.cancelledAt == store.now)
+        #expect(!todo.hasOpenBlock(onOrAfter: store.day(0)))
+    }
+
     /// An open block already on today wasn't created by this review, so a
     /// Done elsewhere leaves it: today's plan isn't this review's to undo.
     @Test func doneKeepsABlockAlreadyPlannedToday() throws {
