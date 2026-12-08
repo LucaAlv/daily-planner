@@ -19,7 +19,9 @@ import Foundation
 ///   so a planning day changed in Settings doesn't swap the pages of a session
 ///   open behind it.
 /// - `sessionOpenedAt` is the instant the evening session was last opened (a
-///   reminder tap or the Open Evening Session intent; nil if none): `PlanStep` ignores a skip made before it.
+///   reminder tap or the Open Evening Session intent; nil if none): a change
+///   sends a Plan session that has ended back to its intro (`PlanView`'s
+///   `onChange(of: sessionOpenedAt)`).
 nonisolated struct PlanActivation: Equatable, Sendable {
     var planDay: CalendarDay
     var appliedStandard: CalendarDay?
