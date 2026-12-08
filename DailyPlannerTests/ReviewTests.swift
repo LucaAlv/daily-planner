@@ -563,13 +563,19 @@ struct ReviewTests {
         #expect(todo.completedAt == nil)
     }
 
+    /// Tomorrow still closes its row as moved, but the Drop cancels the task,
+    /// so it's in no backlog despite Tomorrow's mark.
     @Test func dropWinsOverTomorrowForTheSameTodo() throws {
         let todo = store.todo()
         let moved = store.block(todo, day: -1, startMinute: 9 * 60)
         let dropped = store.block(todo, day: -1, startMinute: 15 * 60)
         try finish(day: -1, try draft([(moved, .tomorrow), (dropped, .drop)], day: -1))
+        #expect(moved.outcome == .moved)
+        #expect(moved.movedTo == store.day(1))
+        #expect(dropped.outcome == .dropped)
         #expect((todo.blocks ?? []).allSatisfy { !$0.isOpen })
         #expect(todo.cancelledAt == store.now)
+        #expect(Todo.backlog(from: try store.fetch(), today: store.today).isEmpty)
     }
 
     /// Backlog closes only the reviewed block; the task stays where it's planned.

@@ -60,9 +60,11 @@ extension Block {
 /// and `ReviewDraft` isn't.
 nonisolated enum CarryOutcome: Equatable, Sendable {
     /// For the target day: the task goes back to the backlog marked for it
-    /// (`Todo.preferredDay`). A leftover (`Block.isLeftover`) is planned
-    /// there instead, as a block with the reviewed one's start and length,
-    /// unless the task already has an open block there.
+    /// (`Todo.preferredDay`), a mark already answered if it has an open
+    /// block there (`Todo.activePreferredDay`). A leftover
+    /// (`Block.isLeftover`) is planned there instead, as a block with the
+    /// reviewed one's start and length, unless the task already has an open
+    /// block there.
     case carry(to: CalendarDay)
     /// The task's open block on this later day moves to the target, keeping
     /// its own start and length (the morning gate).
@@ -397,7 +399,8 @@ extension DayReview {
             case .tomorrow:
                 // Set for every Tomorrow row above; the fallback only
                 // satisfies the optional.
-                switch category ?? .carry(to: target) {
+                let outcome = category ?? .carry(to: target)
+                switch outcome {
                 // Marking a completed task plans nothing: plan the session.
                 case .carry where isLeftover:
                     carry(block, todo: todo, outcome: .carry(to: target), target: target, carried: &carried, in: context)
@@ -409,7 +412,7 @@ extension DayReview {
                 // earlier day or its later block moves to the target (a mark
                 // there would be answered at once and do nothing), or
                 // finished by this review, with nothing left to plan.
-                case let outcome:
+                case .stays, .moves, .wontCarry:
                     carry(block, todo: todo, outcome: outcome, target: target, carried: &carried, in: context)
                 }
             // A leftover's session only; the task stays done, with no effort.
