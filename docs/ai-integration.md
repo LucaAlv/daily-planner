@@ -1,12 +1,14 @@
 # AI integration: App Intents first, MCP on the Mac second
 
-Status: **draft for discussion** (December 2026), revised after an adversarial review. Nothing here is built yet.
+Status: **draft for discussion** (December 2026), revised after an adversarial review.
+
+Built so far (slice 1, issue #152): `PlannerActions` in `DailyPlanner/Support/`; `TodoEntity` without `goal` and `nextPlanned`, whose `suggestedEntities` returns the backlog only; Get Backlog with `limit` only; Add Task without `goal`; and the App Shortcut "Add a task in Daily Planner". Two parts of principle 3 are still open: holding again after a wake from suspension (#171), and reads saying when the first import hasn't arrived (#172). The rest isn't built yet.
 
 Siri, Shortcuts and local agents (Claude Code, or an Ollama model behind an MCP client) should be able to read and change tasks and goals without breaking the app's rules. This draft lists the entities and intents for that, what each is built on, and what each has to check that the model call doesn't.
 
 ## Principles
 
-1. **One action layer, two front ends.** `PlannerActions` (a working name) offers the operations below. App Intents call it; the Mac MCP server (phase 2) calls the same methods.
+1. **One action layer, two front ends.** `PlannerActions` offers the operations below. App Intents call it; the Mac MCP server (phase 2) calls the same methods.
    - **Where it lives.** Its core goes in `DailyPlanner/Support/`, because the hostless test target compiles only `Models/` and `Support/`. The intents themselves go in `DailyPlanner/Shortcuts/` (app target only), not in `Intents/`, which the widget extension compiles too.
    - **Which store it uses.** It works on `container.mainContext`. That is the context whose `didSave` runs `SyncRepair` (`DailyPlannerApp.swift`).
    - **How intents reach it.** The app builds it from locals in `init` and registers it with `AppDependencyManager`, as it does `EveningReminder`. `DayClock` is a `@State` on the App today, so it moves to a local in `init` as well.
@@ -52,7 +54,7 @@ Each operation passes the model the day it expects. Getting this wrong was the r
 
 ## Entities
 
-Every query looks objects up by id. When CloudKit has left two copies with the same id, it takes the one `SyncRepair` would keep. It skips deleted objects (`isGone`).
+Every query looks objects up by id. When CloudKit has left two copies with the same id, it takes the one `SyncRepair` would keep; for tasks, which `SyncRepair` doesn't merge, that's the earliest created, ties broken by `persistentModelID`, the same copy in every query. It skips deleted objects (`isGone`).
 
 ### `TodoEntity` (a task)
 
@@ -102,7 +104,7 @@ On iOS the read intents set `authenticationPolicy` to require an unlocked device
 
 | Intent | Parameters | Checks before the model call | Built on |
 |---|---|---|---|
-| **Add Task** | `title` (required), `estimate: Int?`, `goal: GoalEntity?`, `notes: String?` | the goal is open | `Todo.capture`; notes set in the same save (or `capture` gains `notes:`) |
+| **Add Task** | `title` (required), `estimate: Int?`, `goal: GoalEntity?`, `notes: String?` | the goal is open | `Todo.capture`, whose `notes:` go in the same save |
 | **Plan Task** | `task`, `day: Date?` (standard day), `start: Date?` (nil means anytime), `minutes: Int?` | the time is inside the day (see Days); without `minutes` and without an estimate it asks for one (`requestValue`; an error over MCP) and never makes one up, since the estimate counts toward estimate accuracy | `Todo.plan`; a nil block becomes an error that says why ("already planned on Tuesday") |
 | **Complete Task** | `task` | — | an open block on `timelineToday` or earlier → `Block.markDone` on the latest one and save, as the Timeline's checkbox does (at 00:30 that's the evening's block, not the backlog); otherwise in the backlog → `Todo.complete`; planned only after `timelineToday` → refuse, naming the day: later days have no checkbox (SPEC) |
 | **Set Task Goal** | `task`, `goal: GoalEntity?` | the task and the goal are both open, since a closed goal's finished tasks are its record | `Todo.setGoal`, then save |
