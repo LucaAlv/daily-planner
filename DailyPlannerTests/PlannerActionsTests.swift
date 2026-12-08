@@ -65,9 +65,14 @@ struct PlannerActionsTests {
 
     @Test(arguments: ["", "   ", " \t\n "])
     func addTaskRefusesABlankTitleAndAddsNothing(title: String) async throws {
+        // Refused before the write gate: Siri asks again at once, not after
+        // waiting out a held import.
+        var sleeps = 0
+        let actions = actions(isImportHolding: { true }, sleep: { _ in sleeps += 1 })
         await #expect(throws: PlannerError.blankTitle) {
-            try await actions().addTask(title: title, estimateMinutes: nil, notes: "Notes")
+            try await actions.addTask(title: title, estimateMinutes: nil, notes: "Notes")
         }
+        #expect(sleeps == 0)
         #expect(try store.fetch(FetchDescriptor<Todo>()).isEmpty)
         #expect(!store.context.hasChanges)
     }
@@ -153,6 +158,18 @@ struct PlannerActionsTests {
         #expect(try store.fetch(FetchDescriptor<Todo>()).isEmpty)
     }
 
+    // Added by the ship coverage audit (Claude).
+    // Value: protects=a request Siri or a shortcut gave up on before the write writes nothing, even with no hold to wait out; fails_when=prepareWrite's final Task.checkCancellation() goes or moves before the wait; why_new=the cancel test above only covers a sleep that throws, which never runs without a hold; seam=none; no_claim=cancellation after Todo.capture has saved
+    @Test func aRequestCancelledBeforeItsWriteWritesNothing() async throws {
+        let actions = actions()
+        // On the main actor, so it can't start before the cancel.
+        let request = Task { try await actions.addTask(title: "Call the bank", estimateMinutes: nil, notes: nil) }
+        request.cancel()
+
+        await #expect(throws: CancellationError.self) { try await request.value }
+        #expect(try store.fetch(FetchDescriptor<Todo>()).isEmpty)
+    }
+
     // MARK: Get Backlog
 
     @Test func getBacklogListsMarkedTasksFirstThenBacklogOrderWithoutPlannedOrClosedTasks() throws {
@@ -172,6 +189,12 @@ struct PlannerActionsTests {
         #expect(backlog.allSatisfy { $0.status == .backlog })
         #expect(try actions().backlog(limit: 3).tasks.map(\.title) == ["Marked for tomorrow", "Marked for the day after", "Inbox"])
         #expect(try actions().backlog(limit: 0).tasks.isEmpty)
+        // Added by the ship coverage audit (Claude).
+        // Value: protects=a negative limit (the MCP server passes limits unchecked) gives no tasks and the full count instead of trapping, and a limit past the end gives all; fails_when=the max(0, ...) clamp goes, so prefix(-1) traps; why_new=only nil, 0 and 3 were asserted; seam=none; no_claim=Shortcuts' own 1...1000 range
+        let negative = try actions().backlog(limit: -1)
+        #expect(negative.tasks.isEmpty)
+        #expect(negative.total == 4)
+        #expect(try actions().backlog(limit: 100).tasks.count == 4)
     }
 
     /// No notification when the day turns in the background: the read asks
@@ -200,6 +223,12 @@ struct PlannerActionsTests {
         #expect(summary.hasPrefix("7 tasks in your backlog, starting with Task 0"))
         #expect(summary.contains("Task 2"))
         #expect(String(localized: try actions().backlog(limit: 0).spokenSummary) == "7 tasks in your backlog.")
+        // Added by the ship coverage audit (Claude).
+        // Value: protects=with no limit Siri still names five tasks at most and says "starting with"; fails_when=the prefix(5) cap goes, so Siri reads out the whole backlog; why_new=the limit-3 case above never reaches the cap; seam=none; no_claim=the list's exact separators
+        let unlimited = String(localized: try actions().backlog(limit: nil).spokenSummary)
+        #expect(unlimited.hasPrefix("7 tasks in your backlog, starting with Task 0"))
+        #expect(unlimited.contains("Task 4"))
+        #expect(!unlimited.contains("Task 5"))
     }
 
     @Test func getBacklogSaysTheWholeBacklogWhenItFits() throws {
@@ -208,6 +237,9 @@ struct PlannerActionsTests {
         store.todo("Inbox", sortIndex: 0)
         try store.context.save()
         #expect(String(localized: try actions().backlog(limit: nil).spokenSummary) == "1 task in your backlog: Inbox.")
+        // Added by the ship coverage audit (Claude).
+        // Value: protects=a one-task backlog with limit 0 is said in the singular; fails_when=the (1, 0) case goes and "1 tasks in your backlog." is said; why_new=no test hit total 1 with no names; seam=none; no_claim=other languages' plurals
+        #expect(String(localized: try actions().backlog(limit: 0).spokenSummary) == "1 task in your backlog.")
 
         store.todo("Someday", sortIndex: 1)
         try store.context.save()
@@ -272,11 +304,59 @@ struct PlannerActionsTests {
         #expect(try actions().backlog(limit: nil).tasks.map(\.title) == ["Restored copy"])
     }
 
+    // Added by the ship coverage audit (Claude).
+    // Value: protects=a saved shortcut's task, looked up by id, reports its status (backlog, planned, done, cancelled), mark, estimate and notes; fails_when=info() maps a cancelled task to done (cancelled checked after completed), or drops the planned branch, estimate or notes; why_new=lookup tests assert done only, and no test returns a cancelled task; seam=none; no_claim=TodoEntity's own mapping, which the test target can't reach
+    @Test func lookupByIdReportsEachTasksStatus() throws {
+        let inbox = store.todo("Inbox", sortIndex: 0)
+        inbox.estimateMinutes = 45
+        inbox.notes = "Ask about the fee"
+        let marked = store.todo("Marked", sortIndex: 1)
+        marked.preferredDay = store.day(1)
+        let planned = store.todo("Planned", sortIndex: 2)
+        store.block(planned, day: 0)
+        let done = store.todo("Done", sortIndex: 3)
+        done.completedAt = store.now
+        let dropped = store.todo("Dropped", sortIndex: 4)
+        dropped.cancelledAt = store.now
+        dropped.completedAt = store.now // both stamps, as a sync merge can leave: dropped wins
+        try store.context.save()
+
+        let found = try actions().tasks(ids: [dropped.id, done.id, planned.id, marked.id, inbox.id])
+
+        #expect(found.map(\.title) == ["Dropped", "Done", "Planned", "Marked", "Inbox"])
+        #expect(found.map(\.status) == [.cancelled, .done, .planned, .backlog, .backlog])
+        #expect(found.map(\.markedFor) == [nil, nil, nil, store.day(1), nil])
+        #expect(found.last?.estimateMinutes == 45)
+        #expect(found.last?.notes == "Ask about the fee")
+    }
+
+    // Added by the ship coverage audit (Claude).
+    // Value: protects=two copies of an id created at the same moment, one closed: lookup and the backlog pick the same copy, so the task is closed everywhere or nowhere; fails_when=canonical(_:) drops its persistentModelID tie-break and keeps whichever copy its fetch returned first; why_new=the duplicate tests above all give the copies different createdAt; seam=none; no_claim=which copy wins
+    @Test func aDuplicatedIdWithTiedCreationTimesResolvesTheSameEverywhere() throws {
+        let created = store.instant(-1)
+        // The closed copy inserted first, so a lookup in fetch order keeps it
+        // while the backlog, fetching open copies first, keeps the other.
+        let closed = store.todo("Closed copy", sortIndex: 0, createdAt: created)
+        closed.completedAt = store.now
+        let open = store.todo("Open copy", sortIndex: 1, createdAt: created)
+        open.id = closed.id
+        try store.context.save()
+
+        let found = try actions().tasks(ids: [closed.id])
+        let isOpen = found.first?.status == .backlog
+
+        #expect(found.count == 1)
+        #expect(try actions().backlog(limit: nil).tasks.map(\.id).contains(closed.id) == isOpen)
+        #expect(try actions().suggestedTasks().map(\.id).contains(closed.id) == isOpen)
+        #expect(try actions().tasks(matching: "copy").map(\.id).contains(closed.id) == isOpen)
+    }
+
     @Test func tasksMatchingFindOpenTasksByPartOfTheTitleInAnyCase() throws {
         store.todo("Buy milk", sortIndex: 0)
         store.block(store.todo("Bank transfer", sortIndex: 1), day: 0)
         store.todo("Call the bank", sortIndex: 2)
         store.todo("Bank statement", sortIndex: 3).completedAt = store.now
+        store.todo("Café run", sortIndex: 4)
         try store.context.save()
 
         let found = try actions().tasks(matching: "BANK")
@@ -284,6 +364,8 @@ struct PlannerActionsTests {
         // The backlog first, as suggested, then the planned ones.
         #expect(found.map(\.title) == ["Call the bank", "Bank transfer"])
         #expect(found.map(\.status) == [.backlog, .planned])
+        // Diacritics aside too.
+        #expect(try actions().tasks(matching: "cafe").map(\.title) == ["Café run"])
     }
 
     @Test func suggestedTasksAreTheBacklogInItsOrder() throws {

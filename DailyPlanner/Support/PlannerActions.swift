@@ -95,7 +95,10 @@ final class PlannerActions {
     // MARK: Writes
 
     /// Adds a task to the end of the backlog, with its notes in the same save.
+    /// A blank title is refused before the write gate, so Siri asks again at
+    /// once rather than after a held import.
     func addTask(title: String, estimateMinutes: Int?, notes: String?) async throws -> TaskInfo {
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw PlannerError.blankTitle }
         try await prepareWrite()
         let todo: Todo?
         do {
