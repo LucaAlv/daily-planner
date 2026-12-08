@@ -27,19 +27,7 @@ struct GetBacklogIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<[TodoEntity]> & ProvidesDialog {
-        let tasks = try actions.backlog(limit: limit).map(TodoEntity.init)
-        return .result(value: tasks, dialog: Self.dialog(for: tasks.map(\.title)))
-    }
-
-    /// Names five at most: Siri reads it aloud.
-    private static func dialog(for titles: [String]) -> IntentDialog {
-        let count = titles.count
-        let named = ListFormatter.localizedString(byJoining: Array(titles.prefix(5)))
-        return switch count {
-        case 0: "Your backlog is empty."
-        case 1: "1 task in your backlog: \(named)."
-        case 2...5: "\(count) tasks in your backlog: \(named)."
-        default: "\(count) tasks in your backlog, starting with \(named)."
-        }
+        let page = try actions.backlog(limit: limit)
+        return .result(value: page.tasks.map(TodoEntity.init), dialog: IntentDialog(page.spokenSummary))
     }
 }

@@ -165,13 +165,13 @@ struct PlannerActionsTests {
         store.todo("Someday", sortIndex: 6)
         try store.context.save()
 
-        let backlog = try actions().backlog(limit: nil)
+        let backlog = try actions().backlog(limit: nil).tasks
 
         #expect(backlog.map(\.title) == ["Marked for tomorrow", "Marked for the day after", "Inbox", "Someday"])
         #expect(backlog.map(\.markedFor) == [store.day(1), store.day(2), nil, nil])
         #expect(backlog.allSatisfy { $0.status == .backlog })
-        #expect(try actions().backlog(limit: 3).map(\.title) == ["Marked for tomorrow", "Marked for the day after", "Inbox"])
-        #expect(try actions().backlog(limit: 0).isEmpty)
+        #expect(try actions().backlog(limit: 3).tasks.map(\.title) == ["Marked for tomorrow", "Marked for the day after", "Inbox"])
+        #expect(try actions().backlog(limit: 0).tasks.isEmpty)
     }
 
     /// No notification when the day turns in the background: the read asks
@@ -179,11 +179,41 @@ struct PlannerActionsTests {
     @Test func getBacklogReadsTheDateAfresh() throws {
         store.block(store.todo("Missed"), day: 0)
         try store.context.save()
-        #expect(try actions().backlog(limit: nil).isEmpty)
+        #expect(try actions().backlog(limit: nil).tasks.isEmpty)
 
         fakeNow.date = store.instant(1)
 
-        #expect(try actions().backlog(limit: nil).map(\.title) == ["Missed"])
+        #expect(try actions().backlog(limit: nil).tasks.map(\.title) == ["Missed"])
+    }
+
+    /// The limit trims the list, not the count Siri says.
+    @Test func getBacklogCountsTheWholeBacklogWhenALimitTrimsIt() throws {
+        for index in 0..<7 { store.todo("Task \(index)", sortIndex: Double(index)) }
+        store.block(store.todo("Planned today", sortIndex: 7), day: 0)
+        try store.context.save()
+
+        let page = try actions().backlog(limit: 3)
+
+        #expect(page.tasks.map(\.title) == ["Task 0", "Task 1", "Task 2"])
+        #expect(page.total == 7)
+        let summary = String(localized: page.spokenSummary)
+        #expect(summary.hasPrefix("7 tasks in your backlog, starting with Task 0"))
+        #expect(summary.contains("Task 2"))
+        #expect(String(localized: try actions().backlog(limit: 0).spokenSummary) == "7 tasks in your backlog.")
+    }
+
+    @Test func getBacklogSaysTheWholeBacklogWhenItFits() throws {
+        #expect(String(localized: try actions().backlog(limit: nil).spokenSummary) == "Your backlog is empty.")
+
+        store.todo("Inbox", sortIndex: 0)
+        try store.context.save()
+        #expect(String(localized: try actions().backlog(limit: nil).spokenSummary) == "1 task in your backlog: Inbox.")
+
+        store.todo("Someday", sortIndex: 1)
+        try store.context.save()
+        let both = String(localized: try actions().backlog(limit: nil).spokenSummary)
+        #expect(both.hasPrefix("2 tasks in your backlog: Inbox"))
+        #expect(both.hasSuffix("Someday."))
     }
 
     // MARK: Lookup
@@ -199,7 +229,27 @@ struct PlannerActionsTests {
         let found = try actions().tasks(ids: [other.id, original.id, UUID()])
 
         #expect(found.map(\.title) == ["Other", "Original"])
-        #expect(try actions().backlog(limit: nil).map(\.title) == ["Original", "Other"])
+        #expect(try actions().backlog(limit: nil).tasks.map(\.title) == ["Original", "Other"])
+    }
+
+    /// The earliest copy is the task even when it was done before the undo
+    /// restored an open copy: every query then sees the done task, none of
+    /// them the open copy. The copy is inserted first, so keeping whichever
+    /// copy comes first fails.
+    @Test func aDuplicatedIdWhoseEarliestCopyIsClosedIsClosedEverywhere() throws {
+        let copy = store.todo("Restored copy", sortIndex: 0, createdAt: store.instant(-1))
+        let original = store.todo("Original", sortIndex: 1, createdAt: store.instant(-2))
+        original.completedAt = store.now
+        copy.id = original.id
+        try store.context.save()
+
+        let found = try actions().tasks(ids: [original.id])
+        #expect(found.map(\.title) == ["Original"])
+        #expect(found.map(\.status) == [.done])
+        #expect(try actions().backlog(limit: nil).tasks.isEmpty)
+        #expect(try actions().backlog(limit: nil).total == 0)
+        #expect(try actions().suggestedTasks().isEmpty)
+        #expect(try actions().tasks(matching: "copy").isEmpty)
     }
 
     @Test func aDeletedTaskIsNotReturned() throws {
@@ -219,7 +269,7 @@ struct PlannerActionsTests {
         store.context.delete(original)
 
         #expect(try actions().tasks(ids: [original.id]).map(\.title) == ["Restored copy"])
-        #expect(try actions().backlog(limit: nil).map(\.title) == ["Restored copy"])
+        #expect(try actions().backlog(limit: nil).tasks.map(\.title) == ["Restored copy"])
     }
 
     @Test func tasksMatchingFindOpenTasksByPartOfTheTitleInAnyCase() throws {
@@ -262,7 +312,7 @@ struct FailedPlannerActionsTests {
         }
         // The first fetch after a failed save still returns the insert
         // (`FailedCaptureTests`): the read leaves it out anyway.
-        let titles = try actions.backlog(limit: nil).map(\.title)
+        let titles = try actions.backlog(limit: nil).tasks.map(\.title)
         #expect(titles == ["Seed"])
     }
 }

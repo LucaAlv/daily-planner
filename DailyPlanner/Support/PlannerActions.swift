@@ -16,6 +16,27 @@ nonisolated struct TaskInfo: Sendable, Equatable {
     var markedFor: CalendarDay?
 }
 
+/// The first tasks of the backlog, and how many it holds in all.
+nonisolated struct BacklogPage: Sendable, Equatable {
+    var tasks: [TaskInfo]
+    /// Every task in the backlog, however many `tasks` keeps.
+    var total: Int
+
+    /// What Siri says: the whole backlog's count, and five names at most.
+    var spokenSummary: LocalizedStringResource {
+        let named = tasks.prefix(5).map(\.title)
+        let list = ListFormatter.localizedString(byJoining: named)
+        return switch (total, named.count) {
+        case (0, _): "Your backlog is empty."
+        case (1, 0): "1 task in your backlog."
+        case (_, 0): "\(total) tasks in your backlog."
+        case (1, _): "1 task in your backlog: \(list)."
+        case (named.count, _): "\(total) tasks in your backlog: \(list)."
+        default: "\(total) tasks in your backlog, starting with \(list)."
+        }
+    }
+}
+
 /// Where a task stands on the actions' `today`.
 nonisolated enum TaskStatus: String, CaseIterable, Sendable {
     /// Open, with no open block today or later.
@@ -94,9 +115,10 @@ final class PlannerActions {
     /// The backlog as planning lists it: the tasks marked for a day first, by
     /// that day, then the rest in backlog order. `limit` keeps the first ones
     /// (nil: all).
-    func backlog(limit: Int?) throws -> [TaskInfo] {
+    func backlog(limit: Int?) throws -> BacklogPage {
         let ordered = suggested(from: try openTodos())
-        return ordered.prefix(max(0, limit ?? ordered.count)).map(info)
+        let tasks = ordered.prefix(max(0, limit ?? ordered.count)).map(info)
+        return BacklogPage(tasks: tasks, total: ordered.count)
     }
 
     /// The tasks with these ids, in the order of `ids`; unknown and deleted
@@ -135,10 +157,20 @@ final class PlannerActions {
         return split.marked + split.rest
     }
 
-    /// Every open task, one per id, read on a fresh date.
+    /// Every open task, one per id, read on a fresh date. The copy that is
+    /// the task is picked among all copies of its id, closed ones too, and
+    /// kept only if it is open: lookup by id picks the same copy, so a task
+    /// never shows open here and closed there. Closed copies of open ids
+    /// are rare (an undo restoring a task another device closed), so the
+    /// second fetch is mostly empty.
     private func openTodos() throws -> [Todo] {
         clock.refresh()
-        return canonical(try context.fetch(Todo.openDescriptor))
+        let open = try context.fetch(Todo.openDescriptor)
+        let ids = open.map(\.id)
+        let closedCopies = try context.fetch(FetchDescriptor<Todo>(predicate: #Predicate {
+            ids.contains($0.id) && ($0.completedAt != nil || $0.cancelledAt != nil)
+        }))
+        return canonical(open + closedCopies).filter { $0.completedAt == nil && $0.cancelledAt == nil }
     }
 
     /// The step every query's fetch goes through before anything else: drops
