@@ -57,6 +57,12 @@ nonisolated enum BacklogUndo {
                 item.block.actualMinutes = item.actualMinutes
             }
         case .delete(let snapshot):
+            // Back already: a rollback elsewhere (Review's Finish, sync
+            // repair) undid a Delete whose save failed. Restoring would
+            // duplicate it. Not `isGone`: right after a rollback, fetches
+            // can miss the todo. A saved delete leaves it without a context.
+            let original = snapshot.original
+            guard original.isDeleted || original.modelContext == nil else { return }
             snapshot.restore(in: context)
         }
         try context.save()
@@ -74,6 +80,8 @@ extension Todo {
             let sortIndex: Double
         }
 
+        /// The deleted todo, so Undo doesn't restore one that came back.
+        let original: Todo
         let id: UUID
         let title: String
         let notes: String
@@ -83,6 +91,7 @@ extension Todo {
         let checklist: [Item]
 
         init(_ todo: Todo) {
+            original = todo
             id = todo.id
             title = todo.title
             notes = todo.notes

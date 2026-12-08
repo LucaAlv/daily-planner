@@ -194,6 +194,31 @@ struct SaveFailureTests {
         #expect(alert.isPresented)
     }
 
+    /// A refused Complete saved nothing, so nothing says the store works again.
+    // Value: protects=a refused Complete or Delete neither alerts nor re-arms the quiet alert; fails_when=attemptUndoable re-arms on a nil undo; why_new=only the undo and SaveFailed paths were tested; seam=none; no_claim=none beyond protects
+    @Test func aRefusedCompleteStaysQuiet() {
+        var alert = SaveFailureAlert()
+        alert.report()
+        alert.isPresented = false
+
+        let undo = alert.attemptUndoable(logger: logger, "Completing a todo") { nil }
+        alert.report()
+
+        #expect(undo == nil)
+        #expect(!alert.isPresented)
+    }
+
+    // Value: protects=an error other than SaveFailed shows the alert and offers no undo; fails_when=the generic catch is dropped or returns an undo; why_new=only SaveFailed throws were tested; seam=none; no_claim=no production path throws another error today
+    @Test func attemptUndoableReportsAnotherThrowAndOffersNoUndo() {
+        var alert = SaveFailureAlert()
+        struct Failure: Error {}
+
+        let undo = alert.attemptUndoable(logger: logger, "Completing a todo") { throw Failure() }
+
+        #expect(undo == nil)
+        #expect(alert.isPresented)
+    }
+
     // MARK: Undo (D6)
 
     /// No rollback: the undo stays pending and so does every other edit.
@@ -221,8 +246,80 @@ struct SaveFailureTests {
         #expect(store.context.hasChanges)
     }
 
+    /// No rollback for a Delete either: the restored task stays pending.
+    // Value: protects=a failed save while undoing a Delete keeps the restored task and other edits pending; fails_when=perform(in:) rolls back again; why_new=aFailedUndoKeepsItsChangeAndOtherEdits covers Complete only; seam=none; no_claim=real disk-full or CloudKit errors (ReadOnlyStore stands in)
+    @Test func aFailedUndoOfADeleteKeepsTheRestoredTaskAndOtherEdits() throws {
+        let store = try ReadOnlyStore {
+            $0.insert(Todo(title: "Typo", backlogSortIndex: 0))
+            $0.insert(Todo(title: "Other", backlogSortIndex: 1))
+        }
+        defer { store.remove() }
+        let todos = try store.fetch(FetchDescriptor<Todo>())
+        let todo = try #require(todos.first { $0.title == "Typo" })
+        let other = try #require(todos.first { $0.title == "Other" })
+        let id = todo.id
+        let failed = try #require(throws: BacklogUndo.SaveFailed.self) {
+            try todo.deleteUndoably(today: today, now: .now, in: store.context)
+        }
+        other.notes = "Pending"
+
+        #expect(throws: (any Error).self) { try failed.undo.perform(in: store.context) }
+
+        #expect(store.context.insertedModelsArray.contains { ($0 as? Todo)?.id == id })
+        #expect(other.notes == "Pending")
+        #expect(store.context.hasChanges)
+    }
+
+    /// Review's Finish and sync repair roll the shared context back when their
+    /// own save fails, which brings back a task whose Delete was still
+    /// pending: Undo then has nothing to restore.
+    // Value: protects=undoing a failed Delete after a rollback inserts no second task with that id, which would sync as a duplicate; fails_when=perform(in:) restores the snapshot without checking the original came back; why_new=no test undid a Delete whose task came back; seam=none; no_claim=which screen rolls back (context.rollback() stands in for Review's Finish and SyncRepair)
+    @Test func undoingAFailedDeleteAfterARollbackDoesNotDuplicateTheTask() throws {
+        let store = try ReadOnlyStore { $0.insert(Todo(title: "Typo", backlogSortIndex: 0)) }
+        defer { store.remove() }
+        let todo = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
+        let id = todo.id
+        let failed = try #require(throws: BacklogUndo.SaveFailed.self) {
+            try todo.deleteUndoably(today: today, now: .now, in: store.context)
+        }
+        store.context.rollback()
+
+        try? failed.undo.perform(in: store.context)
+
+        // Not a fetch by id: right after a rollback SwiftData's fetches miss
+        // or repeat models; a second insert is the duplicate.
+        #expect(!store.context.insertedModelsArray.contains { ($0 as? Todo)?.id == id })
+        #expect(!todo.isDeleted)
+    }
+
+    // Value: protects=a failed save while undoing a Cancel keeps the task open, its block reopened and other edits pending; fails_when=perform(in:) rolls back again; why_new=no failing-store test undid a Cancel; seam=none; no_claim=real disk-full or CloudKit errors (ReadOnlyStore stands in)
+    @Test func aFailedUndoOfACancelKeepsItsChangeAndOtherEdits() throws {
+        let store = try ReadOnlyStore {
+            let todo = Todo(title: "Planned once", backlogSortIndex: 0)
+            $0.insert(todo)
+            $0.insert(Todo(title: "Other", backlogSortIndex: 1))
+            $0.insert(Block(todo: todo, day: CalendarDay(.now).adding(days: -1), startMinute: 600, plannedMinutes: 30))
+        }
+        defer { store.remove() }
+        let todos = try store.fetch(FetchDescriptor<Todo>())
+        let todo = try #require(todos.first { $0.title == "Planned once" })
+        let other = try #require(todos.first { $0.title == "Other" })
+        let failed = try #require(throws: BacklogUndo.SaveFailed.self) {
+            try todo.deleteUndoably(today: today, now: .now, in: store.context)
+        }
+        other.notes = "Pending"
+
+        #expect(throws: (any Error).self) { try failed.undo.perform(in: store.context) }
+
+        #expect(todo.cancelledAt == nil)
+        #expect(todo.blocks?.first?.outcome == nil)
+        #expect(other.notes == "Pending")
+        #expect(store.context.hasChanges)
+    }
+
     /// The handler mustn't hold the undo manager that holds it: a closed
     /// window's undo history would never be freed.
+    // Value: protects=BacklogUndo.register's handler captures nothing that holds its undo manager; fails_when=register captures the manager or a view; why_new=the leak fixed in this branch; seam=none; no_claim=BacklogView's call site passing a binding that captures the view, or how a @State binding retains (AlertBox stands in for $failures)
     @Test func aRegisteredUndoDoesNotKeepItsUndoManagerAlive() throws {
         let store = try ReadOnlyStore { $0.insert(Todo(title: "Backlog", backlogSortIndex: 0)) }
         defer { store.remove() }
@@ -260,6 +357,28 @@ struct SaveFailureTests {
         manager.endUndoGrouping()
 
         manager.undo()
+
+        #expect(todo.completedAt == nil)
+        #expect(alert.value.isPresented)
+    }
+
+    // Value: protects=a successful registered undo reverts the action, names it in the Undo menu and re-arms the alert; fails_when=the handler skips attempt's success or setActionName; why_new=aFailedRegisteredUndoShowsTheAlert covers failure only; seam=none; no_claim=how the Edit menu renders the name
+    @Test func aSuccessfulRegisteredUndoRevertsAndRearmsTheAlert() throws {
+        let store = try Store()
+        let todo = store.todo("Backlog")
+        let undo = try #require(try todo.completeUndoably(today: store.today, now: store.now, in: store.context))
+        let alert = AlertBox()
+        alert.value.report()
+        alert.value.isPresented = false
+        let manager = UndoManager()
+        manager.groupsByEvent = false
+        manager.beginUndoGrouping()
+        undo.register(on: manager, in: store.context, animation: nil, failures: alert.binding, logger: logger)
+        manager.endUndoGrouping()
+
+        #expect(manager.undoActionName == undo.actionName)
+        manager.undo()
+        alert.value.report()
 
         #expect(todo.completedAt == nil)
         #expect(alert.value.isPresented)
