@@ -32,6 +32,9 @@ struct BacklogView: View {
     /// Counts taps on a circle, tick or take-back, for the haptic; a row
     /// leaving after its hold plays none.
     @State private var tickFeedback = 0
+    /// Shown when a Complete, Delete, reorder, goal or undo fails to save, or
+    /// the task detail's Complete or Delete as it closes.
+    @State private var failures = SaveFailureAlert()
 
     var body: some View {
         let backlog = Todo.backlog(from: openTodos, today: clock.today)
@@ -123,9 +126,12 @@ struct BacklogView: View {
         }
         .navigationTitle("Backlog")
         .navigationDestination(for: Todo.self) { todo in
-            WhileStored(todo) { TodoDetailView(todo: todo, showsBacklogActions: true) }
+            WhileStored(todo) {
+                TodoDetailView(todo: todo, showsBacklogActions: true, onSaveFailed: reportAfterClose)
+            }
         }
         .modifier(RecentlyCompletedEntry(today: clock.today, timeZone: clock.timeZone))
+        .saveFailureAlert($failures)
     }
 
     #if os(macOS)
@@ -181,31 +187,34 @@ struct BacklogView: View {
         }
     }
 
-    /// See `Todo.complete`, which saves; a failed save is logged and the
-    /// change stays pending, so the row leaves either way.
+    /// See `Todo.complete`, which saves. A failed save keeps the change
+    /// pending, so the row leaves either way; the alert says so, and Undo is
+    /// still offered.
     private func complete(_ todo: Todo) {
         completing[todo.id] = nil
-        do {
-            let undo = try withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+        let animation = Motion.standard(reduceMotion: reduceMotion)
+        register(failures.attemptUndoable(logger: Self.logger, "Completing a todo") {
+            try withAnimation(animation) {
                 try todo.completeUndoably(today: clock.today, now: clock.currentDate, in: modelContext)
             }
-            register(undo)
-        } catch {
-            Self.logger.error("Completing a todo failed: \(error.localizedDescription, privacy: .public)")
-        }
+        })
     }
 
     /// See `Todo.delete`, which saves and fails as `complete` does.
     private func delete(_ todo: Todo) {
         completing[todo.id] = nil
-        do {
-            let undo = try withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
+        let animation = Motion.standard(reduceMotion: reduceMotion)
+        register(failures.attemptUndoable(logger: Self.logger, "Deleting a todo") {
+            try withAnimation(animation) {
                 try todo.deleteUndoably(today: clock.today, now: clock.currentDate, in: modelContext)
             }
-            register(undo)
-        } catch {
-            Self.logger.error("Deleting a todo failed: \(error.localizedDescription, privacy: .public)")
-        }
+        })
+    }
+
+    /// The task detail's Complete or Delete failed to save as it closed. On
+    /// the next turn, so the alert isn't set while the detail is popping.
+    private func reportAfterClose() {
+        Task { failures.report() }
     }
 
     /// Offers the action to the window's undo (shake on iOS, ⌘Z and the Edit
@@ -215,10 +224,8 @@ struct BacklogView: View {
         let context = modelContext
         let animation = Motion.standard(reduceMotion: reduceMotion)
         undoManager.registerUndo(withTarget: context) { context in
-            do {
+            failures.attempt(logger: Self.logger, "Undoing a backlog \(undo.actionName)") {
                 try withAnimation(animation) { try undo.perform(in: context) }
-            } catch {
-                Self.logger.error("Undoing a backlog \(undo.actionName, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
             }
         }
         undoManager.setActionName(undo.actionName)
@@ -249,15 +256,9 @@ struct BacklogView: View {
         }
     }
 
-    /// Doesn't roll back on failure: that would discard other pending changes
-    /// in the shared context. The new order stays in memory.
+    /// On failure the new order stays in memory and the alert says so.
     private func save(_ what: String) {
-        guard modelContext.hasChanges else { return }
-        do {
-            try modelContext.save()
-        } catch {
-            Self.logger.error("Saving \(what, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
-        }
+        failures.save(modelContext, logger: Self.logger, what)
     }
 
 }
