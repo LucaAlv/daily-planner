@@ -66,6 +66,9 @@ targets:
       testTargets: [DailyPlannerTests]
   # Controls for the Lock Screen and Control Center (`OpenBacklogControl`).
   # Shares the intent with the app, which runs it.
+  # Its own privacy manifest (DailyPlannerWidgets/PrivacyInfo.xcprivacy)
+  # declares no required-reason API: add one there, such as UserDefaults
+  # (CA92.1), when a shared source here starts calling it.
   DailyPlannerWidgets:
     type: app-extension
     platform: iOS
