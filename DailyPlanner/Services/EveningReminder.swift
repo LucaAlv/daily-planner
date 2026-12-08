@@ -390,7 +390,8 @@ final class EveningReminder {
         return PendingEveningReminder(
             identifier: request.identifier, repeats: trigger?.repeats ?? false,
             weekday: components?.weekday, hour: components?.hour, minute: components?.minute,
-            title: request.content.title, body: request.content.body, category: request.content.categoryIdentifier
+            title: request.content.title, body: request.content.body, category: request.content.categoryIdentifier,
+            isTimeSensitive: request.content.interruptionLevel == .timeSensitive
         )
     }
 
