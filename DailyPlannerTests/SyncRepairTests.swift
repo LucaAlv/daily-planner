@@ -282,8 +282,7 @@ struct SyncRepairTests {
         #expect(block.isOpen)
         #expect(throws: (any Error).self) { try SyncRepair.run(in: store.context) }
         #expect(!store.context.hasChanges)
-        // As `failedFinishKeepsMarksForTheRetry`: read the block as the app's
-        // `@Query` refetch sees it.
+        // Read the block as the app's `@Query` refetch sees it.
         _ = try store.fetch(FetchDescriptor<Block>())
         store.context.processPendingChanges()
         _ = try store.fetch(FetchDescriptor<Block>())
@@ -291,15 +290,20 @@ struct SyncRepairTests {
     }
 
     /// Finish's Tomorrow uses the derived id, so the copies are mergeable.
+    /// Only a leftover's Tomorrow adds a block (a completed task's session),
+    /// so the source is one.
     @Test func finishCarriesWithTheDerivedID() throws {
-        let source = store.block(store.todo(), day: -1)
+        let todo = store.todo()
+        store.block(todo, day: -2).markDone(at: store.instant(-2))
+        let source = store.block(todo, day: -1)
+        #expect(source.isLeftover)
         var draft = ReviewDraft()
         draft.setChoice(.tomorrow, for: source)
         try DayReview.finish(
             day: store.day(-1), blocks: try store.fetch(), draft: draft, targetDay: store.day(1),
             now: store.now, in: store.context
         )
-        let added = (source.todo?.blocks ?? []).filter { $0 !== source }
+        let added = (todo.blocks ?? []).filter { $0 !== source && $0.day == store.day(1) }
         #expect(added.map(\.id) == [Block.carryID(from: source.id)])
     }
 

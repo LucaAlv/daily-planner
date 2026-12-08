@@ -30,13 +30,13 @@ nonisolated struct DaySummary: Equatable, Sendable {
 
     /// Any superset of the day's blocks is safe: it keeps the blocks
     /// `Block.review(on:from:)` would (a todo, the same day).
-    init(day: CalendarDay, from blocks: [Block], draft: ReviewDraft, markedDone: Set<UUID>) {
+    init(day: CalendarDay, from blocks: [Block], draft: ReviewDraft) {
         let reviewing = EstimateAccuracy.Reviewing(day: day, draft: draft)
         for block in blocks where block.todo != nil && block.day == day {
             let planned = block.clampedPlannedMinutes
             plannedCount += 1
             plannedMinutes += planned
-            guard draft.countsAsDone(block, markedDone: markedDone) else { continue }
+            guard draft.countsAsDone(block) else { continue }
             doneCount += 1
             guard case .done(let chosen)? = draft.choice(for: block) else {
                 pendingCount += 1

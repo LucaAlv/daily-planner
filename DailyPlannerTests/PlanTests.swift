@@ -102,21 +102,6 @@ struct PlanTests {
         #expect(try store.fetch(FetchDescriptor<Block>()).count == 1)
     }
 
-    /// Review interop: a Tomorrow block from `DayReview.finish` counts too.
-    @Test func planReturnsNilWhenReviewAlreadyMovedTheTodoToTomorrow() throws {
-        let todo = store.todo()
-        let reviewed = store.block(todo, day: 0)
-        let draft = ReviewDraft()
-        var chosen = draft
-        chosen.setChoice(.tomorrow, for: reviewed)
-        try DayReview.finish(
-            day: today, blocks: [reviewed], draft: chosen, targetDay: tomorrow, now: store.now, in: store.context
-        )
-        let before = try store.fetch(FetchDescriptor<Block>()).count
-        #expect(try plan(todo) == nil)
-        #expect(try store.fetch(FetchDescriptor<Block>()).count == before)
-    }
-
     @Test func planAllowsATodoWhoseOnlyOpenBlockIsInThePast() throws {
         let todo = store.todo()
         store.block(todo, day: -2)

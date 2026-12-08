@@ -1,5 +1,4 @@
 import Foundation
-import Observation
 import os
 import SwiftData
 
@@ -56,15 +55,6 @@ extension Block {
 
 // MARK: - Choices
 
-/// What Review's Tomorrow does at Finish (`DayReview.finish`).
-nonisolated enum CarryStyle: Equatable, Sendable {
-    /// Plans the task on the target day (the old evening review, D7).
-    case block
-    /// Sends the task back to the backlog marked for the target day (the
-    /// evening questionnaire).
-    case preferredDay
-}
-
 /// What Tomorrow does with a block at Finish (`ReviewDraft.carryOutcome`).
 /// `nonisolated` because the target's default isolation is the main actor
 /// and `ReviewDraft` isn't.
@@ -119,22 +109,11 @@ nonisolated enum ReviewChoice: Equatable, Sendable {
 /// `ReviewChoice.actualMinutesRange` (from a newer build, say) shows clamped
 /// but is kept.
 ///
-/// Mark as Not Done lives here too, tied the same way to the tick it was made
-/// against (`toggleNotDoneMark(for:minutes:)`), and so does the effort on a
-/// block that wasn't finished (`setWorked(_:for:)`), which Finish keeps on a
-/// Tomorrow or Backlog block.
+/// The effort on a block that wasn't finished lives here too, tied the same
+/// way to the state it was recorded against (`setWorked(_:for:)`), and Finish
+/// keeps it on a Tomorrow or Backlog block.
 /// `nonisolated` like the models, which apply it in `DayReview.finish`.
 nonisolated struct ReviewDraft: Sendable {
-    /// What `toggleNotDoneMark(for:minutes:)` did.
-    nonisolated enum NotDoneToggle: Equatable, Sendable {
-        case marked
-        /// A mark that applied was removed: `minutes` is the time its row
-        /// showed when it was marked.
-        case unmarked(minutes: Int)
-        /// An open or locked block: nothing changed.
-        case refused
-    }
-
     private enum Basis: Equatable {
         case open
         case done(completedAt: Date?)
@@ -153,9 +132,6 @@ nonisolated struct ReviewDraft: Sendable {
     /// Nil `choice`: cleared here, so a stored actual time no longer applies
     /// and the row asks again.
     private var entries: [UUID: (choice: ReviewChoice?, basis: Basis)] = [:]
-    /// Done blocks moved into Not done with Mark as Not Done, each with the
-    /// tick it was made against and the minutes its row showed.
-    private var markedNotDone: [UUID: (basis: Basis, minutes: Int)] = [:]
     /// Effort on blocks that weren't finished (Worked on It), each with the
     /// state it was recorded against.
     private var worked: [UUID: (minutes: Int, basis: Basis)] = [:]
@@ -167,7 +143,7 @@ nonisolated struct ReviewDraft: Sendable {
     /// done block, clamped.
     func choice(for block: Block) -> ReviewChoice? {
         if let entry = entries[block.id], entry.basis == Basis(block) { return entry.choice }
-        guard block.outcome == .done, !isMarkedNotDone(block), let stored = block.actualMinutes else { return nil }
+        guard block.outcome == .done, let stored = block.actualMinutes else { return nil }
         return .done(actualMinutes: ReviewChoice.clamped(stored))
     }
 
@@ -187,42 +163,6 @@ nonisolated struct ReviewDraft: Sendable {
             return
         }
         entries[block.id] = (choice, basis)
-    }
-
-    /// Clears `id`'s choice if it's a done choice made while its block was
-    /// open: Mark as Done, then a time. `ReviewSession` calls it once that
-    /// block is ticked on Today; otherwise an untick there would bring the
-    /// choice back, since the block would be open again. Any other choice
-    /// stays, so a rebuilt draft's choice for a block Finish just ticked
-    /// survives.
-    mutating func clearMarkedDoneChoice(for id: UUID) {
-        guard let entry = entries[id], entry.basis == .open, case .done? = entry.choice else { return }
-        entries[id] = nil
-    }
-
-    /// Mark as Not Done on a done block, or the mark's removal when one still
-    /// applies. A mark holds while the block is done with the tick it was made
-    /// against: an untick on Today puts the block in Not done anyway, and a
-    /// re-tick is a new tick, so the row is back in Done. Unlike Mark as Done
-    /// (`ReviewSession.markedDone`) it needs no watch: a done block has a tick
-    /// time to compare against. `minutes` is the time the row showed, given
-    /// back on removal; a stale mark is replaced.
-    @discardableResult
-    mutating func toggleNotDoneMark(for block: Block, minutes: Int) -> NotDoneToggle {
-        guard block.outcome == .done, let basis = Basis(block) else { return .refused }
-        if let mark = markedNotDone[block.id], mark.basis == basis {
-            markedNotDone[block.id] = nil
-            return .unmarked(minutes: mark.minutes)
-        }
-        markedNotDone[block.id] = (basis, minutes)
-        return .marked
-    }
-
-    /// Whether Mark as Not Done holds `block`: it's still done with the tick
-    /// the mark was made against.
-    func isMarkedNotDone(_ block: Block) -> Bool {
-        guard block.outcome == .done, let mark = markedNotDone[block.id] else { return false }
-        return mark.basis == Basis(block)
     }
 
     /// Records `minutes` of effort on `block`, kept at Finish if it goes to
@@ -266,22 +206,22 @@ nonisolated struct ReviewDraft: Sendable {
     /// row's hint and Finish can't disagree, even on odd data (a cancelled
     /// task with open blocks, or `completedAt` set with no done block).
     /// `blocks` are `day`'s blocks; any superset gives the same answer.
-    func finishes(_ todo: Todo, on day: CalendarDay, from blocks: [Block], markedDone: Set<UUID>) -> Bool {
+    func finishes(_ todo: Todo, on day: CalendarDay, from blocks: [Block]) -> Bool {
         let ticksOne = blocks.contains {
-            $0.todo === todo && $0.day == day && $0.isOpen && countsAsDone($0, markedDone: markedDone)
+            $0.todo === todo && $0.day == day && $0.isOpen && countsAsDone($0)
         }
-        return ticksOne && stillDoneDay(of: todo, excluding: nil, on: day, from: blocks, markedDone: markedDone) == nil
+        return ticksOne && stillDoneDay(of: todo, excluding: nil, on: day, from: blocks) == nil
     }
 
     /// The day of another block of `block`'s task that will still be done
-    /// after Finish, for "Still done <day>" on a row marked not done: on the
-    /// reviewed day by `countsAsDone` (so a second marked block doesn't
-    /// count), on other days by the stored outcome. The earliest such day, or
-    /// nil. `blocks` are the reviewed day's; any superset gives the same
-    /// answer, and other days come from `todo.blocks`.
-    func stillDoneDay(for block: Block, from blocks: [Block], markedDone: Set<UUID>) -> CalendarDay? {
+    /// after Finish, for "Still done <day>" on a row with a not-done choice:
+    /// on the reviewed day by `countsAsDone` (so a second block with a
+    /// not-done choice doesn't count), on other days by the stored outcome.
+    /// The earliest such day, or nil. `blocks` are the reviewed day's; any
+    /// superset gives the same answer, and other days come from `todo.blocks`.
+    func stillDoneDay(for block: Block, from blocks: [Block]) -> CalendarDay? {
         guard let todo = block.todo else { return nil }
-        return stillDoneDay(of: todo, excluding: block, on: block.day, from: blocks, markedDone: markedDone)
+        return stillDoneDay(of: todo, excluding: block, on: block.day, from: blocks)
     }
 
     /// What Tomorrow on `block` does at Finish (D7, D8), for the row's hint
@@ -297,15 +237,13 @@ nonisolated struct ReviewDraft: Sendable {
     ///
     /// Blocks on the reviewed day never count as planned: Finish closes or
     /// ticks each of them. `blocks` are the reviewed day's; any superset gives
-    /// the same answer, and other days come from `todo.blocks`. The row passes
-    /// the session's `markedDone`; `finish` passes none, which is safe because
-    /// `isComplete` has given every block a choice by then.
+    /// the same answer, and other days come from `todo.blocks`.
     func carryOutcome(
-        for block: Block, from blocks: [Block], markedDone: Set<UUID>, target: CalendarDay, today: CalendarDay
+        for block: Block, from blocks: [Block], target: CalendarDay, today: CalendarDay
     ) -> CarryOutcome {
         guard let todo = block.todo else { return .carry(to: target) }
         let reviewed = block.day
-        if finishes(todo, on: reviewed, from: blocks, markedDone: markedDone) { return .wontCarry }
+        if finishes(todo, on: reviewed, from: blocks) { return .wontCarry }
         let planned = (todo.blocks ?? [])
             .filter { $0 !== block && $0.isOpen }
             .map(\.day)
@@ -319,11 +257,11 @@ nonisolated struct ReviewDraft: Sendable {
     /// done and stays done after Finish: on `day`, a done block that still
     /// counts as done in this draft; on any other day, a done block.
     private func stillDoneDay(
-        of todo: Todo, excluding excluded: Block?, on day: CalendarDay, from blocks: [Block], markedDone: Set<UUID>
+        of todo: Todo, excluding excluded: Block?, on day: CalendarDay, from blocks: [Block]
     ) -> CalendarDay? {
         let onDay = blocks.filter {
             $0.todo === todo && $0 !== excluded && $0.day == day
-                && $0.outcome == .done && countsAsDone($0, markedDone: markedDone)
+                && $0.outcome == .done && countsAsDone($0)
         }
         let elsewhere = (todo.blocks ?? []).filter {
             $0 !== excluded && $0.day != day && $0.outcome == .done
@@ -334,144 +272,14 @@ nonisolated struct ReviewDraft: Sendable {
     /// Whether `block` counts as done in this review: the one rule behind the
     /// Done section and the summary's Done count. A done choice counts, a
     /// not-done choice doesn't; without one that applies, a done block counts
-    /// unless Mark as Not Done holds it (`isMarkedNotDone`), and an open block
-    /// counts while Mark as Done (`markedDone`) holds it. Locked blocks never
-    /// count: they take no choice, and both marks apply only to an open or a
-    /// done block.
-    func countsAsDone(_ block: Block, markedDone: Set<UUID>) -> Bool {
+    /// and an open one doesn't. Locked blocks never count: they take no
+    /// choice and aren't done.
+    func countsAsDone(_ block: Block) -> Bool {
         switch choice(for: block) {
         case .done: true
         case .tomorrow, .backlog, .drop: false
-        case nil:
-            (block.outcome == .done && !isMarkedNotDone(block)) || (block.isOpen && markedDone.contains(block.id))
+        case nil: block.outcome == .done
         }
-    }
-}
-
-/// A day's review choices: the draft, the open blocks moved into Done with
-/// Mark as Done, and what an un-confirmed done row shows, so tapping again
-/// confirms the same time. The evening session owns it, so it outlives the
-/// review view while planning shows instead.
-///
-/// The two marks live in different places. Mark as Not Done, on a done block,
-/// is on the draft, tied to the tick it was made against, as a choice is.
-/// Mark as Done, on an open block, is a set here: an open block has no tick
-/// time to tie it to. It only counts while its block is open
-/// (`ReviewDraft.countsAsDone`), so a tick on Today takes over. The tick also
-/// ends the mark, with any time confirmed for it: unticking on Today
-/// afterwards says the block isn't done, so the review mustn't bring the mark
-/// back (issue #11). The block reads the same after the untick as before the
-/// tick, so the session watches each marked block's outcome, whether or not
-/// the review is on screen.
-@Observable
-final class ReviewSession {
-    var draft: ReviewDraft
-    /// Open blocks in Done through Mark as Done; changed by `toggleMark(_:)`
-    /// and ended by a tick on Today.
-    private(set) var markedDone: Set<UUID> = []
-    var unconfirmedMinutes: [UUID: Int] = [:]
-
-    /// The marked blocks being watched, each with its live watch's token. A
-    /// watch fires once, on the first change; a token no longer here makes
-    /// its watch a no-op.
-    @ObservationIgnored private var watches: [UUID: (block: Block, token: UUID)] = [:]
-
-    init() {
-        draft = ReviewDraft()
-    }
-
-    /// The minutes a done row shows: its confirmed time, else the time it
-    /// showed before it was unconfirmed or marked (`unconfirmedMinutes`),
-    /// else the stored actual time, else the planned length, clamped.
-    func shownMinutes(for block: Block) -> Int {
-        if case .done(let minutes) = draft.choice(for: block) { return ReviewChoice.clamped(minutes) }
-        return ReviewChoice.clamped(unconfirmedMinutes[block.id] ?? block.actualMinutes ?? block.plannedMinutes)
-    }
-
-    /// Mark as Done or Mark as Not Done, by the row's section
-    /// (`ReviewDraft.countsAsDone`) rather than the block's state. Either way
-    /// the block's choice goes, so the row asks again:
-    /// - an open block in Done leaves Mark as Done, with its minutes;
-    /// - an open block in Not done gets Mark as Done;
-    /// - a done block in Done is marked not done, keeping the minutes it
-    ///   showed;
-    /// - a done block in Not done loses its mark and shows those minutes
-    ///   again, unconfirmed. One with a not-done choice and no mark (which
-    ///   `setChoice` allows) just loses the choice.
-    func toggleMark(_ block: Block) {
-        let isInDone = draft.countsAsDone(block, markedDone: markedDone)
-        if block.isOpen {
-            if isInDone {
-                markedDone.remove(block.id)
-                watches[block.id] = nil
-            } else {
-                markedDone.insert(block.id)
-                watch(block)
-            }
-            draft.setChoice(nil, for: block)
-            unconfirmedMinutes[block.id] = nil
-        } else if isInDone {
-            let minutes = shownMinutes(for: block)
-            draft.setChoice(nil, for: block)
-            if !draft.isMarkedNotDone(block) { draft.toggleNotDoneMark(for: block, minutes: minutes) }
-            unconfirmedMinutes[block.id] = nil
-        } else {
-            draft.setChoice(nil, for: block)
-            if draft.isMarkedNotDone(block),
-               case .unmarked(let minutes) = draft.toggleNotDoneMark(for: block, minutes: shownMinutes(for: block)) {
-                unconfirmedMinutes[block.id] = minutes
-            }
-        }
-    }
-
-    /// Runs Finish with the marks unwatched: it ticks marked blocks itself,
-    /// and after a failed save they're open again (`DayReview.finish`
-    /// refreshes the rolled-back models) with the marks the retry needs, so
-    /// they're watched afresh.
-    func finishing(_ apply: () throws -> Void) rethrows {
-        // By the stored id: a block deleted meanwhile mustn't be read.
-        let paused = watches.map { (id: $0.key, block: $0.value.block) }
-        watches = [:]
-        do {
-            try apply()
-        } catch {
-            for (id, block) in paused where markedDone.contains(id) { watch(block, id: id) }
-            throw error
-        }
-    }
-
-    private func watch(_ block: Block, id: UUID? = nil) {
-        let id = id ?? block.id
-        guard !block.isGone else { return forget(id) }
-        let token = UUID()
-        watches[id] = (block, token)
-        withObservationTracking {
-            _ = block.outcomeRaw
-        } onChange: { [weak self] in
-            // `onChange` runs before the change lands, so look afterwards.
-            Task { @MainActor in self?.outcomeChanged(id, token: token) }
-        }
-    }
-
-    private func outcomeChanged(_ id: UUID, token: UUID) {
-        guard let watched = watches[id], watched.token == token, markedDone.contains(id) else { return }
-        // Deleted meanwhile: Remove can take a block off its day while the
-        // session lives on. Checked before any other read, which would trap.
-        guard !watched.block.isGone else { return forget(id) }
-        if watched.block.isOpen {
-            // Changed back already, e.g. refetched after a failed Finish.
-            watch(watched.block, id: id)
-            return
-        }
-        forget(id)
-    }
-
-    /// Ends a mark: the block was ticked elsewhere, or is gone.
-    private func forget(_ id: UUID) {
-        watches[id] = nil
-        markedDone.remove(id)
-        draft.clearMarkedDoneChoice(for: id)
-        unconfirmedMinutes[id] = nil
     }
 }
 
@@ -519,28 +327,27 @@ extension DayReview {
     /// day in `unreviewedDays` anyway. On failure the models are fetched again
     /// after the rollback, so they read their stored values at once.
     ///
-    /// `carry` picks what Tomorrow does: `.block` plans the task on the
-    /// target day as described above; `.preferredDay` (the evening
-    /// questionnaire) sends it back to the backlog marked for that day
+    /// Tomorrow sends the task back to the backlog marked for the target day
     /// (`Todo.preferredDay`), where planning lists it first, unless the task
-    /// is already planned on another day (`stays(on:)`, `moves(from:)`),
-    /// which goes as with `.block`. Either way the block is closed as moved,
-    /// with `movedTo` where the task now is.
+    /// is already planned on another day: it stays on an earlier one
+    /// (`stays(on:)`), or its later block moves to the target (`moves(from:)`,
+    /// D7). A task this review finishes is marked for nothing. Either way the
+    /// block is closed as moved, with `movedTo` where the task now is.
     ///
     /// A leftover (an open block of a completed task, `Block.isLeftover`)
     /// isn't the task: Drop on it, and Backlog too (Skip fills it, and the
     /// task is in no list to go back to), closes only that block as dropped,
     /// with no actual time and no Worked on It effort. The task stays done
     /// and keeps its other blocks, as Remove does on Plan (review-lifecycle
-    /// D2). Tomorrow on a leftover plans it on the target day as `.block`
-    /// does, even with `.preferredDay`, since marking a completed task for a
-    /// day plans nothing. Which rows are leftovers comes from `leftovers`
+    /// D2). Tomorrow on a leftover plans it on the target day as a block with
+    /// its start and length (`carry(to:)`), since marking a completed task for
+    /// a day plans nothing. Which rows are leftovers comes from `leftovers`
     /// (`finishQuick` reads every day's before changing any), or when nil
     /// from the rows before any change: a Backlog or untick on another row
     /// of the task can reopen it meanwhile.
     static func finish(
         day: CalendarDay, blocks: [Block], draft: ReviewDraft, targetDay: CalendarDay, now: Date,
-        carry style: CarryStyle = .block, leftovers: Set<UUID>? = nil, calendar: Calendar = .current,
+        leftovers: Set<UUID>? = nil, calendar: Calendar = .current,
         in context: ModelContext
     ) throws {
         let start = day
@@ -562,14 +369,14 @@ extension DayReview {
         )? in
             guard let choice = draft.choice(for: block), let todo = block.todo else { return nil }
             let category = choice == .tomorrow
-                ? draft.carryOutcome(for: block, from: reviewed, markedDone: [], target: target, today: today)
+                ? draft.carryOutcome(for: block, from: reviewed, target: target, today: today)
                 : nil
             let isLeftover = leftovers.map { $0.contains(block.id) } ?? block.isLeftover
             return (block, todo, choice, category, draft.isChosenHere(block), isLeftover)
         }
         var finished: [Todo] = []
         for row in decided where !finished.contains(where: { $0 === row.todo })
-            && draft.finishes(row.todo, on: start, from: reviewed, markedDone: []) {
+            && draft.finishes(row.todo, on: start, from: reviewed) {
             finished.append(row.todo)
         }
 
@@ -586,34 +393,25 @@ extension DayReview {
             case .done:
                 continue
             case .tomorrow:
-                switch style {
-                case .block:
-                    carry(
-                        block, todo: todo, outcome: category ?? .carry(to: target), target: target,
-                        carried: &carried, in: context
-                    )
-                case .preferredDay:
-                    switch category {
-                    // Already planned on another day: Tomorrow does what it
-                    // does on the old review, staying on the earlier day or
-                    // moving the later block to the target. A mark there
-                    // would be answered at once and do nothing.
-                    case .stays(let day):
-                        carry(block, todo: todo, outcome: .stays(on: day), target: target, carried: &carried, in: context)
-                    case .moves(let day):
-                        carry(block, todo: todo, outcome: .moves(from: day), target: target, carried: &carried, in: context)
-                    // A task this review finishes has nothing left to plan.
-                    case .wontCarry:
-                        close(block, as: .moved)
-                        block.movedTo = target
-                    // Marking a completed task plans nothing: plan the session.
-                    case .carry where isLeftover, nil where isLeftover:
-                        carry(block, todo: todo, outcome: .carry(to: target), target: target, carried: &carried, in: context)
-                    case .carry, nil:
-                        close(block, as: .moved)
-                        block.movedTo = target
-                        todo.preferredDay = target
-                    }
+                switch category {
+                // Already planned on another day: the task stays on the
+                // earlier day, or its later block moves to the target. A mark
+                // there would be answered at once and do nothing.
+                case .stays(let day):
+                    carry(block, todo: todo, outcome: .stays(on: day), target: target, carried: &carried, in: context)
+                case .moves(let day):
+                    carry(block, todo: todo, outcome: .moves(from: day), target: target, carried: &carried, in: context)
+                // A task this review finishes has nothing left to plan.
+                case .wontCarry:
+                    close(block, as: .moved)
+                    block.movedTo = target
+                // Marking a completed task plans nothing: plan the session.
+                case .carry where isLeftover, nil where isLeftover:
+                    carry(block, todo: todo, outcome: .carry(to: target), target: target, carried: &carried, in: context)
+                case .carry, nil:
+                    close(block, as: .moved)
+                    block.movedTo = target
+                    todo.preferredDay = target
                 }
             // A leftover's session only; the task stays done, with no effort.
             case .backlog where isLeftover, .drop where isLeftover:
