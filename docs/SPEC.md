@@ -493,8 +493,10 @@ each week and month it planned, as Plan writes `DayReview`.
 
 **Why Block is a separate entity:** if a task's schedule were stored as fields
 on the task, rescheduling it during review would overwrite what had been
-planned. With separate blocks, the old block keeps its outcome (`moved`) and a
-new block is created for tomorrow. Every past day stays intact for the
+planned. With separate blocks, the old block keeps its outcome (`moved`, with
+`movedTo`) while the task goes back to the backlog marked for the planned day
+(`Todo.preferredDay`), or, for a leftover or a task already planned on a later
+day, gets a block on the planned day. Every past day stays intact for the
 statistics.
 
 **Why actual time isn't asked for any more:** blocks overlap by design, so a

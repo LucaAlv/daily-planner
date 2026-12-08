@@ -70,6 +70,7 @@ Debug builds only; set them in the scheme or pass them after `--args`.
 - [docs/TODOS.md](docs/TODOS.md): what has shipped, one item per feature, and parked ideas
 - [GitHub Issues](https://github.com/LucaAlv/daily-planner/issues): open work
 - [CONTEXT.md](CONTEXT.md): domain terms
+- [PRODUCT.md](PRODUCT.md): the product brief: who it's for, its principles and brand, read by the design skills
 - [DESIGN.md](DESIGN.md): the design system: colours, type, layout and components
 - [CHANGELOG.md](CHANGELOG.md): what changed, release by release
 - [docs/ai-integration.md](docs/ai-integration.md): Siri, Shortcuts and MCP: the plan, and what is built
