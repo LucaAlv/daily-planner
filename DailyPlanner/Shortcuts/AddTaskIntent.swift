@@ -1,0 +1,41 @@
+import AppIntents
+import Foundation
+
+/// Adds a task to the end of the backlog, with its notes in the same save
+/// (`PlannerActions.addTask`). Runs in the background; waits for the store's
+/// first import after launch, as every write does.
+struct AddTaskIntent: AppIntent {
+    static let title: LocalizedStringResource = "Add Task"
+    static let description = IntentDescription("Adds a task to the end of your Daily Planner backlog.")
+    // No `supportedModes`: it runs in the background, and `IntentModes` is
+    // macOS 26+ while the Mac target is macOS 15.
+
+    @Parameter(title: "Title", requestValueDialog: "What's the task?")
+    var title: String
+
+    @Parameter(title: "Estimate (minutes)", inclusiveRange: (1, 1440))
+    var estimateMinutes: Int?
+
+    @Parameter(title: "Notes", inputOptions: String.IntentInputOptions(multiline: true))
+    var notes: String?
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Add \(\.$title) to the backlog") {
+            \.$estimateMinutes
+            \.$notes
+        }
+    }
+
+    @Dependency private var actions: PlannerActions
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<TodoEntity> & ProvidesDialog {
+        do {
+            let task = try await actions.addTask(title: title, estimateMinutes: estimateMinutes, notes: notes)
+            return .result(value: TodoEntity(task), dialog: "Added “\(task.title)” to your backlog.")
+        } catch PlannerError.blankTitle {
+            // Siri asks again rather than failing.
+            throw $title.needsValueError("What's the task?")
+        }
+    }
+}

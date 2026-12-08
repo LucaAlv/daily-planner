@@ -1,3 +1,4 @@
+import AppIntents
 import CoreData
 import os
 import SwiftData
@@ -6,7 +7,9 @@ import SwiftUI
 @main
 struct DailyPlannerApp: App {
     let container: ModelContainer
-    @State private var clock = DayClock()
+    /// No default value, as `reminder`: `init` makes the one clock from a
+    /// local, so the DEBUG offset doesn't build a second.
+    @State private var clock: DayClock
     @State private var calendarEvents = CalendarEventStore()
     /// No default value: a default would build a second instance whose `init`
     /// task and Mac observer would run too. `init` makes it from a local.
@@ -87,6 +90,7 @@ struct DailyPlannerApp: App {
         service.openMainWindowIfNone = { NewTaskCommands.openMainWindowIfNone() }
         #endif
         _reminder = State(initialValue: service)
+        let clock: DayClock
         #if DEBUG
         // `-eveningReminderTest N` schedules one extra, one-off reminder N
         // seconds after launch (it needs notifications allowed, so turn
@@ -128,9 +132,11 @@ struct DailyPlannerApp: App {
             offsetMinutes = DayClock.minutes(toClockTime: clockTime, from: launch, calendar: .current)
         }
         if offsetDays != 0 || offsetMinutes != 0 {
-            _clock = State(initialValue: DayClock(now: { [offsetMinutes] in
+            clock = DayClock(now: { [offsetMinutes] in
                 DayClock.shifted(.now, days: offsetDays, minutes: offsetMinutes, calendar: .current)
-            }))
+            })
+        } else {
+            clock = DayClock()
         }
         // `-sampleBacklog N`: on a store without tasks, N backlog tasks with
         // mixed estimates. Before the blocks, whose tasks would count.
@@ -177,7 +183,18 @@ struct DailyPlannerApp: App {
                 ? nil : defaults.integer(forKey: SampleEvents.allDayCountKey)
             _calendarEvents = State(initialValue: CalendarEventStore(fixedEvents: SampleEvents.events(now: .now, allDayCount: allDay)))
         }
+        #else
+        clock = DayClock()
         #endif
+        _clock = State(initialValue: clock)
+        // For App Intents, before any can perform, as `EveningReminder`
+        // registers itself. On the main context, whose saves run `SyncRepair`.
+        AppDependencyManager.shared.add(dependency: clock)
+        let actions = PlannerActions(
+            context: container.mainContext, clock: clock,
+            isImportHolding: { LaunchImportWatch.shared.isHolding }
+        )
+        AppDependencyManager.shared.add(dependency: actions)
         // After the DEBUG arguments: `-resetTips` and `-showAllTips` (see
         // `TipsSetup`) must run before it.
         TipsSetup.configure(datastoreDirectory: tipsDirectory)

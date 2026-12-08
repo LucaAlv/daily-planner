@@ -42,5 +42,15 @@ struct DailyPlannerShortcuts: AppShortcutsProvider {
             shortTitle: "Evening Session",
             systemImageName: "moon.stars"
         )
+        // Siri asks for the title (`AddTaskIntent.title`'s dialog).
+        AppShortcut(
+            intent: AddTaskIntent(),
+            phrases: [
+                "Add a task in \(.applicationName)",
+                "Add to my backlog in \(.applicationName)",
+            ],
+            shortTitle: "Add Task",
+            systemImageName: "plus.circle"
+        )
     }
 }
