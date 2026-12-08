@@ -88,6 +88,25 @@ struct SaveFailureAlert: Equatable {
     }
 }
 
+extension BacklogUndo {
+    /// Offers the action to the window's undo (shake on iOS, ⌘Z and the Edit
+    /// menu on the Mac); a failed undo shows `failures`. The handler holds
+    /// only the alert's binding, never the view: the view holds this undo
+    /// manager, which holds the handler, so a closed window's undo history
+    /// would never be freed.
+    func register(
+        on undoManager: UndoManager, in context: ModelContext, animation: Animation?,
+        failures: Binding<SaveFailureAlert>, logger: Logger
+    ) {
+        undoManager.registerUndo(withTarget: context) { context in
+            failures.wrappedValue.attempt(logger: logger, "Undoing a backlog \(actionName)") {
+                try withAnimation(animation) { try perform(in: context) }
+            }
+        }
+        undoManager.setActionName(actionName)
+    }
+}
+
 extension View {
     /// The system alert for a failed save, with OK. VoiceOver reads it as it
     /// appears.

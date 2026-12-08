@@ -217,18 +217,14 @@ struct BacklogView: View {
         Task { failures.report() }
     }
 
-    /// Offers the action to the window's undo (shake on iOS, ⌘Z and the Edit
-    /// menu on the Mac). The row comes back where it was, with `Motion.standard`.
+    /// See `BacklogUndo.register`. The row comes back where it was, with
+    /// `Motion.standard`.
     private func register(_ undo: BacklogUndo?) {
         guard let undo, let undoManager else { return }
-        let context = modelContext
-        let animation = Motion.standard(reduceMotion: reduceMotion)
-        undoManager.registerUndo(withTarget: context) { context in
-            failures.attempt(logger: Self.logger, "Undoing a backlog \(undo.actionName)") {
-                try withAnimation(animation) { try undo.perform(in: context) }
-            }
-        }
-        undoManager.setActionName(undo.actionName)
+        undo.register(
+            on: undoManager, in: modelContext, animation: Motion.standard(reduceMotion: reduceMotion),
+            failures: $failures, logger: Self.logger
+        )
     }
 
     /// Captures the draft. Returns true to keep the field focused for the next

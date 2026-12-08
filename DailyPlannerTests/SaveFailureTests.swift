@@ -1,6 +1,7 @@
 import Foundation
 import os
 import SwiftData
+import SwiftUI
 import Testing
 
 /// A failed save keeps the change and shows the screen's alert once, until a
@@ -220,6 +221,50 @@ struct SaveFailureTests {
         #expect(store.context.hasChanges)
     }
 
+    /// The handler mustn't hold the undo manager that holds it: a closed
+    /// window's undo history would never be freed.
+    @Test func aRegisteredUndoDoesNotKeepItsUndoManagerAlive() throws {
+        let store = try ReadOnlyStore { $0.insert(Todo(title: "Backlog", backlogSortIndex: 0)) }
+        defer { store.remove() }
+        let todo = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
+        let alert = AlertBox()
+        weak var released: UndoManager?
+
+        autoreleasepool {
+            let manager = UndoManager()
+            manager.groupsByEvent = false
+            released = manager
+            manager.beginUndoGrouping()
+            BacklogUndo.complete(todo).register(
+                on: manager, in: store.context, animation: nil, failures: alert.binding, logger: logger
+            )
+            manager.endUndoGrouping()
+            #expect(manager.canUndo)
+        }
+
+        #expect(released == nil)
+    }
+
+    @Test func aFailedRegisteredUndoShowsTheAlert() throws {
+        let store = try ReadOnlyStore { $0.insert(Todo(title: "Backlog", backlogSortIndex: 0)) }
+        defer { store.remove() }
+        let todo = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
+        let failed = try #require(throws: BacklogUndo.SaveFailed.self) {
+            try todo.completeUndoably(today: today, now: .now, in: store.context)
+        }
+        let alert = AlertBox()
+        let manager = UndoManager()
+        manager.groupsByEvent = false
+        manager.beginUndoGrouping()
+        failed.undo.register(on: manager, in: store.context, animation: nil, failures: alert.binding, logger: logger)
+        manager.endUndoGrouping()
+
+        manager.undo()
+
+        #expect(todo.completedAt == nil)
+        #expect(alert.value.isPresented)
+    }
+
     // MARK: Reorder (D2)
 
     @Test func aFailedReorderKeepsTheNewOrder() throws {
@@ -318,5 +363,13 @@ struct SaveFailureTests {
 
         #expect(template.items == ["Charger"])
         #expect(alert.isPresented)
+    }
+}
+
+/// A screen's `@State` alert, for code that takes it as a binding.
+private final class AlertBox {
+    var value = SaveFailureAlert()
+    var binding: Binding<SaveFailureAlert> {
+        Binding(get: { self.value }, set: { self.value = $0 })
     }
 }
