@@ -556,6 +556,13 @@ Derived state:
   `project.yml`). Development-signed builds use CloudKit's Development environment,
   TestFlight and App Store builds Production, whose schema is deployed from
   Development by hand and can only grow after that.
+- Each target has the privacy manifest App Store Connect checks at upload.
+  `DailyPlanner/PrivacyInfo.xcprivacy` declares no tracking and no collected
+  data, and two required-reason APIs: UserDefaults for the app's own settings
+  (CA92.1) and the system uptime that times the evening reminder (35F9.1).
+  `DailyPlannerWidgets/PrivacyInfo.xcprivacy` declares none. Code that starts
+  calling another such API needs an entry in its target's manifest
+  (`PrivacyManifestTests` reads both).
 - The Xcode project is generated with **XcodeGen** from `project.yml`.
   `DailyPlanner.xcodeproj` is git-ignored. Run `xcodegen generate` after
   cloning or after adding files.
