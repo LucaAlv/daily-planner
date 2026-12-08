@@ -132,8 +132,9 @@ struct EveningSessionHandling: ViewModifier {
 
     /// Selects Plan and applies `.tap` (any open of the session: the intent's
     /// and the control's too): P on the standard day for this moment
-    /// (even over a side picked by hand), the instant recorded so a skip made
-    /// before it doesn't hide review. It goes through `PlanActivation` like
+    /// (even over a side picked by hand), and the instant recorded
+    /// (`sessionOpenedAt`), which sends a Plan session that has ended back to
+    /// its intro. It goes through `PlanActivation` like
     /// activation and Settings closing, so the three commute.
     private func openEveningSession() {
         clock.refresh()

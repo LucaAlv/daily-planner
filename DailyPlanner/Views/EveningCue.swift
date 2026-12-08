@@ -60,12 +60,12 @@ struct EveningStatusReader: View {
         .accessibilityHidden(true)
     }
 
-    /// As Plan computes it, without a skip: a skipped review still waits.
+    /// As Plan computes it.
     private func currentStatus(_ candidates: [Block], importSettled: Bool) -> EveningStatus {
         let now = clock.currentDate
         let step = PlanStep(
             planDay: planDay, now: now, today: clock.today, blocks: candidates, reviews: reviews,
-            evening: evening, skippedAt: nil, sessionOpenedAt: nil
+            evening: evening
         )
         let plans = periodPlans.map(\.planned) + fetchedPlans.plans
         let dueWeek = WeeklySession.dueWeek(

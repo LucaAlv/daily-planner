@@ -188,7 +188,7 @@ nonisolated struct QuickReview: Equatable, Sendable {
 /// would come back with it, completing the task despite the untick. So every
 /// block with a choice is watched, whether or not the questionnaire is on
 /// screen, and its first tick or untick elsewhere ends the choice. The row
-/// then asks again, as `ReviewSession` does for Mark as Done.
+/// then asks again.
 @MainActor
 @Observable
 final class EveningChoices {
@@ -282,8 +282,8 @@ final class EveningChoices {
 
 extension DayReview {
     /// Finishes each of `days` in turn, oldest first, from the questionnaire's
-    /// choices: Tomorrow marks the task for `targetDay` (`CarryStyle
-    /// .preferredDay`). With `fill`, rows without a choice get it (Skip);
+    /// choices: Tomorrow marks the task for `targetDay`
+    /// (`Todo.preferredDay`). With `fill`, rows without a choice get it (Skip);
     /// without, a day with a row left is skipped and stays unreviewed. Each
     /// day saves on its own, so a failure leaves the days before it reviewed
     /// and rethrows; `onFinish` hears of each day as it's saved, so a caller
@@ -315,7 +315,7 @@ extension DayReview {
             let blocks = Block.review(on: day, from: fetched.filter { !$0.isGone })
             guard draft.isComplete(for: blocks) else { continue }
             try finish(
-                day: day, blocks: blocks, draft: draft, targetDay: targetDay, now: now, carry: .preferredDay,
+                day: day, blocks: blocks, draft: draft, targetDay: targetDay, now: now,
                 leftovers: leftovers, in: context
             )
             finished.append(day)

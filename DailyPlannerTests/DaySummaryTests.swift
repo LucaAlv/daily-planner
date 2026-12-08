@@ -17,10 +17,10 @@ struct DaySummaryTests {
         return block
     }
 
-    func summary(day offset: Int, draft: ReviewDraft? = nil, markedDone: Set<UUID> = []) throws -> DaySummary {
+    func summary(day offset: Int, draft: ReviewDraft? = nil) throws -> DaySummary {
         let blocks: [Block] = try store.fetch()
         let draft = draft ?? ReviewDraft()
-        return DaySummary(day: store.day(offset), from: blocks, draft: draft, markedDone: markedDone)
+        return DaySummary(day: store.day(offset), from: blocks, draft: draft)
     }
 
     func draft(day offset: Int, _ choices: [(Block, ReviewChoice)]) throws -> ReviewDraft {
@@ -39,7 +39,7 @@ struct DaySummaryTests {
     func figures(
         planned: Int = 0, count: Int = 0, done: Int = 0, pending: Int = 0, actual: Int = 0, basis: Int = 0
     ) -> DaySummary {
-        var summary = DaySummary(day: store.today, from: [], draft: ReviewDraft(), markedDone: [])
+        var summary = DaySummary(day: store.today, from: [], draft: ReviewDraft())
         summary.plannedMinutes = planned
         summary.plannedCount = count
         summary.doneCount = done
@@ -54,7 +54,7 @@ struct DaySummaryTests {
     @Test func countsEveryKindOfBlockOnTheDay() throws {
         let confirmed = doneBlock(day: -1, planned: 30)
         doneBlock(day: -1, planned: 60)
-        let marked = store.block(store.todo(), day: -1, plannedMinutes: 15)
+        doneBlock(day: -1, planned: 15)
         let backlog = store.block(store.todo(), day: -1, plannedMinutes: 30)
         store.block(store.todo(), day: -1, plannedMinutes: 45)
         store.block(store.todo(), day: -1, plannedMinutes: 30, outcome: .moved)
@@ -63,7 +63,7 @@ struct DaySummaryTests {
         store.block(store.todo(), day: -1, plannedMinutes: 30).todo = nil
 
         let draft = try draft(day: -1, [(confirmed, .done(actualMinutes: 40)), (backlog, .backlog)])
-        let summary = try summary(day: -1, draft: draft, markedDone: [marked.id])
+        let summary = try summary(day: -1, draft: draft)
         #expect(summary.plannedCount == 7)
         #expect(summary.plannedMinutes == 30 + 60 + 15 + 30 + 45 + 30 + 20)
         #expect(summary.doneCount == 3)
@@ -72,7 +72,7 @@ struct DaySummaryTests {
         #expect(summary.accuracySample == sample(basis: 30, actual: 40))
 
         let dayOnly = Block.review(on: store.day(-1), from: try store.fetch())
-        #expect(DaySummary(day: store.day(-1), from: dayOnly, draft: draft, markedDone: [marked.id]) == summary)
+        #expect(DaySummary(day: store.day(-1), from: dayOnly, draft: draft) == summary)
     }
 
     /// D4: a block another day's Drop closed counts as planned, not done.
@@ -99,23 +99,19 @@ struct DaySummaryTests {
         #expect(summary.accuracySample == sample(basis: 60, actual: 40))
     }
 
-    /// Mark as Not Done: the block leaves the Done count before Finish and
-    /// stays out of it with an outcome; it's still planned.
-    @Test func aTickedBlockMarkedNotDoneDoesntCountAsDone() throws {
+    /// A not-done choice on a ticked block takes it out of the Done count
+    /// before Finish; it's still planned.
+    @Test func aTickedBlockWithANotDoneChoiceDoesntCountAsDone() throws {
         let block = doneBlock(day: -1, planned: 30, actual: 40)
         let before = try summary(day: -1)
-        var draft = try draft(day: -1, [(block, ReviewChoice.done(actualMinutes: 40))])
-        draft.setChoice(nil, for: block)
-        draft.toggleNotDoneMark(for: block, minutes: 40)
-        let marked = try summary(day: -1, draft: draft)
+        let draft = try draft(day: -1, [(block, ReviewChoice.backlog)])
+        let notDone = try summary(day: -1, draft: draft)
         #expect(before.doneCount == 1)
-        #expect(marked.doneCount == 0)
-        #expect(marked.pendingCount == 0)
-        #expect(marked.actualMinutes == 0)
-        #expect(marked.plannedCount == before.plannedCount)
-        #expect(marked.plannedMinutes == before.plannedMinutes)
-        draft.setChoice(.backlog, for: block)
-        #expect(try summary(day: -1, draft: draft).doneCount == 0)
+        #expect(notDone.doneCount == 0)
+        #expect(notDone.pendingCount == 0)
+        #expect(notDone.actualMinutes == 0)
+        #expect(notDone.plannedCount == before.plannedCount)
+        #expect(notDone.plannedMinutes == before.plannedMinutes)
     }
 
     /// A tick or untick on Today mid-review makes the choice stop applying.
@@ -133,39 +129,35 @@ struct DaySummaryTests {
     }
 
     /// D4: a block locked under the review counts as planned, never done,
-    /// whatever Mark as Done or a choice made while it was open still say.
+    /// whatever a choice made while it was open still says.
     /// "snoozed" stands for an outcome from a newer build.
     @Test(arguments: ["moved", "backlog", "dropped", "snoozed"])
     func lockedBlocksNeverCountAsDone(outcomeRaw: String) throws {
         let untouched = store.block(store.todo(), day: -1)
-        let marked = store.block(store.todo(), day: -1)
         let choseDone = store.block(store.todo(), day: -1)
         let choseTomorrow = store.block(store.todo(), day: -1)
         let draft = try draft(day: -1, [(choseDone, .done(actualMinutes: 30)), (choseTomorrow, .tomorrow)])
-        for block in [untouched, marked, choseDone, choseTomorrow] { block.outcomeRaw = outcomeRaw }
-        let summary = try summary(day: -1, draft: draft, markedDone: [marked.id])
-        #expect(summary == figures(planned: 4 * 30, count: 4))
+        for block in [untouched, choseDone, choseTomorrow] { block.outcomeRaw = outcomeRaw }
+        let summary = try summary(day: -1, draft: draft)
+        #expect(summary == figures(planned: 3 * 30, count: 3))
     }
 
     /// A done row follows its latest choice, as `ReviewView`'s actions leave
     /// it: a prefilled time confirmed again counts the new time; Unconfirm
-    /// clears the choice, so the row is done but pending (a stored done block
-    /// by its outcome, an open one while Mark as Done holds it); Mark as Not
-    /// Done drops the mark and the choice, so the open block is not done.
+    /// clears the choice, so a stored done block is done but pending, and an
+    /// open block whose done choice is cleared is not done.
     @Test func doneRowsFollowTheirLatestChoice() throws {
         let reconfirmed = doneBlock(day: -1, planned: 30, actual: 50)
         let unconfirmed = doneBlock(day: -1, planned: 60, actual: 45)
-        let markedThenUnconfirmed = store.block(store.todo(), day: -1, plannedMinutes: 15)
-        let markedThenUnmarked = store.block(store.todo(), day: -1, plannedMinutes: 20)
+        let clearedOpen = store.block(store.todo(), day: -1, plannedMinutes: 20)
         var draft = try draft(day: -1, [
             (reconfirmed, .done(actualMinutes: 40)),
-            (markedThenUnconfirmed, .done(actualMinutes: 25)),
-            (markedThenUnmarked, .done(actualMinutes: 25)),
+            (clearedOpen, .done(actualMinutes: 25)),
         ])
-        for block in [unconfirmed, markedThenUnconfirmed, markedThenUnmarked] { draft.setChoice(nil, for: block) }
-        let summary = try summary(day: -1, draft: draft, markedDone: [markedThenUnconfirmed.id])
-        #expect(summary.doneCount == 3)
-        #expect(summary.pendingCount == 2)
+        for block in [unconfirmed, clearedOpen] { draft.setChoice(nil, for: block) }
+        let summary = try summary(day: -1, draft: draft)
+        #expect(summary.doneCount == 2)
+        #expect(summary.pendingCount == 1)
         #expect(summary.actualMinutes == 40)
         #expect(summary.accuracySample == sample(basis: 30, actual: 40))
     }
@@ -204,15 +196,15 @@ struct DaySummaryTests {
         let confirmed = doneBlock(day: -1, planned: 30, actual: 45)
         doneBlock(day: -1, planned: 60, actual: 2000)
         let pending = doneBlock(day: -1, planned: 60)
-        let marked = store.block(store.todo(), day: -1, plannedMinutes: 15)
+        let openDone = store.block(store.todo(), day: -1, plannedMinutes: 15)
         let tomorrow = store.block(store.todo(), day: -1, plannedMinutes: 30)
         let backlog = store.block(store.todo(), day: -1, plannedMinutes: 45)
         let drop = store.block(store.todo(), day: -1, plannedMinutes: 20)
         let draft = try draft(day: -1, [
             (confirmed, .done(actualMinutes: 50)), (pending, .done(actualMinutes: 90)),
-            (marked, .done(actualMinutes: 20)), (tomorrow, .tomorrow), (backlog, .backlog), (drop, .drop),
+            (openDone, .done(actualMinutes: 20)), (tomorrow, .tomorrow), (backlog, .backlog), (drop, .drop),
         ])
-        let before = try summary(day: -1, draft: draft, markedDone: [marked.id])
+        let before = try summary(day: -1, draft: draft)
         #expect(before.pendingCount == 0)
 
         try DayReview.finish(
@@ -222,11 +214,11 @@ struct DaySummaryTests {
         let blocks = Block.review(on: store.day(-1), from: try store.fetch())
         let rebuilt = ReviewDraft()
 
-        #expect(try summary(day: -1, draft: rebuilt, markedDone: [marked.id]) == before)
+        #expect(try summary(day: -1, draft: rebuilt) == before)
         #expect(SummaryText.digest(try summary(day: -1, draft: rebuilt)) == SummaryText.digest(before))
         #expect(rebuilt.isComplete(for: blocks))
         // The stale draft reads the stored times too, so it agrees.
-        #expect(try summary(day: -1, draft: draft, markedDone: [marked.id]) == before)
+        #expect(try summary(day: -1, draft: draft) == before)
     }
 
     // MARK: EstimateAccuracy
