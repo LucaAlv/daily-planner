@@ -228,9 +228,7 @@ private struct EveningSettingsSection: View {
         let fallback = URL(string: pane)
         #endif
         guard let url else { return }
-        openURL(url) { accepted in
-            if !accepted, let fallback { openURL(fallback) }
-        }
+        openURL(url, fallback: fallback)
     }
 }
 
