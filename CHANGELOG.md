@@ -17,6 +17,7 @@ check. You never need a refresh button.
 - Complete or delete a task from the list or its detail, and undo either (shake, or ⌘Z on the Mac). A full swipe deletes at once, and a swiped card keeps its rounded shape.
 - Pulling down on the list dismisses the keyboard gradually, with quick entry riding on top of it.
 - Recently Completed: reopen a task completed in the last 14 days; a block ticked by mistake goes back into its day's review.
+- Add a task from Siri or Shortcuts without opening the app. Say "Add a task in Daily Planner" and Siri asks for the title; the Add Task action also takes an estimate and notes. Get Backlog in Shortcuts returns your backlog, tasks marked for a day first.
 
 ### Timeline (was Today)
 - Any day, not only today: swipe between days as in Calendar, or tap the ‹ › beside the title; a Today button jumps back.
