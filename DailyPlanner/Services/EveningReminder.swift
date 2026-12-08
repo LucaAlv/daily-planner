@@ -47,7 +47,8 @@ extension NotificationDelivery {
         self.init(
             alert: setting(settings.alertSetting), lockScreen: setting(settings.lockScreenSetting),
             notificationCenter: setting(settings.notificationCenterSetting), style: style,
-            scheduledDelivery: setting(settings.scheduledDeliverySetting)
+            scheduledDelivery: setting(settings.scheduledDeliverySetting),
+            timeSensitive: setting(settings.timeSensitiveSetting)
         )
     }
 }

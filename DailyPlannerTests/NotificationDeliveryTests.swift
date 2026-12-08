@@ -8,11 +8,12 @@ struct NotificationDeliveryTests {
 
     func delivery(
         alert: Setting = .enabled, lockScreen: Setting = .disabled, notificationCenter: Setting = .disabled,
-        style: NotificationDelivery.Style = .none, scheduledDelivery: Setting = .disabled
+        style: NotificationDelivery.Style = .none, scheduledDelivery: Setting = .disabled,
+        timeSensitive: Setting = .disabled
     ) -> NotificationDelivery {
         NotificationDelivery(
             alert: alert, lockScreen: lockScreen, notificationCenter: notificationCenter, style: style,
-            scheduledDelivery: scheduledDelivery
+            scheduledDelivery: scheduledDelivery, timeSensitive: timeSensitive
         )
     }
 
@@ -58,6 +59,17 @@ struct NotificationDeliveryTests {
 
     @Test func scheduledDeliveryOnIsSummarised() {
         #expect(delivery(style: .banner, scheduledDelivery: .enabled).isSummarized)
+    }
+
+    // Value: protects=no "May come late" while the app may post Time Sensitive notifications, which skip Scheduled Summary; fails_when=isSummarized ignores timeSensitive; why_new=the reminder became Time Sensitive (#135); seam=none; no_claim=that the system honours the level (needs the entitlement and a signed build)
+    @Test func timeSensitiveAllowedIsNotSummarised() {
+        #expect(!delivery(style: .banner, scheduledDelivery: .enabled, timeSensitive: .enabled).isSummarized)
+    }
+
+    // Value: protects=the "May come late" line while the app's Time Sensitive switch is off, or the build lacks the entitlement; fails_when=isSummarized treats anything but .disabled as allowed; why_new=the reminder became Time Sensitive (#135); seam=none; no_claim=what an unsigned build reports for timeSensitiveSetting
+    @Test(arguments: [Setting.disabled, .notSupported])
+    func timeSensitiveOffOrMissingStaysSummarised(setting: Setting) {
+        #expect(delivery(style: .banner, scheduledDelivery: .enabled, timeSensitive: setting).isSummarized)
     }
 
     @Test(arguments: [Setting.disabled, .notSupported])
