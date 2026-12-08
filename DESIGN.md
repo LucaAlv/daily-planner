@@ -314,6 +314,9 @@ The Timeline's bar above the tab bar from the evening start while a day waits fo
 ### Buttons
 System styles throughout. Prominent buttons (Next, Done, Start, Add) are `.borderedProminent` with `.tint(Palette.accentFill)`; everything else is plain or bordered in the accent. Destructive actions use the system red role, with `.tint(Palette.error)` on swipe actions, which the app-wide accent tint would otherwise turn indigo. Toolbar actions whose symbol would need explaining are words: "Skip" in Review, "Completed" on the Backlog.
 
+### Failed saves
+A failed save keeps the change and shows a system alert, "Couldn't Save the Change" / "It isn't saved yet. The app keeps trying.", with OK, once per screen until a save there succeeds. A screen that closes with the failure (a task's Complete or Delete, Delete Template) has the screen it returns to show the alert; a task's detail opened from a goal or a past week's or month's page returns to a screen without one, so VoiceOver announces it instead. Quick entry keeps its Footnote line under the field, and Review's Finish its own alert.
+
 ### Lists and quick entry
 The Backlog is a system list drawn as task cards (decided 2026-11-20, when the stock grouped list read as primitive). On iOS each row is its own rounded card, 8 pt apart, through the list's row spacing, so swipes and drag-reorder stay the system's; there are no dividers and no chevrons. The card's fill is rounded itself, so a swiped row stays a card beside its action instead of ending in a straight edge. The Mac keeps its plain list rows. Under the title, a secondary line gives the count and the estimated total ("9 tasks · 5h 15m estimated").
 

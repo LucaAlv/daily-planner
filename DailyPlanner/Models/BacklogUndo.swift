@@ -21,6 +21,16 @@ nonisolated enum BacklogUndo {
         let actualMinutes: Int?
     }
 
+    /// Thrown by `Todo.completeUndoably` and `deleteUndoably` when the action
+    /// was made but its save failed: the change stays pending (autosave and
+    /// the next save retry it), so the caller still registers `undo`.
+    /// Unchecked: it carries models, and it's caught on the main actor where
+    /// it was thrown.
+    struct SaveFailed: Error, @unchecked Sendable {
+        let undo: BacklogUndo
+        let underlying: any Error
+    }
+
     /// "Complete" or "Delete", for the Undo menu item.
     var actionName: String {
         switch self {
@@ -30,7 +40,9 @@ nonisolated enum BacklogUndo {
     }
 
     /// Undoes the action and saves. A task deleted since (by another device)
-    /// stays deleted. Throws, with the context rolled back, if the save fails.
+    /// stays deleted. If the save fails the error is rethrown with the undo
+    /// still pending, as the action's own failure leaves it. Never
+    /// `rollback()`, which would discard every other pending edit.
     func perform(in context: ModelContext) throws {
         switch self {
         case .complete(let todo):
@@ -45,14 +57,15 @@ nonisolated enum BacklogUndo {
                 item.block.actualMinutes = item.actualMinutes
             }
         case .delete(let snapshot):
+            // Back already: a rollback elsewhere (Review's Finish, sync
+            // repair) undid a Delete whose save failed. Restoring would
+            // duplicate it. Not `isGone`: right after a rollback, fetches
+            // can miss the todo. A saved delete leaves it without a context.
+            let original = snapshot.original
+            guard original.isDeleted || original.modelContext == nil else { return }
             snapshot.restore(in: context)
         }
-        do {
-            try context.save()
-        } catch {
-            context.rollback()
-            throw error
-        }
+        try context.save()
     }
 }
 
@@ -67,6 +80,8 @@ extension Todo {
             let sortIndex: Double
         }
 
+        /// The deleted todo, so Undo doesn't restore one that came back.
+        let original: Todo
         let id: UUID
         let title: String
         let notes: String
@@ -76,6 +91,7 @@ extension Todo {
         let checklist: [Item]
 
         init(_ todo: Todo) {
+            original = todo
             id = todo.id
             title = todo.title
             notes = todo.notes
@@ -107,23 +123,36 @@ extension Todo {
     }
 
     /// `complete(today:now:in:)`, returning how to undo it; nil when it was
-    /// refused.
+    /// refused. A failed save throws `BacklogUndo.SaveFailed` with the undo.
     func completeUndoably(today: CalendarDay, now: Date, in context: ModelContext) throws -> BacklogUndo? {
-        try complete(today: today, now: now, in: context) ? .complete(self) : nil
+        do {
+            return try complete(today: today, now: now, in: context) ? .complete(self) : nil
+        } catch {
+            // `complete` throws only from its save, after the change.
+            throw BacklogUndo.SaveFailed(undo: .complete(self), underlying: error)
+        }
     }
 
     /// `delete(today:now:in:)`, returning how to undo it; nil when it was
-    /// refused.
+    /// refused. A failed save throws `BacklogUndo.SaveFailed` with the undo,
+    /// chosen up front as `delete` chooses: no blocks means deleted.
     func deleteUndoably(today: CalendarDay, now: Date, in context: ModelContext) throws -> BacklogUndo? {
         guard !isGone else { return nil }
-        let snapshot = Snapshot(self)
-        let reopened = (blocks ?? []).filter(\.isOpen).map {
-            BacklogUndo.ReopenedBlock(block: $0, actualMinutes: $0.actualMinutes)
+        let blocks = blocks ?? []
+        let undo: BacklogUndo = if blocks.isEmpty {
+            .delete(Snapshot(self))
+        } else {
+            .cancel(self, reopened: blocks.filter(\.isOpen).map {
+                BacklogUndo.ReopenedBlock(block: $0, actualMinutes: $0.actualMinutes)
+            })
         }
-        switch try delete(today: today, now: now, in: context) {
-        case .deleted: return .delete(snapshot)
-        case .cancelled: return .cancel(self, reopened: reopened)
-        case .refused: return nil
+        let deletion: Deletion
+        do {
+            deletion = try delete(today: today, now: now, in: context)
+        } catch {
+            // `delete` throws only from its save, after the change.
+            throw BacklogUndo.SaveFailed(undo: undo, underlying: error)
         }
+        return deletion == .refused ? nil : undo
     }
 }
