@@ -49,6 +49,13 @@ around one habit: **review today and plan tomorrow, every evening.**
   a button that shows only when there are some. **Reopen** puts a task
   back: a block ticked by mistake opens again, and its day returns to
   Review for an outcome.
+- **Add Task** from Shortcuts or Siri ("Add a task in Daily Planner"; Siri
+  asks for the title, and again for a blank one) adds a task to the end of the
+  backlog, with an optional estimate and notes, without opening the app. It
+  waits first for the store's first iCloud import after launch, 10 seconds at
+  most. **Get Backlog** in Shortcuts returns the backlog as planning lists it,
+  marked tasks first, with an optional limit; Siri says how many tasks there
+  are and names up to five. On iPhone and iPad it needs the device unlocked.
 
 ### 2. Timeline
 - One day at a time, today by default, like Calendar's day view. **Swipe**
@@ -528,8 +535,10 @@ Derived state:
   the section's footer says.
 - **EventKit** (read-only) for calendar events.
 - **UserNotifications** for the evening reminder.
-- **App Intents** for Open Evening Session, the App Shortcut that Shortcuts,
-  Siri and the Action button run (app target only), and for the Backlog and
+- **App Intents** for Open Evening Session and Add Task, the App Shortcuts
+  that Shortcuts, Siri and the Action button run, and Get Backlog, in
+  Shortcuts (app target only; Add Task and Get Backlog go through
+  `PlannerActions`, see `docs/ai-integration.md`), and for the Backlog and
   Evening Session controls, whose intents build in the widget extension too
   and only pass the screen to open to the app (`ScreenRequest`).
 - **TipKit** for one-time hints: moving and resizing blocks, and the offer of

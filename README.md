@@ -72,5 +72,6 @@ Debug builds only; set them in the scheme or pass them after `--args`.
 - [CONTEXT.md](CONTEXT.md): domain terms
 - [DESIGN.md](DESIGN.md): the design system: colours, type, layout and components
 - [CHANGELOG.md](CHANGELOG.md): what changed, release by release
+- [docs/ai-integration.md](docs/ai-integration.md): Siri, Shortcuts and MCP: the plan, and what is built
 - [docs/plans/](docs/plans/): design notes per feature
 - [docs/adr/](docs/adr/): architecture decisions

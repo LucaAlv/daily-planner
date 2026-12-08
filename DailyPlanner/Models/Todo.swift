@@ -103,7 +103,7 @@ extension Todo {
     /// The tasks marked for a day, by that day and then in backlog order,
     /// and the rest in backlog order. `backlog` is in backlog order
     /// (`backlog(from:today:)`).
-    fileprivate static func preferredSplit(_ backlog: [Todo], today: CalendarDay) -> (marked: [Todo], rest: [Todo]) {
+    static func preferredSplit(_ backlog: [Todo], today: CalendarDay) -> (marked: [Todo], rest: [Todo]) {
         let marked = backlog.compactMap { todo in todo.activePreferredDay(today: today).map { (todo, $0) } }
         let ids = Set(marked.map(\.0.id))
         // A stable sort by day keeps backlog order within a day.
@@ -327,10 +327,12 @@ extension Todo {
     /// removed from the context again and the error is rethrown, so the caller
     /// can keep the typed text. `goal`, when given, is the goal it was
     /// captured into; one deleted meanwhile is left out, as its other tasks
-    /// stay without a goal, so nothing typed is lost.
+    /// stay without a goal, so nothing typed is lost. `notes`, trimmed of
+    /// outer whitespace, go in the same save, so a failed save undoes both.
     @discardableResult
     static func capture(
-        title rawTitle: String, estimateMinutes: Int? = nil, goal: Goal? = nil, in context: ModelContext
+        title rawTitle: String, estimateMinutes: Int? = nil, notes: String = "", goal: Goal? = nil,
+        in context: ModelContext
     ) throws -> Todo? {
         let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return nil }
@@ -342,6 +344,7 @@ extension Todo {
 
         let estimate = estimateMinutes.flatMap { $0 > 0 ? $0 : nil }
         let todo = Todo(title: title, estimateMinutes: estimate, backlogSortIndex: sortIndex)
+        todo.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         context.insert(todo)
         if let goal, !goal.isGone { todo.goal = goal }
         do {
