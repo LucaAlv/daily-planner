@@ -2,6 +2,7 @@
   "dependencies": {
     "DailyPlanner/*.swift": [],
     "DailyPlanner/*.entitlements": [],
+    "DailyPlanner/*.xcprivacy": [],
     "project.yml": [],
     "DailyPlanner/Services/**": [],
     "DailyPlanner/Views/**": [],
