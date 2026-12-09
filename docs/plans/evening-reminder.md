@@ -138,7 +138,11 @@ things read it through `PlanDay.standard`:
   one-off request and a snooze length, which is a product call. Shipped
   later; see "Follow-up: Snooze" at the top.
 - **Time Sensitive delivery.** It needs an entitlement (R6). The paid team
-  exists now; left open on 2026-12-06 (todo).
+  exists now; left open on 2026-12-06. Shipped later (2026-12-08, #135): the
+  `com.apple.developer.usernotifications.time-sensitive` entitlement,
+  `interruptionLevel = .timeSensitive` on the weekday, snooze and test
+  requests, weekday requests pending at the old level replaced on the next
+  reconcile, and `NotificationDelivery` reading `timeSensitiveSetting`.
 - **Syncing the setting** (D8).
 - **Notification text that counts what's waiting** ("2 days to review"). A
   repeating request's text is fixed when it's scheduled, so it would go stale
@@ -1429,13 +1433,19 @@ was not got through.
   (`NotificationDelivery`): "Won't show: …" names the places that are off
   (iOS: Lock Screen, Notification Center and Banners; the Mac: the alert
   style and its two switches), "May come late: Scheduled Summary holds it
-  until your next summary.", both with Open System Settings, in secondary
+  until your next summary." while Time Sensitive is off for the app, both
+  with Open System Settings, in secondary
   (not an error). A place that's on counts as shown whatever `alertSetting`
   reads, so "won't show" is never said while the reminder still lands
   somewhere; banners off with a place on isn't warned. Focus can't be read
   ahead of time (`INFocusStatusCenter` only says whether one is on now), so
-  the footer's general sentence covers it. Time Sensitive delivery is
-  still open (todo).
+  the footer's general sentence covers it. Since 2026-12-08 (#135) the
+  weekday reminders, the snooze and the DEBUG test reminder are Time
+  Sensitive, so Scheduled Summary doesn't hold them and a Focus that allows
+  Time Sensitive notifications lets them through. The trade-off: it then
+  gets through on every chosen weekday, also when the session is already
+  done. Turning off Time Sensitive for the app in system Settings puts it
+  back at the normal level, and the "May come late" line back.
 - **R7: Deep links into System Settings.** iOS's notification-settings URL
   should land on the app's page, but the general settings link already lands
   on the Settings root on the iOS 26 simulator (TODOS). The Mac's `id=`

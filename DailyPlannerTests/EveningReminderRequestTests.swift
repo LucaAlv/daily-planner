@@ -163,7 +163,7 @@ struct EveningReminderPlanTests {
         PendingEveningReminder(
             identifier: request.identifier, repeats: true, weekday: request.weekday, hour: request.hour,
             minute: request.minute, title: EveningReminderRequest.title, body: EveningReminderRequest.body,
-            category: EveningReminderRequest.category
+            category: EveningReminderRequest.category, isTimeSensitive: true
         )
     }
 
@@ -172,7 +172,7 @@ struct EveningReminderPlanTests {
         PendingEveningReminder(
             identifier: EveningReminderRequest.legacyDailyIdentifier, repeats: true, weekday: nil, hour: hour,
             minute: 0, title: EveningReminderRequest.title, body: EveningReminderRequest.body,
-            category: EveningReminderRequest.category
+            category: EveningReminderRequest.category, isTimeSensitive: true
         )
     }
 
@@ -180,7 +180,7 @@ struct EveningReminderPlanTests {
         PendingEveningReminder(
             identifier: EveningReminderRequest.testIdentifier, repeats: false, weekday: nil, hour: nil, minute: nil,
             title: EveningReminderRequest.title, body: EveningReminderRequest.body,
-            category: EveningReminderRequest.category
+            category: EveningReminderRequest.category, isTimeSensitive: true
         )
     }
 
@@ -188,7 +188,7 @@ struct EveningReminderPlanTests {
         PendingEveningReminder(
             identifier: EveningReminderRequest.snoozeIdentifier, repeats: false, weekday: nil, hour: nil, minute: nil,
             title: EveningReminderRequest.title, body: EveningReminderRequest.body,
-            category: EveningReminderRequest.category
+            category: EveningReminderRequest.category, isTimeSensitive: true
         )
     }
 
@@ -280,22 +280,38 @@ struct EveningReminderPlanTests {
         let monday = request(2)
         let stale = PendingEveningReminder(
             identifier: monday.identifier, repeats: true, weekday: 2, hour: 18, minute: 0,
-            title: "Old title", body: EveningReminderRequest.body, category: EveningReminderRequest.category
+            title: "Old title", body: EveningReminderRequest.body, category: EveningReminderRequest.category,
+            isTimeSensitive: true
         )
         let oneOff = PendingEveningReminder(
             identifier: monday.identifier, repeats: false, weekday: 2, hour: 18, minute: 0,
             title: EveningReminderRequest.title, body: EveningReminderRequest.body,
-            category: EveningReminderRequest.category
+            category: EveningReminderRequest.category, isTimeSensitive: true
         )
         #expect(EveningReminderPlan(wanted: [monday], pending: [stale], keepsSnooze: true).add == [monday])
         #expect(EveningReminderPlan(wanted: [monday], pending: [oneOff], keepsSnooze: true).add == [monday])
+    }
+
+    /// The upgrade to Time Sensitive: a request pending at the old level is
+    /// replaced, or it would stay at that level for good.
+    @Test func aPendingRequestAtTheOldLevelIsReAdded() {
+        let monday = request(2)
+        let oldLevel = PendingEveningReminder(
+            identifier: monday.identifier, repeats: true, weekday: 2, hour: 18, minute: 0,
+            title: EveningReminderRequest.title, body: EveningReminderRequest.body,
+            category: EveningReminderRequest.category, isTimeSensitive: false
+        )
+        let plan = EveningReminderPlan(wanted: [monday], pending: [oldLevel], keepsSnooze: true)
+        #expect(plan.add == [monday])
+        #expect(plan.kept.isEmpty)
+        #expect(plan.remove.isEmpty)
     }
 
     /// The DEBUG test reminder and other apps' requests are never touched.
     @Test func theTestRequestAndUnknownIdentifiersAreLeftAlone() {
         let other = PendingEveningReminder(
             identifier: "something-else", repeats: true, weekday: nil, hour: 9, minute: 0,
-            title: "", body: "", category: ""
+            title: "", body: "", category: "", isTimeSensitive: true
         )
         let plan = EveningReminderPlan(wanted: [], pending: [test, other], keepsSnooze: false)
         #expect(plan.changesNothing)

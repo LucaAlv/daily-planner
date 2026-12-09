@@ -144,14 +144,18 @@ nonisolated struct PendingEveningReminder: Equatable, Sendable {
     let title: String
     let body: String
     let category: String
+    /// Whether it's at the Time Sensitive interruption level. One pending
+    /// from a build before Time Sensitive delivery isn't, so it's replaced.
+    let isTimeSensitive: Bool
 
     /// Whether this already is `wanted`: the same identifier, repeating on
-    /// the same weekday, hour and minute, with the same text.
+    /// the same weekday, hour and minute, with the same text, at the Time
+    /// Sensitive level.
     func matches(_ wanted: EveningReminderRequest) -> Bool {
         identifier == wanted.identifier && repeats
             && weekday == wanted.weekday && hour == wanted.hour && minute == wanted.minute
             && title == EveningReminderRequest.title && body == EveningReminderRequest.body
-            && category == EveningReminderRequest.category
+            && category == EveningReminderRequest.category && isTimeSensitive
     }
 }
 

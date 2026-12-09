@@ -137,6 +137,28 @@ struct EveningReminderStatusTests {
         #expect(status.showsSettingsButton)
     }
 
+    /// From the raw settings to the line: Scheduled Summary on, but Time
+    /// Sensitive allowed, so the summary doesn't hold the reminder.
+    @Test func scheduledSummaryWithTimeSensitiveAllowedSaysNothingLate() {
+        let delivery = NotificationDelivery(
+            alert: .enabled, lockScreen: .enabled, notificationCenter: .enabled, style: .banner,
+            scheduledDelivery: .enabled, timeSensitive: .enabled
+        )
+        let status = status(.granted, isOn: true, delivery: delivery)
+        #expect(status.line != Self.summarisedLine)
+    }
+
+    /// Scheduled Summary on and the app's Time Sensitive switch off: it may
+    /// still come late.
+    @Test func scheduledSummaryWithTimeSensitiveOffSaysItMayComeLate() {
+        let delivery = NotificationDelivery(
+            alert: .enabled, lockScreen: .enabled, notificationCenter: .enabled, style: .banner,
+            scheduledDelivery: .enabled, timeSensitive: .disabled
+        )
+        let status = status(.granted, isOn: true, delivery: delivery)
+        #expect(status.line == Self.summarisedLine)
+    }
+
     @Test func hiddenBeatsSummarised() {
         let both = NotificationDelivery(isVisible: false, isSummarized: true)
         #expect(status(.granted, isOn: true, delivery: both).line == Self.iOSHiddenLine)
