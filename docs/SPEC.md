@@ -66,7 +66,10 @@ around one habit: **review today and plan tomorrow, every evening.**
   by default), at a time or anytime, for a given length or its estimate. With
   neither, it asks how long, and never makes up an estimate. It refuses a
   past day, a time outside the day's 24 hours or already past today, a block
-  running past the day's end, and a task already planned (naming the day).
+  running past the day's end, a task that's done or cancelled, and one
+  already planned (naming the day). Like Add Task, it waits first for the
+  store's first iCloud import after launch, 10 seconds at most, and decides
+  the standard day after that wait, since the evening start syncs too.
   Both need the device unlocked on iPhone and iPad.
 
 ### 2. Timeline
