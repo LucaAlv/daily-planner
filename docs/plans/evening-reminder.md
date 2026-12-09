@@ -166,9 +166,11 @@ things read it through `PlanDay.standard`:
 
 - **Tests are hostless.** `DailyPlannerTests` compiles only `Models` and
   `Support`, which stay Foundation-only (`CalendarAccess` is the model:
-  Foundation in Support, the framework mapping in `Services`). In a hostless
-  bundle `UNUserNotificationCenter.current()` has no app to belong to, so
-  nothing in Support may touch it.
+  Foundation in Support, the framework mapping in `Services`), except that
+  since #135 `Support/EveningReminderNotification.swift` imports
+  UserNotifications to build the requests, so the hostless tests reach them.
+  In a hostless bundle `UNUserNotificationCenter.current()` has no app to
+  belong to, so nothing in Support may touch it.
 - **Settings are per device in `UserDefaults`.** `TimelineHours` and
   `CalendarSelection` both are, with keys defined in Support, read through
   `@AppStorage` so previews can use their own suite.
@@ -799,7 +801,8 @@ decision (D1 and D5 are one question, Q1). D4 and D7–D10 follow from them.
   6), so if the spike asserts, switch to the async forms with
   `await MainActor.run` and record why in "Spike results".
 - **E7: No `project.yml` change.** Local notifications need no entitlement and
-  no usage string on either platform. New files need `xcodegen generate`.
+  no usage string on either platform (Time Sensitive delivery, added later,
+  needs one: see "Not in this slice"). New files need `xcodegen generate`.
 - **E8: A DEBUG launch argument, `-eveningReminderTest N`,** schedules one
   extra, one-off reminder N seconds after launch, under its own identifier
   (`"evening-reminder-test"`) with the daily one's category and text, so it
@@ -887,7 +890,7 @@ PlanView ── PlanStep(…, appliedEvening, skippedAt, sessionOpenedAt)
 | `Models/PlanStep.swift` | `evening:`, `skippedAt:` and `sessionOpenedAt:` parameters (D1, E5); `isEvening` (`PlanStep.swift:34`) reads the evening start |
 | `Services/EveningReminder.swift` | New: permission, scheduling, the delegate forwarder, the pending tap, the Mac no-window safety net (E2, E4) |
 | `DailyPlannerApp.swift` | Creates the service from a local in `init`, sets the delegate and the injected `openMainWindowIfNone`, refreshes it on activation, puts it in both scenes' environments, posts `.settingsClosed` when the Mac Settings window closes (`NSWindow.willCloseNotification` through a reader view in the `Settings` content); the DEBUG arguments (E8: `-eveningReminderTest`, `-eveningReminderReset`, `-clockOffsetMinutes`, combined with `-clockOffsetDays` in one `DayClock`) |
-| `.gstack/pregate.json` | A guard that Support and Models don't import `UserNotifications` (matching import lines only, including `@preconcurrency import` and `import struct …`, so a doc comment naming the center doesn't trip it) |
+| `.gstack/pregate.json` | A guard that Support and Models don't import `UserNotifications` (matching import lines only, including `@preconcurrency import` and `import struct …`, so a doc comment naming the center doesn't trip it). Since #135 it bans the word `UNUserNotificationCenter` there instead, so Support can import the framework to build requests |
 | `Views/SettingsView.swift` | `EveningSettingsSection` first in General and in the sheet, reading the service as optional; turning the toggle off while asking abandons the request; `SettingsSheet` dismisses itself on a tap and posts `.settingsClosed` from its outer `NavigationStack`'s `onDisappear`; previews for every D6 row: checking, not asked, asking (iOS and Mac), granted on and off, denied on and off, both turning-on failures, scheduling failed, plus 21:30 at accessibility5 and iPhone SE width (D6, D7) |
 | `Views/RootView.swift` | `appliedEvening` (optional) and `sessionOpenedAt` assigned from `PlanActivation` in `activate()`; the stored start read from `UserDefaults` when applied; one `.eveningSessionHandling(…)` line, which holds `applyEveningStart()`, `openEveningSession()`, the tap's take points, `planWindows` and `removeDelivered()` (E4a); the optional service, read only for `pendingEveningSession` (D3, D4, D5, E4, E5) |
 | `Views/PlanView.swift` | Takes `appliedEvening` and `sessionOpenedAt` from `RootView` and passes them with `skippedAt` to `PlanStep`; reads the service's `arrivals` (optional) so a suppressed reminder redraws it (D5, PR 2); the preview helper (`PlanView.swift:248-254`, its `hour:` and `PlanDay.standard(now:)`) passes the evening |
@@ -1049,6 +1052,9 @@ branched from PR 1 or from `main` once PR 1 is merged:
    (`! grep -rlE '^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*import([[:space:]]+(struct|class|enum|protocol|func|var|let|typealias))?[[:space:]]+UserNotifications' DailyPlanner/Support DailyPlanner/Models`,
    which also catches `@preconcurrency import` and `import struct …`),
    so a slip shows as a clear message, not a crash in the test bundle.
+   (Since #135 the guard is `! grep -rlw UNUserNotificationCenter
+   DailyPlanner/Support DailyPlanner/Models`: Support may import the
+   framework, but the center stays in `Services`.)
    Done when the macOS tests pass. Commit.
 6. **The service and the app.** `EveningReminder` and its forwarder, the
    delegate in `init`, activation, environments, the DEBUG arguments (E8).
