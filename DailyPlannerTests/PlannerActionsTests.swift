@@ -342,6 +342,67 @@ struct PlannerActionsTests {
         #expect(try actions().planItems(ids: [kept.id]).map(\.day) == [store.day(2)])
     }
 
+    // Added by the ship coverage audit (Claude).
+    // Value: protects=Get Day Plan leaves out a block whose task hasn't synced yet (CloudKit can deliver a block before its todo): it isn't listed, spoken or counted as planned, and nothing crashes; fails_when=dayPlan force-unwraps block.todo, lists a block with no task, or counts its minutes in plannedMinutes; why_new=every day-plan test gives each block a task, so planItem's nil guard and the todo filters never ran through the action; seam=none; no_claim=what planItems(ids:) does with such a block
+    @Test func getDayPlanLeavesOutABlockWhoseTaskHasntArrived() throws {
+        calendar.access = .granted
+        let report = store.todo("Write report", sortIndex: 0)
+        store.block(report, day: 1, startMinute: 9 * 60, plannedMinutes: 60)
+        store.block(store.todo("Timed orphan", sortIndex: 1), day: 1, startMinute: 11 * 60, plannedMinutes: 60).todo = nil
+        store.block(store.todo("Anytime orphan", sortIndex: 2), day: 1, startMinute: nil, plannedMinutes: 45).todo = nil
+        try store.context.save()
+
+        let plan = try actions().dayPlan(on: store.day(1))
+
+        #expect(plan.items.map(\.task.title) == ["Write report"])
+        #expect(plan.capacity.plannedMinutes == 60)
+        #expect(plan.capacity.freeMinutes == 14 * 60)
+        #expect(spoken(plan) == "Monday 30 March: Write report at 9:00. 1 hour planned, 14 hours free.")
+    }
+
+    // Added by the ship coverage audit (Claude).
+    // Value: protects=a saved shortcut's blocks are found by id in the order asked, whatever their outcome, with unknown and deleted ids left out, and an outcome a newer build wrote reads as unknown, not open; fails_when=planItems loses the ids' order or keeps a deleted block, or PlanItemOutcome derives open from `outcome == nil` instead of `isOpen`; why_new=planItems was only called with one id, and no test sees a backlog, dropped or unknown outcome; seam=none; no_claim=PlanItemEntity's own mapping, which the test target can't reach
+    @Test func planItemsLooksBlocksUpByIdInOrderWhateverTheirOutcome() throws {
+        let open = store.block(store.todo("Open", sortIndex: 0), day: 1)
+        let sentBack = store.block(store.todo("Sent back", sortIndex: 1), day: 0, outcome: .backlog)
+        let dropped = store.block(store.todo("Dropped", sortIndex: 2), day: 0, outcome: .dropped)
+        let newer = store.block(store.todo("Newer build", sortIndex: 3), day: 0)
+        newer.outcomeRaw = "postponed"
+        let deleted = store.block(store.todo("Deleted", sortIndex: 4), day: 1)
+        let deletedID = deleted.id
+        try store.context.save()
+        store.context.delete(deleted)
+        try store.context.save()
+
+        let items = try actions().planItems(ids: [newer.id, UUID(), deletedID, dropped.id, open.id, sentBack.id])
+
+        #expect(items.map(\.id) == [newer.id, dropped.id, open.id, sentBack.id])
+        #expect(items.map(\.outcome) == [.unknown, .dropped, .open, .backlog])
+        #expect(items.map(\.task.title) == ["Newer build", "Dropped", "Open", "Sent back"])
+    }
+
+    // Added by the ship coverage audit (Claude).
+    // Value: protects=Siri and Shortcuts read the day start, working hours and evening start Settings stored, and the default for each one not stored, as DayPage's @AppStorage does; fails_when=stored(in:) reads a missing hour as 0 (integer(forKey:)), so a stored start alone loses to the default pair, or reads a wrong key; why_new=every other actions test passes fixed settings; seam=none; no_claim=what Settings writes
+    @Test func plannerSettingsReadWhatIsStoredAndDefaultTheRest() throws {
+        let suite = "PlannerActionsTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        #expect(PlannerSettings.stored(in: defaults) == PlannerSettings(
+            timeline: .day(startingAt: TimelineHours.defaultStart), working: .default, evening: .default
+        ))
+
+        defaults.set(0, forKey: WorkingHours.startKey)
+        #expect(PlannerSettings.stored(in: defaults).working == WorkingHours(start: 0, end: WorkingHours.defaultEnd))
+
+        defaults.set(8, forKey: WorkingHours.endKey)
+        defaults.set(5, forKey: TimelineHours.startKey)
+        defaults.set(19 * 60, forKey: EveningTime.key)
+        #expect(PlannerSettings.stored(in: defaults) == PlannerSettings(
+            timeline: .day(startingAt: 5), working: WorkingHours(start: 0, end: 8), evening: EveningTime(minuteOfDay: 19 * 60)
+        ))
+    }
+
     @Test func withCalendarAccessBusyEventsTakeFreeTime() throws {
         calendar.access = .granted
         calendar.events = [
@@ -379,6 +440,22 @@ struct PlannerActionsTests {
         ))
     }
 
+    // Added by the ship coverage audit (Claude).
+    // Value: protects=PlannerActions built without a calendar (the default, PlannerCalendar.unavailable) reports no calendar access: free time has no events taken off, eventsCounted is false and Siri says events aren't counted; fails_when=the default calendar reports .granted (or the init's default changes to a calendar that does), so a caller that passes none claims events were counted when none were read; why_new=every other actions test injects FakeCalendar, so the default value never ran; seam=none; no_claim=the app's own calendar wiring in DailyPlannerApp, which passes CalendarEventStore explicitly
+    @Test func withoutACalendarTheDayPlanSaysEventsArentCounted() throws {
+        let actions = PlannerActions(
+            context: store.context, clock: clock, isImportHolding: { false }, settings: { Self.settings }
+        )
+
+        let plan = try actions.dayPlan(on: store.day(1))
+
+        #expect(plan.capacity.freeMinutes == 14 * 60)
+        #expect(!plan.eventsCounted)
+        #expect(spoken(plan).hasSuffix(
+            "Calendar events aren't counted: Daily Planner can't read your calendar."
+        ))
+    }
+
     @Test func getDayPlanNamesTheDayItsBlocksAndItsCapacity() throws {
         calendar.access = .granted
         let report = store.todo("Write report", sortIndex: 0)
@@ -386,11 +463,15 @@ struct PlannerActionsTests {
         store.block(store.todo("Call the bank", sortIndex: 1), day: 1, startMinute: 11 * 60 + 30)
         store.block(store.todo("Groceries", sortIndex: 2), day: 1, startMinute: nil)
         store.block(store.todo("Night owl", sortIndex: 3), day: 1, startMinute: 1470)
+        store.block(store.todo("Missed", sortIndex: 4), day: -2)
         try store.context.save()
 
         let planned = spoken(try actions().dayPlan(on: store.day(1)))
         let empty = spoken(try actions().dayPlan(on: store.day(2)))
         let past = spoken(try actions().dayPlan(on: store.day(-1)))
+        // Added by the ship coverage audit (Claude).
+        // Value: protects=a past day with blocks names them, then says its working hours are over, with no free time; fails_when=the isPast branch replaces the list (as it does for an empty day) or speaks the capacity bar's words for a past day; why_new=the past case above has no blocks, so only the empty-past branch ran; seam=none; no_claim=the block's outcome on that day
+        #expect(spoken(try actions().dayPlan(on: store.day(-2))) == "Friday 27 March: Missed at 9:00. Working hours are over.")
 
         #expect(planned == """
             Monday 30 March: Write report at 9:00, Call the bank at 11:30, Night owl at 0:30 on Tuesday \
@@ -497,6 +578,45 @@ struct PlannerActionsTests {
             try await actions().planTask(id: todo.id, on: store.day(1), startMinute: nil, minutes: nil)
         }
         #expect(try blocks().count == 1)
+    }
+
+    // Added by the ship coverage audit (Claude).
+    // Value: protects=a task whose only open block is on a past day (missed), or whose block today was sent back by review, is planned, as the backlog lists it; a task with two open blocks is refused with the earlier day; fails_when=checked(...) drops `$0.day >= today` or `$0.isOpen` from its already-planned test, or names a later day than the earliest; why_new=the already-planned test has one open future block, and no test plans a missed or reviewed task; seam=none; no_claim=which copy of a synced block is the task's
+    @Test func aMissedOrSentBackTaskIsPlannedAndATwicePlannedOneNamesItsEarliestDay() async throws {
+        let missed = estimated("Missed", sortIndex: 0)
+        store.block(missed, day: -1)
+        let sentBack = estimated("Sent back", sortIndex: 1)
+        store.block(sentBack, day: 0, outcome: .backlog)
+        let twice = estimated("Twice", sortIndex: 2)
+        store.block(twice, day: 3)
+        store.block(twice, day: 2)
+        try store.context.save()
+        let actions = actions()
+
+        let replanned = try await actions.planTask(id: missed.id, on: store.day(1), startMinute: nil, minutes: nil)
+        let resent = try await actions.planTask(id: sentBack.id, on: store.day(1), startMinute: 10 * 60, minutes: nil)
+
+        #expect(replanned.day == store.day(1))
+        #expect(resent.day == store.day(1))
+        #expect(resent.startMinute == 10 * 60)
+        await #expect(throws: PlannerError.alreadyPlanned("Twice", on: store.day(2))) {
+            try await actions.planTask(id: twice.id, on: store.day(1), startMinute: nil, minutes: nil)
+        }
+    }
+
+    // Added by the ship coverage audit (Claude).
+    // Value: protects=what Siri says when Plan Task refuses names the right task, state and days; fails_when=the taskClosed done and cancelled cases swap, or dayMismatch says the asked day where the start's day belongs; why_new=every refusal test compares PlannerError cases, never their words; seam=none; no_claim=translations
+    @Test func planTaskRefusalsSayTheTaskTheStateAndTheDays() {
+        func said(_ error: PlannerError) -> String { String(localized: error.localizedStringResource) }
+        let saturday = SpokenDay.name(store.day(-1))
+        let monday = SpokenDay.name(store.day(1))
+        let tuesday = SpokenDay.name(store.day(2))
+
+        #expect(said(.taskClosed("Write report", done: true)) == "“Write report” is already done.")
+        #expect(said(.taskClosed("Write report", done: false)) == "“Write report” was cancelled.")
+        #expect(said(.alreadyPlanned("Write report", on: store.day(2))) == "“Write report” is already planned on \(tuesday).")
+        #expect(said(.dayMismatch(store.day(1), startDay: store.day(2))) == "That time is on \(tuesday), not \(monday).")
+        #expect(said(.dayOver(store.day(-1))) == "\(saturday) is over. Plan on today or a later day.")
     }
 
     /// A task (or its estimate) can arrive in the import a write waits for.
