@@ -1,6 +1,6 @@
 # The two guards from .gstack/pregate.json, on GitHub: the macOS tests
 # (xcodebuild-macos-tests) and the UNUserNotificationCenter grep
-# (no-usernotifications-in-hostless-code). Keep the commands in step with it.
+# (no-notification-center-in-hostless-code). Keep the commands in step with it.
 name: Tests
 
 on:
