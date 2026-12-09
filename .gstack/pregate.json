@@ -4,6 +4,7 @@
     "DailyPlanner/*.entitlements": [],
     "DailyPlanner/*.xcprivacy": [],
     "project.yml": [],
+    ".github/workflows/tests.yml": [],
     "DailyPlanner/Services/**": [],
     "DailyPlanner/Views/**": [],
     "DailyPlanner/Models/**": [],
