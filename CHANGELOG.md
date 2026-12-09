@@ -17,6 +17,7 @@ check. You never need a refresh button.
 - Complete or delete a task from the list or its detail, and undo either (shake, or ⌘Z on the Mac). A full swipe deletes at once, and a swiped card keeps its rounded shape.
 - Pulling down on the list dismisses the keyboard gradually, with quick entry riding on top of it.
 - Recently Completed: reopen a task completed in the last 14 days; a block ticked by mistake goes back into its day's review.
+- Add a task from Siri or Shortcuts without opening the app. Say "Add a task in Daily Planner" and Siri asks for the title; the Add Task action also takes an estimate and notes. Get Backlog in Shortcuts returns your backlog, tasks marked for a day first.
 
 ### Timeline (was Today)
 - Any day, not only today: swipe between days as in Calendar, or tap the ‹ › beside the title; a Today button jumps back.
@@ -69,12 +70,12 @@ check. You never need a refresh button.
 - Block states read without colour: current is outlined, missed is an empty outlined box, done is faint with a filled check.
 - Estimate chips are tinted capsules, so they read as buttons; a captured task lands in the list with a short animation.
 - Today's header is compact on iPhone: an inline title with the date under it, all-day events on one line with "+2" to show the rest, and a fade where the Anytime strip is cut off. The Settings button no longer covers the title on first launch.
-- On iPad, Plan's Today · Tomorrow switch sits centred over the timeline, and the backlog pane has a header and its own quick entry.
-- On Plan's Today, blocks and Anytime rows can be ticked, as on Today.
+- On iPad, Plan's backlog pane has a header and its own quick entry.
+- When Plan plans today, after a missed evening, its blocks and Anytime rows can be ticked, as on the Timeline.
 - An event's details open at the height of what they show, and narrow event and block titles truncate instead of hyphenating.
 - Motion is shorter and settles without overshoot; Reduce Motion cross-fades.
 - On iPad, Today's title and date stay above the grid, also on an empty day.
-- Review's Finish reads as a button while rows still wait; Skip to Plan and the Backlog's Completed are words rather than symbols.
+- Review's Skip and the Backlog's Completed are words rather than symbols.
 - At accessibility text sizes a backlog task's estimate goes under its title.
 - Plan's empty timeline message no longer has hour lines running through it, and Delete swipes are red again.
 

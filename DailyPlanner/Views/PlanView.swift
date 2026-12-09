@@ -125,7 +125,7 @@ struct PlanView: View {
         let _ = reminder?.arrivals
         let step = PlanStep(
             planDay: planDay, now: clock.currentDate, today: clock.today, blocks: candidates, reviews: reviews,
-            evening: evening, skippedAt: nil, sessionOpenedAt: nil
+            evening: evening
         )
         let plannedDay = step.plannedDay
         let week = weekState(plannedDay: plannedDay)

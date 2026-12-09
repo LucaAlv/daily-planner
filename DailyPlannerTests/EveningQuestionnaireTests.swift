@@ -614,8 +614,8 @@ struct EveningQuestionnaireTests {
     }
 
     // Value (Worked on It assertions, added by the /gstack-ship coverage audit): protects=Worked on It on a leftover's Tomorrow keeps the planned length on the moved block, and the planned copy starts without effort; fails_when=the leftover's no-effort skip (Drop/Backlog `continue`) widens to Tomorrow, or the carried copy inherits the effort; why_new=Worked on It tests cover ordinary Tomorrow rows only, which take the preferredDay branch, not the leftover's carry; seam=none; no_claim=the row's "· Worked on it" text (view only; in-memory store)
-    /// Tomorrow on a leftover plans the session on the target day, as
-    /// `CarryStyle.block` does, rather than marking a completed task for it.
+    /// Tomorrow on a leftover plans the session on the target day as a block
+    /// with its start and length, rather than marking a completed task for it.
     /// Worked on It keeps the planned length on the moved block, as on an
     /// ordinary row.
     @Test func tomorrowOnALeftoverPlansABlockOnTheTarget() throws {

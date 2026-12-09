@@ -49,6 +49,13 @@ around one habit: **review today and plan tomorrow, every evening.**
   a button that shows only when there are some. **Reopen** puts a task
   back: a block ticked by mistake opens again, and its day returns to
   Review for an outcome.
+- **Add Task** from Shortcuts or Siri ("Add a task in Daily Planner"; Siri
+  asks for the title, and again for a blank one) adds a task to the end of the
+  backlog, with an optional estimate and notes, without opening the app. It
+  waits first for the store's first iCloud import after launch, 10 seconds at
+  most. **Get Backlog** in Shortcuts returns the backlog as planning lists it,
+  marked tasks first, with an optional limit; Siri says how many tasks there
+  are and names up to five. On iPhone and iPad it needs the device unlocked.
 
 ### 2. Timeline
 - One day at a time, today by default, like Calendar's day view. **Swipe**
@@ -491,8 +498,10 @@ each week and month it planned, as Plan writes `DayReview`.
 
 **Why Block is a separate entity:** if a task's schedule were stored as fields
 on the task, rescheduling it during review would overwrite what had been
-planned. With separate blocks, the old block keeps its outcome (`moved`) and a
-new block is created for tomorrow. Every past day stays intact for the
+planned. With separate blocks, the old block keeps its outcome (`moved`, with
+`movedTo`) while the task goes back to the backlog marked for the planned day
+(`Todo.preferredDay`), or, for a leftover or a task already planned on a later
+day, gets a block on the planned day. Every past day stays intact for the
 statistics.
 
 **Why actual time isn't asked for any more:** blocks overlap by design, so a
@@ -533,8 +542,10 @@ Derived state:
   the section's footer says.
 - **EventKit** (read-only) for calendar events.
 - **UserNotifications** for the evening reminder.
-- **App Intents** for Open Evening Session, the App Shortcut that Shortcuts,
-  Siri and the Action button run (app target only), and for the Backlog and
+- **App Intents** for Open Evening Session and Add Task, the App Shortcuts
+  that Shortcuts, Siri and the Action button run, and Get Backlog, in
+  Shortcuts (app target only; Add Task and Get Backlog go through
+  `PlannerActions`, see `docs/ai-integration.md`), and for the Backlog and
   Evening Session controls, whose intents build in the widget extension too
   and only pass the screen to open to the app (`ScreenRequest`).
 - **TipKit** for one-time hints: moving and resizing blocks, and the offer of
@@ -550,6 +561,13 @@ Derived state:
   `project.yml`). Development-signed builds use CloudKit's Development environment,
   TestFlight and App Store builds Production, whose schema is deployed from
   Development by hand and can only grow after that.
+- Each target has the privacy manifest App Store Connect checks at upload.
+  `DailyPlanner/PrivacyInfo.xcprivacy` declares no tracking and no collected
+  data, and two required-reason APIs: UserDefaults for the app's own settings
+  (CA92.1) and the system uptime that times the evening reminder (35F9.1).
+  `DailyPlannerWidgets/PrivacyInfo.xcprivacy` declares none. Code that starts
+  calling another such API needs an entry in its target's manifest
+  (`PrivacyManifestTests` reads both).
 - The Xcode project is generated with **XcodeGen** from `project.yml`.
   `DailyPlanner.xcodeproj` is git-ignored. Run `xcodegen generate` after
   cloning or after adding files.

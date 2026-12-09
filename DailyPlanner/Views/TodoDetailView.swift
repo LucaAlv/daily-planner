@@ -19,6 +19,10 @@ struct TodoDetailView: View {
     /// shown only while the task is still in it; Reopen Task instead while
     /// it's completed (Recently Completed).
     var showsBacklogActions = false
+    /// Tells the screen this one goes back to that Mark as Complete or Delete
+    /// Task failed to save, since this one closes either way. Nil (from Goal
+    /// screens and Recently Completed) has VoiceOver say it instead.
+    var onSaveFailed: (() -> Void)?
 
     /// A button for one of the opening block's edits.
     struct BlockAction {
@@ -55,18 +59,22 @@ struct TodoDetailView: View {
     @State private var templateName = ""
     /// Where Reopen Task sent the task (`ReopenNote`), while this view shows.
     @State private var reopenNote: String?
+    /// Shown when an edit here fails to save.
+    @State private var failures = SaveFailureAlert()
 
     private enum Field: Hashable {
         case title, newItem, notes
     }
 
     init(
-        todo: Todo, blockActions: [BlockAction] = [], blockFootnote: String? = nil, showsBacklogActions: Bool = false
+        todo: Todo, blockActions: [BlockAction] = [], blockFootnote: String? = nil, showsBacklogActions: Bool = false,
+        onSaveFailed: (() -> Void)? = nil
     ) {
         self.todo = todo
         self.blockActions = blockActions
         self.blockFootnote = blockFootnote
         self.showsBacklogActions = showsBacklogActions
+        self.onSaveFailed = onSaveFailed
         _titleDraft = State(initialValue: todo.title)
         _notesDraft = State(initialValue: todo.notes)
         _choice = State(initialValue: EstimateChoice(minutes: todo.estimateMinutes))
@@ -174,6 +182,7 @@ struct TodoDetailView: View {
             if phase != .active { commitDrafts() }
         }
         .onDisappear(perform: commitDrafts)
+        .saveFailureAlert($failures)
     }
 
     // MARK: Templates
@@ -264,31 +273,31 @@ struct TodoDetailView: View {
 
     /// See `Todo.complete`. Drafts are written first, so a renamed title is
     /// kept. Goes back to the Backlog unless the task left it meanwhile and
-    /// nothing changed; a failed save is logged and leaves the change
-    /// pending, as the Backlog's swipe does.
+    /// nothing changed; a failed save leaves the change pending, as the
+    /// Backlog's swipe does, and the screen it goes back to says so.
     private func complete() {
         commitDrafts()
         do {
             guard try todo.complete(today: clock.today, now: clock.currentDate, in: modelContext) else { return }
         } catch {
             Self.logger.error("Completing a todo failed: \(error.localizedDescription, privacy: .public)")
+            reportClosing()
         }
         dismiss()
     }
 
     /// See `Todo.reopen`. Stays on the task and says where it went; the
-    /// section above then offers what fits it now. A failed save is logged
-    /// and leaves the change pending, as `complete` does.
+    /// section above then offers what fits it now. A failed save leaves the
+    /// change pending, as `complete` does, and shows the alert here.
     private func reopen() {
         commitDrafts()
-        do {
-            guard let reopening = try todo.reopen(today: clock.today, in: modelContext) else { return }
-            let line = ReopenNote.reopened(title: todo.title, reopening: reopening, today: clock.today)
-            withAnimation(Motion.standard(reduceMotion: reduceMotion)) { reopenNote = line }
-            ReopenNote.announce(line)
-        } catch {
-            Self.logger.error("Reopening a todo failed: \(error.localizedDescription, privacy: .public)")
+        let reopened = failures.attempt(logger: Self.logger, "Reopening a todo") {
+            try todo.reopen(today: clock.today, in: modelContext)
         }
+        guard let reopening = reopened ?? nil else { return }
+        let line = ReopenNote.reopened(title: todo.title, reopening: reopening, today: clock.today)
+        withAnimation(Motion.standard(reduceMotion: reduceMotion)) { reopenNote = line }
+        ReopenNote.announce(line)
     }
 
     /// See `Todo.delete`. `WhileStored` closes this view once the todo is
@@ -298,8 +307,15 @@ struct TodoDetailView: View {
             guard try todo.delete(today: clock.today, now: clock.currentDate, in: modelContext) != .refused else { return }
         } catch {
             Self.logger.error("Deleting a todo failed: \(error.localizedDescription, privacy: .public)")
+            reportClosing()
         }
         if !todo.isGone { dismiss() }
+    }
+
+    /// A Complete or Delete that failed to save as this view closes: its
+    /// alert would go with it, so the screen it goes back to shows one.
+    private func reportClosing() {
+        if let onSaveFailed { onSaveFailed() } else { SaveFailureAlert.announce() }
     }
 
     /// Neither draft is written to a todo deleted meanwhile: this runs as the
@@ -384,15 +400,10 @@ struct TodoDetailView: View {
         deleteItems(at: IndexSet(integer: offset))
     }
 
-    /// Explicit, so an edit survives the app being killed right after. The
-    /// store is local, so on failure the edit stays in memory.
+    /// Explicit, so an edit survives the app being killed right after. On
+    /// failure the edit stays in memory and the alert says so.
     private func save(_ what: String) {
-        guard modelContext.hasChanges else { return }
-        do {
-            try modelContext.save()
-        } catch {
-            Self.logger.error("Saving \(what, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
-        }
+        failures.save(modelContext, logger: Self.logger, what)
     }
 }
 
