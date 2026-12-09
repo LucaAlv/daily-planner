@@ -56,6 +56,18 @@ around one habit: **review today and plan tomorrow, every evening.**
   most. **Get Backlog** in Shortcuts returns the backlog as planning lists it,
   marked tasks first, with an optional limit; Siri says how many tasks there
   are and names up to five. On iPhone and iPad it needs the device unlocked.
+- **Get Day Plan** in Shortcuts and Siri ("What's on my plan in Daily
+  Planner") returns a day's blocks, the Timeline's today by default (at 00:30
+  still the evening's day, whose working hours are over), and says them with
+  the free time left, as Plan's capacity bar counts it. Calendar events count
+  only when calendar access is already allowed; otherwise it says they
+  weren't counted. It never asks for access.
+- **Plan Task** in Shortcuts plans a backlog task on a day (the standard day
+  by default), at a time or anytime, for a given length or its estimate. With
+  neither, it asks how long, and never makes up an estimate. It refuses a
+  past day, a time outside the day's 24 hours or already past today, a block
+  running past the day's end, and a task already planned (naming the day).
+  Both need the device unlocked on iPhone and iPad.
 
 ### 2. Timeline
 - One day at a time, today by default, like Calendar's day view. **Swipe**
@@ -542,9 +554,10 @@ Derived state:
   the section's footer says.
 - **EventKit** (read-only) for calendar events.
 - **UserNotifications** for the evening reminder.
-- **App Intents** for Open Evening Session and Add Task, the App Shortcuts
-  that Shortcuts, Siri and the Action button run, and Get Backlog, in
-  Shortcuts (app target only; Add Task and Get Backlog go through
+- **App Intents** for Open Evening Session, Add Task and Get Day Plan, the
+  App Shortcuts that Shortcuts, Siri and the Action button run, and Get
+  Backlog and Plan Task, in Shortcuts (app target only; the task and plan
+  intents go through
   `PlannerActions`, see `docs/ai-integration.md`), and for the Backlog and
   Evening Session controls, whose intents build in the widget extension too
   and only pass the screen to open to the app (`ScreenRequest`).
