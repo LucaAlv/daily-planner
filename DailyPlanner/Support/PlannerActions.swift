@@ -344,9 +344,10 @@ final class PlannerActions {
     /// arrive in the import the gate waits for.
     func planTask(id: UUID, on requested: CalendarDay?, startMinute: Int?, minutes: Int?) async throws -> PlanItemInfo {
         clock.refresh()
-        let settings = settings()
-        _ = try checkedDay(requested, startMinute: startMinute, minutes: minutes, settings: settings)
+        _ = try checkedDay(requested, startMinute: startMinute, minutes: minutes, settings: settings())
         try await prepareWrite()
+        // Read again: the evening start syncs, and can arrive in the import.
+        let settings = settings()
         let (todo, day, length) = try checked(id: id, on: requested, startMinute: startMinute, minutes: minutes, settings: settings)
         let block: Block?
         do {

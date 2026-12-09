@@ -62,11 +62,12 @@ struct PlannerActionsTests {
 
     func actions(
         isImportHolding: @escaping () -> Bool = { false },
-        sleep: @escaping (Duration) async throws -> Void = { _ in }
+        sleep: @escaping (Duration) async throws -> Void = { _ in },
+        settings: @escaping () -> PlannerSettings = { Self.settings }
     ) -> PlannerActions {
         PlannerActions(
             context: store.context, clock: clock, isImportHolding: isImportHolding, sleep: sleep,
-            settings: { Self.settings }, calendar: calendar.seam
+            settings: settings, calendar: calendar.seam
         )
     }
 
@@ -637,6 +638,31 @@ struct PlannerActionsTests {
 
         #expect(item.task.title == "From iCloud")
         #expect(item.minutes == 20)
+    }
+
+    /// The evening start syncs through iCloud, so it can change in the
+    /// import a write waits for: the day is decided with the Settings after
+    /// the wait. At 18:30, an evening moved from 18:00 to 19:00 makes the
+    /// standard day today, not tomorrow.
+    @Test func settingsThatChangeWhileTheImportHoldsDecideTheDay() async throws {
+        let todo = estimated("Write report")
+        try store.context.save()
+        fakeNow.date = at(0, 18, 30)
+        var settings = Self.settings
+        var polls = 0
+        let actions = actions(
+            isImportHolding: { polls < 1 },
+            sleep: { _ in
+                polls += 1
+                settings.evening = EveningTime(minuteOfDay: 19 * 60)
+            },
+            settings: { settings }
+        )
+
+        let item = try await actions.planTask(id: todo.id, on: nil, startMinute: nil, minutes: nil)
+
+        #expect(item.day == store.day(0))
+        #expect(try blocks().map(\.day) == [store.day(0)])
     }
 
     @Test func planTaskRefusesWhatTheAppWouldnt() async throws {
