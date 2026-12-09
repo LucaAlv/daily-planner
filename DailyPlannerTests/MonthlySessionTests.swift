@@ -260,7 +260,7 @@ struct MonthlySessionTests {
         let toClose = WeeklySession.goalsToClose(from: all, before: decemberWeek, planningDay: planningDay)
         let reviewed = WeeklySession.goalsInResult(from: all, periodsOf: toClose, planningDay: planningDay)
         #expect(Set(reviewed.map(\.title)) == ["November", "Other", "Last week"])
-        #expect(WeekResult(goals: reviewed, closing: WeekClosing()).line == "2 of 3 goals achieved · 2 tasks done")
+        #expect(WeekResult(goals: reviewed, closing: WeekClosing(), continuedIDs: Goal.continuedIDs(among: all)).line == "2 of 3 goals achieved · 2 tasks done")
     }
 
     // Value: protects=the result line counting only the closing week's goals when a week and a month start on the same day; fails_when=goalsInResult keys periods by start date alone (dropping the horizon), so February's monthly goals join the week of 1 February's result; why_new=existing result tests use weeks that start mid-month, where the start dates never collide; seam=none; no_claim=CloseWeekPage's grouping of the listed goals
@@ -277,7 +277,7 @@ struct MonthlySessionTests {
         #expect(toClose == [weekGoal])
         let reviewed = WeeklySession.goalsInResult(from: all, periodsOf: toClose, planningDay: planningDay)
         #expect(reviewed == [weekGoal])
-        #expect(WeekResult(goals: reviewed).line == "1 of 1 goal achieved · 1 task done")
+        #expect(WeekResult(goals: reviewed, continuedIDs: Goal.continuedIDs(among: all)).line == "1 of 1 goal achieved · 1 task done")
     }
 
     // MARK: Goals for the Month

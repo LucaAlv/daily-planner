@@ -477,10 +477,11 @@ struct SyncRepairGoalsTests {
     }
 
     @Test func anAchievedGoalThatWasContinuedIsNotCountedAsAchieved() throws {
-        let (first, _) = try closedElsewhere(.achieved)
+        let (first, next) = try closedElsewhere(.achieved)
         let other = goal(outcome: .achieved)
-        #expect(WeekResult(goals: [first, other]).achieved == 1)
-        #expect(WeekResult(history: [first, other]).achieved == 1)
+        let continued = Goal.continuedIDs(among: [first, other, next])
+        #expect(WeekResult(goals: [first, other], continuedIDs: continued).achieved == 1)
+        #expect(WeekResult(history: [first, other], continuedIDs: continued).achieved == 1)
     }
 
     /// An open goal and an outcome from a newer build are left as they are.
@@ -493,6 +494,69 @@ struct SyncRepairGoalsTests {
         let late = todo(on: first)
         #expect(try repair() == 0)
         #expect(late.goal === first)
+    }
+
+    // MARK: One set for a list, not a fetch per goal
+
+    /// A list's goals as its `@Query` has them, and the expected outcome as a
+    /// literal, so neither form can agree with the other by sharing a mistake.
+    /// `listed` stands in for a query array that still holds a deleted goal.
+    func expectOutcome(_ goal: Goal, _ expected: Goal.Outcome?, listed: [Goal]? = nil) throws {
+        let fetched = try context.fetch(FetchDescriptor<Goal>())
+        for list in [fetched, listed ?? fetched] {
+            #expect(goal.effectiveOutcome(continuedIDs: Goal.continuedIDs(among: list)) == expected)
+        }
+        #expect(goal.effectiveOutcome == expected)
+    }
+
+    @Test(arguments: [Goal.Outcome.achieved, .returned, .dropped])
+    func theSetReadsAContinuedGoalAsContinued(outcome: Goal.Outcome) throws {
+        let (first, _) = try closedElsewhere(outcome, parent: goal("Month", .month))
+        try expectOutcome(first, .continued)
+    }
+
+    @Test(arguments: [Goal.Outcome.achieved, .returned, .dropped])
+    func theSetGivesTheCloseBackWithTheContinuationDeleted(outcome: Goal.Outcome) throws {
+        let (first, next) = try closedElsewhere(outcome, parent: goal("Month", .month))
+        context.delete(next)
+        try context.save()
+        try expectOutcome(first, outcome)
+    }
+
+    /// The query array can still hold a goal sync deleted and nothing has
+    /// saved yet; its link must not count, as `continuation` skips it.
+    @Test(arguments: [Goal.Outcome.achieved, .returned, .dropped])
+    func theSetSkipsAContinuationDeletedButNotSaved(outcome: Goal.Outcome) throws {
+        let (first, next) = try closedElsewhere(outcome, parent: goal("Month", .month))
+        let listed = try context.fetch(FetchDescriptor<Goal>())
+        context.delete(next)
+        #expect(next.isDeleted)
+        try expectOutcome(first, outcome, listed: listed)
+        #expect(listed.contains { $0 === next })
+    }
+
+    @Test func theSetKeepsAContinuedGoalContinuedOnceTheContinuationCloses() throws {
+        let (first, next) = try closedElsewhere(.achieved)
+        try next.close(.achieved, now: store.now, in: context)
+        try expectOutcome(first, .continued)
+        try expectOutcome(next, .achieved)
+    }
+
+    @Test func theSetLeavesAnOpenGoalAndAnUnknownCloseAsTheyAre() throws {
+        let (first, _) = try closedElsewhere(.achieved)
+        first.outcomeRaw = nil
+        try expectOutcome(first, nil)
+        first.outcomeRaw = "fromANewerBuild"
+        try expectOutcome(first, nil)
+    }
+
+    @Test func theSetHoldsOnlyTheIDsContinuedGoalsNameOnce() throws {
+        let first = goal("First", outcome: .achieved)
+        let open = goal("Open")
+        let copy = goal("Copy", continuing: first.id)
+        let again = goal("Again", continuing: first.id)
+        #expect(Goal.continuedIDs(among: [first, open, copy, again]) == [first.id])
+        #expect(Goal.continuedIDs(among: [first, open]).isEmpty)
     }
 
     // MARK: The run

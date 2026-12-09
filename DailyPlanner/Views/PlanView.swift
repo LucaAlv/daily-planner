@@ -159,19 +159,21 @@ struct PlanView: View {
                     case .closeGoals:
                         CloseWeekPage(
                             goals: week.toClose, closed: week.closed, reviewed: week.reviewed,
-                            closing: closing, planningDay: weekly.planningDay
+                            continuedIDs: week.continuedIDs, closing: closing, planningDay: weekly.planningDay
                         ) { outcome, goal in closing.choose(outcome, for: goal) }
                     case .monthGoals:
                         if let range = week.month {
                             PeriodGoalsPage(
                                 horizon: .month, period: range, goals: week.monthGoals,
-                                suggestions: week.monthSuggestions, ahead: week.ahead
+                                suggestions: week.monthSuggestions,
+                                continuedIDs: week.continuedIDs, ahead: week.ahead
                             )
                         }
                     case .weekGoals:
                         if let range = week.week {
                             PeriodGoalsPage(
-                                horizon: .week, period: range, goals: week.goals, suggestions: week.suggestions
+                                horizon: .week, period: range, goals: week.goals, suggestions: week.suggestions,
+                                continuedIDs: week.continuedIDs
                             )
                         }
                     case .plan:
@@ -444,6 +446,10 @@ struct PlanView: View {
         /// Open goals of the later months the month page offers, for its
         /// Coming Up.
         var ahead: [Goal] = []
+        /// `Goal.continuedIDs(among:)` of every goal, for the pages' rows and
+        /// result lines. Built here, past the early return, so the pages
+        /// without goals don't scan them.
+        var continuedIDs: Set<UUID> = []
     }
 
     private func weekState(plannedDay: CalendarDay) -> WeekState {
@@ -475,7 +481,8 @@ struct PlanView: View {
             monthSuggestions: month.map {
                 WeeklySession.suggestions(from: goals, for: $0, .month, planningDay: planningDay)
             } ?? [],
-            ahead: month.map { WeeklySession.aheadGoals(after: $0, from: goals, planningDay: planningDay) } ?? []
+            ahead: month.map { WeeklySession.aheadGoals(after: $0, from: goals, planningDay: planningDay) } ?? [],
+            continuedIDs: Goal.continuedIDs(among: goals)
         )
     }
 

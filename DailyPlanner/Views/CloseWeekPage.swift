@@ -14,6 +14,8 @@ struct CloseWeekPage: View {
     /// Every goal of the weeks being closed, for the result line: the ones
     /// above and any closed before the session (`WeeklySession.goalsInResult`).
     let reviewed: [Goal]
+    /// `Goal.continuedIDs(among:)` of every goal, for the result line.
+    let continuedIDs: Set<UUID>
     let closing: WeekClosing
     let planningDay: PlanningDay
     let onChoose: (Goal.Outcome, Goal) -> Void
@@ -23,13 +25,13 @@ struct CloseWeekPage: View {
             ContentUnavailableView {
                 Label("Week Closed", systemImage: "checkmark.circle")
             } description: {
-                Text(closed.isEmpty ? "No goal is waiting to be closed." : WeekResult(goals: reviewed).line)
+                Text(closed.isEmpty ? "No goal is waiting to be closed." : WeekResult(goals: reviewed, continuedIDs: continuedIDs).line)
             }
         } else {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: Spacing.xs) {
-                        Text(WeekResult(goals: reviewed, closing: closing).line)
+                        Text(WeekResult(goals: reviewed, closing: closing, continuedIDs: continuedIDs).line)
                             .font(CloseWeekStyle.resultFont)
                         Text(hint)
                             .font(CloseWeekStyle.hintFont)
@@ -200,7 +202,7 @@ import SwiftData
         CloseWeekPage(
             goals: toClose, closed: [],
             reviewed: WeeklySession.goalsInResult(from: goals, periodsOf: toClose, planningDay: .default),
-            closing: WeekClosing(), planningDay: .default
+            continuedIDs: Goal.continuedIDs(among: goals), closing: WeekClosing(), planningDay: .default
         ) { _, _ in }
         .navigationTitle("Close the Week")
     }

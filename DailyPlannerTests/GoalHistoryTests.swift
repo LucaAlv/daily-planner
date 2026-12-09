@@ -88,7 +88,7 @@ struct GoalHistoryTests {
 
         let record = try #require(try history().periods.first)
         #expect(record.goals.map(\.title) == ["Open", "Done"])
-        #expect(record.result.line == "1 of 2 goals achieved · 2 tasks done")
+        #expect(record.result(continuedIDs: Goal.continuedIDs(among: record.goals)).line == "1 of 2 goals achieved · 2 tasks done")
     }
 
     @Test func anOpenGoalWithEveryTaskDoneIsNotCountedAchieved() throws {
@@ -97,7 +97,7 @@ struct GoalHistoryTests {
         todo(in: open, done: true)
 
         let record = try #require(try history().periods.first)
-        #expect(record.result.line == "1 of 2 goals achieved · 1 task done")
+        #expect(record.result(continuedIDs: Goal.continuedIDs(among: record.goals)).line == "1 of 2 goals achieved · 1 task done")
     }
 
     @Test func aMonthsResultCountsTasksDoneUnderItsWeeks() throws {
@@ -112,7 +112,7 @@ struct GoalHistoryTests {
 
         let record = try #require(try history().periods.first { $0.key.horizon == .month })
         #expect(week.parent === october)
-        #expect(record.result.line == "1 of 1 goal achieved · 3 tasks done")
+        #expect(record.result(continuedIDs: Goal.continuedIDs(among: record.goals)).line == "1 of 1 goal achieved · 3 tasks done")
     }
 
     @Test func closedProjectsAreListedLatestClosedFirst() throws {
@@ -175,7 +175,7 @@ struct GoalHistoryTests {
         let weeks = project.weeks(planningDay: planningDay)
         #expect(weeks.map(\.key.start) == [day(11, 16), day(11, 9)])
         #expect(weeks.map { $0.goals.map(\.title) } == [["Airframe"], ["Motors"]])
-        #expect(weeks.last?.result.tasksDone == 1)
+        #expect(weeks.last.map { $0.result(continuedIDs: Goal.continuedIDs(among: $0.goals)).tasksDone } == 1)
     }
 
     // MARK: Continued goals

@@ -20,13 +20,15 @@ struct GoalsView: View {
     var body: some View {
         let list = GoalList(goals: goals, today: clock.today, planningDay: planningDay)
         let history = GoalHistory(goals: goals, today: clock.today, planningDay: planningDay)
+        // Once per pass, for every row: a fetch for each closed goal added up.
+        let continued = Goal.continuedIDs(among: goals)
         List {
-            section("Still Open", list.overdue, showsPeriod: true)
-            section("This Week", list.thisWeek, detail: periodLabel(.week))
-            section("This Month", list.thisMonth, detail: periodLabel(.month))
-            section("Coming Up", list.upcoming, showsPeriod: true)
-            section("Projects", list.projects)
-            earlier(history)
+            section("Still Open", list.overdue, continuedIDs: continued, showsPeriod: true)
+            section("This Week", list.thisWeek, continuedIDs: continued, detail: periodLabel(.week))
+            section("This Month", list.thisMonth, continuedIDs: continued, detail: periodLabel(.month))
+            section("Coming Up", list.upcoming, continuedIDs: continued, showsPeriod: true)
+            section("Projects", list.projects, continuedIDs: continued)
+            earlier(history, continuedIDs: continued)
         }
         .overlay {
             if list.isEmpty, history.isEmpty {
@@ -53,13 +55,14 @@ struct GoalsView: View {
 
     @ViewBuilder
     private func section(
-        _ title: String, _ goals: [Goal], detail: String? = nil, showsPeriod: Bool = false
+        _ title: String, _ goals: [Goal], continuedIDs: Set<UUID>, detail: String? = nil,
+        showsPeriod: Bool = false
     ) -> some View {
         if !goals.isEmpty {
             Section {
                 ForEach(goals) { goal in
                     NavigationLink(value: goal) {
-                        GoalRow(goal: goal, period: showsPeriod ? periodLabel(of: goal) : nil)
+                        GoalRow(goal: goal, period: showsPeriod ? periodLabel(of: goal) : nil, continuedIDs: continuedIDs)
                     }
                     .stackLinkRow()
                 }
@@ -79,16 +82,16 @@ struct GoalsView: View {
     /// Past weeks and months with how each went, newest first, then the
     /// closed projects.
     @ViewBuilder
-    private func earlier(_ history: GoalHistory) -> some View {
+    private func earlier(_ history: GoalHistory, continuedIDs: Set<UUID>) -> some View {
         if !history.periods.isEmpty {
             Section("Earlier") {
                 ForEach(history.periods) { record in
-                    NavigationLink(value: record.key) { GoalPeriodRow(record: record) }
+                    NavigationLink(value: record.key) { GoalPeriodRow(record: record, continuedIDs: continuedIDs) }
                         .stackLinkRow()
                 }
             }
         }
-        section("Closed Projects", history.projects)
+        section("Closed Projects", history.projects, continuedIDs: continuedIDs)
     }
 
     /// The current period's dates, for its section's heading.
@@ -110,14 +113,17 @@ struct GoalRow: View {
     let period: String?
     /// Read when the list builds the row, not in `body`: it changes when
     /// another goal arrives, which a row for this one wouldn't notice.
+    /// `continuedIDs` comes from the list's own query, so it does change then.
     private let outcome: Goal.Outcome?
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    init(goal: Goal, period: String? = nil) {
+    /// `continuedIDs`: `Goal.continuedIDs(among:)` of the goals the list
+    /// holds, built once for the list.
+    init(goal: Goal, period: String? = nil, continuedIDs: Set<UUID>) {
         self.goal = goal
         self.period = period
-        outcome = goal.effectiveOutcome
+        outcome = goal.effectiveOutcome(continuedIDs: continuedIDs)
     }
 
     var body: some View {

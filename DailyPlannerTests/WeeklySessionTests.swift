@@ -387,20 +387,20 @@ struct WeeklySessionTests {
         let none = try goal("None")
 
         var closing = WeekClosing()
-        let before = WeekResult(goals: [done, half, none], closing: closing)
+        let before = WeekResult(goals: [done, half, none], closing: closing, continuedIDs: Goal.continuedIDs(among: [done, half, none]))
         #expect(before.line == "1 of 3 goals achieved · 3 tasks done")
 
         closing.choose(.achieved, for: half)
         closing.choose(.dropped, for: none)
-        #expect(WeekResult(goals: [done, half, none], closing: closing).achieved == 2)
+        #expect(WeekResult(goals: [done, half, none], closing: closing, continuedIDs: Goal.continuedIDs(among: [done, half, none])).achieved == 2)
 
         // Once closed, the outcomes speak, without the choices.
         try WeeklySession.close([done, half, none], closing: closing, into: nextWeek, now: now, in: context)
-        #expect(WeekResult(goals: [done, half, none]).line == "2 of 3 goals achieved · 3 tasks done")
-        #expect(WeekResult(goals: [done]).line == "1 of 1 goal achieved · 2 tasks done")
+        #expect(WeekResult(goals: [done, half, none], continuedIDs: Goal.continuedIDs(among: [done, half, none])).line == "2 of 3 goals achieved · 3 tasks done")
+        #expect(WeekResult(goals: [done], continuedIDs: Goal.continuedIDs(among: [done])).line == "1 of 1 goal achieved · 2 tasks done")
         let single = try goal("Single")
         todo(in: single, done: true)
-        #expect(WeekResult(goals: [single]).line == "1 of 1 goal achieved · 1 task done")
+        #expect(WeekResult(goals: [single], continuedIDs: Goal.continuedIDs(among: [single])).line == "1 of 1 goal achieved · 1 task done")
     }
 
     /// A goal closed in the Goals tab during the week still counts, with its
@@ -425,14 +425,14 @@ struct WeeklySessionTests {
         #expect(toClose == [unfinished])
         let reviewed = WeeklySession.goalsInResult(from: all, periodsOf: toClose, planningDay: planningDay)
         #expect(Set(reviewed.map(\.id)) == Set([first, second, unfinished].map(\.id)))
-        #expect(WeekResult(goals: reviewed).line == "2 of 3 goals achieved · 2 tasks done")
+        #expect(WeekResult(goals: reviewed, continuedIDs: Goal.continuedIDs(among: all)).line == "2 of 3 goals achieved · 2 tasks done")
 
         // After the session closed the last one, its week is still the one counted.
         try WeeklySession.close(
             toClose, closing: WeekClosing(), filling: .dropped, into: nextWeek, now: now, in: context
         )
         let after = WeeklySession.goalsInResult(from: all, periodsOf: [unfinished], planningDay: planningDay)
-        #expect(WeekResult(goals: after).line == "2 of 3 goals achieved · 2 tasks done")
+        #expect(WeekResult(goals: after, continuedIDs: Goal.continuedIDs(among: all)).line == "2 of 3 goals achieved · 2 tasks done")
     }
 
     // MARK: Suggestions

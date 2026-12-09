@@ -297,11 +297,12 @@ struct WeekResult: Equatable {
     var tasksDone = 0
 
     /// Over `goals`, counting a goal as achieved when it closed that way or,
-    /// while it's open, when `closing` has it on Achieved.
-    init(goals: [Goal], closing: WeekClosing = WeekClosing()) {
+    /// while it's open, when `closing` has it on Achieved. `continuedIDs` is
+    /// `Goal.continuedIDs(among:)` of the list the goals come from.
+    init(goals: [Goal], closing: WeekClosing = WeekClosing(), continuedIDs: Set<UUID>) {
         for goal in goals {
             self.goals += 1
-            let outcome = goal.effectiveOutcome ?? closing.choice(for: goal)
+            let outcome = goal.effectiveOutcome(continuedIDs: continuedIDs) ?? closing.choice(for: goal)
             if outcome == .achieved { achieved += 1 }
             tasksDone += (goal.todos ?? []).count { $0.completedAt != nil && $0.cancelledAt == nil }
         }
@@ -310,12 +311,12 @@ struct WeekResult: Equatable {
     /// How a past week or month went, as it was closed: a goal counts as
     /// achieved only when it closed that way, never on its tasks alone, and
     /// the tasks done are those of the goals and every goal under them, each
-    /// once, so a month counts its weeks' work.
-    init(history goals: [Goal]) {
+    /// once, so a month counts its weeks' work. `continuedIDs` as above.
+    init(history goals: [Goal], continuedIDs: Set<UUID>) {
         var counted: Set<PersistentIdentifier> = []
         for goal in goals {
             self.goals += 1
-            if goal.effectiveOutcome == .achieved { achieved += 1 }
+            if goal.effectiveOutcome(continuedIDs: continuedIDs) == .achieved { achieved += 1 }
             for member in goal.family {
                 for todo in member.todos ?? [] where todo.completedAt != nil && todo.cancelledAt == nil {
                     if counted.insert(todo.persistentModelID).inserted { tasksDone += 1 }

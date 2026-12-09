@@ -13,15 +13,16 @@ struct GoalPeriodView: View {
 
     var body: some View {
         let record = GoalHistory.record(of: key, from: goals, planningDay: planningDay)
+        let continued = Goal.continuedIDs(among: goals)
         List {
             if let record {
                 Section {
                     ForEach(record.goals) { goal in
-                        NavigationLink(value: goal) { GoalRow(goal: goal) }
+                        NavigationLink(value: goal) { GoalRow(goal: goal, continuedIDs: continued) }
                             .stackLinkRow()
                     }
                 } header: {
-                    Text(record.result.line)
+                    Text(record.result(continuedIDs: continued).line)
                         .monospacedDigit()
                 }
             }
@@ -51,9 +52,11 @@ struct GoalPeriodView: View {
 struct GoalPeriodRow: View {
     let record: GoalPeriodRecord
     var showsTitles = false
+    /// `Goal.continuedIDs(among:)` of the list the row is in.
+    let continuedIDs: Set<UUID>
 
     var body: some View {
-        let result = record.result
+        let result = record.result(continuedIDs: continuedIDs)
         VStack(alignment: .leading, spacing: GoalStyle.captionSpacing) {
             Text(label)
                 .font(GoalStyle.titleFont)

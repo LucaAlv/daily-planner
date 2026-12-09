@@ -19,7 +19,9 @@ struct GoalPeriodRecord: Identifiable {
     let goals: [Goal]
 
     var id: GoalPeriodKey { key }
-    var result: WeekResult { WeekResult(history: goals) }
+    /// How the period went. `continuedIDs` is `Goal.continuedIDs(among:)` of
+    /// the list shown. A function, so a row off screen doesn't work it out.
+    func result(continuedIDs: Set<UUID>) -> WeekResult { WeekResult(history: goals, continuedIDs: continuedIDs) }
 }
 
 /// The Goals tab's Earlier: every past week and month in which a goal was
