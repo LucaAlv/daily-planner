@@ -47,7 +47,8 @@ extension NotificationDelivery {
         self.init(
             alert: setting(settings.alertSetting), lockScreen: setting(settings.lockScreenSetting),
             notificationCenter: setting(settings.notificationCenterSetting), style: style,
-            scheduledDelivery: setting(settings.scheduledDeliverySetting)
+            scheduledDelivery: setting(settings.scheduledDeliverySetting),
+            timeSensitive: setting(settings.timeSensitiveSetting)
         )
     }
 }
@@ -323,7 +324,7 @@ final class EveningReminder {
         let wanted = EveningReminderRequest.wanted(
             isOn: isOn, access: access, evening: evening, weekdays: weekdays
         )
-        let pending = await center.pendingNotificationRequests().map(Self.pendingReminder)
+        let pending = await center.pendingNotificationRequests().map(PendingEveningReminder.init)
         let plan = EveningReminderPlan(
             wanted: wanted, pending: pending,
             keepsSnooze: EveningReminderRequest.keepsSnooze(isOn: isOn, access: access)
@@ -341,7 +342,7 @@ final class EveningReminder {
         var firstError: NSError?
         for request in plan.add {
             do {
-                try await center.add(Self.notificationRequest(request))
+                try await center.add(request.notificationRequest)
             } catch {
                 let nsError = error as NSError
                 failed.insert(request.identifier)
@@ -367,30 +368,6 @@ final class EveningReminder {
               defaults.integer(forKey: EveningTime.key) != evening.minuteOfDay else { return }
         loggedCorruptStart = true
         Self.logger.error("reminder.start corrupt, using 18:00")
-    }
-
-    private static func content() -> UNMutableNotificationContent {
-        let content = UNMutableNotificationContent()
-        content.title = EveningReminderRequest.title
-        content.body = EveningReminderRequest.body
-        content.sound = .default
-        content.categoryIdentifier = EveningReminderRequest.category
-        return content
-    }
-
-    private static func notificationRequest(_ wanted: EveningReminderRequest) -> UNNotificationRequest {
-        let trigger = UNCalendarNotificationTrigger(dateMatching: wanted.dateComponents, repeats: true)
-        return UNNotificationRequest(identifier: wanted.identifier, content: content(), trigger: trigger)
-    }
-
-    private nonisolated static func pendingReminder(_ request: UNNotificationRequest) -> PendingEveningReminder {
-        let trigger = request.trigger as? UNCalendarNotificationTrigger
-        let components = trigger?.dateComponents
-        return PendingEveningReminder(
-            identifier: request.identifier, repeats: trigger?.repeats ?? false,
-            weekday: components?.weekday, hour: components?.hour, minute: components?.minute,
-            title: request.content.title, body: request.content.body, category: request.content.categoryIdentifier
-        )
     }
 
     /// "18:00 on 2,3,4,5,6" (weekday numbers, Sunday = 1), for the log.
@@ -485,8 +462,9 @@ final class EveningReminder {
         }
         let seconds = snoozeLength()
         let mark = presence.snoozeChosen(at: ProcessInfo.processInfo.systemUptime)
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
-        let request = UNNotificationRequest(identifier: EveningReminderRequest.snoozeIdentifier, content: Self.content(), trigger: trigger)
+        let request = EveningReminderRequest.oneOffRequest(
+            identifier: EveningReminderRequest.snoozeIdentifier, seconds: seconds
+        )
         do {
             try await center.add(request)
         } catch {
@@ -606,8 +584,9 @@ final class EveningReminder {
             Self.logger.notice("reminder.test skipped: notifications \(String(describing: self.access), privacy: .public); turn on Evening reminder first")
             return
         }
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(seconds), repeats: false)
-        let request = UNNotificationRequest(identifier: EveningReminderRequest.testIdentifier, content: Self.content(), trigger: trigger)
+        let request = EveningReminderRequest.oneOffRequest(
+            identifier: EveningReminderRequest.testIdentifier, seconds: TimeInterval(seconds)
+        )
         center.add(request) { error in
             if let error {
                 let nsError = error as NSError

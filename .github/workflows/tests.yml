@@ -1,6 +1,6 @@
 # The two guards from .gstack/pregate.json, on GitHub: the macOS tests
-# (xcodebuild-macos-tests) and the UserNotifications grep
-# (no-usernotifications-in-hostless-code). Keep the commands in step with it.
+# (xcodebuild-macos-tests) and the UNUserNotificationCenter grep
+# (no-notification-center-in-hostless-code). Keep the commands in step with it.
 name: Tests
 
 on:
@@ -43,16 +43,17 @@ jobs:
       - uses: actions/checkout@v4
 
       # Cheap, so it runs first: Support and Models are compiled into the
-      # hostless test bundle, which can't use UserNotifications.
+      # hostless test bundle, which has no app for UNUserNotificationCenter to
+      # belong to. Building requests and content there is fine.
       # Passes only when grep finds nothing (1). A match (0) fails, and so does
       # an error (2), such as a folder that was moved or renamed.
-      - name: No UserNotifications in hostless code
+      - name: No UNUserNotificationCenter in hostless code
         run: |
           status=0
-          matches=$(grep -rlE '^[[:space:]]*(@[A-Za-z_]+[[:space:]]+)*import([[:space:]]+(struct|class|enum|protocol|func|var|let|typealias))?[[:space:]]+UserNotifications' DailyPlanner/Support DailyPlanner/Models) || status=$?
+          matches=$(grep -rlw UNUserNotificationCenter DailyPlanner/Support DailyPlanner/Models) || status=$?
           case $status in
-            1) echo "No UserNotifications import in DailyPlanner/Support or DailyPlanner/Models." ;;
-            0) echo "::error::UserNotifications is imported in hostless code. Move the framework mapping to DailyPlanner/Services:"
+            1) echo "No UNUserNotificationCenter in DailyPlanner/Support or DailyPlanner/Models." ;;
+            0) echo "::error::UNUserNotificationCenter is used in hostless code. Keep the center in DailyPlanner/Services:"
                echo "$matches"
                exit 1 ;;
             *) echo "::error::grep failed with exit status $status. Do DailyPlanner/Support and DailyPlanner/Models still exist?"
