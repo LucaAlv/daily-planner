@@ -580,6 +580,36 @@ struct PlannerActionsTests {
         #expect(sleeps == 0)
     }
 
+    /// What Siri says once it's planned; after midnight, with the date's
+    /// weekday, so 0:30 isn't heard as the start of Monday.
+    @Test func planTaskConfirmsTheDayAndTimeItPlanned() async throws {
+        let night = estimated("Night owl", sortIndex: 0)
+        let morning = estimated("Write report", sortIndex: 1)
+        let anytime = estimated("Groceries", sortIndex: 2)
+        try store.context.save()
+        let actions = actions()
+        func said(_ item: PlanItemInfo) -> String {
+            String(localized: item.spokenConfirmation(locale: Self.english, calendar: .localGregorian))
+        }
+
+        let late = try await actions.planTask(id: night.id, on: store.day(1), startMinute: 1470, minutes: nil)
+        let timed = try await actions.planTask(id: morning.id, on: store.day(1), startMinute: 9 * 60, minutes: nil)
+        let loose = try await actions.planTask(id: anytime.id, on: store.day(1), startMinute: nil, minutes: nil)
+
+        #expect(said(late) == "Planned “Night owl” for Monday 30 March, at 0:30 on Tuesday.")
+        #expect(said(timed) == "Planned “Write report” for Monday 30 March at 9:00.")
+        #expect(said(loose) == "Planned “Groceries” for Monday 30 March, anytime.")
+    }
+
+    @Test func getDayPlanNamesFiveBlocksAtMost() throws {
+        for index in 0..<7 { store.block(store.todo("Task \(index)", sortIndex: Double(index)), day: 1, startMinute: nil) }
+        try store.context.save()
+
+        #expect(spoken(try actions().dayPlan(on: store.day(1))).hasPrefix(
+            "Monday 30 March: Task 0, Task 1, Task 2, Task 3, Task 4 and 2 more. 3 hours 30 minutes planned"
+        ))
+    }
+
     // MARK: Lookup
 
     /// A task restored by undo under its old id while another device still

@@ -10,7 +10,9 @@ struct DailyPlannerApp: App {
     /// No default value, as `reminder`: `init` makes the one clock from a
     /// local, so the DEBUG offset doesn't build a second.
     @State private var clock: DayClock
-    @State private var calendarEvents = CalendarEventStore()
+    /// No default value: `init` makes it from a local, which `PlannerActions`
+    /// shares.
+    @State private var calendarEvents: CalendarEventStore
     /// No default value: a default would build a second instance whose `init`
     /// task and Mac observer would run too. `init` makes it from a local.
     @State private var reminder: EveningReminder
@@ -90,6 +92,7 @@ struct DailyPlannerApp: App {
         service.openMainWindowIfNone = { NewTaskCommands.openMainWindowIfNone() }
         #endif
         _reminder = State(initialValue: service)
+        let calendarEvents = Self.makeCalendarEvents()
         let clock: DayClock
         #if DEBUG
         // `-eveningReminderTest N` schedules one extra, one-off reminder N
@@ -177,22 +180,26 @@ struct DailyPlannerApp: App {
                 print("Inserting sample templates failed: \(error)")
             }
         }
-        if ProcessInfo.processInfo.arguments.contains(SampleEvents.launchArgument) {
-            let defaults = UserDefaults.standard
-            let allDay = defaults.object(forKey: SampleEvents.allDayCountKey) == nil
-                ? nil : defaults.integer(forKey: SampleEvents.allDayCountKey)
-            _calendarEvents = State(initialValue: CalendarEventStore(fixedEvents: SampleEvents.events(now: .now, allDayCount: allDay)))
-        }
         #else
         clock = DayClock()
         #endif
         _clock = State(initialValue: clock)
+        _calendarEvents = State(initialValue: calendarEvents)
         // For App Intents, before any can perform, as `EveningReminder`
         // registers itself. On the main context, whose saves run `SyncRepair`.
         AppDependencyManager.shared.add(dependency: clock)
+        // Calendar access is read live on each call (`refresh()`), so a grant
+        // made while the app was in the background counts; it never asks.
         let actions = PlannerActions(
             context: container.mainContext, clock: clock,
-            isImportHolding: { LaunchImportWatch.shared.isHolding }
+            isImportHolding: { LaunchImportWatch.shared.isHolding },
+            calendar: PlannerCalendar(
+                access: { [calendarEvents] in
+                    calendarEvents.refresh()
+                    return calendarEvents.access
+                },
+                events: { [calendarEvents] in calendarEvents.events(on: $0, hours: $1) }
+            )
         )
         AppDependencyManager.shared.add(dependency: actions)
         // After the DEBUG arguments: `-resetTips` and `-showAllTips` (see
@@ -218,6 +225,20 @@ struct DailyPlannerApp: App {
                 if keys.contains(EveningTime.key) { service.reconcile() }
             })
         }
+    }
+
+    /// The app's one calendar store; in DEBUG, `-seedEvents` gives the stub
+    /// with sample events instead.
+    private static func makeCalendarEvents() -> CalendarEventStore {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains(SampleEvents.launchArgument) {
+            let defaults = UserDefaults.standard
+            let allDay = defaults.object(forKey: SampleEvents.allDayCountKey) == nil
+                ? nil : defaults.integer(forKey: SampleEvents.allDayCountKey)
+            return CalendarEventStore(fixedEvents: SampleEvents.events(now: .now, allDayCount: allDay))
+        }
+        #endif
+        return CalendarEventStore()
     }
 
     var body: some Scene {

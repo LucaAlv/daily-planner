@@ -52,5 +52,14 @@ struct DailyPlannerShortcuts: AppShortcutsProvider {
             shortTitle: "Add Task",
             systemImageName: "plus.circle"
         )
+        AppShortcut(
+            intent: GetDayPlanIntent(),
+            phrases: [
+                "What's on my plan in \(.applicationName)",
+                "What's planned today in \(.applicationName)",
+            ],
+            shortTitle: "Day Plan",
+            systemImageName: "calendar.day.timeline.left"
+        )
     }
 }
