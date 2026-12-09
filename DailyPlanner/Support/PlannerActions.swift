@@ -201,15 +201,56 @@ struct PlannerCalendar {
     static let unavailable = PlannerCalendar(access: { .notDetermined }, events: { _, _ in [] })
 }
 
-/// What an action refuses with, worded for Siri to say.
+/// What an action refuses with, worded for Siri to say. Associated values
+/// rather than text, so callers compare them whatever the device's language.
 nonisolated enum PlannerError: Error, Equatable, CustomLocalizedStringResourceConvertible {
     case blankTitle
     case notSaved
+    /// No such task, or it was deleted.
+    case taskNotFound
+    /// Done (`done`) or cancelled; the task's title.
+    case taskClosed(String, done: Bool)
+    /// The task's title, and the day of its earliest open block today or later.
+    case alreadyPlanned(String, on: CalendarDay)
+    /// A day before the calendar's today.
+    case dayOver(CalendarDay)
+    /// The day asked for, and the timeline day the start falls in.
+    case dayMismatch(CalendarDay, startDay: CalendarDay)
+    /// A start outside the day's 24 hours from its day start.
+    case outsideDay(CalendarDay, TimelineHours)
+    /// A block that would end after the day does.
+    case runsPastDayEnd(CalendarDay, TimelineHours)
+    /// A start before now, on today.
+    case startPassed(minute: Int)
+    /// A length outside a minute to a day.
+    case invalidMinutes
+    /// No length given and no estimate: the intent asks, never guesses.
+    case needsMinutes
+    /// `Todo.plan` refused for a reason no check names.
+    case notPlanned
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .blankTitle: "A task needs a title."
         case .notSaved: "Daily Planner couldn't save the task. Try again."
+        case .taskNotFound: "That task isn't in Daily Planner any more."
+        case .taskClosed(let title, done: true): "“\(title)” is already done."
+        case .taskClosed(let title, done: false): "“\(title)” was cancelled."
+        case .alreadyPlanned(let title, let day): "“\(title)” is already planned on \(SpokenDay.name(day))."
+        case .dayOver(let day): "\(SpokenDay.name(day)) is over. Plan on today or a later day."
+        case .dayMismatch(let day, let startDay):
+            "That time is on \(SpokenDay.name(startDay)), not \(SpokenDay.name(day))."
+        case .outsideDay(let day, let hours):
+            """
+            That time isn't in \(SpokenDay.name(day)), which runs from \(TimelineHours.label(forHour: hours.start)) \
+            to \(TimelineHours.label(forHour: hours.end)).
+            """
+        case .runsPastDayEnd(let day, let hours):
+            "That would run past the end of \(SpokenDay.name(day)) at \(TimelineHours.label(forHour: hours.end))."
+        case .startPassed(let minute): "\(TimelineHours.label(forMinute: minute)) has already passed today."
+        case .invalidMinutes: "A block lasts from 1 minute to 24 hours."
+        case .needsMinutes: "How many minutes will it take?"
+        case .notPlanned: "Daily Planner couldn't plan the task."
         }
     }
 }
@@ -270,6 +311,100 @@ final class PlannerActions {
         }
         guard let todo else { throw PlannerError.blankTitle }
         return info(todo)
+    }
+
+    /// The lengths a block may have, given or from the estimate.
+    static let minutesRange = 1...(24 * 60)
+
+    /// Turns an intent's dates into `planTask`'s day and minute, with this
+    /// device's day start: `start`'s day is the timeline day holding it,
+    /// and its minute counts from that day's midnight (00:30 after a 6:00
+    /// day is 1470). `day` is the calendar date of its `Date`; given with a
+    /// start, the two must agree. With no start, the minute is nil (anytime).
+    func placement(day: Date?, start: Date?) throws -> (day: CalendarDay?, startMinute: Int?) {
+        let date = day.map { CalendarDay($0) }
+        guard let start else { return (date, nil) }
+        let startDay = settings().timeline.day(containing: start)
+        let minute = TimelineGeometry.minute(of: start, on: startDay) ?? TimelineGeometry.minute(of: start)
+        if let date, date != startDay { throw PlannerError.dayMismatch(date, startDay: startDay) }
+        return (startDay, minute)
+    }
+
+    /// Plans an open task on `day` (the standard day when nil), at
+    /// `startMinute` or anytime, for `minutes` or else its estimate, through
+    /// `Todo.plan`, which saves. Never writes an estimate it wasn't given:
+    /// with neither, it throws `.needsMinutes` for the intent to ask.
+    ///
+    /// Refuses what the app wouldn't place: a day before today, a start
+    /// outside the day's 24 hours from its day start or before now on today,
+    /// a block running past the day's end, a length outside a minute to a
+    /// day, and a task that is gone, closed or already planned. The request's
+    /// own checks run before the write gate too, so a bad one is refused at
+    /// once; the task's only after it, since the task or its estimate can
+    /// arrive in the import the gate waits for.
+    func planTask(id: UUID, on requested: CalendarDay?, startMinute: Int?, minutes: Int?) async throws -> PlanItemInfo {
+        clock.refresh()
+        let settings = settings()
+        _ = try checkedDay(requested, startMinute: startMinute, minutes: minutes, settings: settings)
+        try await prepareWrite()
+        let (todo, day, length) = try checked(id: id, on: requested, startMinute: startMinute, minutes: minutes, settings: settings)
+        let block: Block?
+        do {
+            block = try todo.plan(on: day, startMinute: startMinute, minutes: length, today: clock.today, in: context)
+        } catch {
+            logFailure("plan task", error)
+            throw PlannerError.notSaved
+        }
+        guard let block, let item = planItem(block) else {
+            // Says why, if a check can; the state may have moved meanwhile.
+            _ = try checked(id: id, on: requested, startMinute: startMinute, minutes: minutes, settings: settings)
+            throw PlannerError.notPlanned
+        }
+        return item
+    }
+
+    /// The request's checks, which read no task: the length if given, the
+    /// day, and the start within the day's hours. Returns the day.
+    private func checkedDay(
+        _ requested: CalendarDay?, startMinute: Int?, minutes: Int?, settings: PlannerSettings
+    ) throws -> CalendarDay {
+        if let minutes, !Self.minutesRange.contains(minutes) { throw PlannerError.invalidMinutes }
+        let day = requested ?? PlanDay.standard(now: clock.currentDate, evening: settings.evening)
+        guard day >= clock.today else { throw PlannerError.dayOver(day) }
+        let hours = settings.timeline
+        if let startMinute, !(hours.startMinute..<hours.endMinute).contains(startMinute) {
+            throw PlannerError.outsideDay(day, hours)
+        }
+        return day
+    }
+
+    /// Every check, in order: the request's, then the task's, then the
+    /// block's end and, on today, its start against now.
+    private func checked(
+        id: UUID, on requested: CalendarDay?, startMinute: Int?, minutes: Int?, settings: PlannerSettings
+    ) throws -> (todo: Todo, day: CalendarDay, minutes: Int) {
+        let day = try checkedDay(requested, startMinute: startMinute, minutes: minutes, settings: settings)
+        let today = clock.today
+        let fetched = try context.fetch(FetchDescriptor<Todo>(predicate: #Predicate { $0.id == id }))
+        guard let todo = canonical(fetched.filter { !$0.isGone }).first else { throw PlannerError.taskNotFound }
+        if todo.cancelledAt != nil { throw PlannerError.taskClosed(todo.title, done: false) }
+        if todo.completedAt != nil { throw PlannerError.taskClosed(todo.title, done: true) }
+        if let planned = (todo.blocks ?? []).filter({ $0.isOpen && $0.day >= today }).map(\.day).min() {
+            throw PlannerError.alreadyPlanned(todo.title, on: planned)
+        }
+        guard let length = minutes ?? todo.estimateMinutes else { throw PlannerError.needsMinutes }
+        guard Self.minutesRange.contains(length) else { throw PlannerError.invalidMinutes }
+        if let startMinute {
+            // Subtracted, not added, as `Todo.plan` does.
+            guard length <= settings.timeline.endMinute - startMinute else {
+                throw PlannerError.runsPastDayEnd(day, settings.timeline)
+            }
+            if day == today, let nowMinute = TimelineGeometry.minute(of: clock.currentDate, on: day),
+               startMinute < nowMinute {
+                throw PlannerError.startPassed(minute: startMinute)
+            }
+        }
+        return (todo, day, length)
     }
 
     // MARK: Reads
