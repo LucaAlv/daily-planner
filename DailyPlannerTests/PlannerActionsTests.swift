@@ -28,21 +28,57 @@ struct PlannerActionsTests {
         deinit { observer.map(NotificationCenter.default.removeObserver) }
     }
 
+    /// Stand-in for the calendar: its access, its events, and how often
+    /// they were fetched.
+    final class FakeCalendar {
+        var access: CalendarAccess = .notDetermined
+        var events: [CalendarEvent] = []
+        private(set) var fetches = 0
+
+        var seam: PlannerCalendar {
+            PlannerCalendar(access: { [unowned self] in access }, events: { [unowned self] _, _ in
+                fetches += 1
+                return events
+            })
+        }
+    }
+
+    /// A 6:00 day, working 9–23, the evening from 18:00.
+    static let settings = PlannerSettings(
+        timeline: .day(startingAt: 6), working: WorkingHours(start: 9, end: 23), evening: EveningTime(minuteOfDay: 18 * 60)
+    )
+    static let english = Locale(identifier: "en_GB")
+
     let store: Store
     let fakeNow: FakeNow
     let clock: DayClock
+    let calendar = FakeCalendar()
 
     init() throws {
         store = try Store()
         fakeNow = FakeNow(store.now)
-        clock = DayClock(now: { [fakeNow] in fakeNow.date }, notificationCenter: NotificationCenter())
+        clock = DayClock(now: { [fakeNow] in fakeNow.date }, dayStartHour: { 6 }, notificationCenter: NotificationCenter())
     }
 
     func actions(
         isImportHolding: @escaping () -> Bool = { false },
         sleep: @escaping (Duration) async throws -> Void = { _ in }
     ) -> PlannerActions {
-        PlannerActions(context: store.context, clock: clock, isImportHolding: isImportHolding, sleep: sleep)
+        PlannerActions(
+            context: store.context, clock: clock, isImportHolding: isImportHolding, sleep: sleep,
+            settings: { Self.settings }, calendar: calendar.seam
+        )
+    }
+
+    /// `hour:minute` on the day `offset` days from today.
+    func at(_ offset: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+        Calendar.localGregorian.date(bySettingHour: hour, minute: minute, second: 0, of: store.instant(offset))!
+    }
+
+    /// What Siri says for `plan` on an English device with a Gregorian
+    /// calendar, whatever this Mac's settings.
+    func spoken(_ plan: DayPlan) -> String {
+        String(localized: plan.spokenSummary(locale: Self.english, calendar: .localGregorian))
     }
 
     // MARK: Add Task
@@ -246,6 +282,123 @@ struct PlannerActionsTests {
         let both = String(localized: try actions().backlog(limit: nil).spokenSummary)
         #expect(both.hasPrefix("2 tasks in your backlog: Inbox"))
         #expect(both.hasSuffix("Someday."))
+    }
+
+    // MARK: Get Day Plan
+
+    /// With no day, the Timeline's today; at 00:30 that is still the
+    /// evening's day, which is over by the calendar, so it has no free time.
+    @Test(arguments: [(0, 15, 0, 0, 480, DayCapacity.Hours.open), (0, 20, 0, 0, 180, .open), (1, 0, 30, 0, 0, .over)])
+    func getDayPlanListsTheTimelinesTodayAndCountsFreeTimeOnTheCalendarsToday(
+        offset: Int, hour: Int, minute: Int, listedOffset: Int, free: Int, hours: DayCapacity.Hours
+    ) throws {
+        fakeNow.date = at(offset, hour, minute)
+
+        let plan = try actions().dayPlan(on: nil)
+
+        #expect(plan.day == store.day(listedOffset))
+        #expect(plan.capacity.freeMinutes == free)
+        #expect(plan.capacity.hours == hours)
+    }
+
+    @Test func getDayPlanListsTimedBlocksByTimeThenAnytimeBlocksWithoutReviewedOnes() throws {
+        let report = store.todo("Write report", sortIndex: 0)
+        report.estimateMinutes = 60
+        store.block(report, day: 1, startMinute: 9 * 60, plannedMinutes: 60)
+        store.block(store.todo("Night owl", sortIndex: 1), day: 1, startMinute: 1470)
+        store.block(store.todo("Groceries", sortIndex: 2), day: 1, startMinute: nil)
+        store.block(store.todo("Stretch", sortIndex: 3), day: 1, startMinute: 7 * 60, outcome: .done)
+        store.block(store.todo("Moved on", sortIndex: 4), day: 1, startMinute: 8 * 60, outcome: .moved)
+        store.block(store.todo("Another day", sortIndex: 5), day: 2)
+        try store.context.save()
+
+        let items = try actions().dayPlan(on: store.day(1)).items
+
+        #expect(items.map(\.task.title) == ["Stretch", "Write report", "Night owl", "Groceries"])
+        #expect(items.map(\.outcome) == [.done, .open, .open, .open])
+        #expect(items.map(\.startMinute) == [7 * 60, 9 * 60, 1470, nil])
+        #expect(items.map(\.minutes) == [30, 60, 30, 30])
+        #expect(items.allSatisfy { $0.day == store.day(1) })
+        #expect(items[1].task.estimateMinutes == 60)
+        // After midnight: at its time on the next date, still on the evening's day.
+        #expect(items[2].start == at(2, 0, 30))
+        #expect(items[3].start == nil)
+    }
+
+    /// Copies of one block on two days, as sync can leave them: listed on
+    /// the day of the copy `SyncRepair` keeps (the smallest `copyID`), and
+    /// looked up as that copy.
+    @Test func aBlockCopiedOntoTwoDaysIsListedOnTheKeptCopysDayOnly() throws {
+        let todo = store.todo("Write report")
+        let other = store.block(todo, day: 1)
+        other.copyID = UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
+        let kept = store.block(todo, day: 2)
+        kept.copyID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+        other.id = kept.id
+        try store.context.save()
+
+        #expect(try actions().dayPlan(on: store.day(1)).items.isEmpty)
+        #expect(try actions().dayPlan(on: store.day(2)).items.map(\.id) == [kept.id])
+        #expect(try actions().planItems(ids: [kept.id]).map(\.day) == [store.day(2)])
+    }
+
+    @Test func withCalendarAccessBusyEventsTakeFreeTime() throws {
+        calendar.access = .granted
+        calendar.events = [
+            CalendarEvent(
+                id: "standup", title: "Standup", calendarTitle: "Work", calendarColor: nil,
+                start: at(1, 10), end: at(1, 11), isAllDay: false, availability: .busy
+            ),
+        ]
+
+        let plan = try actions().dayPlan(on: store.day(1))
+
+        #expect(plan.capacity.freeMinutes == 14 * 60 - 60)
+        #expect(plan.eventsCounted)
+        #expect(!spoken(plan).contains("Calendar"))
+    }
+
+    /// An intent never asks for access; without it, events aren't read.
+    @Test(arguments: [CalendarAccess.notDetermined, .unavailable(.denied), .unavailable(.writeOnly)])
+    func withoutCalendarAccessEventsAreLeftOutAndTheSummarySaysSo(access: CalendarAccess) throws {
+        calendar.access = access
+        calendar.events = [
+            CalendarEvent(
+                id: "standup", title: "Standup", calendarTitle: "Work", calendarColor: nil,
+                start: at(1, 10), end: at(1, 11), isAllDay: false, availability: .busy
+            ),
+        ]
+
+        let plan = try actions().dayPlan(on: store.day(1))
+
+        #expect(calendar.fetches == 0)
+        #expect(plan.capacity.freeMinutes == 14 * 60)
+        #expect(!plan.eventsCounted)
+        #expect(spoken(plan).hasSuffix(
+            "Calendar events aren't counted: Daily Planner can't read your calendar."
+        ))
+    }
+
+    @Test func getDayPlanNamesTheDayItsBlocksAndItsCapacity() throws {
+        calendar.access = .granted
+        let report = store.todo("Write report", sortIndex: 0)
+        store.block(report, day: 1, startMinute: 9 * 60, plannedMinutes: 60)
+        store.block(store.todo("Call the bank", sortIndex: 1), day: 1, startMinute: 11 * 60 + 30)
+        store.block(store.todo("Groceries", sortIndex: 2), day: 1, startMinute: nil)
+        store.block(store.todo("Night owl", sortIndex: 3), day: 1, startMinute: 1470)
+        try store.context.save()
+
+        let planned = spoken(try actions().dayPlan(on: store.day(1)))
+        let empty = spoken(try actions().dayPlan(on: store.day(2)))
+        let past = spoken(try actions().dayPlan(on: store.day(-1)))
+
+        #expect(planned == """
+            Monday 30 March: Write report at 9:00, Call the bank at 11:30, Night owl at 0:30 on Tuesday \
+            and Groceries. 2 hours planned, 14 hours free.
+            """)
+        #expect(empty == "Tuesday 31 March: Nothing planned, 14 hours free.")
+        // A day before today has no free time to speak of.
+        #expect(past == "Saturday 28 March: Nothing planned. Working hours are over.")
     }
 
     // MARK: Lookup
