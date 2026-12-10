@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import os
 import SwiftData
@@ -167,7 +168,7 @@ struct SaveFailureTests {
             try todo.deleteUndoably(today: today, now: .now, in: store.context)
         }
 
-        guard case .cancel(let cancelled, let reopened) = try #require(undo) else {
+        guard case .cancel(let cancelled, let reopened, _) = try #require(undo) else {
             Issue.record("Expected a cancel undo")
             return
         }
@@ -217,6 +218,35 @@ struct SaveFailureTests {
 
         #expect(undo == nil)
         #expect(alert.isPresented)
+    }
+
+    /// The Timeline's block edits and the task opened from it save without
+    /// going through its alert, so it listens for good saves instead.
+    // Value: protects=a good save made elsewhere re-arms the alert, and a failed one or another store's doesn't; fails_when=goodSaves(of:) publishes failed saves, or every context's, or none; why_new=the other tests re-arm through the alert's own calls; seam=none; no_claim=that TimelineTab listens (a view)
+    @Test func onlyAGoodSaveOfTheContextRearmsTheAlert() throws {
+        final class Screen { var alert = SaveFailureAlert() }
+        let store = try Store()
+        let other = try Store()
+        let failing = try ReadOnlyStore()
+        defer { failing.remove() }
+        func showsAgain(after save: () throws -> Void, of context: ModelContext) rethrows -> Bool {
+            let screen = Screen()
+            screen.alert.report()
+            screen.alert.isPresented = false
+            let listening = SaveFailureAlert.goodSaves(of: context).sink { _ in screen.alert.succeeded() }
+            defer { listening.cancel() }
+            try save()
+            screen.alert.report()
+            return screen.alert.isPresented
+        }
+
+        store.todo()
+        other.todo()
+        failing.context.insert(Todo(title: "Unsaved", backlogSortIndex: 0))
+
+        #expect(try !showsAgain(after: { try other.context.save() }, of: store.context))
+        #expect(try showsAgain(after: { try store.context.save() }, of: store.context))
+        #expect(!showsAgain(after: { #expect(throws: (any Error).self) { try failing.context.save() } }, of: failing.context))
     }
 
     // MARK: Undo (D6)
@@ -290,6 +320,31 @@ struct SaveFailureTests {
         // or repeat models; a second insert is the duplicate.
         #expect(!store.context.insertedModelsArray.contains { ($0 as? Todo)?.id == id })
         #expect(!todo.isDeleted)
+    }
+
+    /// The same for a cancelled task's later block, which Delete removed.
+    // Value: protects=undoing a failed Cancel after a rollback inserts no second block with that id; fails_when=perform(in:) restores a removed block without checking the original came back; why_new=the rollback test above has no blocks, and its check is on the task; seam=none; no_claim=which screen rolls back (context.rollback() stands in for Review's Finish and SyncRepair)
+    @Test func undoingAFailedCancelAfterARollbackDoesNotDuplicateItsLaterBlock() throws {
+        let store = try ReadOnlyStore {
+            let todo = Todo(title: "Planned twice", backlogSortIndex: 0)
+            $0.insert(todo)
+            for offset in [-1, 1] {
+                $0.insert(Block(todo: todo, day: CalendarDay(.now).adding(days: offset), startMinute: 600, plannedMinutes: 30))
+            }
+        }
+        defer { store.remove() }
+        let todo = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
+        let later = try #require(try store.fetch(FetchDescriptor<Block>()).first { $0.day > today })
+        let failed = try #require(throws: BacklogUndo.SaveFailed.self) {
+            try todo.deleteUndoably(includingPlanned: true, today: today, now: .now, in: store.context)
+        }
+        #expect(later.isDeleted)
+        store.context.rollback()
+
+        try? failed.undo.perform(in: store.context)
+
+        #expect(!store.context.insertedModelsArray.contains { $0 is Block })
+        #expect(!later.isDeleted)
     }
 
     // Value: protects=a failed save while undoing a Cancel keeps the task open, its block reopened and other edits pending; fails_when=perform(in:) rolls back again; why_new=no failing-store test undid a Cancel; seam=none; no_claim=real disk-full or CloudKit errors (ReadOnlyStore stands in)

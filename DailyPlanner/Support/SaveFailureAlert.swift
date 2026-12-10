@@ -29,6 +29,12 @@ struct SaveFailureAlert: Equatable {
         isQuiet = false
     }
 
+    /// Every good save of `context`, whoever made it, for a screen whose
+    /// saves don't all go through its alert (`saveFailureAlert(_:rearmedBySavesOf:)`).
+    static func goodSaves(of context: ModelContext) -> NotificationCenter.Publisher {
+        NotificationCenter.default.publisher(for: ModelContext.didSave, object: context)
+    }
+
     /// Saves if there's anything to save. Never rolls back, which would
     /// discard every other pending edit in the shared context.
     mutating func save(_ context: ModelContext, logger: Logger, _ what: String) {
@@ -99,7 +105,7 @@ extension BacklogUndo {
         failures: Binding<SaveFailureAlert>, logger: Logger
     ) {
         undoManager.registerUndo(withTarget: context) { context in
-            failures.wrappedValue.attempt(logger: logger, "Undoing a backlog \(actionName)") {
+            failures.wrappedValue.attempt(logger: logger, "Undoing a \(actionName)") {
                 try withAnimation(animation) { try perform(in: context) }
             }
         }
@@ -116,5 +122,13 @@ extension View {
         } message: {
             Text(SaveFailureAlert.message)
         }
+    }
+
+    /// The same for the Timeline, whose block edits and opened task save on
+    /// their own: any good save of `context` lets the next failure show
+    /// again. It took every pending change along, so the store works.
+    func saveFailureAlert(_ alert: Binding<SaveFailureAlert>, rearmedBySavesOf context: ModelContext) -> some View {
+        saveFailureAlert(alert)
+            .onReceive(SaveFailureAlert.goodSaves(of: context)) { _ in alert.wrappedValue.succeeded() }
     }
 }

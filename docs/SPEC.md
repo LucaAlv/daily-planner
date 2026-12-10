@@ -124,6 +124,17 @@ around one habit: **review today and plan tomorrow, every evening.**
     touch a hold selects it first, done or not (a done block doesn't lift), and
     then a tap anywhere on it opens it; while selected it shows its title in
     place of the checkbox. On the Mac its context menu has Open
+  - delete an open task: **Delete Task** at the bottom of the task a tap
+    opens, which asks first, or in a block's context menu on the Mac, an
+    Anytime row's menu (a long press on touch) and as a VoiceOver action,
+    which don't ask and can be undone (shake, ⌘Z). The whole task goes, with
+    its blocks on other days. While none of them has started it's deleted
+    for good; once one has started or was missed, it's cancelled and that
+    block is dropped, as Review's Drop does, so its day's review still shows
+    it. Blocks that haven't started are deleted either way, so no later review
+    counts them. Until the day start, the night belongs to the day before:
+    at 00:30 its 1:00 block and its Anytime ones haven't started.
+    A done task has no Delete Task: untick it first
   - tap a calendar event to see its details (read-only)
 - Past blocks that aren't done get a muted, highlighted style.
 - **Calendar events** from Apple Calendar appear as read-only, greyed blocks.

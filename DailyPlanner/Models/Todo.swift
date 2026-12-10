@@ -379,14 +379,15 @@ extension Todo {
 // MARK: - Complete and delete
 
 extension Todo {
-    /// What `delete(today:now:in:)` did.
+    /// What `delete(includingPlanned:today:now:in:)` did.
     enum Deletion: Equatable {
-        /// Never planned: the todo and its checklist are gone from the store.
+        /// Never planned, or none of its blocks has started: the todo, its
+        /// checklist and its blocks are gone from the store.
         case deleted
-        /// It has blocks, so it was cancelled instead, as Review's Drop
-        /// cancels one, and past days keep their history.
+        /// It has history, so it was cancelled instead, as Review's Drop
+        /// cancels one, and past days keep it.
         case cancelled
-        /// Not in the backlog: nothing changed.
+        /// Closed, or planned where only a backlog task may go: nothing changed.
         case refused
     }
 
@@ -412,33 +413,55 @@ extension Todo {
         return true
     }
 
-    /// Takes a backlog task out of every list. A todo that was never planned
-    /// (no block at all: a typo, a duplicate) is deleted with its checklist.
-    /// One with blocks is cancelled instead, as Review's Drop does: deleting
+    /// Takes a task out of every list. A todo that was never planned (no
+    /// block at all: a typo, a duplicate) is deleted with its checklist.
+    /// One with history is cancelled instead, as Review's Drop does: deleting
     /// it would take its blocks out of finished reviews and the 14-day
-    /// accuracy. Its open blocks, all on earlier days since it's in the
-    /// backlog, are closed as dropped with no actual time, so a cancelled
-    /// task never keeps an open block (`DayReview.finish`'s drops).
+    /// accuracy. Its open blocks that started or were missed are closed as
+    /// dropped with no actual time, so a cancelled task never keeps an open
+    /// block (`DayReview.finish`'s drops).
     ///
-    /// Returns `.refused` and changes nothing unless the todo is in the
-    /// backlog on `today`, or when it was deleted meanwhile. Saves, and fails
-    /// as `complete(today:now:in:)` does.
+    /// `includingPlanned` is the Timeline's Delete Task: it takes a task with
+    /// open blocks from today on too. Those still ahead (`Block.isAhead`) are
+    /// deleted either way, as Plan's Remove deletes one: nothing happened, so
+    /// no review should count them. `today` is the Timeline's then
+    /// (`DayClock.timelineToday`). Without it, for the Backlog, a task
+    /// planned meanwhile in another window or by a sync is refused.
+    ///
+    /// Returns `.refused` and changes nothing for a closed todo, one deleted
+    /// meanwhile, or a planned one without `includingPlanned`. Saves, and
+    /// fails as `complete(today:now:in:)` does.
     @discardableResult
-    func delete(today: CalendarDay, now: Date, in context: ModelContext) throws -> Deletion {
-        guard !isGone, isPlannable(today: today) else { return .refused }
-        let blocks = blocks ?? []
-        if blocks.isEmpty {
+    func delete(
+        includingPlanned: Bool = false, today: CalendarDay, now: Date, in context: ModelContext
+    ) throws -> Deletion {
+        guard !isGone, includingPlanned ? isOpen : isPlannable(today: today) else { return .refused }
+        let keepsHistory = hasHistory(today: today, now: now)
+        // Out of the relationship first, as in `Block.removeFromPlan`. Not
+        // left to the cascade either, which only runs in a save: after a
+        // failed one the blocks would stay on the timeline.
+        let ahead = (blocks ?? []).filter { $0.isAhead(today: today, now: now) }
+        blocks?.removeAll { block in ahead.contains { $0 === block } }
+        ahead.forEach(context.delete)
+        guard keepsHistory else {
             context.delete(self)
             try context.save()
             return .deleted
         }
         cancelledAt = now
-        for block in blocks where block.isOpen {
+        for block in blocks ?? [] where block.isOpen {
             block.outcome = .dropped
             block.actualMinutes = nil
         }
         try context.save()
         return .cancelled
+    }
+
+    /// A block that a review counts or will count: closed, started, missed,
+    /// or on an earlier day; any other is still ahead (`Block.isAhead`).
+    /// Decides whether Delete deletes or cancels.
+    func hasHistory(today: CalendarDay, now: Date) -> Bool {
+        (blocks ?? []).contains { !$0.isAhead(today: today, now: now) }
     }
 }
 

@@ -551,8 +551,8 @@ extension Todo {
     }
 
     /// For a task that is open again (reopened, a block unticked, a Complete
-    /// undone): a closed goal holds only finished tasks, so the task moves to
-    /// the goal that holds that goal's unfinished work now
+    /// or Delete undone): a closed goal holds only finished tasks, so the
+    /// task moves to the goal that holds that goal's unfinished work now
     /// (`Goal.openWorkEnd`), or to no goal. While that isn't known yet it
     /// stays, and `SyncRepair` moves it later. An open task on an open goal
     /// stays too. Doesn't save.
