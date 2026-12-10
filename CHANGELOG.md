@@ -28,6 +28,7 @@ check. You never need a refresh button.
 - A backlog bubble from the tray button at the top right: drag a task out of it onto the day or the Anytime strip.
 - Timeline with a now-line, blocks sized to their length, and overlaps side by side.
 - Tick, move, resize and open blocks; keyboard moves and resizes; auto-scroll at the edges; a Calendar-style grabber for short blocks on touch.
+- Delete a task right from the Timeline: Delete Task in the task's detail (it asks first), in a block's menu on the Mac, in an Anytime row's menu or as a VoiceOver action. The task goes from every day it's planned. If none of its time has started yet it's deleted; if it has, it's cancelled, so that day's review still shows it. Undo brings it back with its blocks and its goal (shake, or ⌘Z on the Mac).
 - Anytime strip, Move to Anytime / Move to Timeline, and a one-time hint on moving blocks. A block dragged up off the top of the timeline onto the strip becomes an anytime task.
 - Apple Calendar events as read-only blocks.
 - Every day runs 24 hours from the day start in Settings (6:00 to 6:00 by default), so you can plan past midnight; until the day start the Timeline stays on the evening's day, now-line included.

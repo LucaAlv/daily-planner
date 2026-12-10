@@ -207,6 +207,19 @@ extension Block {
         return startMinute >= nowMinute
     }
 
+    /// Whether nothing of this block has happened yet: open, and anytime on
+    /// `today` or later, or starting at or after `now`'s minute. Unlike
+    /// `isRemovableFromPlan`, for the Timeline's today
+    /// (`DayClock.timelineToday`): the night after midnight still belongs to
+    /// it, so at 00:30 its 1:00 block and its anytime ones are still ahead.
+    func isAhead(today: CalendarDay, now: Date, calendar: Calendar = .current) -> Bool {
+        guard isOpen, day >= today else { return false }
+        // Nil: `now` is before this day, or the clock is behind.
+        guard let nowMinute = TimelineGeometry.minute(of: now, on: day, calendar: calendar) else { return day > today }
+        guard let startMinute else { return true }
+        return startMinute >= nowMinute
+    }
+
     /// The capacity of `day`'s plan, as Plan's bar and the "Your plan"
     /// summary show it, so the two agree. Free time is the working hours
     /// within `timeline` (the Settings range, unwidened) minus `busy`.

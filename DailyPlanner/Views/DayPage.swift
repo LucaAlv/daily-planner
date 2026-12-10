@@ -48,6 +48,9 @@ struct DayPage: View {
     /// the drop, not as a sheet: the Timeline's pager stops paging meanwhile,
     /// since a sideways swipe isn't a click outside that would dismiss it.
     var onPopoverChange: (Bool) -> Void = { _ in }
+    /// Deletes a block's task, for Delete Task on the Timeline's open blocks.
+    /// Nil offers none, as on Plan, which has Remove from … instead.
+    var onDelete: ((Block) -> EditResult)? = nil
     /// Set on Plan's planning page.
     var planning: Planning? = nil
     /// The Timeline tab's flow into the neighbouring days.
@@ -215,7 +218,7 @@ struct DayPage: View {
                                 actions: AnytimeStrip.Actions(
                                     toggle: toggle,
                                     open: onOpen,
-                                    removal: planning == nil ? nil : removal,
+                                    removal: removal,
                                     drop: acceptsDrops ? AnytimeDrop(
                                         hover: dragged,
                                         pending: pendingAnytime.map { TimelineDrop.Ghost(title: $0.todo.title, minutes: $0.minutes) },
@@ -256,7 +259,7 @@ struct DayPage: View {
                     nowMinute: nowMinute,
                     onToggle: toggle,
                     onMove: editing.move, onResize: editing.resize, onOpen: onOpen,
-                    removal: planning == nil ? nil : removal,
+                    removal: removal,
                     // The strip takes a dragged block only while it shows:
                     // with blocks, or always on Plan. Empty on the Timeline,
                     // it's hidden, and there's nothing to drop on.
@@ -455,9 +458,11 @@ struct DayPage: View {
         return planning.backlogIsEmpty ? "None" : "Drag a task here to do it anytime"
     }
 
-    /// Remove from …: open blocks that haven't started, and anytime ones.
-    private var removal: BlockRemoval {
-        BlockRemoval(
+    /// Plan's Remove from …, on open blocks that haven't started and anytime
+    /// ones, or the Timeline's Delete Task.
+    private var removal: BlockRemoval? {
+        guard planning != nil else { return onDelete.map(BlockRemoval.deletingTask) }
+        return BlockRemoval(
             title: "Remove from \(dayName)",
             allows: { $0.isRemovableFromPlan(today: today, now: clock.currentDate) },
             perform: { editing.remove($0, today: today, now: clock.currentDate) }

@@ -25,6 +25,7 @@ struct TimelineTab: View {
 
     @Environment(DayClock.self) private var clock
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.undoManager) private var undoManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The scroll view's page, as an offset from today. Nil mid-scroll,
     /// between pages.
@@ -38,6 +39,8 @@ struct TimelineTab: View {
     @State private var popoverIsOpen = false
     /// The block whose task is open, pushed on the tab's stack.
     @State private var openedBlock: Block?
+    /// Shown when deleting a task here, or its undo, fails to save.
+    @State private var failures = SaveFailureAlert()
     /// The block Move to Anytime last sent to a strip.
     @State private var landingID: UUID?
     @Query(Todo.openDescriptor) private var openTodos: [Todo]
@@ -105,8 +108,14 @@ struct TimelineTab: View {
         }
         .animation(Motion.settle(reduceMotion: reduceMotion), value: evening.showsCue)
         .navigationDestination(item: $openedBlock) { block in
-            OpenedBlockDetail(block: block, actions: detailActions(for:), close: { openedBlock = nil })
+            OpenedBlockDetail(
+                block: block, actions: detailActions(for:), deletesPlannedTask: true,
+                // On the next turn, so the alert isn't set while the detail is popping.
+                onSaveFailed: { Task { failures.report() } },
+                close: { openedBlock = nil }
+            )
         }
+        .saveFailureAlert($failures, rearmedBySavesOf: modelContext)
         .navigationTitle(dayTitle.title)
         #if os(iOS)
         // Inline on iPhone, with the date under it and a chevron either side:
@@ -155,6 +164,7 @@ struct TimelineTab: View {
                         addRequest: page == offset ? addRequest : nil,
                         onPlanned: endDrag,
                         onPopoverChange: { popoverIsOpen = $0 },
+                        onDelete: delete,
                         flow: flow(for: page)
                     )
                     #if os(macOS)
@@ -395,6 +405,29 @@ struct TimelineTab: View {
     private func open(_ block: Block) {
         guard !blockLifted else { return }
         openedBlock = block
+    }
+
+    /// Delete Task from a block's or strip row's menu, or VoiceOver: the whole
+    /// task goes, with its other blocks (`Todo.delete`). No question first, as
+    /// on the Backlog's rows: Undo puts it back. A failed save keeps the
+    /// change pending and still offers Undo.
+    private func delete(_ block: Block) -> EditResult {
+        guard !block.isGone, let todo = block.todo else { return .unchanged }
+        let animation = reduceMotion ? TimelineStyle.reducedTickAnimation : TimelineStyle.dropAnimation
+        let undo = failures.attemptUndoable(logger: Self.logger, "Deleting a todo") {
+            try withAnimation(animation) {
+                try todo.deleteUndoably(
+                    includingPlanned: true, today: clock.timelineToday, now: clock.currentDate, in: modelContext
+                )
+            }
+        }
+        guard let undo else { return .unchanged }
+        if let undoManager {
+            undo.register(
+                on: undoManager, in: modelContext, animation: animation, failures: $failures, logger: Self.logger
+            )
+        }
+        return modelContext.hasChanges ? .unsaved : .saved
     }
 
     /// "Move to Anytime" for the open timed block the detail was opened from:

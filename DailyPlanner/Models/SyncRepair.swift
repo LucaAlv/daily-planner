@@ -105,9 +105,11 @@ nonisolated enum SyncRepair {
         for copies in byID.values {
             let sorted = copies.sorted { $0.copyID.uuidString < $1.copyID.uuidString }
             let keeper = sorted[0]
-            // Two copies with one `copyID` (rows from before it existed) give
-            // no order every device agrees on, and deleting by a local order
-            // could delete both. Never made by a carry, so they stay.
+            // Two copies with one `copyID` (rows from before it existed, or a
+            // block Undo put back beside the original, whose deletion is still
+            // on its way) give no order every device agrees on, and deleting
+            // by a local order could delete both. Never made by a carry, so
+            // they stay.
             guard sorted[1].copyID != keeper.copyID else { continue }
             let others = Array(sorted.dropFirst())
             // The strongest decision any copy holds (`mergeRank`), the first

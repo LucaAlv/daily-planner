@@ -19,6 +19,9 @@ struct TodoDetailView: View {
     /// shown only while the task is still in it; Reopen Task instead while
     /// it's completed (Recently Completed).
     var showsBacklogActions = false
+    /// Delete Task alone, for an open task opened from the Timeline, planned
+    /// or not: the block's checkbox is there to complete it.
+    var deletesPlannedTask = false
     /// Tells the screen this one goes back to that Mark as Complete or Delete
     /// Task failed to save, since this one closes either way. Nil (from Goal
     /// screens and Recently Completed) has VoiceOver say it instead.
@@ -68,12 +71,13 @@ struct TodoDetailView: View {
 
     init(
         todo: Todo, blockActions: [BlockAction] = [], blockFootnote: String? = nil, showsBacklogActions: Bool = false,
-        onSaveFailed: (() -> Void)? = nil
+        deletesPlannedTask: Bool = false, onSaveFailed: (() -> Void)? = nil
     ) {
         self.todo = todo
         self.blockActions = blockActions
         self.blockFootnote = blockFootnote
         self.showsBacklogActions = showsBacklogActions
+        self.deletesPlannedTask = deletesPlannedTask
         self.onSaveFailed = onSaveFailed
         _titleDraft = State(initialValue: todo.title)
         _notesDraft = State(initialValue: todo.notes)
@@ -134,23 +138,14 @@ struct TodoDetailView: View {
             if showsBacklogActions && todo.isPlannable(today: clock.today) {
                 Section {
                     Button("Mark as Complete", systemImage: "checkmark.circle", action: complete)
-                    Button("Delete Task", systemImage: "trash", role: .destructive) { confirmingDelete = true }
-                        // Asked here, not on the Backlog's swipe: the detail
-                        // is where notes and a checklist were just in view.
-                        // On the button, so iOS 26's popover points at it.
-                        .confirmationDialog(
-                            "Delete \u{201C}\(todo.title)\u{201D}?", isPresented: $confirmingDelete,
-                            titleVisibility: .visible
-                        ) {
-                            Button("Delete Task", role: .destructive, action: delete)
-                        } message: {
-                            Text("Its notes and checklist go with it.")
-                        }
+                    deleteButton
                 }
             } else if showsBacklogActions && todo.isReopenable {
                 Section {
                     Button("Reopen Task", systemImage: "arrow.uturn.backward.circle", action: reopen)
                 }
+            } else if deletesPlannedTask && todo.isOpen {
+                Section { deleteButton }
             }
         }
         #if os(macOS)
@@ -183,6 +178,24 @@ struct TodoDetailView: View {
         }
         .onDisappear(perform: commitDrafts)
         .saveFailureAlert($failures)
+    }
+
+    private var deleteButton: some View {
+        Button("Delete Task", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+            // Asked here, not on the Backlog's swipe or a block's menu: the
+            // detail is where notes and a checklist were just in view. On the
+            // button, so iOS 26's popover points at it.
+            .confirmationDialog(
+                "Delete \u{201C}\(todo.title)\u{201D}?", isPresented: $confirmingDelete, titleVisibility: .visible
+            ) {
+                Button("Delete Task", role: .destructive, action: delete)
+            } message: {
+                Text(
+                    deletesPlannedTask
+                        ? BlockRemoval.deletionMessage(for: todo)
+                        : "Its notes and checklist go with it."
+                )
+            }
     }
 
     // MARK: Templates
@@ -301,10 +314,15 @@ struct TodoDetailView: View {
     }
 
     /// See `Todo.delete`. `WhileStored` closes this view once the todo is
-    /// gone; a cancelled one is still there, so that closes it here.
+    /// gone; a cancelled one is still there, so that closes it here. Opened
+    /// from the Timeline, it goes by the Timeline's today, as its menu does.
     private func delete() {
         do {
-            guard try todo.delete(today: clock.today, now: clock.currentDate, in: modelContext) != .refused else { return }
+            let deletion = try todo.delete(
+                includingPlanned: deletesPlannedTask, today: deletesPlannedTask ? clock.timelineToday : clock.today,
+                now: clock.currentDate, in: modelContext
+            )
+            guard deletion != .refused else { return }
         } catch {
             Self.logger.error("Deleting a todo failed: \(error.localizedDescription, privacy: .public)")
             reportClosing()

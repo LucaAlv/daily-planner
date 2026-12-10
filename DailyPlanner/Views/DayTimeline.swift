@@ -36,8 +36,9 @@ struct DayTimeline: View {
     /// Opens a block's task on a tap. Nil leaves the body untappable. Both
     /// tabs pass one, on either day.
     var onOpen: ((Block) -> Void)?
-    /// Offered on open blocks when set; Today doesn't pass one. On the Mac it's
-    /// the block's menu, on iOS a VoiceOver action; Plan's detail offers it too.
+    /// Offered on open blocks when set: Plan's Remove from …, the Timeline's
+    /// Delete Task. On the Mac it's in the block's menu, on iOS a VoiceOver
+    /// action; the detail a tap opens has it for touch.
     var removal: BlockRemoval?
     /// "Move to Anytime", offered where it `allows`; both tabs pass one.
     var anytimeMove: AnytimeMove?

@@ -44,7 +44,8 @@ final class Block {
     /// Tells apart copies of one block that sync made: Review's Tomorrow on
     /// two devices inserts the same block (the same `id`, `carryID(from:)`)
     /// on each. `SyncRepair` keeps the copy with the smallest one. Set once
-    /// at insert and never changed, so every device picks the same copy.
+    /// at insert and never changed, so every device picks the same copy. A
+    /// block Undo puts back has the deleted one's (`Todo.PlannedBlock`).
     var copyID: UUID = UUID()
     var todo: Todo?
 

@@ -239,7 +239,7 @@ struct LeftoverBlockTests {
         #expect(BlockRemoval.footnote(for: leftover, removable: true) == "The task stays done.")
     }
 
-    /// Every Remove path speaks through `BlockRemoval.removed(_:by:)`, which
+    /// Every Remove path speaks through `BlockRemoval.removed`, which
     /// reads the title and the leftover flag before the removal deletes the
     /// block (a deleted block has no todo to ask).
     @Test func removalAnnouncesALeftoverAfterDeletingIt() throws {
