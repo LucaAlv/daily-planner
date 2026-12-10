@@ -58,8 +58,11 @@ struct GoalDetailView: View {
             continuity
             if goal.horizon != .week, goal.isOpen || !subGoals.isEmpty {
                 Section("Goals") {
+                    let continued = Goal.continuedIDs(among: goals)
                     ForEach(subGoals) { child in
-                        NavigationLink(value: child) { GoalRow(goal: child, period: periodLabel(of: child)) }
+                        NavigationLink(value: child) {
+                            GoalRow(goal: child, period: periodLabel(of: child), continuedIDs: continued)
+                        }
                             .stackLinkRow()
                     }
                     if goal.isOpen {
@@ -102,8 +105,11 @@ struct GoalDetailView: View {
                 let weeks = goal.weeks(planningDay: planningDay)
                 if !weeks.isEmpty {
                     Section("Weeks") {
+                        let continued = Goal.continuedIDs(among: goals)
                         ForEach(weeks) { record in
-                            NavigationLink(value: record.key) { GoalPeriodRow(record: record, showsTitles: true) }
+                            NavigationLink(value: record.key) {
+                                GoalPeriodRow(record: record, showsTitles: true, continuedIDs: continued)
+                            }
                                 .stackLinkRow()
                         }
                     }

@@ -87,10 +87,31 @@ final class Goal {
     /// there either way. Worked out when read rather than written by
     /// `SyncRepair`, so deleting that goal, here or on a device not heard from
     /// yet, can't leave this one continued with no goal continuing it.
-    /// Fetches for a closed goal. Nil while open, and for an outcome this
-    /// build doesn't know.
+    /// Fetches for a closed goal, so it's for one goal. A list uses
+    /// `effectiveOutcome(continuedIDs:)`. Nil while open, and for an outcome
+    /// this build doesn't know.
     var effectiveOutcome: Outcome? {
-        guard let outcome, outcome != .continued, continuation != nil else { return outcome }
+        resolved(continued: continuation != nil)
+    }
+
+    /// `effectiveOutcome` for a list: `continuedIDs` is `continuedIDs(among:)`
+    /// of the goals the list shows, so no goal in it costs a fetch.
+    func effectiveOutcome(continuedIDs: Set<UUID>) -> Outcome? {
+        resolved(continued: continuedIDs.contains(id))
+    }
+
+    /// The ids some goal continues. Skips a goal deleted but not saved yet,
+    /// as `continuation` does: a copy `SyncRepair` removed is still in a
+    /// query's array until the save, and it must not keep a goal continued.
+    static func continuedIDs(among goals: [Goal]) -> Set<UUID> {
+        Set(goals.lazy.filter { !$0.isDeleted }.compactMap(\.continuesID))
+    }
+
+    /// The one rule behind both forms. `continued` is only read for a closed
+    /// goal that isn't continued, so the fetch of the property is skipped for
+    /// the rest.
+    private func resolved(continued: @autoclosure () -> Bool) -> Outcome? {
+        guard let outcome, outcome != .continued, continued() else { return outcome }
         return .continued
     }
 

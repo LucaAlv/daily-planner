@@ -19,6 +19,8 @@ struct PeriodGoalsPage: View {
     /// The period's goals, in the goals' order.
     let goals: [Goal]
     let suggestions: [Goal]
+    /// `Goal.continuedIDs(among:)` of every goal, for the rows.
+    let continuedIDs: Set<UUID>
     /// The month page's Coming Up: open goals of the later months its New
     /// Goal offers (`WeeklySession.aheadGoals`). Empty on the week page.
     var ahead: [Goal] = []
@@ -43,7 +45,7 @@ struct PeriodGoalsPage: View {
                     }
                 }
                 ForEach(goals) { goal in
-                    PeriodGoalSection(goal: goal)
+                    PeriodGoalSection(goal: goal, continuedIDs: continuedIDs)
                 }
                 Section {
                     Button("New Goal", systemImage: "plus") {
@@ -68,7 +70,7 @@ struct PeriodGoalsPage: View {
                 if !ahead.isEmpty {
                     Section {
                         ForEach(ahead) { goal in
-                            NavigationLink(value: goal) { GoalRow(goal: goal, period: monthLabel(of: goal)) }
+                            NavigationLink(value: goal) { GoalRow(goal: goal, period: monthLabel(of: goal), continuedIDs: continuedIDs) }
                                 .stackLinkRow()
                                 .id(goal.id)
                         }
@@ -173,6 +175,7 @@ private struct PeriodGoalSection: View {
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Goals")
 
     let goal: Goal
+    let continuedIDs: Set<UUID>
 
     @Environment(DayClock.self) private var clock
     @Environment(\.modelContext) private var modelContext
@@ -184,7 +187,7 @@ private struct PeriodGoalSection: View {
 
     var body: some View {
         Section {
-            NavigationLink(value: goal) { GoalRow(goal: goal) }
+            NavigationLink(value: goal) { GoalRow(goal: goal, continuedIDs: continuedIDs) }
                 .stackLinkRow()
             ForEach(goal.sortedTodos.open) { todo in
                 NavigationLink(value: todo) { GoalTaskRow(todo: todo, today: clock.today) }
@@ -262,7 +265,8 @@ private struct PeriodGoalSection: View {
     NavigationStack {
         PeriodGoalsPage(
             horizon: .week, period: week, goals: WeeklySession.goals(of: week, from: goals, planningDay: .default),
-            suggestions: WeeklySession.suggestions(from: goals, for: week, planningDay: .default)
+            suggestions: WeeklySession.suggestions(from: goals, for: week, planningDay: .default),
+            continuedIDs: Goal.continuedIDs(among: goals)
         )
         .navigationTitle("Goals for the Week")
     }
@@ -279,6 +283,7 @@ private struct PeriodGoalSection: View {
             horizon: .month, period: month,
             goals: WeeklySession.goals(of: month, .month, from: goals, planningDay: .default),
             suggestions: WeeklySession.suggestions(from: goals, for: month, .month, planningDay: .default),
+            continuedIDs: Goal.continuedIDs(among: goals),
             ahead: WeeklySession.aheadGoals(after: month, from: goals, planningDay: .default)
         )
         .navigationTitle("Goals for the Month")
@@ -296,6 +301,7 @@ private struct PeriodGoalSection: View {
             horizon: .month, period: month,
             goals: WeeklySession.goals(of: month, .month, from: goals, planningDay: .default),
             suggestions: WeeklySession.suggestions(from: goals, for: month, .month, planningDay: .default),
+            continuedIDs: Goal.continuedIDs(among: goals),
             ahead: WeeklySession.aheadGoals(after: month, from: goals, planningDay: .default)
         )
         .navigationTitle("Goals for the Month")

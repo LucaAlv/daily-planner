@@ -88,7 +88,7 @@ struct GoalHistoryTests {
 
         let record = try #require(try history().periods.first)
         #expect(record.goals.map(\.title) == ["Open", "Done"])
-        #expect(record.result.line == "1 of 2 goals achieved · 2 tasks done")
+        #expect(record.result(continuedIDs: Goal.continuedIDs(among: record.goals)).line == "1 of 2 goals achieved · 2 tasks done")
     }
 
     @Test func anOpenGoalWithEveryTaskDoneIsNotCountedAchieved() throws {
@@ -97,7 +97,7 @@ struct GoalHistoryTests {
         todo(in: open, done: true)
 
         let record = try #require(try history().periods.first)
-        #expect(record.result.line == "1 of 2 goals achieved · 1 task done")
+        #expect(record.result(continuedIDs: Goal.continuedIDs(among: record.goals)).line == "1 of 2 goals achieved · 1 task done")
     }
 
     @Test func aMonthsResultCountsTasksDoneUnderItsWeeks() throws {
@@ -112,7 +112,7 @@ struct GoalHistoryTests {
 
         let record = try #require(try history().periods.first { $0.key.horizon == .month })
         #expect(week.parent === october)
-        #expect(record.result.line == "1 of 1 goal achieved · 3 tasks done")
+        #expect(record.result(continuedIDs: Goal.continuedIDs(among: record.goals)).line == "1 of 1 goal achieved · 3 tasks done")
     }
 
     @Test func closedProjectsAreListedLatestClosedFirst() throws {
@@ -175,7 +175,7 @@ struct GoalHistoryTests {
         let weeks = project.weeks(planningDay: planningDay)
         #expect(weeks.map(\.key.start) == [day(11, 16), day(11, 9)])
         #expect(weeks.map { $0.goals.map(\.title) } == [["Airframe"], ["Motors"]])
-        #expect(weeks.last?.result.tasksDone == 1)
+        #expect(weeks.last.map { $0.result(continuedIDs: Goal.continuedIDs(among: $0.goals)).tasksDone } == 1)
     }
 
     // MARK: Continued goals
@@ -192,5 +192,20 @@ struct GoalHistoryTests {
         #expect(next.predecessor === first)
         #expect(first.predecessor == nil)
         #expect(next.continuation == nil)
+    }
+
+    // Value: protects=an Earlier row reads a goal as continued when its continuation sits in a later period; fails_when=a row's set is built from that record's goals alone; why_new=every other history test builds the set from record.goals; seam=none; no_claim=none beyond protects
+    @Test func aPeriodReadsAGoalContinuedInALaterPeriodAsContinuedNotAchieved() throws {
+        let first = try goal("Garage", start: day(11, 9), outcome: .achieved)
+        let next = try goal("Garage again", start: day(11, 16))
+        next.continuesID = first.id
+        let all = try context.fetch(FetchDescriptor<Goal>())
+
+        let record = try #require(try history().periods.first { $0.key.start == day(11, 9) })
+        #expect(record.goals.map(\.title) == ["Garage"])
+        #expect(record.result(continuedIDs: Goal.continuedIDs(among: all)).achieved == 0)
+        // The set of the record alone cannot see the continuation: the list's
+        // whole query is what a row has to be given.
+        #expect(record.result(continuedIDs: Goal.continuedIDs(among: record.goals)).achieved == 1)
     }
 }
