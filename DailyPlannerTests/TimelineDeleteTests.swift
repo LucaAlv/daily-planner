@@ -243,6 +243,37 @@ struct TimelineDeleteTests {
         #expect(!store.context.hasChanges)
     }
 
+    /// The same for a task that hadn't started, so Delete removed it: it
+    /// comes back as a new object, on the goal that took over.
+    // Value: protects=undoing a Delete puts the task back on the goal that continued its closed one; fails_when=Snapshot.restore drops its leaveClosedGoal call; why_new=only the cancel undo is tested with a goal closed since, and it calls leaveClosedGoal on its own; seam=none; no_claim=goals closed as achieved, returned or dropped
+    @Test func undoMovesADeletedTaskOffAGoalClosedSince() throws {
+        let goal = Goal(title: "Fly the drone", horizon: .week, periodStart: today)
+        store.context.insert(goal)
+        let todo = store.todo("Solder the frame")
+        todo.goal = goal
+        store.block(todo, day: 1)
+        try store.context.save()
+        let undo = try #require(
+            try todo.deleteUndoably(includingPlanned: true, today: today, now: store.now, in: store.context)
+        )
+        guard case .delete = undo else {
+            Issue.record("Expected a delete undo")
+            return
+        }
+        let closing = try goal.close(.continued, continuingAt: store.day(7), now: store.now, in: store.context)
+        guard case .continued(let next) = closing else {
+            Issue.record("Expected the goal to continue")
+            return
+        }
+
+        try undo.perform(in: store.context)
+
+        let restored = try #require(try store.fetch(FetchDescriptor<Todo>()).first { $0.title == "Solder the frame" })
+        #expect(restored.isOpen)
+        #expect(restored.goal === next)
+        #expect(!store.context.hasChanges)
+    }
+
     /// Another device can get a restored block before the original's
     /// deletion. Its sync repair mustn't delete the restored one as a second
     /// copy: once the deletion arrived too, neither would be left.
