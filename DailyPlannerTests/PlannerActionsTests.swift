@@ -1145,4 +1145,27 @@ struct FailedPlannerActionsTests {
             try await actions.completeTask(id: done.id)
         }
     }
+
+    /// A completion whose save failed is retried only while the task still
+    /// reads as done: once it's undone in the app (here cancelled instead),
+    /// a retry is a fresh Complete, never a reported success.
+    @Test func aRetryOfAFailedCompletionUndoneMeanwhileIsAFreshComplete() async throws {
+        let store = try ReadOnlyStore { $0.insert(Todo(title: "Seed", backlogSortIndex: 0)) }
+        defer { store.remove() }
+        let actions = PlannerActions(
+            context: store.context, clock: DayClock(notificationCenter: NotificationCenter()),
+            isImportHolding: { false }
+        )
+        let seed = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
+        await #expect(throws: PlannerError.notSaved) {
+            try await actions.completeTask(id: seed.id)
+        }
+
+        seed.completedAt = nil
+        seed.cancelledAt = .now
+
+        await #expect(throws: PlannerError.taskClosed("Seed", done: false)) {
+            try await actions.completeTask(id: seed.id)
+        }
+    }
 }
