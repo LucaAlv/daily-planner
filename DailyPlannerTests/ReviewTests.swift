@@ -1009,6 +1009,24 @@ struct ReviewTests {
         #expect(todo.completedAt == store.instant(-2))
     }
 
+    /// An ordinary task (not a leftover) that already has an open block on the
+    /// target day: Tomorrow plans nothing new, and the existing block answers
+    /// the question, so no preferred day stays marked.
+    @Test func tomorrowOnAnOrdinaryTaskAlreadyPlannedTomorrowAddsNothing() throws {
+        let todo = store.todo()
+        let block = store.block(todo, day: -1)
+        let existing = store.block(todo, day: 1, startMinute: 11 * 60)
+        let draft = try draft([(block, .tomorrow)], day: -1)
+        #expect(try carryOutcome(block, draft) == .carry(to: store.day(1)))
+        try finish(day: -1, draft)
+        #expect(blocks(of: todo, on: 1) == [existing])
+        #expect(existing.isOpen)
+        #expect(existing.startMinute == 11 * 60)
+        #expect(block.outcome == .moved)
+        #expect(block.movedTo == store.day(1))
+        #expect(todo.activePreferredDay(today: store.today) == nil)
+    }
+
     /// H1: Finish closes or ticks every block on the reviewed day, so none of
     /// them counts as planned: the task is marked for tomorrow, not kept on
     /// today.
