@@ -61,5 +61,28 @@ struct DailyPlannerShortcuts: AppShortcutsProvider {
             shortTitle: "Day Plan",
             systemImageName: "calendar.day.timeline.left"
         )
+        // The task phrases match the names `TodoEntity`'s suggested entities
+        // give, kept current by `ShortcutParametersUpdater`. Without a task,
+        // Siri asks (`task`'s dialog). Plan Task plans on the standard day,
+        // anytime.
+        AppShortcut(
+            intent: PlanTaskIntent(),
+            phrases: [
+                "Plan \(\.$task) in \(.applicationName)",
+                "Plan a task in \(.applicationName)",
+            ],
+            shortTitle: "Plan Task",
+            systemImageName: "calendar.badge.plus"
+        )
+        AppShortcut(
+            intent: CompleteTaskIntent(),
+            phrases: [
+                "Complete \(\.$task) in \(.applicationName)",
+                "Tick off \(\.$task) in \(.applicationName)",
+                "Complete a task in \(.applicationName)",
+            ],
+            shortTitle: "Complete Task",
+            systemImageName: "checkmark.circle"
+        )
     }
 }

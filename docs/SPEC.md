@@ -62,7 +62,8 @@ around one habit: **review today and plan tomorrow, every evening.**
   the free time left, as Plan's capacity bar counts it. Calendar events count
   only when calendar access is already allowed; otherwise it says they
   weren't counted. It never asks for access.
-- **Plan Task** in Shortcuts plans a backlog task on a day (the standard day
+- **Plan Task** in Shortcuts and Siri ("Plan *task* in Daily Planner")
+  plans a backlog task on a day (the standard day
   by default), at a time or anytime, for a given length or its estimate. With
   neither, it asks how long, and never makes up an estimate. It refuses a
   past day, a time outside the day's 24 hours or already past today, a block
@@ -71,6 +72,16 @@ around one habit: **review today and plan tomorrow, every evening.**
   store's first iCloud import after launch, 10 seconds at most, and decides
   the standard day after that wait, since the evening start syncs too.
   Both need the device unlocked on iPhone and iPad.
+- **Complete Task** in Shortcuts and Siri ("Complete *task* in Daily
+  Planner", or "Tick off *task*…") ticks a task off as the app does: one
+  planned on the Timeline's today (at 00:30 still the evening's day) has its
+  block marked done, and a backlog task is completed. One planned on a later
+  day is refused, naming the day, since later days have no checkbox; so is
+  one already done or cancelled. It asks for no confirmation: a tick is undone
+  in the app. It waits for the first iCloud import as Add Task does, and needs
+  the device unlocked on iPhone and iPad. Siri knows the names of the open
+  tasks, today's planned ones first, then the backlog, then later days', and
+  learns new ones after each save and each change iCloud brings in.
 
 ### 2. Timeline
 - One day at a time, today by default, like Calendar's day view. **Swipe**
@@ -569,9 +580,9 @@ Derived state:
   the section's footer says.
 - **EventKit** (read-only) for calendar events.
 - **UserNotifications** for the evening reminder.
-- **App Intents** for Open Evening Session, Add Task and Get Day Plan, the
-  App Shortcuts that Shortcuts, Siri and the Action button run, and Get
-  Backlog and Plan Task, in Shortcuts (app target only; the task and plan
+- **App Intents** for Open Evening Session, Add Task, Get Day Plan, Plan
+  Task and Complete Task, the App Shortcuts that Shortcuts, Siri and the
+  Action button run, and Get Backlog, in Shortcuts (app target only; the task and plan
   intents go through
   `PlannerActions`, see `docs/ai-integration.md`), and for the Backlog and
   Evening Session controls, whose intents build in the widget extension too
