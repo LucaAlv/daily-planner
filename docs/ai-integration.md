@@ -2,7 +2,7 @@
 
 Status: **draft for discussion** (December 2026), revised after an adversarial review.
 
-Built so far (slice 1, issue #152): `PlannerActions` in `DailyPlanner/Support/`; `TodoEntity` without `goal` and `nextPlanned`, whose `suggestedEntities` returns the backlog only; Get Backlog with `limit` only; Add Task without `goal`; and the App Shortcut "Add a task in Daily Planner". Slice 2 (#153): `PlanItemEntity`, Get Day Plan, Plan Task, and the App Shortcut "What's on my plan in Daily Planner" (or "What's planned today in Daily Planner"); Plan Task has no App Shortcut yet (its phrase needs `updateAppShortcutParameters`). Two parts of principle 3 are still open: holding again after a wake from suspension (#171), and reads saying when the first import hasn't arrived (#172). The rest isn't built yet.
+Built so far (slice 1, issue #152): `PlannerActions` in `DailyPlanner/Support/`; `TodoEntity` without `goal` and `nextPlanned`, whose `suggestedEntities` returns the backlog only; Get Backlog with `limit` only; Add Task without `goal`; and the App Shortcut "Add a task in Daily Planner". Slice 2 (#153): `PlanItemEntity`, Get Day Plan, Plan Task, and the App Shortcut "What's on my plan in Daily Planner" (or "What's planned today in Daily Planner"). Slice 3 (#154): Complete Task; `suggestedEntities` in three groups; the App Shortcuts "Plan *task* in Daily Planner" and "Complete *task* in Daily Planner" (or "Tick off *task*…"), each with a variant where Siri asks for the task; and `ShortcutParametersUpdater`, which calls `updateAppShortcutParameters`. Two parts of principle 3 are still open: holding again after a wake from suspension (#171), and reads saying when the first import hasn't arrived (#172). The rest isn't built yet.
 
 Siri, Shortcuts and local agents (Claude Code, or an Ollama model behind an MCP client) should be able to read and change tasks and goals without breaking the app's rules. This draft lists the entities and intents for that, what each is built on, and what each has to check that the model call doesn't.
 
@@ -72,7 +72,7 @@ Every query looks objects up by id. When CloudKit has left two copies with the s
 | `markedFor: Date?` | `activePreferredDay(today:)` |
 | `nextPlanned: Date?` | the day and start of the next open block |
 
-Query: `EntityStringQuery` matches on title. `suggestedEntities` returns two groups: the open planned tasks on `timelineToday` first (the evening's, at 00:30), so Siri can find tasks to complete, then the backlog in backlog order with tasks marked for tomorrow first.
+Query: `EntityStringQuery` matches on title. `suggestedEntities` returns every open task once, in the first of three groups it belongs to: the tasks with an open block on `timelineToday` (the evening's, at 00:30), in the Timeline's order, so Siri can find tasks to complete; then the backlog as Get Backlog lists it, tasks marked for a day first; then the tasks planned on later days, by their earliest open block's day, then in backlog order. Plan and Complete share the list: "Plan *task*" for a task already planned refuses, naming the day. A day turn changes only the order, never the names Siri knows.
 
 ### `GoalEntity`
 
@@ -111,7 +111,7 @@ On iOS the read intents set `authenticationPolicy` to require an unlocked device
 |---|---|---|---|
 | **Add Task** | `title` (required), `estimate: Int?`, `goal: GoalEntity?`, `notes: String?` | the goal is open | `Todo.capture`, whose `notes:` go in the same save |
 | **Plan Task** | `task`, `day: Date?` (standard day), `start: Date?` (nil means anytime), `minutes: Int?` | the time is inside the day (see Days); without `minutes` and without an estimate it asks for one (`requestValue`; an error over MCP) and never makes one up, since the estimate counts toward estimate accuracy | `Todo.plan`; a nil block becomes an error that says why ("“Write report” is already planned on Tuesday 8 December") |
-| **Complete Task** | `task` | — | an open block on `timelineToday` or earlier → `Block.markDone` on the latest one and save, as the Timeline's checkbox does (at 00:30 that's the evening's block, not the backlog); otherwise in the backlog → `Todo.complete`; planned only after `timelineToday` → refuse, naming the day: later days have no checkbox (SPEC) |
+| **Complete Task** | `task` | — | an open block on `timelineToday` → `Block.markDone` and save, as the Timeline's checkbox does (at 00:30 that's the evening's block, not the backlog); with two (a stale plan, #150), the first in the Timeline's order, the other left for the review. Otherwise planned after `timelineToday` → refuse, naming the day: later days have no checkbox (SPEC). Otherwise in the backlog → `Todo.complete`, which leaves a missed block on an earlier, unreviewed day open, so its review still sees the miss. No confirmation: a tick is undone in the app. After a failed save, a retry saves again rather than calling the task done |
 | **Set Task Goal** | `task`, `goal: GoalEntity?` | the task and the goal are both open, since a closed goal's finished tasks are its record | `Todo.setGoal`, then save |
 | **Create Goal** | `title`, `horizon`, `period: Date?`, `parent: GoalEntity?` | the period is one New Goal offers (`GoalPeriod.choices`: this week or next, or the three months from this one); the parent fits that period (`parentCandidates(for:period:from:planningDay:)`) | `Goal.create`; the default period is the one holding the standard day, so on the planning-day evening it's the week being planned. Allowed while the weekly session is due: it doesn't write a `PeriodPlan`, so the session still runs and lists the goal on Goals for the Week as one "made for it ahead", where it's kept, edited or deleted |
 | **Close Goal** | `goal`, `outcome: GoalOutcomeAppEnum` | `requestConfirmation`: "Close 'Ship v1' as achieved? Its 2 open tasks move to 'Q4 launch'." | `Goal.close`, with `continuationStart` for Continue; refused for Continue on a project, or Back to Parent with no parent |
@@ -131,10 +131,10 @@ There is a limit of 10. Each phrase must contain the app name. An entity or enum
 | "What's on my plan in Daily Planner" | Get Day Plan |
 | "How are my goals in Daily Planner" | Get Goals (week), spoken with `GoalProgress.spoken` |
 | "Plan *task* in Daily Planner" | Plan Task (standard day, anytime) |
-| "Complete *task* in Daily Planner" | Complete Task |
+| "Complete *task* in Daily Planner" (or "Tick off *task*…") | Complete Task |
 | "Open my evening session in Daily Planner" | exists |
 
-Siri knows a task's name only from the suggested entities. So `DailyPlannerShortcuts.updateAppShortcutParameters()` runs after every save to the main context, and after remote changes that CloudKit imports.
+Siri knows a task's name only from the suggested entities. So `ShortcutParametersUpdater` calls `DailyPlannerShortcuts.updateAppShortcutParameters()` once at launch, then after every save to the main context and after remote changes that CloudKit imports into the app's store: at once, unless it ran in the last 2 seconds, and then once at the end of those 2 seconds for everything that came meanwhile. On a suspended iPhone a task added on another device becomes a name Siri knows only once the import reaches the app.
 
 On the Mac, `IntentModes` needs macOS 26 and the target is macOS 15. So on the Mac the new intents leave out both `supportedModes` and `openAppWhenRun`, and run in the background by default. `OpenEveningSessionIntent` isn't the pattern here: on the Mac it sets `openAppWhenRun`, because it opens the app.
 
