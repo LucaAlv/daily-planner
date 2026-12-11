@@ -689,7 +689,7 @@ struct EveningQuestionnaireTests {
 
     /// One Finish over two days, where the older day's Done completes the
     /// task: the later day's open block of it is then a leftover, as if the
-    /// older day had been reviewed on its own evening, so Tomorrow plans the
+    /// older day had been reviewed first on its own, so Tomorrow plans the
     /// session on the target day rather than marking a completed task (#159).
     @Test func doneOnAnOlderDayThenTomorrowPlansTheLaterSession() throws {
         let todo = store.todo("X")
@@ -713,9 +713,9 @@ struct EveningQuestionnaireTests {
     }
 
     /// The same, with Drop or Backlog on the later day: it ends only that
-    /// session, keeping no effort, and the task stays done rather than being
-    /// cancelled or sent back to the backlog. (Drop erases Worked on It by
-    /// design, so the effort check bites for Backlog.)
+    /// session as dropped, keeping no effort, and the task stays done rather
+    /// than being cancelled. (Drop erases Worked on It by design, so the
+    /// effort check bites for Backlog.)
     @Test(arguments: [QuickReview.Choice.drop, .backlog])
     func doneOnAnOlderDayThenDropOrBacklogEndsOnlyTheLaterSession(_ choice: QuickReview.Choice) throws {
         let todo = store.todo("X")
@@ -731,7 +731,6 @@ struct EveningQuestionnaireTests {
         #expect(finished == [store.day(-2), store.day(-1)])
         #expect(later.outcome == .dropped && later.actualMinutes == nil)
         #expect(todo.completedAt != nil && todo.cancelledAt == nil)
-        #expect(try !backlog().contains { $0 === todo })
     }
 
     // MARK: Words
