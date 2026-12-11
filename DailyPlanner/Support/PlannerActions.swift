@@ -350,13 +350,18 @@ final class PlannerActions {
     /// later day is refused, naming the day: later days have no checkbox.
     ///
     /// A failed save leaves the completion pending in memory, where the task
-    /// now reads as done; a retry for that task tries the save again rather
-    /// than calling it already done.
+    /// now reads as done; a retry for that task, while it still reads as done,
+    /// tries the save again rather than calling it already done.
     func completeTask(id: UUID) async throws -> CompletedTask {
         try await prepareWrite()
         let fetched = try context.fetch(FetchDescriptor<Todo>(predicate: #Predicate { $0.id == id }))
         guard let todo = canonical(fetched.filter { !$0.isGone }).first else { throw PlannerError.taskNotFound }
-        if let tickedOn = unsavedCompletions[id] {
+        // Retried only while the task still reads as done: a later save may
+        // have stored the completion and the task been reopened or cancelled
+        // since, and then this is a fresh Complete.
+        if unsavedCompletions[id] != nil, todo.completedAt == nil || todo.cancelledAt != nil {
+            unsavedCompletions.removeValue(forKey: id)
+        } else if let tickedOn = unsavedCompletions[id] {
             do {
                 try context.save()
             } catch {
