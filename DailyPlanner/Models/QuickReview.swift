@@ -293,9 +293,13 @@ extension DayReview {
     /// changes, so the choices apply against the screen the user saw: an
     /// older day's Backlog or untick that reopens a task neither turns a
     /// later leftover's session drop into a cancel nor makes its choice stale
-    /// (`QuickReview.Basis`), which would skip that day without a word. A
-    /// retry after a partly failed Finish reads the store afresh, so a row
-    /// may ask again.
+    /// (`QuickReview.Basis`), which would skip that day without a word. Each
+    /// day's own read just before it saves can only add to those leftovers:
+    /// an older day's Done that completes a task makes the later day's open
+    /// block of it a leftover too, as if the older day had been reviewed
+    /// first on its own, so its Tomorrow plans the session and its Drop or
+    /// Backlog ends only that session. A retry after a partly failed Finish
+    /// reads the store afresh, so a row may ask again.
     @discardableResult
     static func finishQuick(
         days: [CalendarDay], reviews: [CalendarDay: QuickReview], filling fill: QuickReview.Choice? = nil,
@@ -314,9 +318,12 @@ extension DayReview {
             // An earlier day's Finish can delete a block (D16), so look again.
             let blocks = Block.review(on: day, from: fetched.filter { !$0.isGone })
             guard draft.isComplete(for: blocks) else { continue }
+            // Read before this day changes anything, so it catches a task an
+            // older day's Done completed (or a sync did) but not this day's rows.
+            let live = blocks.lazy.filter(\.isLeftover).map(\.id)
             try finish(
                 day: day, blocks: blocks, draft: draft, targetDay: targetDay, now: now,
-                leftovers: leftovers, in: context
+                leftovers: leftovers.union(live), in: context
             )
             finished.append(day)
             onFinish(day)
