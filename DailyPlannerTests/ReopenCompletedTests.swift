@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SwiftData
 import Testing
 
@@ -6,6 +7,7 @@ import Testing
 @Suite("Reopen completed")
 struct ReopenCompletedTests {
     let store: Store
+    let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "ReopenCompletedTests")
 
     init() throws { store = try Store() }
 
@@ -254,6 +256,80 @@ struct ReopenCompletedTests {
         #expect(todo.completedAt == nil)
         #expect(todo.blocks?.first?.isOpen == true)
         #expect(otherBlock.outcome == .done)
+    }
+
+    /// A done task with a done block yesterday and an open one tomorrow,
+    /// in a store that refuses every save.
+    func readOnlyStoreWithADoneTask() throws -> (store: ReadOnlyStore, todo: Todo) {
+        let yesterday = CalendarDay(.now).previous
+        let store = try ReadOnlyStore {
+            let done = Todo(title: "Done", backlogSortIndex: 0)
+            $0.insert(done)
+            let block = Block(todo: done, day: yesterday, startMinute: 600, plannedMinutes: 30)
+            $0.insert(block)
+            block.markDone(at: yesterday.start())
+            $0.insert(Block(todo: done, day: yesterday.next.next, startMinute: 600, plannedMinutes: 30))
+        }
+        let todo = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
+        return (store, todo)
+    }
+
+    /// The change was made and stays pending, so the caller still says where
+    /// the task went, as `BacklogUndo.SaveFailed` carries the undo.
+    @Test func failedReopenStillSaysWhereTheTaskWent() throws {
+        let today = CalendarDay(.now)
+        let (store, todo) = try readOnlyStoreWithADoneTask()
+        defer { store.remove() }
+
+        let failed = try #require(throws: Todo.ReopenSaveFailed.self) {
+            try todo.reopen(today: today, in: store.context)
+        }
+
+        #expect(failed.reopening == Todo.Reopening(reviewDays: [today.previous], plannedDay: today.next))
+        #expect(failed.underlying is CocoaError)
+        #expect(todo.completedAt == nil)
+    }
+
+    /// The seam for the note appearing together with the alert: the view
+    /// feeds this return value to `reopenNote` and `ReopenNote.announce`.
+    @Test func failedReopenShowsTheAlertAndStillReturnsTheReopening() throws {
+        let today = CalendarDay(.now)
+        let (store, todo) = try readOnlyStoreWithADoneTask()
+        defer { store.remove() }
+        var alert = SaveFailureAlert()
+
+        let reopening = alert.attemptReopen(logger: logger, "Reopening a todo") {
+            try todo.reopen(today: today, in: store.context)
+        }
+
+        #expect(reopening == Todo.Reopening(reviewDays: [today.previous], plannedDay: today.next))
+        #expect(alert.isPresented)
+    }
+
+    /// A reopen that saved re-arms a dismissed alert; one that was refused
+    /// saved nothing, so the alert stays quiet.
+    @Test func attemptReopenRearmsTheAlertOnlyWhenItReopens() throws {
+        let done = store.todo("Done")
+        doneBlock(done, day: -1)
+        let open = store.todo("Open")
+        try store.context.save()
+        var alert = SaveFailureAlert()
+        alert.report()
+        alert.isPresented = false
+
+        let refused = alert.attemptReopen(logger: logger, "Reopening a todo") {
+            try open.reopen(today: today, in: store.context)
+        }
+        #expect(refused == nil)
+        alert.report()
+        #expect(!alert.isPresented)
+
+        let reopened = alert.attemptReopen(logger: logger, "Reopening a todo") {
+            try done.reopen(today: today, in: store.context)
+        }
+        #expect(reopened == Todo.Reopening(reviewDays: [store.day(-1)], plannedDay: nil))
+        alert.report()
+        #expect(alert.isPresented)
     }
 
     // MARK: the list
