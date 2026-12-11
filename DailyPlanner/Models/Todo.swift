@@ -490,6 +490,14 @@ extension Todo {
         let minutes: Int
     }
 
+    /// `reopen(today:in:)` made the change but its save failed. The change
+    /// stays pending (SwiftData's autosave and the next save retry it), so the
+    /// caller still says where the task went with `reopening`.
+    nonisolated struct ReopenSaveFailed: Error, Sendable {
+        let reopening: Reopening
+        let underlying: any Error
+    }
+
     /// Completed and not cancelled: what Reopen undoes.
     var isReopenable: Bool { completedAt != nil && cancelledAt == nil }
 
@@ -510,7 +518,8 @@ extension Todo {
     /// today is open on Today again.
     ///
     /// Returns nil and changes nothing unless `isReopenable`. Saves, and
-    /// fails as `complete(today:now:in:)` does: the change stays pending.
+    /// fails as `complete(today:now:in:)` does, the change staying pending, but
+    /// throws `ReopenSaveFailed`, which carries the `Reopening`.
     @discardableResult
     func reopen(today: CalendarDay, in context: ModelContext) throws -> Reopening? {
         guard !isGone, isReopenable else { return nil }
@@ -532,8 +541,13 @@ extension Todo {
             .map(\.day)
             .filter { $0 >= today }
             .min()
-        try context.save()
-        return Reopening(reviewDays: reviewDays, plannedDay: plannedDay, clearedTimes: clearedTimes)
+        let reopening = Reopening(reviewDays: reviewDays, plannedDay: plannedDay, clearedTimes: clearedTimes)
+        do {
+            try context.save()
+        } catch {
+            throw ReopenSaveFailed(reopening: reopening, underlying: error)
+        }
+        return reopening
     }
 
     /// The first moment of the Recently Completed window: the start, in
