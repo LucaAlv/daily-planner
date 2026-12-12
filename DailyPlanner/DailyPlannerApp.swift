@@ -21,6 +21,8 @@ struct DailyPlannerApp: App {
     @Environment(\.scenePhase) private var scenePhase
     /// Lives as long as the app: its observers hold it.
     private let repairRunner: SyncRepairRunner
+    /// Lives as long as the app: its observers hold it.
+    private let shortcutParameters: ShortcutParametersUpdater
     /// Asks CloudKit for changes while the app is on screen, in builds that
     /// sync; nil in the others.
     private let syncRefresher: StoreSyncRefresher?
@@ -207,6 +209,8 @@ struct DailyPlannerApp: App {
         TipsSetup.configure(datastoreDirectory: tipsDirectory)
         repairRunner = SyncRepairRunner(container: container)
         repairRunner.start()
+        shortcutParameters = ShortcutParametersUpdater(container: container)
+        shortcutParameters.start()
         syncRefresher = StoreSync.syncs ? StoreSyncRefresher() : nil
         syncRefresher?.start()
         // A Debug Mac app has its own store but shares iCloud's key-value store
