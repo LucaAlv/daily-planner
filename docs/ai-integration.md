@@ -2,7 +2,7 @@
 
 Status: **draft for discussion** (December 2026), revised after an adversarial review.
 
-Built so far (slice 1, issue #152): `PlannerActions` in `DailyPlanner/Support/`; `TodoEntity` without `goal` and `nextPlanned`, whose `suggestedEntities` returns the backlog only; Get Backlog with `limit` only; Add Task without `goal`; and the App Shortcut "Add a task in Daily Planner". Slice 2 (#153): `PlanItemEntity`, Get Day Plan, Plan Task, and the App Shortcut "What's on my plan in Daily Planner" (or "What's planned today in Daily Planner"). Slice 3 (#154): Complete Task; `suggestedEntities` in three groups; the App Shortcuts "Plan *task* in Daily Planner" and "Complete *task* in Daily Planner" (or "Tick off *task*…"), each with a variant where Siri asks for the task; and `ShortcutParametersUpdater`, which calls `updateAppShortcutParameters`. Two parts of principle 3 are still open: holding again after a wake from suspension (#171), and reads saying when the first import hasn't arrived (#172). The rest isn't built yet.
+Built so far (slice 1, issue #152): `PlannerActions` in `DailyPlanner/Support/`; `TodoEntity` without `goal` and `nextPlanned`, whose `suggestedEntities` returns the backlog only; Get Backlog with `limit` only; Add Task without `goal`; and the App Shortcut "Add a task in Daily Planner". Slice 2 (#153): `PlanItemEntity`, Get Day Plan, Plan Task, and the App Shortcut "What's on my plan in Daily Planner" (or "What's planned today in Daily Planner"). Slice 3 (#154): Complete Task; `suggestedEntities` in three groups; the App Shortcuts "Plan *task* in Daily Planner" and "Complete *task* in Daily Planner" (or "Tick off *task*…"), each with a variant where Siri asks for the task; and `ShortcutParametersUpdater`, which calls `updateAppShortcutParameters`. Slice 4 (#155): `GoalEntity`; `goal` on `TodoEntity`, Add Task and Get Backlog; Get Goals, Get Unreviewed Days, Set Task Goal, Create Goal and Close Goal; and the App Shortcut "How are my goals in Daily Planner" (or "How are my weekly goals…"). Two parts of principle 3 are still open: holding again after a wake from suspension (#171), and reads saying when the first import hasn't arrived (#172). The rest isn't built yet.
 
 Siri, Shortcuts and local agents (Claude Code, or an Ollama model behind an MCP client) should be able to read and change tasks and goals without breaking the app's rules. This draft lists the entities and intents for that, what each is built on, and what each has to check that the model call doesn't.
 
@@ -70,7 +70,7 @@ Every query looks objects up by id. When CloudKit has left two copies with the s
 | `status`: backlog · planned · done · cancelled | `isPlannable(today:)`, `completedAt`, `cancelledAt` |
 | `goal: GoalEntity?` | `Todo.goal` |
 | `markedFor: Date?` | `activePreferredDay(today:)` |
-| `nextPlanned: Date?` | the day and start of the next open block |
+| `nextPlanned: Date?` | the day and start of the next open block (not built yet) |
 
 Query: `EntityStringQuery` matches on title. `suggestedEntities` returns every open task once, in the first of three groups it belongs to: the tasks with an open block on `timelineToday` (the evening's, at 00:30), in the Timeline's order, so Siri can find tasks to complete; then the backlog as Get Backlog lists it, tasks marked for a day first; then the tasks planned on later days, by their earliest open block's day, then in backlog order. Plan and Complete share the list: "Plan *task*" for a task already planned refuses, naming the day. A day turn changes only the order, never the names Siri knows.
 
@@ -86,7 +86,9 @@ Query: `EntityStringQuery` matches on title. `suggestedEntities` returns every o
 | `status`: open · achieved · continued · returned · dropped · unknown | `effectiveOutcome`; unknown covers an outcome written by a newer build |
 | `timing`: current · upcoming · past | `timing(today:planningDay:)` |
 
-Query: match on title. `suggestedEntities` returns open goals only: current period first, then projects, in `Goal.isInOrder`. Progress walks the goal's sub-goals, so the query builds it only for the goals it returns.
+Query: match on title (open goals in the suggested order, then closed ones, latest closed first). `suggestedEntities` returns every open goal, in `GoalList`'s groups: this week's, this month's, projects, upcoming, then overdue, each in its list's order. Upcoming goals are valid targets for Set Task Goal and Add Task, and overdue ones are what Close Goal is most often for, so the picker shows them too; no App Shortcut phrase takes a goal, so Siri has no names to match. Progress walks the goal's sub-goals, so it's built only for the goals returned, once per goal per call. The parent chain stops two levels up, and at a goal already in it (a loop in synced data).
+
+Two copies of one goal id (Continue on two devices, which derives the id) resolve to the copy `SyncRepair.mergeDuplicateGoals` keeps: the earliest created, ties broken by `persistentModelID`. **Known limit:** copies made under a second apart, which `SyncRepair` doesn't merge (`minimumCopyGap`), stay apart, and the query shows only the earliest one, so the other copy's tasks are missing from its progress and from Close Goal.
 
 ### `PlanItemEntity` (a block; read-only)
 
@@ -100,8 +102,8 @@ Query: match on title. `suggestedEntities` returns open goals only: current peri
 |---|---|---|---|
 | **Get Day Plan** | `day: Date?` (`timelineToday`) | `[PlanItemEntity]`, and a dialog such as "Tuesday 8 December: Write report at 9:00, Call the bank at 11:30 and Groceries. 2 hours planned, 2 hours 30 minutes free." (five titles at most, then the capacity bar's words) | `Block.timeline(on:from:)` then `Block.anytime(on:from:)`, in the Timeline's order (the open or done blocks `Block.committed` counts); `Block.capacity` with `today`; calendar events count as busy time only when access is already `.fullAccess` (`EKEventStore.authorizationStatus`), otherwise the result says events weren't counted. An intent never asks for access. |
 | **Get Backlog** | `goal: GoalEntity?`, `limit: Int?` | `[TodoEntity]`, marked tasks first | `Todo.backlog`, `PlanningSections` |
-| **Get Goals** | `horizon: HorizonAppEnum?`, `includeClosed: Bool` (false) | `[GoalEntity]` | `Goal.timing`, `GoalHistory` |
-| **Get Unreviewed Days** | — | `[Date]` | `DayReview.unreviewedDays`, `includingToday` only from the evening start, as the evening session does |
+| **Get Goals** | `horizon: HorizonAppEnum?`, `includeClosed: Bool` (false) | `[GoalEntity]`: open goals in the suggested order, filtered by horizon; with `includeClosed`, closed ones last, latest `closedAt` first. A dialog names five at most under their groups, each with `GoalProgress.spoken` | `GoalList` (a flat list needs no `GoalHistory`, which groups closed goals by period for the Earlier screen) |
+| **Get Unreviewed Days** | — | `[Date]` | `DayReview.unreviewedDays`, `includingToday` only from the evening start, as the evening session does (without `PlanStep`'s rule for planning today, which needs a planned day the intent doesn't have) |
 
 On iOS the read intents set `authenticationPolicy` to require an unlocked device, so the plan isn't read out from the Lock Screen.
 
@@ -113,8 +115,8 @@ On iOS the read intents set `authenticationPolicy` to require an unlocked device
 | **Plan Task** | `task`, `day: Date?` (standard day), `start: Date?` (nil means anytime), `minutes: Int?` | the time is inside the day (see Days); without `minutes` and without an estimate it asks for one (`requestValue`; an error over MCP) and never makes one up, since the estimate counts toward estimate accuracy | `Todo.plan`; a nil block becomes an error that says why ("“Write report” is already planned on Tuesday 8 December") |
 | **Complete Task** | `task` | — | an open block on `timelineToday` → `Block.markDone` and save, as the Timeline's checkbox does (at 00:30 that's the evening's block, not the backlog); with two (a stale plan, #150), the first in the Timeline's order, the other left for the review. Otherwise planned after `timelineToday` → refuse, naming the day: later days have no checkbox (SPEC). Otherwise in the backlog → `Todo.complete`, which leaves a missed block on an earlier, unreviewed day open, so its review still sees the miss. No confirmation: a tick is undone in the app. After a failed save, a retry saves again rather than calling the task done |
 | **Set Task Goal** | `task`, `goal: GoalEntity?` | the task and the goal are both open, since a closed goal's finished tasks are its record | `Todo.setGoal`, then save |
-| **Create Goal** | `title`, `horizon`, `period: Date?`, `parent: GoalEntity?` | the period is one New Goal offers (`GoalPeriod.choices`: this week or next, or the three months from this one); the parent fits that period (`parentCandidates(for:period:from:planningDay:)`) | `Goal.create`; the default period is the one holding the standard day, so on the planning-day evening it's the week being planned. Allowed while the weekly session is due: it doesn't write a `PeriodPlan`, so the session still runs and lists the goal on Goals for the Week as one "made for it ahead", where it's kept, edited or deleted |
-| **Close Goal** | `goal`, `outcome: GoalOutcomeAppEnum` | `requestConfirmation`: "Close 'Ship v1' as achieved? Its 2 open tasks move to 'Q4 launch'." | `Goal.close`, with `continuationStart` for Continue; refused for Continue on a project, or Back to Parent with no parent |
+| **Create Goal** | `title`, `horizon`, `period: Date?`, `parent: GoalEntity?` | the period is one New Goal offers (`GoalPeriod.choices`: this week or next, or the three months from this one), checked before the write gate and worked out again after it, since the planning day and evening start sync; the parent is open and fits that period (`parentCandidates(for:period:from:planningDay:)`), else refused rather than left out as `Goal.create` would | `Goal.create`; the default period is the one holding the standard day, so on the planning-day evening it's the week being planned. Allowed while the weekly session is due: it doesn't write a `PeriodPlan`, so the session still runs and lists the goal on Goals for the Week as one "made for it ahead", where it's kept, edited or deleted |
+| **Close Goal** | `goal`, `outcome: GoalOutcomeAppEnum` | `requestConfirmation`: "Close “Ship v1” as achieved? Its 2 open tasks move to “Q4 launch”." The close is previewed first; after the write gate the preview is made again, and if its destination or counts changed (sync) the close is refused ("“Ship v1” changed meanwhile. Try again."), so a yes covers only what it named | `Goal.close`, with `Goal.continuationStart(today:planningDay:)` for Continue, as the Goal screen does (not `WeeklySession`'s, which on the planning evening continues into the next week); refused for Continue on a project, or Back to Parent with no parent. After a failed save the close stays pending; asking again saves it without a second question |
 
 ### Open (already built)
 
@@ -160,14 +162,14 @@ Test-first, per CLAUDE.md. Most tests target `PlannerActions` in `Support/`, aga
 - Get Day Plan at 00:30 lists the evening's blocks with no free time;
 - a time outside the day's 24 hours is refused, and a late-night block becomes 00:30 on the next date;
 - each branch of Complete Task, including the evening's block at 00:30 and the refusal for a later day;
-- a closed goal is refused by Add Task, Set Task Goal and as a parent;
-- Create Goal's default period on the planning-day evening, and its refusal of a period New Goal doesn't offer;
+- ✓ a closed goal is refused by Add Task, Get Backlog, Set Task Goal and as a parent;
+- ✓ Create Goal's default period on the planning-day evening, and its refusal of a period New Goal doesn't offer;
 - Plan Task never makes up an estimate: with no `minutes` and no estimate it asks, and given `minutes` for an unestimated task, `Todo.plan` keeps them as the estimate, as a drag does;
 - writes wait while the import watch holds, including after a wake from suspension;
-- a duplicate id resolves to SyncRepair's copy;
-- Close Goal refusing Continue on a project and Back to Parent without a parent;
+- ✓ a duplicate id resolves to SyncRepair's copy (tasks and goals);
+- ✓ Close Goal refusing Continue on a project and Back to Parent without a parent, and Continue making the successor where the Goal screen would;
 - Get Day Plan with calendar access granted and not granted;
-- Create Goal while the weekly session is due leaves the session due.
+- ✓ Create Goal while the weekly session is due leaves the session due.
 
 ## Order
 

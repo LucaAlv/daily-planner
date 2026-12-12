@@ -84,5 +84,15 @@ struct DailyPlannerShortcuts: AppShortcutsProvider {
             shortTitle: "Complete Task",
             systemImageName: "checkmark.circle"
         )
+        // The goal week's goals, each with its progress.
+        AppShortcut(
+            intent: GetGoalsIntent(horizon: .week),
+            phrases: [
+                "How are my goals in \(.applicationName)",
+                "How are my weekly goals in \(.applicationName)",
+            ],
+            shortTitle: "Goals",
+            systemImageName: "target"
+        )
     }
 }
