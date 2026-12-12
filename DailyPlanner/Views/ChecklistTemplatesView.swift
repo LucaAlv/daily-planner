@@ -140,6 +140,8 @@ struct ChecklistTemplateEditor: View {
     @FocusState private var focus: Field?
     /// Shown when an edit here fails to save.
     @State private var failures = SaveFailureAlert()
+    /// The opening failure is reported once per editor, not on each reappearance.
+    @State private var opening = OpeningSaveFailure()
 
     private enum Field: Hashable {
         case name, newItem
@@ -214,7 +216,7 @@ struct ChecklistTemplateEditor: View {
         .onDisappear(perform: commitName)
         .saveFailureAlert($failures)
         .task {
-            if opensWithSaveFailure { failures.report() }
+            opening.report(opensWithFailure: opensWithSaveFailure, into: &failures)
         }
     }
 

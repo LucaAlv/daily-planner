@@ -56,7 +56,10 @@ extension TaskStatus: AppEnum {
     ]
 }
 
-/// Finds tasks by id, by part of the title, and suggests the backlog.
+/// Finds tasks by id and by part of the title, and suggests every open task:
+/// today's planned ones first, then the backlog, then the later days'
+/// (`PlannerActions.suggestedTasks`). Siri matches the App Shortcuts' task
+/// phrases against the suggested names.
 struct TodoEntityQuery: EntityStringQuery {
     /// Registered in `DailyPlannerApp.init`.
     @Dependency private var actions: PlannerActions

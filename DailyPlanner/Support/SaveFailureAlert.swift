@@ -48,7 +48,7 @@ struct SaveFailureAlert: Equatable {
         }
     }
 
-    /// Runs a model call that saves itself (`Todo.reopen`, `BacklogUndo.perform`);
+    /// Runs a model call that saves itself (`BacklogUndo.perform`);
     /// nil when it threw. `what` reads as "Reopening a todo".
     @discardableResult
     mutating func attempt<T>(logger: Logger, _ what: String, _ body: () throws -> T) -> T? {
@@ -77,6 +77,27 @@ struct SaveFailureAlert: Equatable {
             logger.error("\(what, privacy: .public) failed: \(failed.underlying.localizedDescription, privacy: .public)")
             report()
             return failed.undo
+        } catch {
+            logger.error("\(what, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+            report()
+            return nil
+        }
+    }
+
+    /// A `Todo.reopen`: where the task went, also when the save failed and the
+    /// change stays pending (`Todo.ReopenSaveFailed`), so the note shows with
+    /// the alert; nil when it was refused, which saved nothing.
+    mutating func attemptReopen(
+        logger: Logger, _ what: String, _ body: () throws -> Todo.Reopening?
+    ) -> Todo.Reopening? {
+        do {
+            let reopening = try body()
+            if reopening != nil { succeeded() }
+            return reopening
+        } catch let failed as Todo.ReopenSaveFailed {
+            logger.error("\(what, privacy: .public) failed: \(failed.underlying.localizedDescription, privacy: .public)")
+            report()
+            return failed.reopening
         } catch {
             logger.error("\(what, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
             report()
