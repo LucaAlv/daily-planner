@@ -410,6 +410,18 @@ struct SyncRepairTests {
         #expect(missed.isOpen && replan.isOpen && todo.blocks?.count == 2)
     }
 
+    /// Two different tasks planned on one day: each keeps its own plan.
+    // Value: protects=open plans of different tasks on one day are never merged into one another; fails_when=the TaskDay key drops the task and groups by day only, deleting every other task's plan on that day; why_new=every same-day test uses one task, and blocksWaitingForTheirTaskStay nils both tasks; seam=none; no_claim=two Todo records sharing one id
+    @Test func twoTasksPlannedOnOneDayBothStay() throws {
+        let ids = copyIDs(ordered: 2)
+        let plans = [store.block(store.todo("A"), day: 0), store.block(store.todo("B"), day: 0)]
+        for (plan, copyID) in zip(plans, ids) { plan.copyID = copyID }
+        try store.context.save()
+        #expect(try SyncRepair.run(in: store.context) == SyncRepair.Result())
+        #expect(try store.fetch(FetchDescriptor<Block>()).count == 2)
+        #expect(plans.allSatisfy { $0.isOpen && $0.todo?.blocks?.count == 1 })
+    }
+
     /// The `-sampleBlocks` seed: a ticked task keeps its open sessions, two
     /// of them on the day of the tick.
     // Value: protects=a completed task's leftovers stay, two on one day included (-sampleBlocks); fails_when=the open-task check is dropped; why_new=new rule; seam=none; no_claim=the seed itself (SampleBlocks unchanged)
