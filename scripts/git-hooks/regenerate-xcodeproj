@@ -1,0 +1,21 @@
+#!/bin/sh
+# Installed by scripts/install-git-hooks.
+# Regenerates DailyPlanner.xcodeproj from project.yml. DailyPlanner.xcodeproj
+# is not in git (see .gitignore), so a pull, branch switch or rebase that adds,
+# moves or deletes files leaves it stale until XcodeGen runs again.
+# Called by the post-merge, post-checkout and post-rewrite hooks. Never fails:
+# git has already finished by the time these hooks run.
+cd "$(git rev-parse --show-toplevel)" || exit 0
+[ -f project.yml ] || exit 0
+# Xcode and other GUI git clients start hooks without Homebrew on PATH.
+PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+if ! command -v xcodegen >/dev/null 2>&1; then
+  echo "xcodegen not found: DailyPlanner.xcodeproj was not regenerated." >&2
+  exit 0
+fi
+if xcodegen generate --quiet; then
+  echo "Regenerated DailyPlanner.xcodeproj"
+else
+  echo "xcodegen generate failed: DailyPlanner.xcodeproj may be out of date." >&2
+fi
+exit 0

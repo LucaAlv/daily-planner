@@ -1,0 +1,5 @@
+#!/bin/sh
+# Installed by scripts/install-git-hooks.
+# After a rebase, including `git pull --rebase`; skips `git commit --amend`.
+[ "$1" = rebase ] || exit 0
+exec "$(dirname "$0")/regenerate-xcodeproj"

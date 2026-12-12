@@ -1,0 +1,20 @@
+#!/bin/sh
+# Installs the git hooks in scripts/git-hooks, which regenerate
+# DailyPlanner.xcodeproj after a pull, branch switch or rebase.
+# Run once per clone, and again after changing a hook. Worktrees share them.
+# A hook of the same name that this script did not install is left alone.
+set -e
+cd "$(git rev-parse --show-toplevel)"
+hooks="$(git rev-parse --git-path hooks)"
+mkdir -p "$hooks"
+for source in scripts/git-hooks/*; do
+  name="$(basename "$source")"
+  target="$hooks/$name"
+  if [ -e "$target" ] && ! grep -q 'scripts/install-git-hooks' "$target"; then
+    echo "Skipped $name: $target exists and was not installed by this script." >&2
+    continue
+  fi
+  cp "$source" "$target"
+  chmod +x "$target"
+  echo "Installed $name"
+done

@@ -24,7 +24,12 @@ open DailyPlanner.xcodeproj
 ```
 
 `DailyPlanner.xcodeproj` is generated from `project.yml` and git-ignored. Run
-`xcodegen generate` again after cloning or after adding files.
+`xcodegen generate` again after adding files. To have git regenerate it after
+every pull, branch switch and rebase, install the hooks once per clone:
+
+```sh
+scripts/install-git-hooks
+```
 
 ## Tests
 
