@@ -513,6 +513,31 @@ struct SaveFailureTests {
         #expect(alert.isPresented)
     }
 
+    @Test func theOpeningFailureShowsOncePerEditor() {
+        var alert = SaveFailureAlert()
+        var opening = OpeningSaveFailure()
+
+        // First appearance after a failed create: the alert shows once.
+        opening.report(opensWithFailure: true, into: &alert)
+        #expect(alert.isPresented)
+
+        // A later good save re-arms the alert, then the editor appears
+        // again (Settings tab switch): the template is saved, so no alert.
+        alert.isPresented = false
+        alert.succeeded()
+        opening.report(opensWithFailure: true, into: &alert)
+        #expect(!alert.isPresented)
+    }
+
+    @Test func anEditorOpenedAfterAGoodCreateReportsNothing() {
+        var alert = SaveFailureAlert()
+        var opening = OpeningSaveFailure()
+
+        opening.report(opensWithFailure: false, into: &alert)
+
+        #expect(!alert.isPresented)
+    }
+
     @Test func aFailedTemplateDeleteKeepsTheDeletion() throws {
         let store = try ReadOnlyStore { $0.insert(ChecklistTemplate(name: "Trip Home")) }
         defer { store.remove() }
