@@ -589,8 +589,8 @@ struct SaveFailureTests {
         #expect(failures.isPresented)
     }
 
-    /// Create's failure reaches the editor as its opening alert, once.
-    @Test func aFailedNewTemplateShowsTheEditorsAlertOnce() throws {
+    /// Create's failure reaches the editor as its opening alert.
+    @Test func aFailedNewTemplateShowsTheEditorsAlert() throws {
         let store = try ReadOnlyStore()
         defer { store.remove() }
         var newTemplate = NewTemplate()
@@ -670,6 +670,23 @@ struct SaveFailureTests {
         closing(handoff, hasParent: hasParent).delete(template, in: store.context)
 
         expectHandedOn(handoff, hasParent: hasParent)
+        #expect(template.isDeleted)
+    }
+
+    /// A second Delete Template while the first is still pending after a
+    /// failed save (a double tap as the editor closes) is not a second
+    /// failure to report.
+    @Test func aTemplateDeletePendingAfterAFailureIsNotReportedAgain() throws {
+        let store = try ReadOnlyStore { $0.insert(ChecklistTemplate(name: "Trip Home")) }
+        defer { store.remove() }
+        let template = try #require(try store.fetch(FetchDescriptor<ChecklistTemplate>()).first)
+        let handoff = Handoff()
+        let closing = closing(handoff, hasParent: true)
+
+        closing.delete(template, in: store.context)
+        closing.delete(template, in: store.context)
+
+        #expect(handoff.parent == 1)
         #expect(template.isDeleted)
     }
 

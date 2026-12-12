@@ -320,8 +320,9 @@ struct TodoDetailView: View {
         if !todo.isGone { dismiss() }
     }
 
-    /// A Complete or Delete that failed to save as this view closes: its
-    /// alert would go with it, so the screen it goes back to shows one.
+    /// Runs Complete and Delete, which close this view as they save: a failed
+    /// save's alert would go with it, so the screen it goes back to shows one,
+    /// or VoiceOver hears it (`ClosingSave`).
     private var closing: ClosingSave { ClosingSave(onSaveFailed: onSaveFailed, logger: Self.logger) }
 
     /// Neither draft is written to a todo deleted meanwhile: this runs as the

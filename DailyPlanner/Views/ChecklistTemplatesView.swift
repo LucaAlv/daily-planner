@@ -16,8 +16,9 @@ struct ChecklistTemplatesView: View {
     @State private var created: ChecklistTemplate?
     /// Shown when a template fails to save, here or in its editor as it closes.
     @State private var failures = SaveFailureAlert()
-    /// Whether the template New Template just made failed to save: its editor
-    /// says so, since the push would swallow an alert raised here.
+    /// New Template's create, and whether the template it just made failed to
+    /// save: its editor says so, since the push would swallow an alert raised
+    /// here (`NewTemplate`).
     @State private var newTemplate = NewTemplate()
 
     private var ordered: [ChecklistTemplate] { ChecklistTemplate.inOrder(templates) }
