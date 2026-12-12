@@ -301,13 +301,14 @@ struct TodoDetailView: View {
 
     /// See `Todo.reopen`. Stays on the task and says where it went; the
     /// section above then offers what fits it now. A failed save leaves the
-    /// change pending, as `complete` does, and shows the alert here.
+    /// change pending, as `complete` does, and shows the alert here along with
+    /// the note, since the task moved all the same.
     private func reopen() {
         commitDrafts()
-        let reopened = failures.attempt(logger: Self.logger, "Reopening a todo") {
+        let reopened = failures.attemptReopen(logger: Self.logger, "Reopening a todo") {
             try todo.reopen(today: clock.today, in: modelContext)
         }
-        guard let reopening = reopened ?? nil else { return }
+        guard let reopening = reopened else { return }
         let line = ReopenNote.reopened(title: todo.title, reopening: reopening, today: clock.today)
         withAnimation(Motion.standard(reduceMotion: reduceMotion)) { reopenNote = line }
         ReopenNote.announce(line)
