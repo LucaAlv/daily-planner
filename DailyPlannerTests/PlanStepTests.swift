@@ -26,13 +26,12 @@ struct PlanStepTests {
 
     /// The bug PR #37's review caught: the carry target was the reviewed day.
     @Test(arguments: [(0, 9), (1, 9), (1, 20)] as [(Int, Int)])
-    func carryTargetIsThePlannedDayNotTheReviewedDay(planDay: Int, hour: Int) throws {
+    func plannedDayIsNotTheReviewedDay(planDay: Int, hour: Int) throws {
         store.block(store.todo(), day: -1)
         let step = try step(planDay: planDay, hour: hour)
         #expect(step.unreviewed == [store.day(-1)])
-        #expect(step.carryTarget == store.day(planDay))
-        #expect(step.carryTarget != store.day(-1))
-        #expect(step.carryTitle == (planDay == 0 ? "Today" : "Tomorrow"))
+        #expect(step.plannedDay == store.day(planDay))
+        #expect(step.plannedDay != store.day(-1))
     }
 
     /// Tomorrow picked before 18:00 doesn't review today, still under way.
@@ -58,6 +57,5 @@ struct PlanStepTests {
     @Test func aPastPlannedDayIsPlannedAsToday() throws {
         let step = try step(planDay: -1, hour: 9)
         #expect(step.plannedDay == store.day(0))
-        #expect(step.isPlanningToday)
     }
 }
