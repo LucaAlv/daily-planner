@@ -916,7 +916,36 @@ struct PlannerActionsTests {
         #expect(try actions().suggestedTasks().map(\.title) == ["Evening", "Inbox", "New date"])
     }
 
+    // Value: protects=a task planned today and later is listed once, in today's group, and a later-only task sorts by its earliest day; fails_when=dedup or min-day logic changes (listed twice, last day used); why_new=existing tests give each task one block; seam=none; no_claim=backlog order
+    @Test func aTaskWithSeveralOpenBlocksIsSuggestedOnceByItsEarliestDay() throws {
+        store.block(store.todo("Third", sortIndex: 0), day: 3)
+        let spread = store.todo("Spread", sortIndex: 1)
+        store.block(spread, day: 4)
+        store.block(spread, day: 2)
+        let both = store.todo("Today and later", sortIndex: 2)
+        store.block(both, day: 2)
+        store.block(both, day: 0)
+        try store.context.save()
+
+        #expect(try actions().suggestedTasks().map(\.title) == ["Today and later", "Spread", "Third"])
+    }
+
     // MARK: Complete Task
+
+    // Value: protects=a task missed earlier and planned on two later days is refused naming the earliest later day, never completed from the backlog path; fails_when=max/first block day used, or missed block lets it complete; why_new=existing refusal test has one block; seam=none; no_claim=wording
+    @Test func aTaskMissedAndPlannedOnTwoLaterDaysIsRefusedNamingTheEarliest() async throws {
+        let todo = store.todo("Write report")
+        store.block(todo, day: -1)
+        store.block(todo, day: 3)
+        store.block(todo, day: 2)
+        try store.context.save()
+
+        await #expect(throws: PlannerError.plannedLater("Write report", on: store.day(2))) {
+            try await actions().completeTask(id: todo.id)
+        }
+        #expect(todo.completedAt == nil)
+    }
+
 
     @Test func completeTaskTicksTodaysOpenBlockAndSaves() async throws {
         let todo = store.todo("Write report")
@@ -1143,6 +1172,27 @@ struct FailedPlannerActionsTests {
         }
         await #expect(throws: PlannerError.taskClosed("Done", done: true)) {
             try await actions.completeTask(id: done.id)
+        }
+    }
+
+    // Value: protects=a failed tick of today's block stays pending, so Siri's retry retries the save; fails_when=block branch stops recording the pending completion and retry says "already done"; why_new=existing retry test covers only the backlog branch; seam=none; no_claim=retry success path (store stays read-only)
+    @Test func aFailedTickOfTodaysBlockThrowsNotSavedAgainOnARetry() async throws {
+        let clock = DayClock(notificationCenter: NotificationCenter())
+        let today = clock.timelineToday
+        let store = try ReadOnlyStore {
+            let todo = Todo(title: "Seed", backlogSortIndex: 0)
+            $0.insert(todo)
+            $0.insert(Block(todo: todo, day: today, startMinute: nil, plannedMinutes: 30))
+        }
+        defer { store.remove() }
+        let actions = PlannerActions(context: store.context, clock: clock, isImportHolding: { false })
+        let seed = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
+
+        await #expect(throws: PlannerError.notSaved) {
+            try await actions.completeTask(id: seed.id)
+        }
+        await #expect(throws: PlannerError.notSaved) {
+            try await actions.completeTask(id: seed.id)
         }
     }
 
