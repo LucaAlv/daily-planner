@@ -2,7 +2,7 @@ import Foundation
 import os
 import SwiftData
 
-/// Puts back four rules that sync between devices can break, since each
+/// Puts back six rules that sync between devices can break, since each
 /// device writes on its own and CloudKit only merges records:
 /// - A dropped task never keeps an open block. One device drops the task
 ///   while another plans it: the block arrives open on a cancelled task.
@@ -15,6 +15,26 @@ import SwiftData
 ///   moved or backlog), else, all still open, what the
 ///   others changed since the carry (`takeEdits`), and the others are
 ///   deleted. `copyID` never changes, so every device keeps the same copy.
+/// - One plan per open task and day. Two devices that plan a task before
+///   either hears from the other each add a block with its own `id` (issue
+///   #150). Planning (`Todo.plan`) gives a fresh `id` and refuses a task
+///   with an open block today or later, so two open plans of an open task
+///   on one day can only come from two devices. A plan is any open block
+///   that isn't a carry (`Block.carryID(from:)` of another of the task's
+///   blocks). The one with the smallest `copyID` stays as it is and the
+///   others are deleted. Neither plan happened and open blocks hold no time
+///   or effort, so only the deleted plan's start, length and any review
+///   choice made for it go. Two with one `copyID` stay, as above. Pairs the
+///   app makes on purpose stay: open blocks on different days (a missed
+///   block and its replan look the same as two devices planning different
+///   days, and the review settles both), a completed task's leftovers, and
+///   a carry beside a block that was unticked or reopened, which is also
+///   the shape of a carry on one device beside a plan on another. Limits: a
+///   tick on a deleted plan, made where the deletion hasn't arrived yet, is
+///   lost with it and the task stays completed, as with copies of one `id`;
+///   a carry whose source isn't on this device yet counts as a plan; and a
+///   plan ticked before the other device's plan arrives completes the task,
+///   so the other stays as a leftover to remove.
 /// - One goal per `id`. Continue on two devices adds the same goal
 ///   (`Goal.continuationID(from:)`) on each. The copy made first
 ///   (`createdAt`, never changed) stays, with every copy's tasks and goals
@@ -46,6 +66,9 @@ nonisolated enum SyncRepair {
         var closed = 0
         /// Blocks.
         var merged = 0
+        /// Open plans of one open task on one day, deleted into the one with
+        /// the smallest `copyID` (`mergeSameDayPlans`).
+        var mergedSameDayBlocks = 0
         var mergedGoals = 0
         /// Checklist templates deleted into one of the same name.
         var mergedTemplates = 0
@@ -53,7 +76,9 @@ nonisolated enum SyncRepair {
         var movedOffClosedGoals = 0
         /// Not run: the context had unsaved changes.
         var skipped = false
-        var changed: Bool { closed + merged + mergedGoals + mergedTemplates + movedOffClosedGoals > 0 }
+        var changed: Bool {
+            closed + merged + mergedSameDayBlocks + mergedGoals + mergedTemplates + movedOffClosedGoals > 0
+        }
     }
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "SyncRepair")
@@ -70,6 +95,8 @@ nonisolated enum SyncRepair {
         do {
             result.closed = try closeOpenBlocksOfDroppedTasks(in: context)
             result.merged = try mergeDuplicateBlocks(in: context)
+            // After the same-id merge, so copies of one plan count once.
+            result.mergedSameDayBlocks = try mergeSameDayPlans(in: context)
             result.mergedGoals = try mergeDuplicateGoals(in: context)
             result.mergedTemplates = try mergeSameNamedTemplates(in: context)
             // After the merge: a copy of a closed goal can bring open work.
@@ -80,7 +107,7 @@ nonisolated enum SyncRepair {
             context.rollback()
             throw error
         }
-        logger.info("Closed \(result.closed, privacy: .public) blocks of dropped tasks, merged \(result.merged, privacy: .public) duplicate blocks, \(result.mergedGoals, privacy: .public) duplicate goals and \(result.mergedTemplates, privacy: .public) same-named templates, moved \(result.movedOffClosedGoals, privacy: .public) off closed goals")
+        logger.info("Closed \(result.closed, privacy: .public) blocks of dropped tasks, merged \(result.merged, privacy: .public) duplicate blocks, \(result.mergedSameDayBlocks, privacy: .public) same-day plans, \(result.mergedGoals, privacy: .public) duplicate goals and \(result.mergedTemplates, privacy: .public) same-named templates, moved \(result.movedOffClosedGoals, privacy: .public) off closed goals")
         return result
     }
 
@@ -132,6 +159,37 @@ nonisolated enum SyncRepair {
             for copy in sorted.dropFirst() {
                 copy.todo?.blocks?.removeAll { $0 === copy }
                 context.delete(copy)
+                merged += 1
+            }
+        }
+        return merged
+    }
+
+    /// An open task's plans, grouped by day (see the header). Re-checked in
+    /// memory: the fetch may still return a block the passes before closed
+    /// or deleted.
+    private static func mergeSameDayPlans(in context: ModelContext) throws -> Int {
+        struct TaskDay: Hashable {
+            let todo: ObjectIdentifier
+            let dayNumber: Int
+        }
+        let open = try context.fetch(FetchDescriptor<Block>(predicate: #Predicate { $0.outcomeRaw == nil }))
+        var plans: [TaskDay: [Block]] = [:]
+        for block in open where block.isOpen && !block.isDeleted {
+            // A block whose task hasn't arrived yet waits for it.
+            guard let todo = block.todo, todo.isOpen,
+                  !(todo.blocks ?? []).contains(where: { Block.carryID(from: $0.id) == block.id })
+            else { continue }
+            plans[TaskDay(todo: ObjectIdentifier(todo), dayNumber: block.dayNumber), default: []].append(block)
+        }
+        var merged = 0
+        for group in plans.values where group.count > 1 {
+            let sorted = group.sorted { $0.copyID.uuidString < $1.copyID.uuidString }
+            // As in `mergeDuplicateBlocks`: no order every device agrees on.
+            guard sorted[1].copyID != sorted[0].copyID else { continue }
+            for plan in sorted.dropFirst() {
+                plan.todo?.blocks?.removeAll { $0 === plan }
+                context.delete(plan)
                 merged += 1
             }
         }
