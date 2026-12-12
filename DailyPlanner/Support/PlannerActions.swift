@@ -99,6 +99,25 @@ nonisolated struct PlanItemInfo: Sendable, Equatable {
     }
 }
 
+/// What Complete Task did: ticked an open block off on the Timeline's today
+/// (`tickedOn`), or completed a backlog task (nil).
+nonisolated struct CompletedTask: Sendable, Equatable {
+    var task: TaskInfo
+    var tickedOn: CalendarDay?
+
+    /// What Siri says once Complete Task has done it: "Ticked off “Write
+    /// report” on Tuesday 8 December." or "Completed “Write report”."
+    func spokenConfirmation(locale: Locale = .current, calendar: Calendar = .current) -> LocalizedStringResource {
+        var resource: LocalizedStringResource = if let tickedOn {
+            "Ticked off “\(task.title)” on \(SpokenDay.name(tickedOn, locale: locale, calendar: calendar))."
+        } else {
+            "Completed “\(task.title)”."
+        }
+        resource.locale = locale
+        return resource
+    }
+}
+
 /// A day's plan, as the Timeline shows it, with Plan's capacity.
 nonisolated struct DayPlan: Sendable, Equatable {
     var day: CalendarDay
@@ -228,6 +247,11 @@ nonisolated enum PlannerError: Error, Equatable, CustomLocalizedStringResourceCo
     case needsMinutes
     /// `Todo.plan` refused for a reason no check names.
     case notPlanned
+    /// The task's title, and the day of its earliest open block after the
+    /// Timeline's today: later days have no checkbox.
+    case plannedLater(String, on: CalendarDay)
+    /// `Todo.complete` refused for a reason no check names.
+    case notCompleted
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
@@ -251,6 +275,8 @@ nonisolated enum PlannerError: Error, Equatable, CustomLocalizedStringResourceCo
         case .invalidMinutes: "A block lasts from 1 minute to 24 hours."
         case .needsMinutes: "How many minutes will it take?"
         case .notPlanned: "Daily Planner couldn't plan the task."
+        case .plannedLater(let title, let day): "“\(title)” is planned for \(SpokenDay.name(day)), so it can't be ticked off yet."
+        case .notCompleted: "Daily Planner couldn't complete the task."
         }
     }
 }
@@ -275,6 +301,9 @@ final class PlannerActions {
     private let sleep: (Duration) async throws -> Void
     private let settings: () -> PlannerSettings
     private let calendar: PlannerCalendar
+    /// The tasks whose completion is pending in memory after a failed save,
+    /// with the day a block was ticked off on (nil: from the backlog).
+    private var unsavedCompletions: [UUID: CalendarDay?] = [:]
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "PlannerActions")
 
     /// `isImportHolding` is `LaunchImportWatch.shared.isHolding` in the app;
@@ -311,6 +340,65 @@ final class PlannerActions {
         }
         guard let todo else { throw PlannerError.blankTitle }
         return info(todo)
+    }
+
+    /// Ticks a task off as the app's own checkboxes do. An open block on the
+    /// Timeline's today (the evening's day at 00:30) is marked done, the
+    /// first in the Timeline's order if a stale plan left two; a backlog
+    /// task is completed through `Todo.complete`, which leaves a missed
+    /// block on an earlier day open for its review. A task planned on a
+    /// later day is refused, naming the day: later days have no checkbox.
+    ///
+    /// A failed save leaves the completion pending in memory, where the task
+    /// now reads as done; a retry for that task, while it still reads as done,
+    /// tries the save again rather than calling it already done.
+    func completeTask(id: UUID) async throws -> CompletedTask {
+        try await prepareWrite()
+        let fetched = try context.fetch(FetchDescriptor<Todo>(predicate: #Predicate { $0.id == id }))
+        guard let todo = canonical(fetched.filter { !$0.isGone }).first else { throw PlannerError.taskNotFound }
+        // Retried only while the task still reads as done: a later save may
+        // have stored the completion and the task been reopened or cancelled
+        // since, and then this is a fresh Complete.
+        if unsavedCompletions[id] != nil, todo.completedAt == nil || todo.cancelledAt != nil {
+            unsavedCompletions.removeValue(forKey: id)
+        } else if let tickedOn = unsavedCompletions[id] {
+            do {
+                try context.save()
+            } catch {
+                logFailure("complete task", error)
+                throw PlannerError.notSaved
+            }
+            unsavedCompletions.removeValue(forKey: id)
+            return CompletedTask(task: info(todo), tickedOn: tickedOn)
+        }
+        if todo.cancelledAt != nil { throw PlannerError.taskClosed(todo.title, done: false) }
+        if todo.completedAt != nil { throw PlannerError.taskClosed(todo.title, done: true) }
+        let timelineToday = clock.timelineToday
+        let open = try canonicalBlocks(ids: (todo.blocks ?? []).map(\.id)).filter { $0.isOpen && $0.todo?.id == id }
+        if let block = (Block.timeline(on: timelineToday, from: open) + Block.anytime(on: timelineToday, from: open)).first {
+            block.markDone(at: clock.currentDate)
+            do {
+                try context.save()
+            } catch {
+                logFailure("complete task", error)
+                unsavedCompletions.updateValue(timelineToday, forKey: id)
+                throw PlannerError.notSaved
+            }
+            return CompletedTask(task: info(todo), tickedOn: timelineToday)
+        }
+        if let later = open.map(\.day).filter({ $0 > timelineToday }).min() {
+            throw PlannerError.plannedLater(todo.title, on: later)
+        }
+        let completed: Bool
+        do {
+            completed = try todo.complete(today: clock.today, now: clock.currentDate, in: context)
+        } catch {
+            logFailure("complete task", error)
+            unsavedCompletions.updateValue(nil, forKey: id)
+            throw PlannerError.notSaved
+        }
+        guard completed else { throw PlannerError.notCompleted }
+        return CompletedTask(task: info(todo), tickedOn: nil)
     }
 
     /// The lengths a block may have, given or from the estimate.
@@ -496,9 +584,35 @@ final class PlannerActions {
         return (first + others).filter { $0.title.localizedStandardContains(text) }.map(info)
     }
 
-    /// What Shortcuts offers to pick from: the backlog, in Get Backlog's order.
+    /// What Shortcuts and Siri offer to pick from, so the tasks you'd tick
+    /// off come first: every open task once, in its first group of today's
+    /// plan (an open block on the Timeline's today, in the Timeline's
+    /// order), the backlog (in Get Backlog's order), and the later days' (by
+    /// their earliest open block's day, then in backlog order).
     func suggestedTasks() throws -> [TaskInfo] {
-        suggested(from: try openTodos()).map(info)
+        let open = try openTodos()
+        let byID = Dictionary(open.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let timelineToday = clock.timelineToday
+        let dayNumber = timelineToday.number
+        let ahead = try context.fetch(FetchDescriptor<Block>(predicate: #Predicate {
+            $0.dayNumber >= dayNumber && $0.outcomeRaw == nil
+        }))
+        let blocks = try canonicalBlocks(ids: ahead.map(\.id)).filter {
+            $0.isOpen && $0.day >= timelineToday && $0.todo.map { byID[$0.id] != nil } == true
+        }
+        let planned = (Block.timeline(on: timelineToday, from: blocks) + Block.anytime(on: timelineToday, from: blocks))
+            .compactMap { $0.todo.flatMap { byID[$0.id] } }
+        var earliest: [UUID: CalendarDay] = [:]
+        for block in blocks where block.day > timelineToday {
+            guard let id = block.todo?.id else { continue }
+            earliest[id] = min(earliest[id] ?? block.day, block.day)
+        }
+        let later = earliest.compactMap { byID[$0.key] }.sorted { lhs, rhs in
+            let (left, right) = (earliest[lhs.id]!, earliest[rhs.id]!)
+            return left != right ? left < right : Todo.isInBacklogOrder(lhs, rhs)
+        }
+        var listed = Set<UUID>()
+        return (planned + suggested(from: open) + later).filter { listed.insert($0.id).inserted }.map(info)
     }
 
     /// The backlog among `open`, marked tasks first (`Todo.preferredSplit`).
