@@ -29,7 +29,7 @@ Siri, Shortcuts and local agents (Claude Code, or an Ollama model behind an MCP 
    Reads say so in their result when the import hasn't arrived yet.
 
    The watch holds only after a launch and, on iPhone, after `willEnterForeground`. An intent that wakes a suspended app in the background triggers neither, so its store may be hours behind with nothing holding. `LaunchImportWatch` therefore gets a way to hold again (its `rearm`, made callable), which `PlannerActions` calls before a write when the app was woken from suspension rather than launched. On the Mac, where the watch never holds again after launch, the same applies to an app that has been in the background.
-4. **One device can't double-plan; two devices still can.** The model refuses a second open block for a task on one device. But two devices that plan the same task before syncing make two blocks with different ids, and `SyncRepair` merges only blocks that share an id. Waiting for the import makes this rare, not impossible. A sync repair for it is a separate piece of work, needed with or without agents.
+4. **One device can't double-plan; two devices still can.** The model refuses a second open block for a task on one device. But two devices that plan the same task before syncing make two blocks with different ids. When both plan it for the same day, `SyncRepair` keeps the block with the smallest `copyID` and deletes the other, the same one on every device (#150). Plans on different days both stay: the repair has no notion of today, so it can't tell them from a missed block and its replan, and the first day's review settles them. A Review carry on one device beside a plan on the other stays too, since the app makes that shape on purpose. Waiting for the import makes these rare, not impossible.
 5. **Domain words, not database words.** The operations are "add to the backlog" and "plan on a day", not "insert a Block".
 6. **The evening session stays human.** The review (Done, Tomorrow, Backlog, Worked on It, effort) and the weekly session are the habit the app exists for. Agents can see which days are unreviewed and open the session, but they can't fill it in.
 7. **Nothing destructive in v1.** No delete, no cancel. Closing a goal is confirmed by `requestConfirmation` in an intent, and isn't offered over MCP in v1.
@@ -175,7 +175,7 @@ Test-first, per CLAUDE.md. Most tests target `PlannerActions` in `Support/`, aga
 2. The write intents and the App Shortcut phrases. Check them with Siri on the iPhone, including one write sent while the app was not running.
 3. The MCP server.
 
-Separate from this work: a sync repair for two open blocks of one task made on two devices (principle 4).
+Separate from this work: the sync repair for two open blocks of one task made on two devices. It's done for plans on one day (#150); plans on different days still both stay (principle 4).
 
 ## Decisions (7 December 2026)
 
