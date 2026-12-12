@@ -485,7 +485,7 @@ Block                                 // one placement of a task on a day
   actualMinutes: Int?                 // the planned time, set in review or when the Timeline logs a new task as done (its Done toggle, Log Work Done) (older reviews: entered by hand); cleared when a done block is unticked
   completedAt: Date?
   movedTo: CalendarDay?               // where Tomorrow sent it
-  copyID: UUID                        // tells apart sync's copies of one id, and two devices' plans of one task on one day (SyncRepair)
+  copyID: UUID                        // tells apart sync's copies of one id; the smallest also picks which of two devices' plans of one task on one day stays (SyncRepair)
   todo: Todo?
 
 DayReview
