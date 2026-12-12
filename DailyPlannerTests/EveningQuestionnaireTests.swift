@@ -687,6 +687,52 @@ struct EveningQuestionnaireTests {
         #expect(try backlog().contains { $0 === todo })
     }
 
+    /// One Finish over two days, where the older day's Done completes the
+    /// task: the later day's open block of it is then a leftover, as if the
+    /// older day had been reviewed first on its own, so Tomorrow plans the
+    /// session on the target day rather than marking a completed task (#159).
+    @Test func doneOnAnOlderDayThenTomorrowPlansTheLaterSession() throws {
+        let todo = store.todo("X")
+        let older = store.block(todo, day: -2)
+        let later = store.block(todo, day: -1, startMinute: 15 * 60, plannedMinutes: 45)
+        var first = QuickReview()
+        first.toggleDone(older)
+        var second = QuickReview()
+        second.setChoice(.tomorrow, for: later)
+        let finished = try finish([-2, -1], [-2: first, -1: second])
+
+        #expect(finished == [store.day(-2), store.day(-1)])
+        #expect(older.outcome == .done)
+        #expect(todo.completedAt != nil && todo.cancelledAt == nil)
+        #expect(later.outcome == .moved && later.movedTo == store.day(1))
+        let planned = (todo.blocks ?? []).filter { $0.isOpen && $0.day == store.day(1) }
+        #expect(planned.count == 1)
+        #expect(planned.first?.id == Block.carryID(from: later.id))
+        #expect(planned.first?.startMinute == 15 * 60 && planned.first?.plannedMinutes == 45)
+        #expect(todo.preferredDay == nil)
+    }
+
+    /// The same, with Drop or Backlog on the later day: it ends only that
+    /// session as dropped, keeping no effort, and the task stays done rather
+    /// than being cancelled. (Drop erases Worked on It by design, so the
+    /// effort check bites for Backlog.)
+    @Test(arguments: [QuickReview.Choice.drop, .backlog])
+    func doneOnAnOlderDayThenDropOrBacklogEndsOnlyTheLaterSession(_ choice: QuickReview.Choice) throws {
+        let todo = store.todo("X")
+        let older = store.block(todo, day: -2)
+        let later = store.block(todo, day: -1, startMinute: 15 * 60, plannedMinutes: 45)
+        var first = QuickReview()
+        first.toggleDone(older)
+        var second = QuickReview()
+        second.toggleWorked(later)
+        second.setChoice(choice, for: later)
+        let finished = try finish([-2, -1], [-2: first, -1: second])
+
+        #expect(finished == [store.day(-2), store.day(-1)])
+        #expect(later.outcome == .dropped && later.actualMinutes == nil)
+        #expect(todo.completedAt != nil && todo.cancelledAt == nil)
+    }
+
     // MARK: Words
 
     func words(review: [Int], plan: Int) -> EveningWords {
