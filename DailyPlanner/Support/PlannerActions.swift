@@ -14,6 +14,7 @@ nonisolated struct TaskInfo: Sendable, Equatable {
     /// The day the evening review's Tomorrow marked it for, while that still
     /// counts (`Todo.activePreferredDay`).
     var markedFor: CalendarDay?
+    var goal: GoalInfo?
 }
 
 /// The first tasks of the backlog, and how many it holds in all.
@@ -118,6 +119,215 @@ nonisolated struct CompletedTask: Sendable, Equatable {
     }
 }
 
+/// How a goal ended, for Shortcuts: open, or its `effectiveOutcome`.
+nonisolated enum GoalStatus: String, CaseIterable, Sendable {
+    case open
+    case achieved
+    case continued
+    case returned
+    case dropped
+    /// An outcome a newer build wrote that this one doesn't know.
+    case unknown
+}
+
+/// Where a goal's week or month lies against today (`Goal.Timing`, which
+/// has no raw value to store in a shortcut).
+nonisolated enum GoalTiming: String, CaseIterable, Sendable {
+    case current
+    case upcoming
+    case past
+}
+
+/// A goal as the actions hand it out: a value, like `TaskInfo`.
+nonisolated struct GoalInfo: Sendable, Equatable {
+    var id: UUID
+    var title: String
+    var notes: String
+    var horizon: Horizon
+    /// The first and last day of its week or month; nil for a project.
+    var periodStart: CalendarDay?
+    var periodEnd: CalendarDay?
+    /// Its tasks and its sub-goals' (`Goal.progress`).
+    var progress: GoalProgress
+    var status: GoalStatus
+    /// Nil for a project.
+    var timing: GoalTiming?
+    /// Boxed: a struct can't hold itself. Empty, or the parent alone.
+    private var parentBox: [GoalInfo]
+
+    /// The goal it sits under, two levels up at most, and never one already
+    /// lower in the chain (a loop in synced data).
+    var parent: GoalInfo? {
+        get { parentBox.first }
+        set { parentBox = newValue.map { [$0] } ?? [] }
+    }
+
+    init(
+        id: UUID, title: String, notes: String, horizon: Horizon, periodStart: CalendarDay?,
+        periodEnd: CalendarDay?, progress: GoalProgress, status: GoalStatus, timing: GoalTiming?,
+        parent: GoalInfo?
+    ) {
+        self.id = id
+        self.title = title
+        self.notes = notes
+        self.horizon = horizon
+        self.periodStart = periodStart
+        self.periodEnd = periodEnd
+        self.progress = progress
+        self.status = status
+        self.timing = timing
+        parentBox = parent.map { [$0] } ?? []
+    }
+}
+
+/// Goals as Get Goals lists them, in the Goals tab's groups.
+nonisolated struct GoalsPage: Sendable, Equatable {
+    enum Group: Sendable, Equatable {
+        case thisWeek, thisMonth, projects, upcoming, overdue, closed
+    }
+
+    struct Section: Sendable, Equatable {
+        var group: Group
+        var goals: [GoalInfo]
+    }
+
+    /// The groups that hold a goal: open ones current first, then projects,
+    /// those still to come, those left open from earlier; closed ones last.
+    var sections: [Section]
+    /// The horizon asked for; nil for all.
+    var horizon: Horizon?
+
+    var goals: [GoalInfo] { sections.flatMap(\.goals) }
+
+    /// What Siri says, in the device's language.
+    var spokenSummary: LocalizedStringResource { spokenSummary() }
+
+    /// "This week: Ship v1, 2 of 5 tasks done; Write docs, no tasks.
+    /// Projects: Launch, 1 of 1 task done. And 2 more.": five goals at most,
+    /// under their groups' names.
+    func spokenSummary(locale: Locale = .current) -> LocalizedStringResource {
+        var left = 5
+        var parts: [String] = []
+        for section in sections where left > 0 {
+            let named = section.goals.prefix(left).map { goal in
+                "\(goal.title), \(goal.progress.total == 0 ? "no tasks" : goal.progress.spoken)"
+            }
+            left -= named.count
+            parts.append("\(section.group.spokenName): \(named.joined(separator: "; ")).")
+        }
+        let more = goals.count - 5
+        if more > 0 { parts.append("And \(more) more.") }
+        var resource: LocalizedStringResource = if parts.isEmpty {
+            switch horizon {
+            case nil: "You have no open goals."
+            case .week: "You have no open weekly goals."
+            case .month: "You have no open monthly goals."
+            case .project: "You have no open projects."
+            }
+        } else {
+            "\(parts.joined(separator: " "))"
+        }
+        resource.locale = locale
+        return resource
+    }
+}
+
+nonisolated private extension GoalsPage.Group {
+    var spokenName: String {
+        switch self {
+        case .thisWeek: "This week"
+        case .thisMonth: "This month"
+        case .projects: "Projects"
+        case .upcoming: "Coming up"
+        case .overdue: "Still open from earlier"
+        case .closed: "Closed"
+        }
+    }
+}
+
+/// How Close Goal ends a goal: `Goal.Outcome`'s cases, under the raw values
+/// it stores.
+nonisolated enum GoalCloseOutcome: String, CaseIterable, Sendable {
+    case achieved
+    case continued
+    case returned
+    case dropped
+}
+
+/// What closing a goal would do, for Close Goal to confirm before it does
+/// it: where the goal's open tasks and open sub-goals go.
+nonisolated struct ClosePreview: Sendable, Equatable {
+    enum Destination: Sendable, Equatable {
+        /// Out from under any goal (achieved without a parent, dropped).
+        case noGoal
+        /// The parent's id and title (achieved, back to the parent).
+        case goal(UUID, String)
+        /// A new goal of the same title for the week or month from `start`:
+        /// this one when `isCurrent`, else the next.
+        case continuation(Horizon, start: CalendarDay, isCurrent: Bool)
+    }
+
+    var goalID: UUID
+    var title: String
+    var outcome: GoalCloseOutcome
+    var openTasks: Int
+    var openSubGoals: Int
+    var destination: Destination
+    /// A close whose save failed: the goal already reads closed so, and
+    /// Close Goal saves it again without asking.
+    var isPending = false
+
+    /// What the user said yes to: the same goal, outcome and consequences.
+    func confirms(_ other: ClosePreview) -> Bool {
+        var mine = self, theirs = other
+        mine.isPending = false
+        theirs.isPending = false
+        return mine == theirs
+    }
+
+    /// "Close “Ship v1” as achieved? Its 2 open tasks move to “Q4 launch”."
+    func spokenQuestion(locale: Locale = .current) -> LocalizedStringResource {
+        let question: String = switch (outcome, destination) {
+        case (.continued, .continuation(let horizon, _, let isCurrent)):
+            "Close “\(title)” and continue it \(isCurrent ? "this" : "next") \(horizon.title.lowercased())?"
+        case (.returned, .goal(_, let parent)): "Close “\(title)” and hand its work back to “\(parent)”?"
+        case (.dropped, _): "Drop “\(title)”?"
+        default: "Close “\(title)” as achieved?"
+        }
+        var resource: LocalizedStringResource = "\(question)\(consequence)"
+        resource.locale = locale
+        return resource
+    }
+
+    /// What Siri says once it's done: "Closed “Ship v1” as achieved."
+    func spokenResult(locale: Locale = .current) -> LocalizedStringResource {
+        var resource: LocalizedStringResource = switch (outcome, destination) {
+        case (.continued, .continuation(let horizon, _, let isCurrent)):
+            "Continued “\(title)” into \(isCurrent ? "this" : "next") \(horizon.title.lowercased())."
+        case (.returned, .goal(_, let parent)): "Handed “\(title)” back to “\(parent)”."
+        case (.dropped, _): "Dropped “\(title)”."
+        default: "Closed “\(title)” as achieved."
+        }
+        resource.locale = locale
+        return resource
+    }
+
+    /// " Its 2 open tasks move to “Q4 launch”.", or nothing with no open work.
+    private var consequence: String {
+        var parts: [String] = []
+        if openTasks > 0 { parts.append(openTasks == 1 ? "open task" : "\(openTasks) open tasks") }
+        if openSubGoals > 0 { parts.append(openSubGoals == 1 ? "open goal under it" : "\(openSubGoals) open goals under it") }
+        guard !parts.isEmpty else { return "" }
+        let one = openTasks + openSubGoals == 1
+        let work = "Its \(parts.joined(separator: " and "))"
+        return switch destination {
+        case .noGoal: " \(work) \(one ? "stays" : "stay") open, without a goal."
+        case .goal(_, let parent): " \(work) \(one ? "moves" : "move") to “\(parent)”."
+        case .continuation: " \(work) \(one ? "moves" : "move") with it."
+        }
+    }
+}
+
 /// A day's plan, as the Timeline shows it, with Plan's capacity.
 nonisolated struct DayPlan: Sendable, Equatable {
     var day: CalendarDay
@@ -190,11 +400,13 @@ nonisolated enum SpokenDay {
 }
 
 /// The per-device Settings the actions read, afresh on every call: the
-/// timeline's day, the working hours and the evening start.
+/// timeline's day, the working hours, the evening start and the planning day.
 nonisolated struct PlannerSettings: Sendable, Equatable {
     var timeline: TimelineHours
     var working: WorkingHours
     var evening: EveningTime
+    /// Which goal week and month a goal is in.
+    var planningDay: PlanningDay = .default
 
     /// As `DayPage`'s `@AppStorage` reads them, defaults included.
     static func stored(in defaults: UserDefaults = .standard) -> PlannerSettings {
@@ -204,7 +416,8 @@ nonisolated struct PlannerSettings: Sendable, Equatable {
                 start: defaults.object(forKey: WorkingHours.startKey) as? Int ?? WorkingHours.defaultStart,
                 end: defaults.object(forKey: WorkingHours.endKey) as? Int ?? WorkingHours.defaultEnd
             ),
-            evening: .stored(in: defaults)
+            evening: .stored(in: defaults),
+            planningDay: .stored(in: defaults)
         )
     }
 }
@@ -252,6 +465,27 @@ nonisolated enum PlannerError: Error, Equatable, CustomLocalizedStringResourceCo
     case plannedLater(String, on: CalendarDay)
     /// `Todo.complete` refused for a reason no check names.
     case notCompleted
+    /// No such goal, or it was deleted.
+    case goalNotFound
+    /// Achieved, continued, sent back or dropped; the goal's title. A
+    /// closed goal's finished tasks are its record, so nothing joins it.
+    case goalClosed(String)
+    case blankGoalTitle
+    /// A week or month New Goal doesn't offer (`GoalPeriod.choices`).
+    case periodNotOffered(Horizon)
+    /// The parent's title: not of a longer horizon, or its month starts after
+    /// the goal's week ends (`Goal.parentCandidates(for:period:from:planningDay:)`).
+    case parentDoesntFit(String)
+    case goalNotSaved
+    /// The goal's title: a project has no next week or month.
+    case cannotContinueProject(String)
+    /// The goal's title.
+    case noParentToReturnTo(String)
+    /// `Goal.close` refused for a reason no check names.
+    case goalNotClosed
+    /// The goal's title: what Close Goal asked about changed before the
+    /// write (sync), so the yes doesn't cover it.
+    case closeChanged(String)
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
@@ -277,6 +511,18 @@ nonisolated enum PlannerError: Error, Equatable, CustomLocalizedStringResourceCo
         case .notPlanned: "Daily Planner couldn't plan the task."
         case .plannedLater(let title, let day): "“\(title)” is planned for \(SpokenDay.name(day)), so it can't be ticked off yet."
         case .notCompleted: "Daily Planner couldn't complete the task."
+        case .goalNotFound: "That goal isn't in Daily Planner any more."
+        case .goalClosed(let title): "“\(title)” is already closed."
+        case .blankGoalTitle: "A goal needs a title."
+        case .periodNotOffered(.week): "A weekly goal can be for this week or next week."
+        case .periodNotOffered(.month): "A monthly goal can be for this month or one of the next two."
+        case .periodNotOffered(.project): "A project has no week or month."
+        case .parentDoesntFit(let title): "“\(title)” can't hold a goal for that period."
+        case .goalNotSaved: "Daily Planner couldn't save the goal. Try again."
+        case .cannotContinueProject(let title): "“\(title)” is a project, so it has no next week or month to continue in."
+        case .noParentToReturnTo(let title): "“\(title)” isn't under another goal, so its work can't go back to one."
+        case .goalNotClosed: "Daily Planner couldn't close the goal."
+        case .closeChanged(let title): "“\(title)” changed meanwhile. Try again."
         }
     }
 }
@@ -304,6 +550,9 @@ final class PlannerActions {
     /// The tasks whose completion is pending in memory after a failed save,
     /// with the day a block was ticked off on (nil: from the backlog).
     private var unsavedCompletions: [UUID: CalendarDay?] = [:]
+    /// The goals whose close is pending in memory after a failed save, with
+    /// what that close was.
+    private var unsavedCloses: [UUID: ClosePreview] = [:]
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "PlannerActions")
 
     /// `isImportHolding` is `LaunchImportWatch.shared.isHolding` in the app;
@@ -323,16 +572,18 @@ final class PlannerActions {
 
     // MARK: Writes
 
-    /// Adds a task to the end of the backlog, with its notes in the same save.
-    /// A blank title is refused before the write gate, so Siri asks again at
-    /// once rather than after a held import.
-    func addTask(title: String, estimateMinutes: Int?, notes: String?) async throws -> TaskInfo {
+    /// Adds a task to the end of the backlog, with its notes and its goal in
+    /// the same save. A blank title is refused before the write gate, so Siri
+    /// asks again at once rather than after a held import; the goal is
+    /// checked after it, since it can arrive in the import: it must be open.
+    func addTask(title: String, estimateMinutes: Int?, notes: String?, goalID: UUID? = nil) async throws -> TaskInfo {
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw PlannerError.blankTitle }
         try await prepareWrite()
+        let goal = try goalID.map(openGoal)
         let todo: Todo?
         do {
             todo = try Todo.capture(
-                title: title, estimateMinutes: estimateMinutes, notes: notes ?? "", in: context
+                title: title, estimateMinutes: estimateMinutes, notes: notes ?? "", goal: goal, in: context
             )
         } catch {
             logFailure("add task", error)
@@ -399,6 +650,182 @@ final class PlannerActions {
         }
         guard completed else { throw PlannerError.notCompleted }
         return CompletedTask(task: info(todo), tickedOn: nil)
+    }
+
+    /// Puts an open task under an open goal, or under none with nil, through
+    /// `Todo.setGoal`, then saves, which `setGoal` doesn't. A closed goal is
+    /// refused: its finished tasks are its record. A task already on that
+    /// goal is a success. Saves whenever the context holds changes, so a
+    /// retry after a failed save saves the pending change rather than
+    /// reporting it done.
+    func setTaskGoal(taskID: UUID, goalID: UUID?) async throws -> TaskInfo {
+        try await prepareWrite()
+        let fetched = try context.fetch(FetchDescriptor<Todo>(predicate: #Predicate { $0.id == taskID }))
+        guard let todo = canonical(fetched.filter { !$0.isGone }).first else { throw PlannerError.taskNotFound }
+        if todo.cancelledAt != nil { throw PlannerError.taskClosed(todo.title, done: false) }
+        if todo.completedAt != nil { throw PlannerError.taskClosed(todo.title, done: true) }
+        let goal = try goalID.map(openGoal)
+        todo.setGoal(goal)
+        if context.hasChanges {
+            do {
+                try context.save()
+            } catch {
+                logFailure("set task goal", error)
+                throw PlannerError.notSaved
+            }
+        }
+        return info(todo)
+    }
+
+    /// Creates a goal through `Goal.create`, which saves, as New Goal does.
+    /// A week or month is one New Goal offers (`GoalPeriod.choices`), the one
+    /// holding `period`, or with none the one holding the standard day, so on
+    /// the planning-day evening it's the week being planned. A project has no
+    /// period, and ignores one given. A parent must be open and fit the
+    /// period (`Goal.parentCandidates`), or it's refused rather than left
+    /// out, as `Goal.create` would.
+    ///
+    /// The title and the period are checked before the write gate, so a bad
+    /// request is refused at once; the period is worked out again after it,
+    /// since the planning day and the evening start sync and can arrive in
+    /// the import, and that one is written. Writes no `PeriodPlan`: a weekly
+    /// session due stays due, and lists the goal as made for it ahead.
+    func createGoal(title: String, horizon: Horizon, period: CalendarDay?, parentID: UUID?) async throws -> GoalInfo {
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw PlannerError.blankGoalTitle }
+        clock.refresh()
+        _ = try goalPeriod(horizon, holding: period, settings: settings())
+        try await prepareWrite()
+        // Read again: the planning day and the evening start sync, and can
+        // arrive in the import.
+        let settings = settings()
+        let planningDay = settings.planningDay
+        let period = try goalPeriod(horizon, holding: period, settings: settings)
+        var parent: Goal?
+        if let parentID {
+            let candidate = try openGoal(id: parentID)
+            let all = canonicalGoals(try context.fetch(FetchDescriptor<Goal>()))
+            let fits = Goal.parentCandidates(for: horizon, period: period, from: all, planningDay: planningDay)
+            guard fits.contains(where: { $0 === candidate }) else { throw PlannerError.parentDoesntFit(candidate.title) }
+            parent = candidate
+        }
+        let goal: Goal?
+        do {
+            goal = try Goal.create(
+                title: title, horizon: horizon, periodStart: period?.lowerBound, parent: parent, in: context
+            )
+        } catch {
+            logFailure("create goal", error)
+            throw PlannerError.goalNotSaved
+        }
+        guard let goal else { throw PlannerError.blankGoalTitle }
+        return goalInfoBuilder().info(goal)
+    }
+
+    /// The week or month of `horizon` holding `day`, or the standard day,
+    /// if New Goal offers it today; nil for a project.
+    private func goalPeriod(
+        _ horizon: Horizon, holding day: CalendarDay?, settings: PlannerSettings
+    ) throws -> Range<CalendarDay>? {
+        let day = day ?? PlanDay.standard(now: clock.currentDate, evening: settings.evening)
+        guard let period = GoalPeriod.period(of: horizon, containing: day, planningDay: settings.planningDay) else {
+            return nil
+        }
+        let offered = GoalPeriod.choices(for: horizon, today: clock.today, planningDay: settings.planningDay)
+        guard offered.contains(period) else { throw PlannerError.periodNotOffered(horizon) }
+        return period
+    }
+
+    /// What closing the goal with `outcome` would do, for Close Goal to ask
+    /// about. Refuses a closed goal, Continue on a project, and Back to
+    /// Parent without a parent, which `Goal.close` would only report as
+    /// refused. A close whose save failed reads as pending, not refused.
+    func closePreview(goalID: UUID, outcome: GoalCloseOutcome) throws -> ClosePreview {
+        clock.refresh()
+        let goal = try existingGoal(id: goalID)
+        if let pending = pendingClose(goal, outcome) { return pending }
+        return try closePreview(goal, outcome: outcome, planningDay: settings().planningDay)
+    }
+
+    /// Closes the goal as `confirmed` said, through `Goal.close`, which
+    /// saves; Continue goes where the Goal screen's does
+    /// (`Goal.continuationStart(today:planningDay:)`). After the write gate
+    /// every check runs again and the preview is made afresh: if what was
+    /// confirmed changed meanwhile (sync), it's refused, so a yes applies
+    /// only to what it named.
+    ///
+    /// A failed save leaves the close pending in memory, where the goal now
+    /// reads closed; closing it again with that outcome, while it still
+    /// reads so, saves again.
+    func closeGoal(_ confirmed: ClosePreview) async throws -> GoalInfo {
+        try await prepareWrite()
+        let goal = try existingGoal(id: confirmed.goalID)
+        if pendingClose(goal, confirmed.outcome) != nil {
+            do {
+                try context.save()
+            } catch {
+                logFailure("close goal", error)
+                throw PlannerError.goalNotSaved
+            }
+            unsavedCloses.removeValue(forKey: goal.id)
+            return goalInfoBuilder().info(goal)
+        }
+        let planningDay = settings().planningDay
+        let preview = try closePreview(goal, outcome: confirmed.outcome, planningDay: planningDay)
+        guard preview.confirms(confirmed) else { throw PlannerError.closeChanged(goal.title) }
+        let closing: Goal.Closing
+        do {
+            closing = try goal.close(
+                Goal.Outcome(confirmed.outcome),
+                continuingAt: goal.continuationStart(today: clock.today, planningDay: planningDay),
+                now: clock.currentDate, in: context
+            )
+        } catch {
+            logFailure("close goal", error)
+            unsavedCloses[goal.id] = preview
+            throw PlannerError.goalNotSaved
+        }
+        guard closing != .refused else { throw PlannerError.goalNotClosed }
+        return goalInfoBuilder().info(goal)
+    }
+
+    /// The close of `goal` with `outcome` whose save failed, while the goal
+    /// still reads closed so; otherwise forgets it, and a close is a fresh
+    /// one.
+    private func pendingClose(_ goal: Goal, _ outcome: GoalCloseOutcome) -> ClosePreview? {
+        guard let unsaved = unsavedCloses[goal.id] else { return nil }
+        guard unsaved.outcome == outcome, goal.outcomeRaw == outcome.rawValue else {
+            unsavedCloses.removeValue(forKey: goal.id)
+            return nil
+        }
+        var pending = unsaved
+        pending.isPending = true
+        return pending
+    }
+
+    private func closePreview(_ goal: Goal, outcome: GoalCloseOutcome, planningDay: PlanningDay) throws -> ClosePreview {
+        guard goal.isOpen else { throw PlannerError.goalClosed(goal.title) }
+        let destination: ClosePreview.Destination
+        switch outcome {
+        case .achieved:
+            destination = goal.parent.map { .goal($0.id, $0.title) } ?? .noGoal
+        case .returned:
+            guard let parent = goal.parent else { throw PlannerError.noParentToReturnTo(goal.title) }
+            destination = .goal(parent.id, parent.title)
+        case .dropped:
+            destination = .noGoal
+        case .continued:
+            guard goal.horizon != .project,
+                  let start = goal.continuationStart(today: clock.today, planningDay: planningDay)
+            else { throw PlannerError.cannotContinueProject(goal.title) }
+            let current = GoalPeriod.period(of: goal.horizon, containing: clock.today, planningDay: planningDay)
+            destination = .continuation(goal.horizon, start: start, isCurrent: start == current?.lowerBound)
+        }
+        return ClosePreview(
+            goalID: goal.id, title: goal.title, outcome: outcome,
+            openTasks: (goal.todos ?? []).filter(\.isOpen).count,
+            openSubGoals: (goal.children ?? []).filter(\.isOpen).count,
+            destination: destination
+        )
     }
 
     /// The lengths a block may have, given or from the estimate.
@@ -510,7 +937,9 @@ final class PlannerActions {
         let dayNumber = day.number
         let onDay = try context.fetch(FetchDescriptor<Block>(predicate: #Predicate { $0.dayNumber == dayNumber }))
         let blocks = try canonicalBlocks(ids: onDay.map(\.id)).filter { $0.day == day }
-        let items = (Block.timeline(on: day, from: blocks) + Block.anytime(on: day, from: blocks)).compactMap(planItem)
+        let goals = goalInfoBuilder()
+        let items = (Block.timeline(on: day, from: blocks) + Block.anytime(on: day, from: blocks))
+            .compactMap { planItem($0, goals: goals) }
         let isPast = day < today
         let eventsCounted = calendar.access() == .granted
         let capacity: DayCapacity
@@ -534,7 +963,8 @@ final class PlannerActions {
     func planItems(ids: [UUID]) throws -> [PlanItemInfo] {
         clock.refresh()
         let byID = Dictionary(try canonicalBlocks(ids: ids).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return ids.compactMap { byID[$0] }.compactMap(planItem)
+        let goals = goalInfoBuilder()
+        return ids.compactMap { byID[$0] }.compactMap { planItem($0, goals: goals) }
     }
 
     /// One block per id among every copy of `ids` on any day: the one with
@@ -554,10 +984,13 @@ final class PlannerActions {
 
     /// The backlog as planning lists it: the tasks marked for a day first, by
     /// that day, then the rest in backlog order. `limit` keeps the first ones
-    /// (nil: all).
-    func backlog(limit: Int?) throws -> BacklogPage {
-        let ordered = suggested(from: try openTodos())
-        let tasks = ordered.prefix(max(0, limit ?? ordered.count)).map(info)
+    /// (nil: all). With `goalID`, only that open goal's own tasks, as its
+    /// Goal screen lists them (not its sub-goals').
+    func backlog(limit: Int?, goalID: UUID? = nil) throws -> BacklogPage {
+        let goal = try goalID.map(openGoal)
+        var ordered = suggested(from: try openTodos())
+        if let goal { ordered = ordered.filter { $0.goal?.id == goal.id } }
+        let tasks = infos(ordered.prefix(max(0, limit ?? ordered.count)))
         return BacklogPage(tasks: tasks, total: ordered.count)
     }
 
@@ -570,7 +1003,7 @@ final class PlannerActions {
         let byID = Dictionary(
             canonical(fetched.filter { !$0.isGone }).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }
         )
-        return ids.compactMap { byID[$0] }.map(info)
+        return infos(ids.compactMap { byID[$0] })
     }
 
     /// Open tasks whose title contains `text`, case and diacritics aside:
@@ -581,7 +1014,7 @@ final class PlannerActions {
         let first = suggested(from: open)
         let firstIDs = Set(first.map(\.id))
         let others = open.filter { !firstIDs.contains($0.id) }.sorted(by: Todo.isInBacklogOrder)
-        return (first + others).filter { $0.title.localizedStandardContains(text) }.map(info)
+        return infos((first + others).filter { $0.title.localizedStandardContains(text) })
     }
 
     /// What Shortcuts and Siri offer to pick from, so the tasks you'd tick
@@ -612,7 +1045,7 @@ final class PlannerActions {
             return left != right ? left < right : Todo.isInBacklogOrder(lhs, rhs)
         }
         var listed = Set<UUID>()
-        return (planned + suggested(from: open) + later).filter { listed.insert($0.id).inserted }.map(info)
+        return infos((planned + suggested(from: open) + later).filter { listed.insert($0.id).inserted })
     }
 
     /// The backlog among `open`, marked tasks first (`Todo.preferredSplit`).
@@ -667,6 +1100,115 @@ final class PlannerActions {
         return order.compactMap { kept[$0] }
     }
 
+    // MARK: Goal reads
+
+    /// Every open goal, in `GoalList`'s groups: this week's, this month's,
+    /// projects, those still to come, then those left open from earlier;
+    /// of `horizon` only when given. With `includeClosed`, closed goals
+    /// follow, the latest closed first.
+    func goals(horizon: Horizon?, includeClosed: Bool) throws -> GoalsPage {
+        clock.refresh()
+        let all = canonicalGoals(try context.fetch(FetchDescriptor<Goal>()))
+        let list = GoalList(goals: all, today: clock.today, planningDay: settings().planningDay)
+        var groups: [(GoalsPage.Group, [Goal])] = [
+            (.thisWeek, list.thisWeek.filter(\.isOpen)), (.thisMonth, list.thisMonth.filter(\.isOpen)),
+            (.projects, list.projects), (.upcoming, list.upcoming), (.overdue, list.overdue),
+        ]
+        if includeClosed {
+            let closed = all.filter { !$0.isOpen }.sorted {
+                ($0.closedAt ?? .distantPast, $0.id.uuidString) > ($1.closedAt ?? .distantPast, $1.id.uuidString)
+            }
+            groups.append((.closed, closed))
+        }
+        let builder = goalInfoBuilder()
+        let sections = groups.compactMap { group, goals -> GoalsPage.Section? in
+            let kept = goals.filter { horizon == nil || $0.horizon == horizon }
+            return kept.isEmpty ? nil : GoalsPage.Section(group: group, goals: kept.map(builder.info))
+        }
+        return GoalsPage(sections: sections, horizon: horizon)
+    }
+
+    /// The days the evening review still has to see, oldest first: every
+    /// past day with a block left unreviewed, and today from the evening
+    /// start, as the evening session lists them (`PlanStep`, whose rule for
+    /// planning today has no day to apply to here).
+    func unreviewedDays() throws -> [CalendarDay] {
+        clock.refresh()
+        let today = clock.today
+        let includingToday = PlanDay.standard(now: clock.currentDate, evening: settings().evening) > today
+        let reviews = try context.fetch(FetchDescriptor<DayReview>())
+        let blocks = try Block.reviewCandidates(before: includingToday ? today.next : today, reviews: reviews)
+            .flatMap { try context.fetch(FetchDescriptor(predicate: $0)) }
+        return DayReview.unreviewedDays(blocks: blocks, reviews: reviews, today: today, includingToday: includingToday)
+    }
+
+    /// What Shortcuts offers to pick from: every open goal, in Get Goals'
+    /// order.
+    func suggestedGoals() throws -> [GoalInfo] {
+        try goals(horizon: nil, includeClosed: false).goals
+    }
+
+    /// Goals whose title contains `text`, case and diacritics aside: open
+    /// ones in Get Goals' order, then closed ones.
+    func goals(matching text: String) throws -> [GoalInfo] {
+        try goals(horizon: nil, includeClosed: true).goals.filter { $0.title.localizedStandardContains(text) }
+    }
+
+    /// The goals with these ids, in the order of `ids`, open or closed;
+    /// unknown and deleted ones left out, and one per id
+    /// (`canonicalGoals(_:)`).
+    func goals(ids: [UUID]) throws -> [GoalInfo] {
+        clock.refresh()
+        let byID = Dictionary(
+            try canonicalGoals(ids: ids).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }
+        )
+        let builder = goalInfoBuilder()
+        return ids.compactMap { byID[$0] }.map(builder.info)
+    }
+
+    /// The goal with `id`, which must be there and open.
+    private func openGoal(id: UUID) throws -> Goal {
+        let goal = try existingGoal(id: id)
+        guard goal.isOpen else { throw PlannerError.goalClosed(goal.title) }
+        return goal
+    }
+
+    private func existingGoal(id: UUID) throws -> Goal {
+        guard let goal = try canonicalGoals(ids: [id]).first else { throw PlannerError.goalNotFound }
+        return goal
+    }
+
+    /// Every copy of `ids`, one per id.
+    private func canonicalGoals(ids: [UUID]) throws -> [Goal] {
+        canonicalGoals(try context.fetch(FetchDescriptor<Goal>(predicate: #Predicate { ids.contains($0.id) })))
+    }
+
+    /// One copy per id, as `canonical(_:)` picks a task's: deleted ones
+    /// dropped, then the earliest created, ties broken by
+    /// `persistentModelID`. That is the copy `SyncRepair.mergeDuplicateGoals`
+    /// keeps, so every device names the same one.
+    private func canonicalGoals(_ goals: [Goal]) -> [Goal] {
+        let unsaved = context.hasChanges
+        var kept: [UUID: Goal] = [:]
+        var order: [UUID] = []
+        for goal in goals where !goal.isDeleted && !(unsaved && goal.isGone) {
+            if let current = kept[goal.id] {
+                if (goal.createdAt, goal.persistentModelID) < (current.createdAt, current.persistentModelID) {
+                    kept[goal.id] = goal
+                }
+            } else {
+                kept[goal.id] = goal
+                order.append(goal.id)
+            }
+        }
+        return order.compactMap { kept[$0] }
+    }
+
+    /// For one call: reads the date and planning day once.
+    private func goalInfoBuilder() -> GoalInfoBuilder {
+        GoalInfoBuilder(context: context, today: clock.today, planningDay: settings().planningDay)
+    }
+
     // MARK: Write gate
 
     /// How often a write checks whether the import watch still holds.
@@ -694,16 +1236,23 @@ final class PlannerActions {
     // MARK: Helpers
 
     /// Nil for a block whose task hasn't arrived yet.
-    private func planItem(_ block: Block) -> PlanItemInfo? {
+    private func planItem(_ block: Block, goals: GoalInfoBuilder? = nil) -> PlanItemInfo? {
         guard let todo = block.todo else { return nil }
         return PlanItemInfo(
-            id: block.id, task: info(todo), day: block.day, startMinute: block.startMinute,
+            id: block.id, task: info(todo, goals: goals), day: block.day, startMinute: block.startMinute,
             start: block.startMinute.map { TimelineGeometry.instant(minute: $0, on: block.day) },
             minutes: block.clampedPlannedMinutes, outcome: PlanItemOutcome(block)
         )
     }
 
-    private func info(_ todo: Todo) -> TaskInfo {
+    /// One builder for the list, so tasks sharing a goal build it once.
+    private func infos(_ todos: some Sequence<Todo>) -> [TaskInfo] {
+        let goals = goalInfoBuilder()
+        return todos.map { info($0, goals: goals) }
+    }
+
+    /// `goals` is the call's builder; a single task makes its own.
+    private func info(_ todo: Todo, goals: GoalInfoBuilder? = nil) -> TaskInfo {
         let today = clock.today
         let status: TaskStatus = if todo.cancelledAt != nil {
             .cancelled
@@ -716,7 +1265,10 @@ final class PlannerActions {
         }
         return TaskInfo(
             id: todo.id, title: todo.title, notes: todo.notes, estimateMinutes: todo.estimateMinutes,
-            status: status, markedFor: todo.activePreferredDay(today: today)
+            status: status, markedFor: todo.activePreferredDay(today: today),
+            goal: todo.goal.flatMap { goal in
+                goal.isDeleted || (context.hasChanges && goal.isGone) ? nil : (goals ?? goalInfoBuilder()).info(goal)
+            }
         )
     }
 
@@ -728,5 +1280,78 @@ final class PlannerActions {
             Saving \(operation, privacy: .public) failed: \(error.domain, privacy: .public) \
             \(error.code, privacy: .public)
             """)
+    }
+}
+
+/// Makes `GoalInfo`s for one call: fetches which goals are continued once,
+/// when first needed, and builds each goal's info once, so tasks sharing a
+/// goal walk its sub-goals once.
+@MainActor
+private final class GoalInfoBuilder {
+    /// How far up the parent chain goes: a week, its month, their project.
+    static let parentLevels = 2
+
+    private let context: ModelContext
+    private let today: CalendarDay
+    private let planningDay: PlanningDay
+    private var continuedIDs: Set<UUID>?
+    private var built: [PersistentIdentifier: GoalInfo] = [:]
+
+    init(context: ModelContext, today: CalendarDay, planningDay: PlanningDay) {
+        self.context = context
+        self.today = today
+        self.planningDay = planningDay
+    }
+
+    func info(_ goal: Goal) -> GoalInfo {
+        if let info = built[goal.persistentModelID] { return info }
+        let info = make(goal, below: [], levels: Self.parentLevels)
+        built[goal.persistentModelID] = info
+        return info
+    }
+
+    /// `below` holds the goals already in the chain, so a loop in synced
+    /// data ends rather than recursing for ever.
+    private func make(_ goal: Goal, below: Set<UUID>, levels: Int) -> GoalInfo {
+        let chain = below.union([goal.id])
+        var parent: GoalInfo?
+        if levels > 0, let up = goal.parent, !chain.contains(up.id), !up.isDeleted {
+            parent = make(up, below: chain, levels: levels - 1)
+        }
+        let period = goal.period(planningDay: planningDay)
+        return GoalInfo(
+            id: goal.id, title: goal.title, notes: goal.notes, horizon: goal.horizon,
+            periodStart: period?.lowerBound, periodEnd: period?.upperBound.previous, progress: goal.progress,
+            status: status(goal), timing: goal.timing(today: today, planningDay: planningDay).map(GoalTiming.init),
+            parent: parent
+        )
+    }
+
+    private func status(_ goal: Goal) -> GoalStatus {
+        if goal.isOpen { return .open }
+        let continued = continuedIDs ?? Goal.continuedIDs(among: (try? context.fetch(FetchDescriptor<Goal>())) ?? [])
+        continuedIDs = continued
+        return goal.effectiveOutcome(continuedIDs: continued).flatMap { GoalStatus(rawValue: $0.rawValue) } ?? .unknown
+    }
+}
+
+private extension Goal.Outcome {
+    init(_ outcome: GoalCloseOutcome) {
+        self = switch outcome {
+        case .achieved: .achieved
+        case .continued: .continued
+        case .returned: .returned
+        case .dropped: .dropped
+        }
+    }
+}
+
+private extension GoalTiming {
+    init(_ timing: Goal.Timing) {
+        self = switch timing {
+        case .current: .current
+        case .upcoming: .upcoming
+        case .past: .past
+        }
     }
 }

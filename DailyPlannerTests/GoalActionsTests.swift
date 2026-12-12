@@ -1,0 +1,674 @@
+import Foundation
+import SwiftData
+import Testing
+
+/// The goal operations Siri and Shortcuts share (`PlannerActions`, #155).
+/// "Today" is `Store.now`'s Sunday 29 March 2026, the default planning day,
+/// so the evening (from 18:00) plans the goal week of Monday 30 March.
+@Suite("Planner actions, goals")
+struct GoalActionsTests {
+    typealias FakeNow = PlannerActionsTests.FakeNow
+    typealias SaveCounter = PlannerActionsTests.SaveCounter
+
+    let store: Store
+    let fakeNow: FakeNow
+    let clock: DayClock
+
+    init() throws {
+        store = try Store()
+        fakeNow = FakeNow(store.now)
+        clock = DayClock(now: { [fakeNow] in fakeNow.date }, dayStartHour: { 6 }, notificationCenter: NotificationCenter())
+    }
+
+    var context: ModelContext { store.context }
+
+    func actions(
+        isImportHolding: @escaping () -> Bool = { false },
+        settings: @escaping () -> PlannerSettings = { PlannerActionsTests.settings }
+    ) -> PlannerActions {
+        PlannerActions(
+            context: store.context, clock: clock, isImportHolding: isImportHolding, sleep: { _ in },
+            settings: settings
+        )
+    }
+
+    /// `hour:minute` on the day `offset` days from today.
+    func at(_ offset: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+        Calendar.localGregorian.date(bySettingHour: hour, minute: minute, second: 0, of: store.instant(offset))!
+    }
+
+    func day(_ month: Int, _ day: Int) -> CalendarDay {
+        CalendarDay(year: 2026, month: month, day: day)
+    }
+
+    /// Monday 23 March: the goal week holding today.
+    var thisWeek: CalendarDay { day(3, 23) }
+    /// Monday 30 March: the week the planning evening plans.
+    var nextWeek: CalendarDay { day(3, 30) }
+    var march: CalendarDay { day(3, 1) }
+
+    @discardableResult
+    func goal(
+        _ title: String = "Goal", _ horizon: Horizon = .week, start: CalendarDay? = nil, parent: Goal? = nil
+    ) throws -> Goal {
+        let periodStart: CalendarDay? = switch horizon {
+        case .week: start ?? thisWeek
+        case .month: start ?? march
+        case .project: nil
+        }
+        return try #require(
+            try Goal.create(title: title, horizon: horizon, periodStart: periodStart, parent: parent, in: context)
+        )
+    }
+
+    @discardableResult
+    func todo(_ title: String = "Task", in goal: Goal?, done: Bool = false, cancelled: Bool = false) -> Todo {
+        let todo = store.todo(title)
+        todo.goal = goal
+        if done { todo.completedAt = store.now }
+        if cancelled { todo.cancelledAt = store.now }
+        return todo
+    }
+
+    // MARK: GoalInfo
+
+    @Test func aGoalsPeriodEndsOnItsLastDayAndItsStatusFallsBackToUnknown() throws {
+        let week = try goal("Week", .week, start: nextWeek)
+        let month = try goal("March", .month)
+        let newer = try goal("Newer build", .project)
+        newer.outcomeRaw = "paused"
+        let earlier = try goal("Earlier", .week, start: day(3, 16))
+        todo(in: earlier)
+        try earlier.close(.achieved, now: store.now, in: context)
+        // Achieved on one device, continued on another: the goal that took
+        // over decides.
+        let successor = try goal("Earlier", .week, start: thisWeek)
+        successor.continuesID = earlier.id
+        try context.save()
+
+        let infos = try actions().goals(ids: [week.id, month.id, newer.id, earlier.id, UUID()])
+
+        #expect(infos.map(\.title) == ["Week", "March", "Newer build", "Earlier"])
+        #expect(infos.map(\.periodStart) == [nextWeek, march, nil, day(3, 16)])
+        #expect(infos.map(\.periodEnd) == [day(4, 5), day(3, 31), nil, day(3, 22)])
+        #expect(infos.map(\.status) == [.open, .open, .unknown, .continued])
+        #expect(infos.map(\.timing) == [.upcoming, .current, nil, .past])
+        #expect(infos.map(\.horizon) == [.week, .month, .project, .week])
+    }
+
+    @Test func aTaskCarriesItsGoalWithTheGoalsParent() throws {
+        let project = try goal("Launch", .project)
+        let month = try goal("March", .month, parent: project)
+        let week = try goal("Ship v1", .week, parent: month)
+        let first = todo("Write docs", in: week)
+        let second = todo("Fix the build", in: week, done: true)
+        let loose = todo("Groceries", in: nil)
+        try context.save()
+
+        let tasks = try actions().tasks(ids: [first.id, second.id, loose.id])
+
+        let goal = try #require(tasks[0].goal)
+        #expect(goal.id == week.id)
+        #expect(goal.title == "Ship v1")
+        #expect(goal.status == .open)
+        #expect(goal.progress == GoalProgress(done: 1, total: 2))
+        #expect(goal.parent?.title == "March")
+        #expect(goal.parent?.parent?.title == "Launch")
+        #expect(tasks[1].goal == goal)
+        #expect(tasks[2].goal == nil)
+    }
+
+    /// Corrupt synced data can put a month under its own week
+    /// (`GoalTests.aLoopInTheTreeIsCountedOnce`): the chain stops at a goal
+    /// already in it.
+    @Test func aLoopInTheGoalTreeGivesAFiniteParentChain() throws {
+        let month = try goal("Month", .month)
+        let week = try goal("Week", .week, parent: month)
+        let task = todo("Task", in: week)
+        month.parent = week
+        try context.save()
+
+        let goals = try actions().goals(ids: [month.id])
+        let tasks = try actions().tasks(ids: [task.id])
+
+        #expect(goals.first?.parent?.title == "Week")
+        #expect(goals.first?.parent?.parent == nil)
+        #expect(tasks.first?.goal?.parent?.title == "Month")
+        #expect(tasks.first?.goal?.parent?.parent == nil)
+    }
+
+    // MARK: Add Task and Get Backlog with a goal
+
+    @Test func addTaskAttachesAnOpenGoalInTheSameSave() async throws {
+        let week = try goal("Ship v1")
+        let saves = SaveCounter(context)
+
+        let task = try await actions().addTask(title: "Write docs", estimateMinutes: nil, notes: nil, goalID: week.id)
+
+        #expect(task.goal?.id == week.id)
+        #expect(saves.count == 1)
+        #expect(!context.hasChanges)
+        #expect(week.todos?.map(\.title) == ["Write docs"])
+    }
+
+    @Test func getBacklogWithAGoalListsOnlyThatGoalsOwnBacklogTasks() throws {
+        let month = try goal("March", .month)
+        let week = try goal("Ship v1", parent: month)
+        let later = store.todo("Later", sortIndex: 1)
+        later.goal = week
+        let first = store.todo("First", sortIndex: 0)
+        first.goal = week
+        let marked = store.todo("Marked", sortIndex: 5)
+        marked.goal = week
+        marked.preferredDay = store.day(1)
+        todo("Done", in: week, done: true)
+        let planned = store.todo("Planned", sortIndex: 2)
+        planned.goal = week
+        store.block(planned, day: 1)
+        todo("The month's own", in: month)
+        todo("No goal", in: nil)
+        try context.save()
+
+        let page = try actions().backlog(limit: nil, goalID: week.id)
+
+        #expect(page.tasks.map(\.title) == ["Marked", "First", "Later"])
+        #expect(page.total == 3)
+        #expect(try actions().backlog(limit: 1, goalID: week.id).tasks.map(\.title) == ["Marked"])
+    }
+
+    @Test func aClosedOrMissingGoalIsRefusedByAddTaskAndGetBacklog() async throws {
+        let closed = try goal("Ship v1")
+        try closed.close(.achieved, now: store.now, in: context)
+        let actions = actions()
+
+        await #expect(throws: PlannerError.goalClosed("Ship v1")) {
+            try await actions.addTask(title: "Write docs", estimateMinutes: nil, notes: nil, goalID: closed.id)
+        }
+        await #expect(throws: PlannerError.goalNotFound) {
+            try await actions.addTask(title: "Write docs", estimateMinutes: nil, notes: nil, goalID: UUID())
+        }
+        #expect(throws: PlannerError.goalClosed("Ship v1")) { try actions.backlog(limit: nil, goalID: closed.id) }
+        #expect(throws: PlannerError.goalNotFound) { try actions.backlog(limit: nil, goalID: UUID()) }
+        #expect(try store.fetch(Todo.openDescriptor).isEmpty)
+    }
+
+    // MARK: Set Task Goal
+
+    @Test func setTaskGoalSavesAndIsASuccessWhenTheTaskIsAlreadyOnIt() async throws {
+        let week = try goal("Ship v1")
+        let task = todo("Write docs", in: nil)
+        try context.save()
+        let saves = SaveCounter(context)
+        let actions = actions()
+
+        let set = try await actions.setTaskGoal(taskID: task.id, goalID: week.id)
+        #expect(set.goal?.id == week.id)
+        #expect(saves.count == 1)
+
+        let again = try await actions.setTaskGoal(taskID: task.id, goalID: week.id)
+        #expect(again.goal?.id == week.id)
+        #expect(saves.count == 1)
+
+        let cleared = try await actions.setTaskGoal(taskID: task.id, goalID: nil)
+        #expect(cleared.goal == nil)
+        #expect(task.goal == nil)
+        #expect(saves.count == 2)
+        #expect(!context.hasChanges)
+    }
+
+    @Test func setTaskGoalRefusesAClosedTaskAndAClosedOrMissingGoal() async throws {
+        let open = try goal("Open")
+        let closed = try goal("Ship v1")
+        try closed.close(.dropped, now: store.now, in: context)
+        let task = todo("Write docs", in: nil)
+        let done = todo("Done", in: nil, done: true)
+        let cancelled = todo("Cancelled", in: nil, cancelled: true)
+        try context.save()
+        let actions = actions()
+
+        await #expect(throws: PlannerError.goalClosed("Ship v1")) {
+            try await actions.setTaskGoal(taskID: task.id, goalID: closed.id)
+        }
+        await #expect(throws: PlannerError.goalNotFound) {
+            try await actions.setTaskGoal(taskID: task.id, goalID: UUID())
+        }
+        await #expect(throws: PlannerError.taskClosed("Done", done: true)) {
+            try await actions.setTaskGoal(taskID: done.id, goalID: open.id)
+        }
+        await #expect(throws: PlannerError.taskClosed("Cancelled", done: false)) {
+            try await actions.setTaskGoal(taskID: cancelled.id, goalID: nil)
+        }
+        await #expect(throws: PlannerError.taskNotFound) {
+            try await actions.setTaskGoal(taskID: UUID(), goalID: open.id)
+        }
+        #expect(task.goal == nil)
+        #expect(done.goal == nil)
+    }
+
+    // MARK: Create Goal
+
+    @Test func createGoalDefaultsToThePeriodHoldingTheStandardDay() async throws {
+        let actions = actions()
+        fakeNow.date = at(0, 12)
+        let midday = try await actions.createGoal(title: "Before the evening", horizon: .week, period: nil, parentID: nil)
+        fakeNow.date = at(0, 20)
+        let evening = try await actions.createGoal(title: "  Ship v1 ", horizon: .week, period: nil, parentID: nil)
+        let month = try await actions.createGoal(title: "March", horizon: .month, period: nil, parentID: nil)
+        let project = try await actions.createGoal(title: "Launch", horizon: .project, period: day(4, 6), parentID: nil)
+
+        #expect(midday.periodStart == thisWeek)
+        // The planning-day evening: the week being planned.
+        #expect(evening.periodStart == nextWeek)
+        #expect(evening.title == "Ship v1")
+        #expect(evening.status == .open)
+        #expect(month.periodStart == march)
+        #expect(project.periodStart == nil)
+        #expect(try store.fetch(FetchDescriptor<Goal>()).count == 4)
+    }
+
+    @Test func createGoalTakesAnOfferedPeriodAndRefusesAnyOther() async throws {
+        let actions = actions()
+        let wednesday = try await actions.createGoal(title: "Next week", horizon: .week, period: day(4, 1), parentID: nil)
+        let may = try await actions.createGoal(title: "May", horizon: .month, period: day(5, 20), parentID: nil)
+        #expect(wednesday.periodStart == nextWeek)
+        #expect(may.periodStart == day(5, 1))
+
+        for refused in [day(4, 6), day(3, 16)] {
+            await #expect(throws: PlannerError.periodNotOffered(.week)) {
+                try await actions.createGoal(title: "Too far", horizon: .week, period: refused, parentID: nil)
+            }
+        }
+        for refused in [day(6, 1), day(2, 27)] {
+            await #expect(throws: PlannerError.periodNotOffered(.month)) {
+                try await actions.createGoal(title: "Too far", horizon: .month, period: refused, parentID: nil)
+            }
+        }
+        await #expect(throws: PlannerError.blankGoalTitle) {
+            try await actions.createGoal(title: "  ", horizon: .week, period: nil, parentID: nil)
+        }
+        #expect(try store.fetch(FetchDescriptor<Goal>()).count == 2)
+    }
+
+    @Test func createGoalRefusesAParentThatDoesntFitOrIsClosed() async throws {
+        let april = try goal("April", .month, start: day(4, 1))
+        let week = try goal("A week", .week)
+        let closed = try goal("Old project", .project)
+        try closed.close(.dropped, now: store.now, in: context)
+        let march = try goal("March", .month)
+        let actions = actions()
+
+        await #expect(throws: PlannerError.parentDoesntFit("April")) {
+            try await actions.createGoal(title: "This week", horizon: .week, period: nil, parentID: april.id)
+        }
+        await #expect(throws: PlannerError.parentDoesntFit("A week")) {
+            try await actions.createGoal(title: "This week", horizon: .week, period: nil, parentID: week.id)
+        }
+        await #expect(throws: PlannerError.goalClosed("Old project")) {
+            try await actions.createGoal(title: "This month", horizon: .month, period: nil, parentID: closed.id)
+        }
+        await #expect(throws: PlannerError.goalNotFound) {
+            try await actions.createGoal(title: "This week", horizon: .week, period: nil, parentID: UUID())
+        }
+        let made = try await actions.createGoal(title: "This week", horizon: .week, period: nil, parentID: march.id)
+        #expect(made.parent?.id == march.id)
+        #expect(try store.fetch(FetchDescriptor<Goal>()).count == 5)
+    }
+
+    /// The planning day syncs, and can arrive in the import the write
+    /// waits for: the period written is worked out after the wait.
+    @Test func createGoalWorksOutItsPeriodAgainAfterTheImport() async throws {
+        fakeNow.date = at(0, 20)
+        var settings = PlannerActionsTests.settings
+        var holds = 1
+        let actions = actions(
+            isImportHolding: {
+                guard holds > 0 else { return false }
+                holds -= 1
+                // A Saturday planning day arrives: goal weeks run from Sunday.
+                settings.planningDay = PlanningDay(weekday: 7)
+                return true
+            },
+            settings: { settings }
+        )
+
+        let made = try await actions.createGoal(title: "Ship v1", horizon: .week, period: nil, parentID: nil)
+
+        #expect(made.periodStart == store.today)
+        #expect(made.periodEnd == day(4, 4))
+    }
+
+    /// Creating a goal doesn't plan the week: the weekly session still runs
+    /// and lists it among the goals made for it ahead.
+    @Test func createGoalWhileTheWeeklySessionIsDueLeavesItDue() async throws {
+        fakeNow.date = at(0, 20)
+        let plannedDay = store.day(1)
+        let before = WeeklySession.dueWeek(plannedDay: plannedDay, plans: [], weekly: .default, importSettled: true)
+        #expect(before?.lowerBound == nextWeek)
+
+        _ = try await actions().createGoal(title: "Ship v1", horizon: .week, period: nil, parentID: nil)
+
+        let plans = try store.fetch(FetchDescriptor<PeriodPlan>())
+        #expect(plans.isEmpty)
+        #expect(WeeklySession.dueWeek(
+            plannedDay: plannedDay, plans: plans.map(\.planned), weekly: .default, importSettled: true
+        ) == before)
+    }
+
+    // MARK: Close Goal
+
+    @Test func closeGoalRefusesContinueOnAProjectAndBackToParentWithoutOne() async throws {
+        let project = try goal("Launch", .project)
+        let week = try goal("Week")
+        let closed = try goal("Done week")
+        try closed.close(.achieved, now: store.now, in: context)
+        let actions = actions()
+
+        #expect(throws: PlannerError.cannotContinueProject("Launch")) {
+            try actions.closePreview(goalID: project.id, outcome: .continued)
+        }
+        #expect(throws: PlannerError.noParentToReturnTo("Week")) {
+            try actions.closePreview(goalID: week.id, outcome: .returned)
+        }
+        #expect(throws: PlannerError.goalClosed("Done week")) {
+            try actions.closePreview(goalID: closed.id, outcome: .dropped)
+        }
+        #expect(throws: PlannerError.goalNotFound) { try actions.closePreview(goalID: UUID(), outcome: .dropped) }
+        // `closeGoal` checks again after the write gate.
+        await #expect(throws: PlannerError.cannotContinueProject("Launch")) {
+            try await actions.closeGoal(ClosePreview(
+                goalID: project.id, title: "Launch", outcome: .continued, openTasks: 0, openSubGoals: 0,
+                destination: .noGoal
+            ))
+        }
+        await #expect(throws: PlannerError.noParentToReturnTo("Week")) {
+            try await actions.closeGoal(ClosePreview(
+                goalID: week.id, title: "Week", outcome: .returned, openTasks: 0, openSubGoals: 0, destination: .noGoal
+            ))
+        }
+        #expect(project.isOpen)
+        #expect(week.isOpen)
+    }
+
+    /// The Goal screen's Continue (`Goal.continuationStart`): a week left
+    /// open past its own continues into this week, even on the planning
+    /// evening, where the weekly session would continue it into the next.
+    @Test func continueMakesTheSuccessorWhereTheGoalScreenWould() async throws {
+        fakeNow.date = at(0, 20)
+        let march = try goal("March", .month)
+        let stale = try goal("Ship v1", .week, start: day(3, 9), parent: march)
+        let first = todo("Write docs", in: stale)
+        let second = todo("Fix the build", in: stale)
+        todo("Plan", in: stale, done: true)
+        try context.save()
+        let actions = actions()
+
+        let preview = try actions.closePreview(goalID: stale.id, outcome: .continued)
+        #expect(preview.openTasks == 2)
+        #expect(preview.openSubGoals == 0)
+        #expect(preview.destination == .continuation(.week, start: thisWeek, isCurrent: true))
+
+        let closed = try await actions.closeGoal(preview)
+
+        #expect(closed.status == .continued)
+        let successor = try #require(first.goal)
+        #expect(successor.id == Goal.continuationID(from: stale.id))
+        #expect(successor.periodStart == stale.continuationStart(today: store.today, planningDay: .default))
+        #expect(successor.periodStart == thisWeek)
+        #expect(successor.parent === march)
+        #expect(second.goal === successor)
+        #expect(!context.hasChanges)
+    }
+
+    @Test func achievedMovesTheOpenTasksToTheParentAsThePreviewSaid() async throws {
+        let launch = try goal("Q4 launch", .project)
+        let week = try goal("Ship v1", parent: launch)
+        let task = todo("Write docs", in: week)
+        try goal("Sub", .week, parent: launch)
+        try context.save()
+        let actions = actions()
+
+        let preview = try actions.closePreview(goalID: week.id, outcome: .achieved)
+        #expect(preview.destination == .goal(launch.id, "Q4 launch"))
+        #expect(preview.openTasks == 1)
+        _ = try await actions.closeGoal(preview)
+
+        #expect(week.outcome == .achieved)
+        #expect(task.goal === launch)
+    }
+
+    /// A yes applies only to what it was asked about: a close whose
+    /// destination or open work changed before the write is refused.
+    @Test func closeGoalRefusesWhenWhatWasConfirmedChangedMeanwhile() async throws {
+        let march = try goal("March", .month)
+        let april = try goal("April", .month, start: day(4, 1))
+        let week = try goal("Ship v1", start: nextWeek, parent: march)
+        let task = todo("Write docs", in: week)
+        try context.save()
+        let actions = actions()
+        let preview = try actions.closePreview(goalID: week.id, outcome: .achieved)
+
+        // Synced in meanwhile: the week now counts towards April.
+        week.parent = april
+        try context.save()
+
+        await #expect(throws: PlannerError.closeChanged("Ship v1")) { try await actions.closeGoal(preview) }
+        #expect(week.isOpen)
+        #expect(task.goal === week)
+
+        let fresh = try actions.closePreview(goalID: week.id, outcome: .achieved)
+        todo("Added meanwhile", in: week)
+        try context.save()
+        await #expect(throws: PlannerError.closeChanged("Ship v1")) { try await actions.closeGoal(fresh) }
+        #expect(week.isOpen)
+    }
+
+    // MARK: Get Goals and the suggested goals
+
+    /// One goal of each kind, at midday on Sunday 29 March.
+    func everyKindOfGoal() throws {
+        try goal("This week")
+        let doneThisWeek = try goal("Done this week")
+        try doneThisWeek.close(.achieved, now: at(0, 9), in: context)
+        try goal("March", .month)
+        try goal("Launch", .project)
+        try goal("April", .month, start: day(4, 1))
+        try goal("Next week", start: nextWeek)
+        try goal("Old week", start: day(3, 16))
+        try goal("February", .month, start: day(2, 1))
+        let droppedEarlier = try goal("Dropped earlier", start: day(3, 16))
+        try droppedEarlier.close(.dropped, now: at(-3, 9), in: context)
+        let droppedProject = try goal("Dropped project", .project)
+        try droppedProject.close(.dropped, now: at(-1, 9), in: context)
+    }
+
+    @Test func suggestedGoalsAreEveryOpenGoalCurrentFirst() throws {
+        try everyKindOfGoal()
+
+        let titles = try actions().suggestedGoals().map(\.title)
+
+        #expect(titles == [
+            "This week", "March", "Launch", "Next week", "April", "Old week", "February",
+        ])
+    }
+
+    @Test func getGoalsFiltersByHorizonAndPutsClosedGoalsLastLatestFirst() throws {
+        try everyKindOfGoal()
+        let actions = actions()
+
+        let weeks = try actions.goals(horizon: .week, includeClosed: false)
+        #expect(weeks.goals.map(\.title) == ["This week", "Next week", "Old week"])
+        #expect(weeks.sections.map(\.group) == [.thisWeek, .upcoming, .overdue])
+
+        let all = try actions.goals(horizon: nil, includeClosed: true)
+        #expect(all.goals.map(\.title) == [
+            "This week", "March", "Launch", "Next week", "April", "Old week", "February",
+            "Done this week", "Dropped project", "Dropped earlier",
+        ])
+        #expect(all.sections.last?.group == .closed)
+        #expect(all.goals.suffix(3).map(\.status) == [.achieved, .dropped, .dropped])
+
+        let closedWeeks = try actions.goals(horizon: .week, includeClosed: true).goals.map(\.title)
+        #expect(closedWeeks == ["This week", "Next week", "Old week", "Done this week", "Dropped earlier"])
+        #expect(try actions.goals(matching: "WEEK").map(\.title) == [
+            "This week", "Next week", "Old week", "Done this week",
+        ])
+    }
+
+    /// Two copies of one goal (Continue on two devices) read as the one
+    /// `SyncRepair` keeps: the earliest created.
+    @Test func aDuplicatedGoalIdResolvesToTheEarliestCopy() throws {
+        let later = try goal("Later copy")
+        later.createdAt = at(0, 10)
+        let earliest = try goal("Earliest copy")
+        earliest.createdAt = at(0, 9)
+        later.id = earliest.id
+        try context.save()
+
+        #expect(try actions().goals(ids: [earliest.id]).map(\.title) == ["Earliest copy"])
+        #expect(try actions().suggestedGoals().map(\.title) == ["Earliest copy"])
+    }
+
+    // MARK: Get Unreviewed Days
+
+    @Test func unreviewedDaysIncludeTodayOnlyFromTheEveningStart() throws {
+        store.block(store.todo("Friday"), day: -2)
+        store.block(store.todo("Saturday"), day: -1, outcome: .done, actualMinutes: 30)
+        store.review(day: -1)
+        store.block(store.todo("Today"), day: 0)
+        store.block(store.todo("Tomorrow"), day: 1)
+        try context.save()
+        let actions = actions()
+
+        fakeNow.date = at(0, 17, 59)
+        #expect(try actions.unreviewedDays() == [store.day(-2)])
+        fakeNow.date = at(0, 18)
+        #expect(try actions.unreviewedDays() == [store.day(-2), store.today])
+    }
+
+    // MARK: What Siri says
+
+    static let english = Locale(identifier: "en_GB")
+
+    func said(_ resource: LocalizedStringResource) -> String { String(localized: resource) }
+
+    func info(_ title: String, done: Int = 0, total: Int = 0) -> GoalInfo {
+        GoalInfo(
+            id: UUID(), title: title, notes: "", horizon: .week, periodStart: nil, periodEnd: nil,
+            progress: GoalProgress(done: done, total: total), status: .open, timing: nil, parent: nil
+        )
+    }
+
+    @Test func getGoalsSaysFiveGoalsAtMostByGroup() {
+        let page = GoalsPage(sections: [
+            .init(group: .thisWeek, goals: [info("Ship v1", done: 2, total: 5), info("Write docs")]),
+            .init(group: .projects, goals: [info("Launch", done: 1, total: 1)]),
+            .init(group: .overdue, goals: [info("Old", done: 0, total: 3), info("Older"), info("Oldest")]),
+        ], horizon: nil)
+
+        #expect(said(page.spokenSummary(locale: Self.english)) == """
+            This week: Ship v1, 2 of 5 tasks done; Write docs, no tasks. Projects: Launch, 1 of 1 task done. \
+            Still open from earlier: Old, 0 of 3 tasks done; Older, no tasks. And 1 more.
+            """)
+        #expect(said(GoalsPage(sections: [], horizon: nil).spokenSummary(locale: Self.english))
+            == "You have no open goals.")
+        #expect(said(GoalsPage(sections: [], horizon: .week).spokenSummary(locale: Self.english))
+            == "You have no open weekly goals.")
+        #expect(said(GoalsPage(sections: [], horizon: .project).spokenSummary(locale: Self.english))
+            == "You have no open projects.")
+    }
+
+    @Test func closeGoalAsksAboutWhereTheOpenWorkGoes() {
+        let parent = UUID()
+        func preview(
+            _ outcome: GoalCloseOutcome, tasks: Int, goals: Int = 0, _ destination: ClosePreview.Destination
+        ) -> ClosePreview {
+            ClosePreview(
+                goalID: UUID(), title: "Ship v1", outcome: outcome, openTasks: tasks, openSubGoals: goals,
+                destination: destination
+            )
+        }
+        func asked(_ preview: ClosePreview) -> String { said(preview.spokenQuestion(locale: Self.english)) }
+
+        #expect(asked(preview(.achieved, tasks: 2, .goal(parent, "Q4 launch")))
+            == "Close “Ship v1” as achieved? Its 2 open tasks move to “Q4 launch”.")
+        #expect(asked(preview(.achieved, tasks: 0, .noGoal)) == "Close “Ship v1” as achieved?")
+        #expect(asked(preview(.dropped, tasks: 1, goals: 1, .noGoal))
+            == "Drop “Ship v1”? Its open task and open goal under it stay open, without a goal.")
+        #expect(asked(preview(.continued, tasks: 1, .continuation(.week, start: nextWeek, isCurrent: false)))
+            == "Close “Ship v1” and continue it next week? Its open task moves with it.")
+        #expect(asked(preview(.returned, tasks: 3, .goal(parent, "March")))
+            == "Close “Ship v1” and hand its work back to “March”? Its 3 open tasks move to “March”.")
+        let continued = preview(.continued, tasks: 0, .continuation(.month, start: march, isCurrent: true))
+        #expect(said(continued.spokenResult(locale: Self.english)) == "Continued “Ship v1” into this month.")
+    }
+
+    @Test func thePlanningDayIsReadFromTheStoredSetting() throws {
+        let suite = "GoalActionsTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        #expect(PlannerSettings.stored(in: defaults).planningDay == .default)
+        defaults.set(7, forKey: PlanningDay.key)
+        #expect(PlannerSettings.stored(in: defaults).planningDay == PlanningDay(weekday: 7))
+    }
+}
+
+/// Goal writes whose save throws, on a real read-only store.
+@Suite("Planner actions, goals, save fails")
+struct FailedGoalActionsTests {
+    /// The change stays pending after a failed save, so a retry saves it
+    /// again rather than calling the task already on the goal.
+    @Test func aFailedSetTaskGoalThrowsNotSavedAgainOnARetry() async throws {
+        let store = try ReadOnlyStore {
+            $0.insert(Todo(title: "Write docs", backlogSortIndex: 0))
+            $0.insert(Goal(title: "Ship v1", horizon: .project, periodStart: nil))
+        }
+        defer { store.remove() }
+        let actions = PlannerActions(
+            context: store.context, clock: DayClock(notificationCenter: NotificationCenter()), isImportHolding: { false }
+        )
+        let task = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
+        let goal = try #require(try store.fetch(FetchDescriptor<Goal>()).first)
+
+        await #expect(throws: PlannerError.notSaved) {
+            try await actions.setTaskGoal(taskID: task.id, goalID: goal.id)
+        }
+        await #expect(throws: PlannerError.notSaved) {
+            try await actions.setTaskGoal(taskID: task.id, goalID: goal.id)
+        }
+    }
+}
+
+extension FailedGoalActionsTests {
+    /// A close whose save failed stays pending, the goal reading closed: the
+    /// preview reports it as pending rather than refusing a closed goal, and
+    /// the close saves it again.
+    @Test func aFailedCloseGoalIsSavedAgainThroughTheWholeFlow() async throws {
+        let store = try ReadOnlyStore {
+            let goal = Goal(title: "Ship v1", horizon: .project, periodStart: nil)
+            $0.insert(goal)
+            let todo = Todo(title: "Write docs", backlogSortIndex: 0)
+            $0.insert(todo)
+            todo.goal = goal
+        }
+        defer { store.remove() }
+        let actions = PlannerActions(
+            context: store.context, clock: DayClock(notificationCenter: NotificationCenter()), isImportHolding: { false }
+        )
+        let goal = try #require(try store.fetch(FetchDescriptor<Goal>()).first)
+
+        let preview = try actions.closePreview(goalID: goal.id, outcome: .dropped)
+        #expect(!preview.isPending)
+        await #expect(throws: PlannerError.goalNotSaved) { try await actions.closeGoal(preview) }
+        #expect(!goal.isOpen)
+
+        let retry = try actions.closePreview(goalID: goal.id, outcome: .dropped)
+        #expect(retry.isPending)
+        #expect(retry.openTasks == preview.openTasks)
+        await #expect(throws: PlannerError.goalNotSaved) { try await actions.closeGoal(retry) }
+        // Another outcome is a fresh close of a goal that reads closed.
+        #expect(throws: PlannerError.goalClosed("Ship v1")) {
+            try actions.closePreview(goalID: goal.id, outcome: .achieved)
+        }
+    }
+}
