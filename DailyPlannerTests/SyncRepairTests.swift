@@ -307,6 +307,238 @@ struct SyncRepairTests {
         #expect(added.map(\.id) == [Block.carryID(from: source.id)])
     }
 
+    // MARK: Two plans of one task
+
+    /// Two devices plan one backlog task for the same day before either
+    /// hears from the other (issue #150). Each plan has its own `id`, so the
+    /// same-id merge doesn't see them. Both devices keep the same plan,
+    /// whichever order the records arrive in, on any day.
+    // Value: protects=two devices' copies end with the same single open block on a day; fails_when=no same-day pass, or the keeper follows insert order; why_new=every merge test shares one id; seam=none; no_claim=CloudKit delivery (two in-memory stores)
+    @Test(arguments: [-1, 0, 1])
+    func bothDevicesKeepTheSamePlan(day offset: Int) throws {
+        let taskID = UUID()
+        let ordered = copyIDs(ordered: 2)
+        // Ids sorted against the copyIDs, so keeping the smallest id fails.
+        let plans: [(id: UUID, copyID: UUID, start: Int?)] = [
+            (UUID(uuidString: "00000000-0000-0000-0000-000000000002")!, ordered[0], 9 * 60),
+            (UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, ordered[1], nil),
+        ]
+        func device(_ order: [Int]) throws -> (result: SyncRepair.Result, left: [String], again: SyncRepair.Result) {
+            let store = try Store()
+            let todo = store.todo()
+            todo.id = taskID
+            for index in order {
+                let block = store.block(todo, day: offset, startMinute: plans[index].start)
+                block.id = plans[index].id
+                block.copyID = plans[index].copyID
+            }
+            try store.context.save()
+            let result = try SyncRepair.run(in: store.context)
+            let left = try store.fetch(FetchDescriptor<Block>()).map {
+                "\($0.id) \($0.copyID) \($0.dayNumber) \($0.isOpen) \(String(describing: $0.startMinute))"
+            }
+            #expect(todo.blocks?.count == 1)
+            return (result, left, try SyncRepair.run(in: store.context))
+        }
+        let mac = try device([0, 1])
+        let phone = try device([1, 0])
+        let kept = "\(plans[0].id) \(plans[0].copyID) \(store.day(offset).number) true \(String(describing: plans[0].start))"
+        #expect(mac.left == [kept])
+        #expect(phone.left == mac.left)
+        #expect(mac.result == SyncRepair.Result(mergedSameDayBlocks: 1))
+        #expect(phone.result == mac.result)
+        #expect(mac.again == SyncRepair.Result() && phone.again == SyncRepair.Result())
+    }
+
+    /// Review's Tomorrow carries a leftover onto a day where the task is
+    /// done, and the tick is then undone: two open blocks on one day that the
+    /// app made on purpose. A carry on one device beside a plan on another
+    /// has the same shape, so it stays too.
+    // Value: protects=a carried leftover and an unticked block on one day both stay; fails_when=carries count as plans; why_new=app-made pair Codex found; seam=none; no_claim=a carry whose source is missing (aSourcelessCarryCopyAndAPlanOnOneDayLeaveOne)
+    @Test(arguments: [false, true])
+    func aCarriedLeftoverBesideAnUntickedBlockStays(reversed: Bool) throws {
+        let todo = store.todo()
+        var ids = copyIDs(ordered: 2)
+        if reversed { ids.reverse() }
+        let ticked = store.block(todo, day: 0)
+        ticked.copyID = ids[0]
+        ticked.markDone(at: store.now)
+        let source = store.block(todo, day: -1)
+        #expect(source.isLeftover)
+        source.outcome = .moved
+        source.movedTo = store.day(0)
+        let carry = carried(from: source, day: 0, copyID: ids[1])
+        ticked.reopen()
+        #expect(todo.isOpen)
+        try store.context.save()
+        #expect(try SyncRepair.run(in: store.context) == SyncRepair.Result())
+        #expect(ticked.isOpen && carry.isOpen && todo.blocks?.count == 3)
+    }
+
+    /// A carry whose source isn't on this device yet looks like a plan, so
+    /// it and a plan on its day leave one block. The copy the same-id merge
+    /// deleted isn't counted or deleted again.
+    // Value: protects=the same-day pass skips copies the same-id merge deleted, so counts and deletes stay single; fails_when=the fetch returns pending deletions unfiltered; why_new=no test mixes both passes; seam=none; no_claim=none beyond protects
+    @Test func aSourcelessCarryCopyAndAPlanOnOneDayLeaveOne() throws {
+        let todo = store.todo()
+        let carryID = Block.carryID(from: UUID())
+        let ids = copyIDs(ordered: 3)
+        let kept = store.block(todo, day: 0)
+        kept.id = carryID
+        kept.copyID = ids[0]
+        store.block(todo, day: 0, startMinute: 15 * 60).copyID = ids[1]
+        let copy = store.block(todo, day: 0)
+        copy.id = carryID
+        copy.copyID = ids[2]
+        try store.context.save()
+        #expect(try SyncRepair.run(in: store.context) == SyncRepair.Result(merged: 1, mergedSameDayBlocks: 1))
+        let left = try store.fetch(FetchDescriptor<Block>())
+        #expect(left.count == 1 && left.first === kept)
+        #expect(kept.isOpen && todo.blocks?.count == 1)
+    }
+
+    /// A block missed on a past day and the task planned again: the repair
+    /// has no today, so it can't tell these from two devices planning
+    /// different days, and both stay.
+    // Value: protects=a missed block and its replan on a later day both stay; fails_when=the rule groups by task instead of task and day; why_new=new rule; seam=none; no_claim=what the review later does with them
+    @Test func aMissedBlockAndItsReplanStay() throws {
+        let todo = store.todo()
+        let missed = store.block(todo, day: -1)
+        let replan = store.block(todo, day: 0)
+        try store.context.save()
+        #expect(try SyncRepair.run(in: store.context) == SyncRepair.Result())
+        #expect(missed.isOpen && replan.isOpen && todo.blocks?.count == 2)
+    }
+
+    /// The `-sampleBlocks` seed: a ticked task keeps its open sessions, two
+    /// of them on the day of the tick.
+    // Value: protects=a completed task's leftovers stay, two on one day included (-sampleBlocks); fails_when=the open-task check is dropped; why_new=new rule; seam=none; no_claim=the seed itself (SampleBlocks unchanged)
+    @Test func aCompletedTasksLeftoversStay() throws {
+        let todo = store.todo()
+        store.block(todo, day: 0, startMinute: 7 * 60).markDone(at: store.now)
+        let leftovers = [
+            store.block(todo, day: 1, startMinute: 7 * 60),
+            store.block(todo, day: 0, startMinute: 12 * 60),
+            store.block(todo, day: 0, startMinute: nil, plannedMinutes: 15),
+        ]
+        try store.context.save()
+        #expect(try SyncRepair.run(in: store.context) == SyncRepair.Result())
+        #expect(leftovers.allSatisfy(\.isLeftover) && todo.blocks?.count == 4)
+    }
+
+    /// Sent back in review, then planned again on the same day.
+    // Value: protects=a closed block and a replan on one day both stay; fails_when=closed blocks count toward the day's group; why_new=new rule; seam=none; no_claim=none beyond protects
+    @Test func aClosedBlockAndAReplanOnOneDayStay() throws {
+        let todo = store.todo()
+        let reviewed = store.block(todo, day: 0, outcome: .backlog)
+        let replan = store.block(todo, day: 0, startMinute: 15 * 60)
+        try store.context.save()
+        #expect(try SyncRepair.run(in: store.context) == SyncRepair.Result())
+        #expect(reviewed.outcome == .backlog && replan.isOpen && todo.blocks?.count == 2)
+    }
+
+    /// Undo puts a deleted block back with its `id` and `copyID`, beside the
+    /// original while its deletion is still on its way: no order every
+    /// device agrees on, so neither is deleted.
+    // Value: protects=equal copyIDs (Undo's restore beside its original) are never deleted; fails_when=the tie guard is missing and a local order deletes one; why_new=TimelineDeleteTests puts the original on another task; seam=none; no_claim=the deletion's later arrival
+    @Test func twoPlansWithOneCopyIDStay() throws {
+        let todo = store.todo()
+        let original = store.block(todo, day: 0)
+        let restored = store.block(todo, day: 0)
+        restored.id = original.id
+        restored.copyID = original.copyID
+        try store.context.save()
+        #expect(try SyncRepair.run(in: store.context) == SyncRepair.Result())
+        #expect(try store.fetch(FetchDescriptor<Block>()).count == 2)
+    }
+
+    /// CloudKit can deliver a block before its task.
+    // Value: protects=blocks whose task hasn't synced aren't merged; fails_when=grouping uses an optional task key; why_new=new rule; seam=none; no_claim=what happens once the task arrives (next run)
+    @Test func blocksWaitingForTheirTaskStay() throws {
+        let blocks = [store.block(store.todo(), day: 0), store.block(store.todo(), day: 0)]
+        for block in blocks { block.todo = nil }
+        try store.context.save()
+        #expect(try SyncRepair.run(in: store.context) == SyncRepair.Result())
+        #expect(try store.fetch(FetchDescriptor<Block>()).count == 2)
+    }
+
+    /// A dropped task's two plans are closed as dropped, which keeps both,
+    /// not merged into one.
+    // Value: protects=a cancelled task's same-day plans are closed as dropped, not deleted; fails_when=the same-day pass groups a cancelled task's blocks (drops both the open-task check and the in-memory open check); why_new=closesABlockDeliveredAfterADrop has one block; seam=none; no_claim=the in-memory open check (aCarryCopyTheSameIDMergeClosedLeavesThePlan)
+    @Test func aDroppedTasksTwoPlansCloseInsteadOfMerging() throws {
+        let todo = store.todo()
+        let plans = [store.block(todo, day: 0), store.block(todo, day: 0, startMinute: 15 * 60)]
+        todo.cancelledAt = store.now
+        try store.context.save()
+        #expect(try SyncRepair.run(in: store.context) == SyncRepair.Result(closed: 2))
+        #expect(plans.allSatisfy { $0.outcome == .dropped } && todo.blocks?.count == 2)
+    }
+
+    /// The same-id merge closes the kept copy of a carry in memory (another
+    /// copy was sent to the backlog), while the store still has it open. The
+    /// same-day pass goes by the block as it is now, so the plan beside it
+    /// stays.
+    // Value: protects=a block an earlier pass closed in memory doesn't count as a plan, so the plan beside it stays; fails_when=the same-day pass sees the store's open state instead of the in-memory one (both the fetch's pending changes and the in-memory open check lost); why_new=no test closes a block in memory before the same-day pass; seam=none; no_claim=either guard alone (the fetch already leaves the closed copy out)
+    @Test func aCarryCopyTheSameIDMergeClosedLeavesThePlan() throws {
+        let todo = store.todo()
+        let carryID = Block.carryID(from: UUID())
+        let ids = copyIDs(ordered: 3)
+        let kept = store.block(todo, day: 0)
+        kept.id = carryID
+        kept.copyID = ids[0]
+        let plan = store.block(todo, day: 0, startMinute: 15 * 60)
+        plan.copyID = ids[1]
+        let sentBack = store.block(todo, day: 0, outcome: .backlog)
+        sentBack.id = carryID
+        sentBack.copyID = ids[2]
+        try store.context.save()
+        #expect(try SyncRepair.run(in: store.context) == SyncRepair.Result(merged: 1))
+        #expect(kept.outcome == .backlog && plan.isOpen && todo.blocks?.count == 2)
+    }
+
+    /// Two copies of one carry and a plan, the plan on the day the first
+    /// copy is on, the second copy on the day the source's row names. A
+    /// device that gets the second copy later ends like one that gets them
+    /// all at once: the plan stays, and the carry moves to the named day.
+    // Value: protects=delivery order doesn't change which plans survive a carry's later day move; fails_when=a carried copy can delete a plan before takeEdits moves it; why_new=Codex's staged case; seam=none; no_claim=CloudKit batching (two stores)
+    @Test func stagedDeliveryEndsLikeAllAtOnce() throws {
+        let sourceID = UUID()
+        let planID = UUID()
+        let ids = copyIDs(ordered: 3)
+        func device(staged: Bool) throws -> [String] {
+            let store = try Store()
+            let todo = store.todo()
+            let source = store.block(todo, day: -1, outcome: .moved)
+            source.id = sourceID
+            source.movedTo = store.day(1)
+            func carry(day offset: Int, copyID: UUID) {
+                let block = store.block(todo, day: offset)
+                block.id = Block.carryID(from: sourceID)
+                block.copyID = copyID
+            }
+            carry(day: 0, copyID: ids[0])
+            let plan = store.block(todo, day: 0)
+            plan.id = planID
+            plan.copyID = ids[1]
+            if staged {
+                try store.context.save()
+                try SyncRepair.run(in: store.context)
+            }
+            carry(day: 1, copyID: ids[2])
+            try store.context.save()
+            try SyncRepair.run(in: store.context)
+            return try store.fetch(FetchDescriptor<Block>()).filter(\.isOpen)
+                .map { "\($0.id) \($0.copyID) \($0.dayNumber)" }.sorted()
+        }
+        let staged = try device(staged: true)
+        #expect(try device(staged: false) == staged)
+        let expected = [
+            "\(planID) \(ids[1]) \(store.day(0).number)",
+            "\(Block.carryID(from: sourceID)) \(ids[0]) \(store.day(1).number)",
+        ]
+        #expect(staged == expected.sorted())
+    }
+
     // MARK: Duplicate goals
 
     /// A goal continued on this device and, `copies - 1` times, on others:
