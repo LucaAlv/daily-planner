@@ -194,7 +194,7 @@ nonisolated struct ReviewDraft: Sendable {
     /// will still be done once the not-done choices are applied. Judged on
     /// the review's end state, so not on the order of the rows. D16's cleanup
     /// in `DayReview.finish` and the carry's `wontCarry` both read it, so the
-    /// row's hint and Finish can't disagree, even on odd data (a cancelled
+    /// two can't disagree, even on odd data (a cancelled
     /// task with open blocks, or `completedAt` set with no done block).
     /// `blocks` are `day`'s blocks; any superset gives the same answer.
     func finishes(_ todo: Todo, on day: CalendarDay, from blocks: [Block]) -> Bool {
