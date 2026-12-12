@@ -1,0 +1,9 @@
+#!/bin/sh
+# Installed by scripts/install-git-hooks.
+# After a branch switch or `git worktree add`; $3 is 0 for a file checkout.
+[ "$3" = 1 ] || exit 0
+# `git switch -c` stays on the same commit: nothing to do once the project exists.
+[ "$1" = "$2" ] && [ -d DailyPlanner.xcodeproj ] && exit 0
+# A rebase checks out its new base first: post-rewrite runs once it finishes.
+[ -d "$(git rev-parse --git-path rebase-merge)" ] && exit 0
+exec "$(dirname "$0")/regenerate-xcodeproj"

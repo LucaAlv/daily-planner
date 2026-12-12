@@ -1,0 +1,4 @@
+#!/bin/sh
+# Installed by scripts/install-git-hooks.
+# After a merge, including the one in `git pull`.
+exec "$(dirname "$0")/regenerate-xcodeproj"
