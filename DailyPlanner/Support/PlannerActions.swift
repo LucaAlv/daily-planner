@@ -1107,6 +1107,13 @@ final class PlannerActions {
     /// of `horizon` only when given. With `includeClosed`, closed goals
     /// follow, the latest closed first.
     func goals(horizon: Horizon?, includeClosed: Bool) throws -> GoalsPage {
+        try goals(horizon: horizon, includeClosed: includeClosed, titleContaining: nil)
+    }
+
+    /// `goals(horizon:includeClosed:)`, of the goals whose title contains
+    /// `text` when given: matched before their infos are built, since
+    /// progress walks each goal's sub-goals.
+    private func goals(horizon: Horizon?, includeClosed: Bool, titleContaining text: String?) throws -> GoalsPage {
         clock.refresh()
         let all = canonicalGoals(try context.fetch(FetchDescriptor<Goal>()))
         let list = GoalList(goals: all, today: clock.today, planningDay: settings().planningDay)
@@ -1122,7 +1129,9 @@ final class PlannerActions {
         }
         let builder = goalInfoBuilder()
         let sections = groups.compactMap { group, goals -> GoalsPage.Section? in
-            let kept = goals.filter { horizon == nil || $0.horizon == horizon }
+            let kept = goals.filter {
+                (horizon == nil || $0.horizon == horizon) && text.map($0.title.localizedStandardContains) != false
+            }
             return kept.isEmpty ? nil : GoalsPage.Section(group: group, goals: kept.map(builder.info))
         }
         return GoalsPage(sections: sections, horizon: horizon)
@@ -1151,7 +1160,7 @@ final class PlannerActions {
     /// Goals whose title contains `text`, case and diacritics aside: open
     /// ones in Get Goals' order, then closed ones.
     func goals(matching text: String) throws -> [GoalInfo] {
-        try goals(horizon: nil, includeClosed: true).goals.filter { $0.title.localizedStandardContains(text) }
+        try goals(horizon: nil, includeClosed: true, titleContaining: text).goals
     }
 
     /// The goals with these ids, in the order of `ids`, open or closed;

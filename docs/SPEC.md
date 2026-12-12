@@ -372,8 +372,8 @@ for. Second in the navigation, after the Backlog.
   - **Get Goals** returns the open goals in the list's order (this week's,
     this month's, projects, Coming Up, then Still Open), of one horizon if
     asked, and the closed ones last, latest first, if asked; Siri says five at
-    most with their progress ("How are my goals in Daily Planner" asks about
-    the goal week's).
+    most with their progress. **Get Weekly Goals** does the same for the
+    open weekly goals, this week's first; it's what "How are my goals in Daily Planner" runs.
   - **Get Unreviewed Days** returns the days the evening review still has to
     see, today among them from the evening start. The review stays in the app.
   - **Set Task Goal** puts an open task under an open goal, or under none.

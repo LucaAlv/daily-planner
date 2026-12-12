@@ -2,7 +2,7 @@
 
 Status: **draft for discussion** (December 2026), revised after an adversarial review.
 
-Built so far (slice 1, issue #152): `PlannerActions` in `DailyPlanner/Support/`; `TodoEntity` without `goal` and `nextPlanned`, whose `suggestedEntities` returns the backlog only; Get Backlog with `limit` only; Add Task without `goal`; and the App Shortcut "Add a task in Daily Planner". Slice 2 (#153): `PlanItemEntity`, Get Day Plan, Plan Task, and the App Shortcut "What's on my plan in Daily Planner" (or "What's planned today in Daily Planner"). Slice 3 (#154): Complete Task; `suggestedEntities` in three groups; the App Shortcuts "Plan *task* in Daily Planner" and "Complete *task* in Daily Planner" (or "Tick off *task*…"), each with a variant where Siri asks for the task; and `ShortcutParametersUpdater`, which calls `updateAppShortcutParameters`. Slice 4 (#155): `GoalEntity`; `goal` on `TodoEntity`, Add Task and Get Backlog; Get Goals, Get Unreviewed Days, Set Task Goal, Create Goal and Close Goal; and the App Shortcut "How are my goals in Daily Planner" (or "How are my weekly goals…"). Two parts of principle 3 are still open: holding again after a wake from suspension (#171), and reads saying when the first import hasn't arrived (#172). The rest isn't built yet.
+Built so far (slice 1, issue #152): `PlannerActions` in `DailyPlanner/Support/`; `TodoEntity` without `goal` and `nextPlanned`, whose `suggestedEntities` returns the backlog only; Get Backlog with `limit` only; Add Task without `goal`; and the App Shortcut "Add a task in Daily Planner". Slice 2 (#153): `PlanItemEntity`, Get Day Plan, Plan Task, and the App Shortcut "What's on my plan in Daily Planner" (or "What's planned today in Daily Planner"). Slice 3 (#154): Complete Task; `suggestedEntities` in three groups; the App Shortcuts "Plan *task* in Daily Planner" and "Complete *task* in Daily Planner" (or "Tick off *task*…"), each with a variant where Siri asks for the task; and `ShortcutParametersUpdater`, which calls `updateAppShortcutParameters`. Slice 4 (#155): `GoalEntity`; `goal` on `TodoEntity`, Add Task and Get Backlog; Get Goals, Get Unreviewed Days, Set Task Goal, Create Goal and Close Goal; Get Weekly Goals; and the App Shortcut "How are my goals in Daily Planner" (or "How are my weekly goals…"). Two parts of principle 3 are still open: holding again after a wake from suspension (#171), and reads saying when the first import hasn't arrived (#172). The rest isn't built yet.
 
 Siri, Shortcuts and local agents (Claude Code, or an Ollama model behind an MCP client) should be able to read and change tasks and goals without breaking the app's rules. This draft lists the entities and intents for that, what each is built on, and what each has to check that the model call doesn't.
 
@@ -131,7 +131,7 @@ There is a limit of 10. Each phrase must contain the app name. An entity or enum
 |---|---|
 | "Add a task in Daily Planner" → "What's the task?" | Add Task |
 | "What's on my plan in Daily Planner" | Get Day Plan |
-| "How are my goals in Daily Planner" | Get Goals (week), spoken with `GoalProgress.spoken` |
+| "How are my goals in Daily Planner" | Get Weekly Goals: Get Goals for the week horizon, spoken with `GoalProgress.spoken`. Its own intent with no parameters, since the App Intents metadata keeps an App Shortcut's intent type but not a preset parameter |
 | "Plan *task* in Daily Planner" | Plan Task (standard day, anytime) |
 | "Complete *task* in Daily Planner" (or "Tick off *task*…") | Complete Task |
 | "Open my evening session in Daily Planner" | exists |

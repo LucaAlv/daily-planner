@@ -27,13 +27,6 @@ struct GetGoalsIntent: AppIntent {
         Summary("Get \(\.$horizon) goals") { \.$includeClosed }
     }
 
-    init() {}
-
-    /// For the App Shortcut, which asks about the week's goals.
-    init(horizon: Horizon) {
-        self.horizon = horizon
-    }
-
     @Dependency private var actions: PlannerActions
 
     @MainActor

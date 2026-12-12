@@ -27,7 +27,7 @@ struct CreateGoalIntent: AppIntent {
     var horizon: Horizon
 
     @Parameter(
-        title: "Period", description: "Any day of the week or month. This week, or next week from the evening start, when empty.",
+        title: "Period", description: "Any day of the week or month. When empty, the one holding today, or tomorrow from the evening start.",
         kind: .date
     )
     var period: Date?
