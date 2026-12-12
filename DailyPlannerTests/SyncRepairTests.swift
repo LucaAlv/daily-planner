@@ -464,7 +464,7 @@ struct SyncRepairTests {
 
     /// A dropped task's two plans are closed as dropped, which keeps both,
     /// not merged into one.
-    // Value: protects=a cancelled task's same-day plans are closed as dropped, not deleted; fails_when=the same-day pass trusts the store predicate over in-memory state; why_new=closesABlockDeliveredAfterADrop has one block; seam=none; no_claim=none beyond protects
+    // Value: protects=a cancelled task's same-day plans are closed as dropped, not deleted; fails_when=the same-day pass groups a cancelled task's blocks (drops both the open-task check and the in-memory open check); why_new=closesABlockDeliveredAfterADrop has one block; seam=none; no_claim=the in-memory open check (aCarryCopyTheSameIDMergeClosedLeavesThePlan)
     @Test func aDroppedTasksTwoPlansCloseInsteadOfMerging() throws {
         let todo = store.todo()
         let plans = [store.block(todo, day: 0), store.block(todo, day: 0, startMinute: 15 * 60)]
@@ -472,6 +472,28 @@ struct SyncRepairTests {
         try store.context.save()
         #expect(try SyncRepair.run(in: store.context) == SyncRepair.Result(closed: 2))
         #expect(plans.allSatisfy { $0.outcome == .dropped } && todo.blocks?.count == 2)
+    }
+
+    /// The same-id merge closes the kept copy of a carry in memory (another
+    /// copy was sent to the backlog), while the store still has it open. The
+    /// same-day pass goes by the block as it is now, so the plan beside it
+    /// stays.
+    // Value: protects=a block an earlier pass closed in memory doesn't count as a plan, so the plan beside it stays; fails_when=the same-day pass sees the store's open state instead of the in-memory one (both the fetch's pending changes and the in-memory open check lost); why_new=no test closes a block in memory before the same-day pass; seam=none; no_claim=either guard alone (the fetch already leaves the closed copy out)
+    @Test func aCarryCopyTheSameIDMergeClosedLeavesThePlan() throws {
+        let todo = store.todo()
+        let carryID = Block.carryID(from: UUID())
+        let ids = copyIDs(ordered: 3)
+        let kept = store.block(todo, day: 0)
+        kept.id = carryID
+        kept.copyID = ids[0]
+        let plan = store.block(todo, day: 0, startMinute: 15 * 60)
+        plan.copyID = ids[1]
+        let sentBack = store.block(todo, day: 0, outcome: .backlog)
+        sentBack.id = carryID
+        sentBack.copyID = ids[2]
+        try store.context.save()
+        #expect(try SyncRepair.run(in: store.context) == SyncRepair.Result(merged: 1))
+        #expect(kept.outcome == .backlog && plan.isOpen && todo.blocks?.count == 2)
     }
 
     /// Two copies of one carry and a plan, the plan on the day the first

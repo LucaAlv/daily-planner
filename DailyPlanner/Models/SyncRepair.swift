@@ -24,7 +24,8 @@ import SwiftData
 ///   blocks). The one with the smallest `copyID` stays as it is and the
 ///   others are deleted. Neither plan happened and open blocks hold no time
 ///   or effort, so only the deleted plan's start, length and any review
-///   choice made for it go. Two with one `copyID` stay, as above. Pairs the
+///   choice made for it go. Two with one `copyID` (Undo's restore beside
+///   its original) stay: no order every device agrees on. Pairs the
 ///   app makes on purpose stay: open blocks on different days (a missed
 ///   block and its replan look the same as two devices planning different
 ///   days, and the review settles both), a completed task's leftovers, and
