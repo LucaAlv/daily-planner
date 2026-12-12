@@ -485,7 +485,7 @@ Block                                 // one placement of a task on a day
   actualMinutes: Int?                 // the planned time, set in review or when the Timeline logs a new task as done (its Done toggle, Log Work Done) (older reviews: entered by hand); cleared when a done block is unticked
   completedAt: Date?
   movedTo: CalendarDay?               // where Tomorrow sent it
-  copyID: UUID                        // tells apart sync's copies of one id (SyncRepair)
+  copyID: UUID                        // tells apart sync's copies of one id, and two devices' plans of one task on one day (SyncRepair)
   todo: Todo?
 
 DayReview
@@ -539,7 +539,9 @@ would need a better source.
 
 Derived state:
 - **Backlog** = open tasks (not completed, not cancelled) with no open block on
-  today or later.
+  today or later. Two devices that plan one task before syncing can still give
+  it two open blocks: `SyncRepair` keeps one when they're on the same day, and
+  the review settles plans on different days.
 - **Unreviewed days** = past days (and today, during the evening session) that
   have blocks and either no `DayReview` or a block that is still undecided (open,
   or done without an actual time), so a block added after a review gets reviewed
