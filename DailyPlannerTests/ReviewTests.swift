@@ -248,14 +248,6 @@ struct ReviewTests {
         #expect(block.outcome == .done)
     }
 
-    @Test func adjustedStepsAndClampsTheActualTime() {
-        #expect(ReviewChoice.adjusted(45, by: 15) == 60)
-        #expect(ReviewChoice.adjusted(45, by: -15) == 30)
-        #expect(ReviewChoice.adjusted(15, by: -30) == 5)
-        #expect(ReviewChoice.adjusted(5, by: -15) == 5)
-        #expect(ReviewChoice.adjusted(1430, by: 60) == 1440)
-    }
-
     // Value: protects=a block with an outcome from a newer build stays locked and decided, so its day can finish; fails_when=isUndecided or isReviewLocked treats an unknown outcome as open or done; why_new=every other test uses known outcomes only; seam=none; no_claim=how such a row is drawn
     @Test func unknownOutcomeIsLockedNeverUndecidedAndSurvivesFinish() throws {
         let block = store.block(store.todo(), day: -1)
@@ -365,18 +357,6 @@ struct ReviewTests {
             targetDay: store.day(0), now: store.now, in: store.context
         )
         #expect(planned.isOpen)
-    }
-
-    /// The planned day changed under an open review: only carry-over choices go.
-    @Test func clearCarryChoicesKeepsTheOtherChoices() throws {
-        let carried = store.block(store.todo(), day: -1, startMinute: 9 * 60)
-        let backlog = store.block(store.todo(), day: -1, startMinute: 10 * 60)
-        let done = doneBlock(store.todo(), day: -1, startMinute: 11 * 60)
-        var draft = try draft([(carried, .tomorrow), (backlog, .backlog), (done, .done(actualMinutes: 20))], day: -1)
-        draft.clearCarryChoices()
-        #expect(draft.choice(for: carried) == nil)
-        #expect(draft.choice(for: backlog) == .backlog)
-        #expect(draft.choice(for: done) == .done(actualMinutes: 20))
     }
 
     @Test func movedDayPrefersMovedToAndFallsBackForOldBlocks() throws {
@@ -915,33 +895,6 @@ struct ReviewTests {
         #expect(try carryOutcome(block, try draft([(block, .tomorrow)], day: -3)) == .carry(to: store.day(1)))
     }
 
-    @Test func stillDoneDayCountsADoneSiblingUnlessItHasANotDoneChoice() throws {
-        let todo = store.todo()
-        let block = doneBlock(todo, day: -1, startMinute: 9 * 60)
-        let sibling = doneBlock(todo, day: -1, startMinute: 15 * 60)
-        var draft = try draft([(block, .tomorrow)], day: -1)
-        #expect(draft.stillDoneDay(for: block, from: try blocks(on: -1)) == store.day(-1))
-        draft.setChoice(.backlog, for: sibling)
-        #expect(draft.stillDoneDay(for: block, from: try blocks(on: -1)) == nil)
-    }
-
-    @Test func stillDoneDayCountsADoneBlockOnAnotherDay() throws {
-        let todo = store.todo()
-        doneBlock(todo, day: -3)
-        let block = doneBlock(todo, day: -1)
-        store.block(todo, day: 0)
-        let draft = try draft([(block, .tomorrow)], day: -1)
-        #expect(draft.stillDoneDay(for: block, from: try blocks(on: -1)) == store.day(-3))
-    }
-
-    @Test func stillDoneDayIsNilWithNoOtherDoneBlock() throws {
-        let todo = store.todo()
-        let block = doneBlock(todo, day: -1)
-        store.block(todo, day: -1, startMinute: 15 * 60)
-        let draft = ReviewDraft()
-        #expect(draft.stillDoneDay(for: block, from: try blocks(on: -1)) == nil)
-    }
-
     // MARK: Carry guard (D7)
 
     /// The evening: the task is already planned on today, so Tomorrow on an
@@ -1118,7 +1071,7 @@ struct ReviewTests {
     /// H2: the app passes only the reviewed day's blocks; every block gives
     /// the same answers, and Finish the same result.
     @Test(arguments: [true, false])
-    func carryOutcomeStillDoneDayAndFinishReadOnlyTheReviewedDay(dayOnly: Bool) throws {
+    func carryOutcomeAndFinishReadOnlyTheReviewedDay(dayOnly: Bool) throws {
         let todo = store.todo()
         doneBlock(todo, day: -3)
         let block = doneBlock(todo, day: -1, startMinute: 9 * 60)
@@ -1129,7 +1082,6 @@ struct ReviewTests {
         let all: [Block] = try store.fetch()
         let given = dayOnly ? try blocks(on: -1) : all
         #expect(try carryOutcome(block, draft, dayOnly: dayOnly) == .stays(on: store.day(0)))
-        #expect(draft.stillDoneDay(for: block, from: given) == store.day(-3))
         try DayReview.finish(
             day: store.day(-1), blocks: given, draft: draft, targetDay: store.day(1), now: store.now, in: store.context
         )

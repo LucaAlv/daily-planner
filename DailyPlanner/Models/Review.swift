@@ -89,11 +89,6 @@ nonisolated enum ReviewChoice: Equatable, Sendable {
     static func clamped(_ minutes: Int) -> Int {
         min(max(minutes, actualMinutesRange.lowerBound), actualMinutesRange.upperBound)
     }
-
-    /// `minutes` changed by `delta`, kept within `actualMinutesRange`.
-    static func adjusted(_ minutes: Int, by delta: Int) -> Int {
-        clamped(minutes + delta)
-    }
 }
 
 /// The choices made while reviewing one day, held in memory until Finish.
@@ -189,14 +184,6 @@ nonisolated struct ReviewDraft: Sendable {
         }
     }
 
-    /// Clears every carry-over choice (`.tomorrow`). The Plan tab calls it
-    /// when its planned day changes under an open review (the 18:00 flip, or
-    /// a past P moved up to today), so a block chosen for "Today" never lands
-    /// on tomorrow: those rows ask again, under the new label.
-    mutating func clearCarryChoices() {
-        entries = entries.filter { $0.value.choice != .tomorrow }
-    }
-
     /// Every unlocked block in `blocks` has a choice that applies.
     func isComplete(for blocks: [Block]) -> Bool {
         blocks.allSatisfy { $0.isReviewLocked || choice(for: $0) != nil }
@@ -207,7 +194,7 @@ nonisolated struct ReviewDraft: Sendable {
     /// will still be done once the not-done choices are applied. Judged on
     /// the review's end state, so not on the order of the rows. D16's cleanup
     /// in `DayReview.finish` and the carry's `wontCarry` both read it, so the
-    /// row's hint and Finish can't disagree, even on odd data (a cancelled
+    /// two can't disagree, even on odd data (a cancelled
     /// task with open blocks, or `completedAt` set with no done block).
     /// `blocks` are `day`'s blocks; any superset gives the same answer.
     func finishes(_ todo: Todo, on day: CalendarDay, from blocks: [Block]) -> Bool {
@@ -217,19 +204,8 @@ nonisolated struct ReviewDraft: Sendable {
         return ticksOne && stillDoneDay(of: todo, excluding: nil, on: day, from: blocks) == nil
     }
 
-    /// The day of another block of `block`'s task that will still be done
-    /// after Finish, for "Still done <day>" on a row with a not-done choice:
-    /// on the reviewed day by `countsAsDone` (so a second block with a
-    /// not-done choice doesn't count), on other days by the stored outcome.
-    /// The earliest such day, or nil. `blocks` are the reviewed day's; any
-    /// superset gives the same answer, and other days come from `todo.blocks`.
-    func stillDoneDay(for block: Block, from blocks: [Block]) -> CalendarDay? {
-        guard let todo = block.todo else { return nil }
-        return stillDoneDay(of: todo, excluding: block, on: block.day, from: blocks)
-    }
-
-    /// What Tomorrow on `block` does at Finish (D7, D8), for the row's hint
-    /// and for `DayReview.finish`, which decides each Tomorrow row's category
+    /// What Tomorrow on `block` does at Finish (D7, D8), for
+    /// `DayReview.finish`, which decides each Tomorrow row's category
     /// here before changing anything. In order of precedence:
     /// - `wontCarry`: this review finishes the task (`finishes`).
     /// - `stays(on:)`: the task has an open block on a later day than the
