@@ -290,12 +290,7 @@ struct TodoDetailView: View {
     /// Backlog's swipe does, and the screen it goes back to says so.
     private func complete() {
         commitDrafts()
-        do {
-            guard try todo.complete(today: clock.today, now: clock.currentDate, in: modelContext) else { return }
-        } catch {
-            Self.logger.error("Completing a todo failed: \(error.localizedDescription, privacy: .public)")
-            reportClosing()
-        }
+        guard closing.complete(todo, today: clock.today, now: clock.currentDate, in: modelContext) else { return }
         dismiss()
     }
 
@@ -318,24 +313,17 @@ struct TodoDetailView: View {
     /// gone; a cancelled one is still there, so that closes it here. Opened
     /// from the Timeline, it goes by the Timeline's today, as its menu does.
     private func delete() {
-        do {
-            let deletion = try todo.delete(
-                includingPlanned: deletesPlannedTask, today: deletesPlannedTask ? clock.timelineToday : clock.today,
-                now: clock.currentDate, in: modelContext
-            )
-            guard deletion != .refused else { return }
-        } catch {
-            Self.logger.error("Deleting a todo failed: \(error.localizedDescription, privacy: .public)")
-            reportClosing()
-        }
+        guard closing.delete(
+            todo, includingPlanned: deletesPlannedTask, today: deletesPlannedTask ? clock.timelineToday : clock.today,
+            now: clock.currentDate, in: modelContext
+        ) else { return }
         if !todo.isGone { dismiss() }
     }
 
-    /// A Complete or Delete that failed to save as this view closes: its
-    /// alert would go with it, so the screen it goes back to shows one.
-    private func reportClosing() {
-        if let onSaveFailed { onSaveFailed() } else { SaveFailureAlert.announce() }
-    }
+    /// Runs Complete and Delete, which close this view as they save: a failed
+    /// save's alert would go with it, so the screen it goes back to shows one,
+    /// or VoiceOver hears it (`ClosingSave`).
+    private var closing: ClosingSave { ClosingSave(onSaveFailed: onSaveFailed, logger: Self.logger) }
 
     /// Neither draft is written to a todo deleted meanwhile: this runs as the
     /// view closes, also when that's why it closes.

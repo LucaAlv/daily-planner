@@ -16,9 +16,10 @@ struct ChecklistTemplatesView: View {
     @State private var created: ChecklistTemplate?
     /// Shown when a template fails to save, here or in its editor as it closes.
     @State private var failures = SaveFailureAlert()
-    /// The template New Template just made failed to save: its editor says
-    /// so, since the push would swallow an alert raised here.
-    @State private var createFailed = false
+    /// New Template's create, and whether the template it just made failed to
+    /// save: its editor says so, since the push would swallow an alert raised
+    /// here (`NewTemplate`).
+    @State private var newTemplate = NewTemplate()
 
     private var ordered: [ChecklistTemplate] { ChecklistTemplate.inOrder(templates) }
 
@@ -66,7 +67,8 @@ struct ChecklistTemplatesView: View {
         .navigationDestination(item: $created) { template in
             WhileStored(template, onGone: { created = nil }) {
                 ChecklistTemplateEditor(
-                    template: template, onSaveFailed: reportAfterClose, opensWithSaveFailure: createFailed
+                    template: template, onSaveFailed: reportAfterClose,
+                    opensWithSaveFailure: newTemplate.opensWithSaveFailure
                 )
             }
         }
@@ -78,27 +80,13 @@ struct ChecklistTemplatesView: View {
         "\(template.items.count) \(template.items.count == 1 ? "item" : "items")"
     }
 
-    /// A blank name, or one that's taken, makes nothing; a taken one opens
-    /// that template instead.
+    /// See `NewTemplate.create`.
     private func create() {
-        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
-        if let existing = ChecklistTemplate.named(name, among: templates) {
-            createFailed = false
-            created = existing
-            return
+        if let template = newTemplate.create(
+            named: newName, among: templates, in: modelContext, failures: &failures, logger: Self.logger
+        ) {
+            created = template
         }
-        let template = ChecklistTemplate(name: name)
-        modelContext.insert(template)
-        do {
-            try modelContext.save()
-            failures.succeeded()
-            createFailed = false
-        } catch {
-            Self.logger.error("Saving new template failed: \(error.localizedDescription, privacy: .public)")
-            createFailed = true
-        }
-        created = template
     }
 
     private func delete(_ template: ChecklistTemplate) {
@@ -270,15 +258,7 @@ struct ChecklistTemplateEditor: View {
     /// `WhileStored` closes this view once the template is gone, also while
     /// the delete is pending after a failed save, so the list says so.
     private func deleteTemplate() {
-        guard !template.isGone else { return }
-        modelContext.delete(template)
-        guard modelContext.hasChanges else { return }
-        do {
-            try modelContext.save()
-        } catch {
-            Self.logger.error("Saving template delete failed: \(error.localizedDescription, privacy: .public)")
-            if let onSaveFailed { onSaveFailed() } else { SaveFailureAlert.announce() }
-        }
+        ClosingSave(onSaveFailed: onSaveFailed, logger: Self.logger).delete(template, in: modelContext)
     }
 
     /// On failure the edit stays in memory and the alert says so.
