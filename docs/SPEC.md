@@ -380,8 +380,9 @@ for. Second in the navigation, after the Backlog.
   - **Set Task Goal** puts an open task under an open goal, or under none.
   - **Create Goal** makes a goal for a week or month New Goal offers, or a
     project, under a longer goal that fits as New Goal's Part of does. With no
-    period given it's this week, or from the evening start the one holding
-    tomorrow, so on the planning-day evening the week being planned. It
+    period given it's the week or month holding today, or from the evening
+    start the one holding tomorrow, so on the planning-day evening the week
+    being planned. It
     doesn't plan that week: the weekly session still runs and lists the goal
     on Goals for the Week as one made for it ahead.
   - **Close Goal** closes a goal as the ⋯ menu does, after asking with where
@@ -609,8 +610,8 @@ Derived state:
 - **EventKit** (read-only) for calendar events.
 - **UserNotifications** for the evening reminder.
 - **App Intents** for Open Evening Session, Add Task, Get Day Plan, Plan
-  Task, Complete Task and Get Goals, the App Shortcuts that Shortcuts, Siri and the
-  Action button run, and Get Backlog, Get Unreviewed Days, Set Task Goal,
+  Task, Complete Task and Get Weekly Goals, the App Shortcuts that Shortcuts, Siri and the
+  Action button run, and Get Backlog, Get Goals, Get Unreviewed Days, Set Task Goal,
   Create Goal and Close Goal, in Shortcuts (app target only; the task, plan
   and goal intents go through
   `PlannerActions`, see `docs/ai-integration.md`), and for the Backlog and
