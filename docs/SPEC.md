@@ -53,7 +53,8 @@ around one habit: **review today and plan tomorrow, every evening.**
   asks for the title, and again for a blank one) adds a task to the end of the
   backlog, with an optional estimate and notes, without opening the app. It
   waits first for the store's first iCloud import after launch, 10 seconds at
-  most. **Get Backlog** in Shortcuts returns the backlog as planning lists it,
+  most, and on iPhone and iPad needs the device unlocked, since it can name a
+  goal. **Get Backlog** in Shortcuts returns the backlog as planning lists it,
   marked tasks first, with an optional limit; Siri says how many tasks there
   are and names up to five. On iPhone and iPad it needs the device unlocked.
 - **Get Day Plan** in Shortcuts and Siri ("What's on my plan in Daily
@@ -366,6 +367,32 @@ for. Second in the navigation, after the Backlog.
   its first week) the month's too (§ 3, the
   weekly session). With the weekly session off,
   goals are made and closed here by hand.
+- **From Shortcuts and Siri**, without opening the app (on iPhone and iPad
+  with the device unlocked). Each write waits first for the store's first
+  iCloud import after launch, 10 seconds at most.
+  - **Get Goals** returns the open goals in the list's order (this week's,
+    this month's, projects, Coming Up, then Still Open), of one horizon if
+    asked, and the closed ones last, latest first, if asked; Siri says five at
+    most with their progress. **Get Weekly Goals** does the same for the
+    open weekly goals, this week's first; it's what "How are my goals in Daily Planner" runs.
+  - **Get Unreviewed Days** returns the days the evening review still has to
+    see, today among them from the evening start. The review stays in the app.
+  - **Set Task Goal** puts an open task under an open goal, or under none.
+  - **Create Goal** makes a goal for a week or month New Goal offers, or a
+    project, under a longer goal that fits as New Goal's Part of does. With no
+    period given it's the week or month holding today, or from the evening
+    start the one holding tomorrow, so on the planning-day evening the week
+    being planned. It
+    doesn't plan that week: the weekly session still runs and lists the goal
+    on Goals for the Week as one made for it ahead.
+  - **Close Goal** closes a goal as the ⋯ menu does, after asking with where
+    its open tasks go ("Close “Ship v1” as achieved? Its 2 open tasks move to
+    “Q4 launch”."); Continue goes where the menu's does. If the goal changed
+    meanwhile (sync), it says so and closes nothing.
+  - **Add Task** and **Get Backlog** take an optional goal: the new task
+    joins it, and the backlog lists only that goal's own tasks. A closed goal
+    is refused everywhere a goal is taken, since its finished tasks are its
+    record.
 
 ### Settings
 On the Mac in the Settings window (⌘,); on iPhone and iPad in the Settings
@@ -583,9 +610,10 @@ Derived state:
 - **EventKit** (read-only) for calendar events.
 - **UserNotifications** for the evening reminder.
 - **App Intents** for Open Evening Session, Add Task, Get Day Plan, Plan
-  Task and Complete Task, the App Shortcuts that Shortcuts, Siri and the
-  Action button run, and Get Backlog, in Shortcuts (app target only; the task and plan
-  intents go through
+  Task, Complete Task and Get Weekly Goals, the App Shortcuts that Shortcuts, Siri and the
+  Action button run, and Get Backlog, Get Goals, Get Unreviewed Days, Set Task Goal,
+  Create Goal and Close Goal, in Shortcuts (app target only; the task, plan
+  and goal intents go through
   `PlannerActions`, see `docs/ai-integration.md`), and for the Backlog and
   Evening Session controls, whose intents build in the widget extension too
   and only pass the screen to open to the app (`ScreenRequest`).

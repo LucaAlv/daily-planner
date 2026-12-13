@@ -27,6 +27,9 @@ struct TodoEntity: AppEntity {
     @Property(title: "Marked For")
     var markedFor: Date?
 
+    @Property(title: "Goal")
+    var goal: GoalEntity?
+
     init(_ task: TaskInfo) {
         id = task.id
         title = task.title
@@ -34,6 +37,7 @@ struct TodoEntity: AppEntity {
         estimateMinutes = task.estimateMinutes
         status = task.status
         markedFor = task.markedFor?.start(in: .current)
+        goal = task.goal.map(GoalEntity.init)
     }
 
     var displayRepresentation: DisplayRepresentation {
