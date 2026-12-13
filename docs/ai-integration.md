@@ -105,7 +105,7 @@ Two copies of one goal id (Continue on two devices, which derives the id) resolv
 | **Get Goals** | `horizon: HorizonAppEnum?`, `includeClosed: Bool` (false) | `[GoalEntity]`: open goals in the suggested order, filtered by horizon; with `includeClosed`, closed ones last, latest `closedAt` first. A dialog names five at most under their groups, each with `GoalProgress.spoken` | `GoalList` (a flat list needs no `GoalHistory`, which groups closed goals by period for the Earlier screen) |
 | **Get Unreviewed Days** | — | `[Date]` | `DayReview.unreviewedDays`, `includingToday` only from the evening start, as the evening session does (without `PlanStep`'s rule for planning today, which needs a planned day the intent doesn't have) |
 
-On iOS the read intents set `authenticationPolicy` to require an unlocked device, so the plan isn't read out from the Lock Screen.
+On iOS the read intents set `authenticationPolicy` to require an unlocked device, so the plan isn't read out from the Lock Screen. So does every intent that names a goal, Add Task included: its goal picker and reply say goal titles.
 
 ### Write
 

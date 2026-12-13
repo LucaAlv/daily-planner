@@ -2,11 +2,16 @@ import AppIntents
 import Foundation
 
 /// Adds a task to the end of the backlog, with its notes and its goal in the
-/// same save (`PlannerActions.addTask`); a closed goal is refused. Runs in the background; waits for the store's
-/// first import after launch, as every write does.
+/// same save (`PlannerActions.addTask`); a closed goal is refused. Runs in the
+/// background; waits for the store's first import after launch, as every
+/// write does.
 struct AddTaskIntent: AppIntent {
     static let title: LocalizedStringResource = "Add Task"
     static let description = IntentDescription("Adds a task to the end of your Daily Planner backlog.")
+    #if os(iOS)
+    // Its goal picker and dialog say goal titles: not from a locked iPhone.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+    #endif
     // No `supportedModes`: it runs in the background, and `IntentModes` is
     // macOS 26+ while the Mac target is macOS 15.
 

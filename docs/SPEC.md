@@ -53,7 +53,8 @@ around one habit: **review today and plan tomorrow, every evening.**
   asks for the title, and again for a blank one) adds a task to the end of the
   backlog, with an optional estimate and notes, without opening the app. It
   waits first for the store's first iCloud import after launch, 10 seconds at
-  most. **Get Backlog** in Shortcuts returns the backlog as planning lists it,
+  most, and on iPhone and iPad needs the device unlocked, since it can name a
+  goal. **Get Backlog** in Shortcuts returns the backlog as planning lists it,
   marked tasks first, with an optional limit; Siri says how many tasks there
   are and names up to five. On iPhone and iPad it needs the device unlocked.
 - **Get Day Plan** in Shortcuts and Siri ("What's on my plan in Daily
