@@ -436,6 +436,40 @@ struct GoalActionsTests {
         #expect(task.goal === launch)
     }
 
+    // Value: protects=Close Goal's Back to Parent and Drop record that outcome and move open work where the preview said; fails_when=outcome mapping or destination for returned/dropped changes; why_new=only achieved and continued close through closeGoal in tests; seam=none; no_claim=Siri's confirmation step
+    @Test func backToParentAndDropCloseAsThePreviewSaid() async throws {
+        let launch = try goal("Launch", .project)
+        let march = try goal("March", .month, parent: launch)
+        let week = try goal("Ship v1", parent: march)
+        let monthTask = todo("Write docs", in: march)
+        let side = try goal("Side project", .project)
+        let sideMonth = try goal("Side month", .month, parent: side)
+        let sideTask = todo("Sketch", in: side)
+        try context.save()
+        let actions = actions()
+
+        let back = try actions.closePreview(goalID: march.id, outcome: .returned)
+        #expect(back.destination == .goal(launch.id, "Launch"))
+        #expect(back.openTasks == 1)
+        #expect(back.openSubGoals == 1)
+        let returned = try await actions.closeGoal(back)
+        #expect(returned.status == .returned)
+        #expect(march.outcome == .returned)
+        #expect(monthTask.goal === launch)
+        #expect(week.parent === launch)
+
+        let drop = try actions.closePreview(goalID: side.id, outcome: .dropped)
+        #expect(drop.destination == .noGoal)
+        let dropped = try await actions.closeGoal(drop)
+        #expect(dropped.status == .dropped)
+        #expect(side.outcome == .dropped)
+        #expect(sideTask.goal == nil)
+        #expect(sideTask.isOpen)
+        #expect(sideMonth.parent == nil)
+        #expect(sideMonth.isOpen)
+        #expect(!context.hasChanges)
+    }
+
     /// A yes applies only to what it was asked about: a close whose
     /// destination or open work changed before the write is refused.
     @Test func closeGoalRefusesWhenWhatWasConfirmedChangedMeanwhile() async throws {
@@ -528,6 +562,36 @@ struct GoalActionsTests {
         #expect(try actions().suggestedGoals().map(\.title) == ["Earliest copy"])
     }
 
+    /// Who deleted the goal before Siri acts: this context, not saved yet,
+    /// or another one on the store, as an import from iCloud does.
+    enum GoalDeleter: CaseIterable { case hereUnsaved, elsewhere }
+
+    // Value: protects=a goal deleted before Siri acts is left out of reads and refused by Add Task, not attached or resurrected; fails_when=isDeleted/isGone checks in info or canonicalGoals are dropped; why_new=existing tests use only an unknown UUID; seam=none; no_claim=the import's merge timing
+    @Test(arguments: GoalDeleter.allCases) func aGoalDeletedBeforeSiriActsIsLeftOutAndRefused(
+        deleter: GoalDeleter
+    ) async throws {
+        let week = try goal("Ship v1")
+        let task = todo("Write docs", in: week)
+        try context.save()
+        switch deleter {
+        case .hereUnsaved:
+            context.delete(week)
+        case .elsewhere:
+            let other = ModelContext(store.container)
+            other.delete(try #require(other.model(for: week.persistentModelID) as? Goal))
+            try other.save()
+        }
+        let actions = actions()
+
+        #expect(try actions.tasks(ids: [task.id]).first?.goal == nil)
+        #expect(try actions.goals(ids: [week.id]).isEmpty)
+        #expect(try actions.suggestedGoals().isEmpty)
+        await #expect(throws: PlannerError.goalNotFound) {
+            try await actions.addTask(title: "Fix the build", estimateMinutes: nil, notes: nil, goalID: week.id)
+        }
+        #expect(try ModelContext(store.container).fetchCount(FetchDescriptor<Goal>()) == (deleter == .elsewhere ? 0 : 1))
+    }
+
     // MARK: Get Unreviewed Days
 
     @Test func unreviewedDaysIncludeTodayOnlyFromTheEveningStart() throws {
@@ -600,6 +664,11 @@ struct GoalActionsTests {
             == "Close “Ship v1” and hand its work back to “March”? Its 3 open tasks move to “March”.")
         let continued = preview(.continued, tasks: 0, .continuation(.month, start: march, isCurrent: true))
         #expect(said(continued.spokenResult(locale: Self.english)) == "Continued “Ship v1” into this month.")
+        // Value: protects=what Siri says after each kind of close; fails_when=a returned or dropped close is announced as achieved; why_new=only Continue's result line was checked; seam=none; no_claim=localised wording
+        func result(_ preview: ClosePreview) -> String { said(preview.spokenResult(locale: Self.english)) }
+        #expect(result(preview(.achieved, tasks: 1, .goal(parent, "Q4 launch"))) == "Closed “Ship v1” as achieved.")
+        #expect(result(preview(.returned, tasks: 1, .goal(parent, "March"))) == "Handed “Ship v1” back to “March”.")
+        #expect(result(preview(.dropped, tasks: 1, .noGoal)) == "Dropped “Ship v1”.")
     }
 
     @Test func thePlanningDayIsReadFromTheStoredSetting() throws {
@@ -670,5 +739,24 @@ extension FailedGoalActionsTests {
         #expect(throws: PlannerError.goalClosed("Ship v1")) {
             try actions.closePreview(goalID: goal.id, outcome: .achieved)
         }
+    }
+}
+
+extension FailedGoalActionsTests {
+    // Value: protects=Create Goal whose save fails says it couldn't save, leaving no goal behind; fails_when=the save error surfaces raw or as a blank title, or the unsaved goal lingers in Siri's reads; why_new=no test fails a createGoal save; seam=none; no_claim=what a later successful save does
+    @Test func aFailedCreateGoalThrowsGoalNotSavedAndLeavesNoGoal() async throws {
+        let store = try ReadOnlyStore { $0.insert(Goal(title: "Launch", horizon: .project, periodStart: nil)) }
+        defer { store.remove() }
+        let actions = PlannerActions(
+            context: store.context, clock: DayClock(notificationCenter: NotificationCenter()), isImportHolding: { false }
+        )
+
+        await #expect(throws: PlannerError.goalNotSaved) {
+            try await actions.createGoal(title: "Ship v1", horizon: .project, period: nil, parentID: nil)
+        }
+        // Siri's reads leave out the goal the failed save dropped, which a
+        // raw fetch of this context still returns.
+        #expect(try actions.suggestedGoals().map(\.title) == ["Launch"])
+        #expect(try actions.goals(matching: "Ship").isEmpty)
     }
 }
