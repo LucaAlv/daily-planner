@@ -2,11 +2,12 @@ import CoreTransferable
 import Foundation
 import os
 
-/// What a Plan drag carries: a backlog task. PR 3 of the anytime plan adds
-/// anytime blocks dragged from the strip. A drop target declares the kinds
-/// it takes, and refuses the rest.
+/// What a drag onto a day carries: a backlog task, or an anytime block
+/// dragged from the strip. A drop target declares the kinds it takes, and
+/// refuses the rest.
 nonisolated enum PlanDragKind: Hashable, Sendable {
     case task
+    case anytimeBlock
 }
 
 /// A drop as its target saw it: the decoded payload, where it landed and the
@@ -26,6 +27,8 @@ nonisolated enum PlanDrop {
     nonisolated enum Route: Equatable, Sendable {
         /// Plan this backlog todo.
         case plan(UUID)
+        /// Give this open anytime block a time.
+        case makeTimed(UUID)
         case ignore(Reason)
     }
 
@@ -44,17 +47,38 @@ nonisolated enum PlanDrop {
 
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Plan")
 
-    /// What a drop should do. Every payload is a backlog task's id so far.
+    /// What a drop should do: plan a backlog task, or give one of the shown
+    /// day's open anytime blocks (`anytimeIDs`) a time.
     static func route(
-        _ landing: Landing, shown: CalendarDay, backlogIDs: Set<UUID>, accepts: Set<PlanDragKind>
+        _ landing: Landing, shown: CalendarDay, backlogIDs: Set<UUID>, anytimeIDs: Set<UUID> = [],
+        accepts: Set<PlanDragKind>
     ) -> Route {
         guard let item = landing.item else { return .ignore(.undecodable) }
         guard landing.day == shown else {
             return .ignore(.otherDay)
         }
-        guard accepts.contains(.task) else { return .ignore(.notAccepted) }
-        guard backlogIDs.contains(item.todoID) else { return .ignore(.staleID) }
-        return .plan(item.todoID)
+        guard accepts.contains(item.kind) else { return .ignore(.notAccepted) }
+        switch item.source {
+        case .task(let id):
+            return backlogIDs.contains(id) ? .plan(id) : .ignore(.staleID)
+        case .anytimeBlock(let id):
+            return anytimeIDs.contains(id) ? .makeTimed(id) : .ignore(.staleID)
+        }
+    }
+
+    /// Where a drop at `minute` starts what's dragged, on `hours`. A backlog
+    /// task lands where it's put, before now too (plan-today D7). An anytime
+    /// block lands no earlier than `earliest`, the first grid line at or
+    /// after now on today, so it never starts out missed; nil when it can't
+    /// fit between there and the day's end, and it stays anytime
+    /// (anytime-blocks D4).
+    static func start(
+        of kind: PlanDragKind, atMinute minute: Double, minutes: Int, hours: TimelineHours, earliest: Int?
+    ) -> Int? {
+        switch kind {
+        case .task: BlockDrag.placedStart(atMinute: minute, minutes: minutes, hours: hours)
+        case .anytimeBlock: BlockDrag.placedStartIfFits(atMinute: minute, minutes: minutes, hours: hours, earliest: earliest)
+        }
     }
 
     /// The one decode path both drop delegates use. `perform` gets a

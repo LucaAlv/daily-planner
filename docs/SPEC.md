@@ -135,8 +135,15 @@ around one habit: **review today and plan tomorrow, every evening.**
   VoiceOver and the Mac's menu. Drops land on today and later days.
 - **Anytime strip** above the timeline, for tasks committed to today without a
   specific time. Move to Timeline gives a block a time, and Move to Anytime
-  takes it away; so does dragging a block up off the top of the timeline onto
-  the strip, while the strip shows.
+  takes it away. Drags do both: drag an open row onto the grid to give it a
+  time, and drag a block up off the top of the timeline onto the strip to take
+  it away. While a block is lifted on the Timeline tab, an empty strip appears to
+  drop on, and the grid holds still under it. A row dropped above the
+  now-line on today lands on the first grid line after now; one that can't
+  fit before the day ends is refused and stays anytime. Past its capped rows
+  (three and a half, two and a half on a compact width) a chevron under the
+  "Anytime" label expands the strip to show every row, up to 3/5 of the
+  page's height, scrolling past that; the chevron collapses it again.
 - Block height matches planned duration. **Overlapping blocks sit side by side**
   in columns, the way Calendar lays out overlapping events. They never cover
   each other.

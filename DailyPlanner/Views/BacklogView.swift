@@ -56,10 +56,19 @@ struct BacklogView: View {
                     ForEach(Array(backlog.enumerated()), id: \.element.id) { index, todo in
                         NavigationLink(value: todo) {
                             BacklogRow(todo: todo, isCompleting: completing[todo.id] != nil) { tick(todo) }
+                                #if os(iOS)
+                                .padding(BacklogStyle.cardPadding)
+                                #endif
                         }
                         // The card is the row; a chevron on every one is noise.
                         .navigationLinkIndicatorVisibility(.hidden)
                         .listRowBackground(BacklogRowBackground(isHighlighted: highlighted == todo.id))
+                        #if os(iOS)
+                        .listRowInsets(EdgeInsets())
+                        // The lifted row keeps the card's corners: the
+                        // reorder's preview is otherwise the cell's square.
+                        .contentShape(.dragPreview, RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                        #endif
                         .swipeActions(edge: .leading, allowsFullSwipe: false) {
                             Button("Complete", systemImage: "checkmark") { complete(todo) }
                                 .tint(Palette.accent)
