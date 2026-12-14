@@ -139,13 +139,18 @@ around one habit: **review today and plan tomorrow, every evening.**
   time, and drag a block up off the top of the timeline onto the strip to take
   it away. Once a lifted block starts moving on the Timeline tab, an empty
   strip appears to drop on, and the grid holds still under it; it takes the
-  block only after the finger moves up onto it, so a strip that slides in
-  under a still finger takes nothing. A row dropped above the
+  block only after the finger moves up onto it from the lowest point it
+  reached, so a strip that slides in under a still finger takes nothing,
+  while a lift that went down into the grid can come back up onto it. A row
+  dropped above the
   now-line on today lands on the first grid line after now; one that can't
   fit before the day ends is refused and stays anytime. Past its capped rows
   (three and a half, two and a half on a compact width) a chevron under the
   "Anytime" label expands the strip to show every row, up to 3/5 of the
-  page's height, scrolling past that; the chevron collapses it again.
+  page's height, scrolling past that; the chevron collapses it again. Where
+  the capped rows are too short to hold the chevron under the label (a
+  compact width at the largest text sizes, one and a half rows), there's no
+  chevron and the strip scrolls.
 - Block height matches planned duration. **Overlapping blocks sit side by side**
   in columns, the way Calendar lays out overlapping events. They never cover
   each other.
