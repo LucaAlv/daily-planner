@@ -81,6 +81,13 @@ nonisolated enum PlanDrop {
         }
     }
 
+    /// Whether a drop that decoded `now` can still give `day` a time: not
+    /// once the day has passed (midnight came while it decoded), nor on
+    /// today while the clock hasn't caught up (`TimelineGeometry.clockIsBehind`).
+    static func takesTimedDrop(on day: CalendarDay, today: CalendarDay, now: Date, calendar: Calendar = .current) -> Bool {
+        day >= today && !TimelineGeometry.clockIsBehind(day: day, today: today, now: now, calendar: calendar)
+    }
+
     /// The one decode path both drop delegates use. `perform` gets a
     /// `Landing` on the main actor in every case, its item nil when the bytes
     /// didn't decode (logged with the error's domain and code), so the

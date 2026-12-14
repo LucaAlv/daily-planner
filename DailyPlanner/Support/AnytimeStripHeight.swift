@@ -22,13 +22,20 @@ nonisolated struct AnytimeStripHeight: Equatable, Sendable {
         return count * rowHeight + max(count - 1, 0) * gap
     }
 
-    /// Whether some rows are hidden collapsed, so the arrow is offered.
-    func isExpandable(rows: Int) -> Bool {
+    /// Whether some rows are hidden collapsed.
+    private func isCapped(rows: Int) -> Bool {
         rows > visibleRows
     }
 
+    /// Whether the arrow is offered: some rows are hidden collapsed, and the
+    /// rows shown are tall enough for the arrow under the label (two rows
+    /// and a gap), or the arrow would make the strip taller.
+    func isExpandable(rows: Int) -> Bool {
+        isCapped(rows: rows) && cappedRows * pitch >= natural(rows: 2)
+    }
+
     func collapsed(rows: Int) -> CGFloat {
-        isExpandable(rows: rows) ? cappedRows * pitch : natural(rows: rows)
+        isCapped(rows: rows) ? cappedRows * pitch : natural(rows: rows)
     }
 
     /// Every row while they fit in `maxHeight`; past it, the most rows and a

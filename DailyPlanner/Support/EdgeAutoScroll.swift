@@ -23,6 +23,11 @@ import Foundation
 /// - The drag follows the pointer held inside the visible area: a pointer past
 ///   an edge (over a bar, or outside the window on the Mac) scrolls at full
 ///   speed but counts as at that edge, so what it drags stays in view.
+/// - When the top moves down the screen under a still pointer (the Anytime
+///   strip sliding in above content held in place), the top zone and the
+///   held pointer start again from where the pointer then is, as for a drag
+///   starting in a zone: a still pointer neither scrolls nor moves what it
+///   drags, even past the new top.
 /// - Scrolling stops at the content's ends, and once what's dragged can't
 ///   follow (`canScroll(from:maxOffset:stuck:)`).
 ///
@@ -60,6 +65,10 @@ nonisolated struct EdgeAutoScroll: Equatable {
     /// capped at the zone depth: where that zone's boundary is for now.
     private var topReach: CGFloat = 0
     private var bottomReach: CGFloat = 0
+    /// How far above the visible top the pointer is held: 0, unless the top
+    /// moved down past it (`topMoved(by:)`). Then where it was, rising back
+    /// to 0 as it moves down, like the top zone's boundary.
+    private var topFloor: CGFloat = 0
     /// Off for a backlog drag, whose bottom edge the system scrolls.
     private var scrollsDown = true
 
@@ -86,6 +95,16 @@ nonisolated struct EdgeAutoScroll: Equatable {
         recordReach()
     }
 
+    /// The visible area's top moved `distance` points down the screen over
+    /// content held in place, its bottom staying put. The pointer is that much
+    /// nearer the top, or past it, without having moved toward it.
+    mutating func topMoved(by distance: CGFloat) {
+        pointerY -= distance
+        visibleHeight -= distance
+        topReach = min(topReach, pointerY)
+        topFloor = min(topFloor, pointerY)
+    }
+
     /// The zone depth for this visible height.
     var zone: CGFloat {
         max(0, min(Self.zoneDepth, visibleHeight / 3))
@@ -109,7 +128,7 @@ nonisolated struct EdgeAutoScroll: Equatable {
 
     /// The pointer's y held inside the visible area.
     var heldPointerY: CGFloat {
-        Self.held(pointerY, visibleHeight: visibleHeight)
+        min(max(pointerY, topFloor), max(visibleHeight, 0))
     }
 
     /// The pointer's travel through the content since the drag began at
@@ -127,7 +146,8 @@ nonisolated struct EdgeAutoScroll: Equatable {
     }
 
     /// The same travel for a pointer event at content y `y`, read with the
-    /// view's top at `offset`. Matches the instance's travel for that event.
+    /// view's top at `offset`. Matches the instance's travel for that event
+    /// while the top hasn't moved under the pointer (`topMoved(by:)`).
     static func travel(from startY: CGFloat, to y: CGFloat, offset: CGFloat, visibleHeight: CGFloat) -> CGFloat {
         held(y - offset, visibleHeight: visibleHeight) + offset - startY
     }
@@ -178,6 +198,7 @@ nonisolated struct EdgeAutoScroll: Equatable {
     private mutating func recordReach() {
         let zone = zone
         topReach = min(max(topReach, pointerY), zone)
+        topFloor = min(max(topFloor, pointerY), 0)
         bottomReach = min(max(bottomReach, visibleHeight - pointerY), zone)
     }
 }

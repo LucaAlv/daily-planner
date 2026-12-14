@@ -35,4 +35,12 @@ struct AnytimeStripHeightTests {
         #expect(height.expanded(rows: 12, maxHeight: 50) == height.collapsed(rows: 12))
         #expect(height.expanded(rows: 1, maxHeight: 400) == 44)
     }
+
+    // Value: protects=the arrow is offered only where the collapsed rows leave room for it under the Anytime label; fails_when=compact accessibility sizes (1.5 rows) get an arrow that makes the strip half a row taller with blank space; why_new=review finding (three readers); seam=AnytimeStripHeight; no_claim=the gutter's drawing
+    @Test func noArrowWhereTheCollapsedRowsCantHoldItUnderTheLabel() {
+        let short = AnytimeStripHeight(rowHeight: 60, gap: 2, visibleRows: 1, cappedRows: 1.5)
+        #expect(!short.isExpandable(rows: 5))
+        // Still capped, scrolling as before.
+        #expect(short.collapsed(rows: 5) == 1.5 * 62)
+    }
 }

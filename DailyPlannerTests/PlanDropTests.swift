@@ -67,4 +67,17 @@ struct PlanDropTests {
         #expect(PlanDrop.start(of: .anytimeBlock, atMinute: 9 * 60, minutes: 60, hours: hours, earliest: late) == nil)
         #expect(PlanDrop.start(of: .task, atMinute: 9 * 60, minutes: 60, hours: hours, earliest: late) == 9 * 60)
     }
+
+    // Value: protects=a strip row's drop decoded just after midnight doesn't write a time onto the day that has just ended; fails_when=giveTime places a block on a past day once isToday turns false and the earliest-start rule drops; why_new=review finding (outside voice); seam=PlanDrop; no_claim=the drop delegate's async decode
+    @Test func aTimedDropNeedsItsDayNotToHavePassed() {
+        let calendar = Calendar.localGregorian
+        let noon = calendar.date(from: DateComponents(year: 2026, month: 3, day: 28, hour: 12))!
+        let twoDaysOn = calendar.date(from: DateComponents(year: 2026, month: 3, day: 30, hour: 0, minute: 1))!
+        #expect(PlanDrop.takesTimedDrop(on: shown, today: shown, now: noon, calendar: calendar))
+        #expect(PlanDrop.takesTimedDrop(on: shown.next, today: shown, now: noon, calendar: calendar))
+        // Midnight passed while the drop decoded: yesterday's page.
+        #expect(!PlanDrop.takesTimedDrop(on: shown, today: shown.next, now: noon, calendar: calendar))
+        // Today, with a clock that hasn't caught up (E22).
+        #expect(!PlanDrop.takesTimedDrop(on: shown, today: shown, now: twoDaysOn, calendar: calendar))
+    }
 }

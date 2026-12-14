@@ -683,6 +683,9 @@ private struct TimelineContent: View {
         var startPointerY: CGFloat = 0
         /// The pointer in the visible area and its edge zones, while a block is lifted.
         var edge: EdgeAutoScroll?
+        /// How far the strip had moved the visible top (`ScrollOffset.held`)
+        /// when `edge` last heard of it (`followHeldTop`).
+        var heldTop: CGFloat = 0
         /// The same for a backlog task over the grid, which scrolls only while
         /// no block is lifted. Never fed on iOS, where the system scrolls.
         var backlog = BacklogDragScroll()
@@ -1520,6 +1523,7 @@ private struct TimelineContent: View {
             tracker.start = (id, contentY(location.y))
             tracker.startPointerY = contentY(location.y) - scrollOffset.y
             scrollOffset.held = 0
+            tracker.heldTop = 0
             tracker.edge = EdgeAutoScroll(
                 pointerY: contentY(location.y) - scrollOffset.y, visibleHeight: viewport.visibleHeight
             )
@@ -1530,6 +1534,7 @@ private struct TimelineContent: View {
                 #endif
             }
         case .changed(let y):
+            followHeldTop()
             guard lift.liftedID == id, let travel = travel(to: y, for: id) else { break }
             changeLift { $0.update(id: id, translation: travel, geometry: placementGeometry) }
             tracker.edge?.move(to: contentY(y) - scrollOffset.y, visibleHeight: viewport.visibleHeight)
@@ -1538,6 +1543,7 @@ private struct TimelineContent: View {
             hoverAnytime(isOver ? block : nil)
             followEdge()
         case .ended(let y):
+            followHeldTop()
             // Dropped on the strip: no move on the timeline, the block
             // becomes an anytime one.
             if lift.liftedID == id, isOverStrip(y, lifting: block), let anytimeMove {
@@ -1591,9 +1597,24 @@ private struct TimelineContent: View {
     /// last drag that began was another block's.
     private func travel(to y: CGFloat, for id: ObjectIdentifier) -> CGFloat? {
         guard let start = tracker.start, start.id == id else { return nil }
-        return EdgeAutoScroll.travel(
-            from: start.y, to: contentY(y), offset: scrollOffset.y, visibleHeight: viewport.visibleHeight
-        )
+        guard var edge = tracker.edge else {
+            return EdgeAutoScroll.travel(
+                from: start.y, to: contentY(y), offset: scrollOffset.y, visibleHeight: viewport.visibleHeight
+            )
+        }
+        edge.move(to: contentY(y) - scrollOffset.y, visibleHeight: viewport.visibleHeight)
+        return edge.travel(from: start.y, offset: scrollOffset.y)
+    }
+
+    /// Tells the lifted block's edge auto-scroll how far the strip sliding in
+    /// has moved the visible top since it last heard (`ScrollOffset.held`),
+    /// so a still pointer the top moved past neither scrolls the grid nor
+    /// moves the block (`EdgeAutoScroll.topMoved(by:)`).
+    private func followHeldTop() {
+        let distance = scrollOffset.held - tracker.heldTop
+        guard distance != 0 else { return }
+        tracker.heldTop = scrollOffset.held
+        tracker.edge?.topMoved(by: distance)
     }
 
     /// The preview's span in scroll-content y once it can't follow the
@@ -1695,6 +1716,7 @@ private struct TimelineContent: View {
     /// Stops at the content's ends, once the pointer leaves its zone, or once
     /// the preview can't follow.
     private func blockScrollFrame(at date: Date) {
+        followHeldTop()
         guard let edge = tracker.edge, let start = tracker.start, let id = lift.liftedID, start.id == id else {
             isAutoScrolling = false
             return

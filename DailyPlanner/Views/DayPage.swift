@@ -679,9 +679,10 @@ struct DayPage: View {
     /// Gives a strip row dropped on the grid its time: where it was
     /// dropped, and on today no earlier than the first line after now,
     /// computed again since the hover (the minute may have rolled over).
-    /// False when it no longer fits before the day's end, or didn't save.
+    /// False when it no longer fits before the day's end, when the day has
+    /// passed since the drag began, or when it didn't save.
     private func giveTime(_ block: Block, atMinute minute: Double) -> Bool {
-        guard !TimelineGeometry.clockIsBehind(day: day, today: today, now: clock.currentDate) else { return false }
+        guard PlanDrop.takesTimedDrop(on: day, today: today, now: clock.currentDate) else { return false }
         let blocks = Block.timeline(on: day, from: fetchedBlocks(on: day))
         let hours = TimelineHours.day(startingAt: startHour).widened(toFit: blocks.compactMap(\.minuteSpan))
         let earliest = isToday
