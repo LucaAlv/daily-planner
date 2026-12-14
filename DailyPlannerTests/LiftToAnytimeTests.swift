@@ -1,0 +1,38 @@
+import CoreGraphics
+import Testing
+
+/// When a lifted timeline block's pointer is over the Anytime strip above
+/// the timeline. y is in points from the timeline's visible top, negative
+/// above it; the reach is 16 pt.
+@Suite("Lift to Anytime")
+struct LiftToAnytimeTests {
+    func isOver(_ pointerY: CGFloat, startedAt startY: CGFloat, held: CGFloat = 0) -> Bool {
+        LiftToAnytime.isOverStrip(pointerY: pointerY, startY: startY, held: held, reach: 16)
+    }
+
+    // Value: protects=on Plan, where the strip always shows, a block dragged up past the timeline's top by the reach drops on the strip, and one in the overshoot band above the top doesn't (it scrolls earlier); fails_when=the new travel rule changes a strip that never slid in; why_new=the rule moved out of the view into a testable type; seam=LiftToAnytime; no_claim=the edge auto-scroll
+    @Test func aStripThatWasAlwaysThereTakesABlockDraggedPastTheTop() {
+        #expect(isOver(-20, startedAt: 100))
+        #expect(!isOver(-10, startedAt: 100))
+        #expect(!isOver(-16, startedAt: 100))
+        // Lifted right at the top and dragged up past the reach.
+        #expect(isOver(-17, startedAt: 0))
+    }
+
+    // Value: protects=the empty strip sliding in above the timeline (52 pt) under a still finger doesn't take the block, and neither does a drag down from there (review blocker); fails_when=the rule reads the pointer's place against the moved top alone; why_new=the Timeline's empty strip appears during a lift; seam=LiftToAnytime; no_claim=whether the view reports the hold's shift
+    @Test func aStripThatSlidInUnderTheFingerDoesntTakeIt() {
+        // Lifted 20 pt below the top; the strip pushed the top 52 pt down.
+        #expect(!isOver(-32, startedAt: 20, held: 52))
+        // Dragged 20 pt down, still above the new top.
+        #expect(!isOver(-12, startedAt: 20, held: 52))
+        // Moved up, but less than the reach.
+        #expect(!isOver(-47, startedAt: 20, held: 52))
+    }
+
+    // Value: protects=a finger the strip slid under still drops on it after a deliberate move up by the reach; fails_when=a slid-in strip can never be dropped on from there; why_new=see above; seam=LiftToAnytime; no_claim=the strip lighting for it
+    @Test func aDeliberateMoveUpOntoTheStripTakesIt() {
+        #expect(isOver(-48, startedAt: 20, held: 52))
+        // Lifted lower down, before the strip slid in, and dragged up onto it.
+        #expect(isOver(-20, startedAt: 100, held: 52))
+    }
+}

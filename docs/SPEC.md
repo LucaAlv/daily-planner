@@ -137,8 +137,10 @@ around one habit: **review today and plan tomorrow, every evening.**
   specific time. Move to Timeline gives a block a time, and Move to Anytime
   takes it away. Drags do both: drag an open row onto the grid to give it a
   time, and drag a block up off the top of the timeline onto the strip to take
-  it away. While a block is lifted on the Timeline tab, an empty strip appears to
-  drop on, and the grid holds still under it. A row dropped above the
+  it away. Once a lifted block starts moving on the Timeline tab, an empty
+  strip appears to drop on, and the grid holds still under it; it takes the
+  block only after the finger moves up onto it, so a strip that slides in
+  under a still finger takes nothing. A row dropped above the
   now-line on today lands on the first grid line after now; one that can't
   fit before the day ends is refused and stays anytime. Past its capped rows
   (three and a half, two and a half on a compact width) a chevron under the

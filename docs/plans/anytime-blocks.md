@@ -7,8 +7,9 @@ Branch: `claude/anytime-blocks-999d3e` · Base: `main` @ 9d97e15
 **Status (2026-12-14): PR 3's drags built** on
 `claude/anytime-drags-and-expand`, asked for after daily use: strip rows
 drag onto the grid, and a lifted block drops onto the strip. One change from
-D3: on the Timeline tab the strip appears, empty, while a block is lifted, so
-timed → anytime works on a day with no anytime blocks too. The same branch
+D3: on the Timeline tab the strip appears, empty, once a lifted block starts
+moving, so timed → anytime works on a day with no anytime blocks too. It
+takes the block only after the finger moves up onto it (`LiftToAnytime`). The same branch
 adds an expand chevron to the strip (every row, up to 3/5 of the page).
 
 **Status (2026-11-15): PR 1 and PR 2 built.** PR 1 (Plan's strip, Remove,

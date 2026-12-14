@@ -31,6 +31,11 @@ struct DayPage: View {
     let onOpen: (Block) -> Void
     /// Whether a block is lifted, so the pager stops paging under it.
     let onBlockLift: (Bool) -> Void
+    /// A strip row's drag towards the grid began (true) or ended (false,
+    /// where the system says: `DragEndReader`): Plan lowers its drawer
+    /// meanwhile, as for a backlog drag, so the grid is in sight. A drop
+    /// reports `onPlanned` too.
+    var onRowDrag: (Bool) -> Void = { _ in }
     /// A backlog task dragged from the bubble: the front page's timeline and
     /// strip take it. Nil on the other pages, which refuse drops.
     var dragged: TimelineDrop.Ghost? = nil
@@ -255,8 +260,12 @@ struct DayPage: View {
                                                 title: block.todo?.title ?? "", minutes: block.plannedMinutes,
                                                 kind: .anytimeBlock
                                             )
+                                            onRowDrag(true)
                                         },
-                                        end: { draggedRow = nil }
+                                        end: {
+                                            draggedRow = nil
+                                            onRowDrag(false)
+                                        }
                                     ) : nil
                                 )
                             )
@@ -274,8 +283,8 @@ struct DayPage: View {
                     ? TimelineGeometry.minute(of: clock.currentDate, on: today) : nil
                 let missed = isToday ? Block.firstMissed(in: blocks, nowMinute: nowMinute) : nil
                 // The strip always takes a dragged block: it shows on Plan,
-                // and on the Timeline for any lift that could go anytime,
-                // empty or not. Always set, since a lift keeps the timeline
+                // and on the Timeline once a lift that could go anytime
+                // starts moving, empty or not. Always set, since a lift keeps the timeline
                 // it began with: one passed only once the strip showed
                 // would never reach it.
                 let onCarry: ((Bool) -> Void)? = planning == nil ? { carry($0) } : nil
