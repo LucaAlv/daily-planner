@@ -31,6 +31,12 @@ struct DayPage: View {
     let onOpen: (Block) -> Void
     /// Whether a block is lifted, so the pager stops paging under it.
     let onBlockLift: (Bool) -> Void
+    /// A strip row's drag towards the grid began (true) or ended (false,
+    /// where the system says: `DragEndReader`): Plan lowers its drawer
+    /// meanwhile, as for a backlog drag, so the grid is in sight. A drop
+    /// reports `onPlanned` too. A begin lets go of a backlog drag left over
+    /// (`dragged`), so the next one is a change even for the same task.
+    var onRowDrag: (Bool) -> Void = { _ in }
     /// A backlog task dragged from the bubble: the front page's timeline and
     /// strip take it. Nil on the other pages, which refuse drops.
     var dragged: TimelineDrop.Ghost? = nil
@@ -77,6 +83,15 @@ struct DayPage: View {
     @AppStorage(WorkingHours.endKey) private var workEndHour = WorkingHours.defaultEnd
     /// A timeline block held over the strip, which lights for it.
     @State private var liftedOverStrip: TimelineDrop.Ghost?
+    /// A lift is moving a block the strip would take: the Timeline's empty
+    /// strip shows meanwhile, to drop it on (`AnytimeMove.onCarry`).
+    @State private var carrying = false
+    /// The lift's own report, which `carrying` follows a turn later.
+    @State private var liftCarries = false
+    /// A strip row dragged towards the grid, which gives its block a time.
+    @State private var draggedRow: TimelineDrop.Ghost?
+    /// The page's height, which an expanded strip takes 3/5 of at most.
+    @State private var pageHeight: CGFloat = 0
     /// The block Move to Timeline just placed, which the timeline scrolls to.
     /// Per page: the timeline lets go of an id its day doesn't hold.
     @State private var revealedID: UUID?
@@ -196,7 +211,7 @@ struct DayPage: View {
         // it, and the grid scrolls up between the title and the inset. Here the
         // grid ends at the inset.
         VStack(spacing: 0) {
-            let showsStrip = !anytime.isEmpty || showsDropStrip || planning != nil
+            let showsStrip = stripTakesBlocks(anytime) || showsDropStrip
             if !dayEvents.allDay.isEmpty || showsStrip {
                 VStack(spacing: 0) {
                     if !dayEvents.allDay.isEmpty { AllDayEventsRow(events: dayEvents.allDay, opensEvents: true) }
@@ -215,12 +230,13 @@ struct DayPage: View {
                                 blocks: anytime, emptyHint: stripHint,
                                 emptyAccessibilityHint: planning.flatMap { $0.backlogIsEmpty ? nil : "Use a backlog task's Add to \(dayName) (Anytime) action" },
                                 landing: landing, lifted: liftedOverStrip,
+                                expandedLimit: pageHeight * TimelineStyle.anytimeExpandedFraction,
                                 actions: AnytimeStrip.Actions(
                                     toggle: toggle,
                                     open: onOpen,
                                     removal: removal,
                                     drop: acceptsDrops ? AnytimeDrop(
-                                        hover: dragged,
+                                        hover: currentDrag,
                                         pending: pendingAnytime.map { TimelineDrop.Ghost(title: $0.todo.title, minutes: $0.minutes) },
                                         prompt: pendingAnytime.flatMap { $0.style == .popover ? dropPrompt(for: $0, slot: nil) : nil },
                                         takesClicks: dayTakesClicks,
@@ -238,7 +254,20 @@ struct DayPage: View {
                                             return (start, result)
                                         },
                                         busy: dayEvents.busyTimed
-                                    )
+                                    ),
+                                    drag: acceptsDrops ? RowDrag(
+                                        begin: { block in
+                                            draggedRow = TimelineDrop.Ghost(
+                                                title: block.todo?.title ?? "", minutes: block.plannedMinutes,
+                                                kind: .anytimeBlock
+                                            )
+                                            onRowDrag(true)
+                                        },
+                                        end: {
+                                            draggedRow = nil
+                                            onRowDrag(false)
+                                        }
+                                    ) : nil
                                 )
                             )
                         }
@@ -254,24 +283,29 @@ struct DayPage: View {
                 let nowMinute = isToday
                     ? TimelineGeometry.minute(of: clock.currentDate, on: today) : nil
                 let missed = isToday ? Block.firstMissed(in: blocks, nowMinute: nowMinute) : nil
+                // The strip always takes a dragged block: it shows on Plan,
+                // and on the Timeline once a lift that could go anytime
+                // starts moving, empty or not. Always set, since a lift keeps the timeline
+                // it began with: one passed only once the strip showed
+                // would never reach it.
+                let onCarry: ((Bool) -> Void)? = planning == nil ? { carry($0) } : nil
+                let anytimeMove = AnytimeMove(perform: moveToAnytime, onHover: { liftedOverStrip = $0 }, onCarry: onCarry)
+                // An anytime block given a time never starts missed (D4).
+                let earliest: Int? = isToday ? nowMinute.map { BlockDrag.firstLine(atOrAfter: $0) } : nil
                 DayTimeline(
                     day: day, hours: hours, settings: settings, blocks: blocks, events: dayEvents.timed,
                     nowMinute: nowMinute,
                     onToggle: toggle,
                     onMove: editing.move, onResize: editing.resize, onOpen: onOpen,
                     removal: removal,
-                    // The strip takes a dragged block only while it shows:
-                    // with blocks, or always on Plan. Empty on the Timeline,
-                    // it's hidden, and there's nothing to drop on.
-                    anytimeMove: AnytimeMove(
-                        perform: moveToAnytime,
-                        onHover: stripTakesBlocks(anytime) ? { liftedOverStrip = $0 } : nil
-                    ),
+                    anytimeMove: anytimeMove,
                     drop: acceptsDrops ? TimelineDrop(
-                        hover: dragged,
+                        hover: currentDrag,
                         pending: pendingTimed(hours: hours, blocks: blocks, events: dayEvents),
                         prompt: gridPrompt(hours: hours),
                         takesClicks: dayTakesClicks,
+                        accepts: [.task, .anytimeBlock],
+                        earliest: earliest,
                         onHover: { dragOverTimeline = $0 },
                         perform: { handleDrop($0, placement: $0.minute.map(Placement.at)) }
                     ) : nil,
@@ -327,6 +361,7 @@ struct DayPage: View {
                 }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
         .sheet(
             isPresented: Binding(get: { newTask != nil }, set: { if !$0 { newTask = nil } }),
             onDismiss: postPendingAnnouncement
@@ -426,6 +461,11 @@ struct DayPage: View {
         #if os(iOS)
         .sensoryFeedback(.impact(weight: .light), trigger: plannedCount)
         #endif
+        // A backlog drag is the newest: a strip row's drag that ended
+        // unreported (before iOS 27 and macOS 26) mustn't stand in for it.
+        // The row's drag let go of any backlog one (`onRowDrag`), so a
+        // retried drag of the same task still changes this.
+        .onChange(of: dragged) { _, dragged in if dragged != nil { draggedRow = nil } }
         // A new task for a day that's now past can't be made (`createPlanned`);
         // one for tomorrow at 23:59 is today's at 00:00, which still can.
         .onChange(of: today) { _, today in
@@ -443,10 +483,26 @@ struct DayPage: View {
     }
 
     /// Whether the strip shows for a held timeline block: when it has blocks,
-    /// and always on Plan, where it shows empty too.
+    /// always on Plan, where it shows empty too, and on the Timeline while a
+    /// lift carries a block it would take.
     private func stripTakesBlocks(_ anytime: [Block]) -> Bool {
-        !anytime.isEmpty || planning != nil
+        !anytime.isEmpty || planning != nil || carrying
     }
+
+    /// Shows the empty strip for a lift, a turn after the timeline has
+    /// started holding its grid in place, so the grid doesn't move under
+    /// the finger (`TimelineScroller.holdsGridInPlace`); hides it at once
+    /// when the lift ends, while the grid is still held.
+    private func carry(_ carries: Bool) {
+        liftCarries = carries
+        guard carries else { return carrying = false }
+        // A lift that ended meanwhile leaves it hidden.
+        Task { @MainActor in carrying = liftCarries }
+    }
+
+    /// What's being dragged onto the page: a strip row, or a backlog task
+    /// from the bubble or Plan's drawer.
+    private var currentDrag: TimelineDrop.Ghost? { draggedRow ?? dragged }
 
     // MARK: Plan's planning page
 
@@ -604,15 +660,45 @@ struct DayPage: View {
         var waits = false
         defer { if !waits { onPlanned() } }
         dragOverTimeline = false
+        draggedRow = nil
         let backlog = currentBacklog()
-        let route = PlanDrop.route(landing, shown: day, backlogIDs: Set(backlog.map(\.id)), accepts: [.task])
-        guard case .plan(let todoID) = route, let placement,
-              let todo = backlog.first(where: { $0.id == todoID })
-        else {
-            Self.logger.debug("A timeline drop did nothing: \(String(describing: route), privacy: .public)")
-            return
+        let anytime = Block.anytime(on: day, from: fetchedBlocks(on: day), openFirst: false).filter(\.isOpen)
+        // The strip takes backlog tasks only, never its own rows.
+        let accepts: Set<PlanDragKind> = if case .anytime = placement { [.task] } else { [.task, .anytimeBlock] }
+        let route = PlanDrop.route(
+            landing, shown: day, backlogIDs: Set(backlog.map(\.id)), anytimeIDs: Set(anytime.map(\.id)), accepts: accepts
+        )
+        switch (route, placement) {
+        case (.plan(let todoID), let placement?):
+            if let todo = backlog.first(where: { $0.id == todoID }) { waits = schedule(todo, placement); return }
+        case (.makeTimed(let blockID), .at(let minute)?):
+            if let block = anytime.first(where: { $0.id == blockID }), giveTime(block, atMinute: minute) { return }
+        default:
+            break
         }
-        waits = schedule(todo, placement)
+        Self.logger.debug("A timeline drop did nothing: \(String(describing: route), privacy: .public)")
+    }
+
+    /// Gives a strip row dropped on the grid its time: where it was
+    /// dropped, and on today no earlier than the first line after now,
+    /// computed again since the hover (the minute may have rolled over).
+    /// False when it no longer fits before the day's end, when the day has
+    /// passed since the drag began, or when it didn't save.
+    private func giveTime(_ block: Block, atMinute minute: Double) -> Bool {
+        let now = clock.currentDate
+        // Today as `now` has it by this page's rule: Plan turns at midnight,
+        // the Timeline at its day start.
+        let liveToday = planning == nil ? TimelineHours.day(startingAt: startHour).day(containing: now) : CalendarDay(now)
+        guard PlanDrop.takesTimedDrop(on: day, today: today, liveToday: liveToday, now: now) else { return false }
+        let blocks = Block.timeline(on: day, from: fetchedBlocks(on: day))
+        let hours = TimelineHours.day(startingAt: startHour).widened(toFit: blocks.compactMap(\.minuteSpan))
+        let earliest = PlanDrop.earliestStart(on: day, today: today, liveToday: liveToday, now: now)
+        guard let start = PlanDrop.start(
+            of: .anytimeBlock, atMinute: minute, minutes: block.plannedMinutes, hours: hours, earliest: earliest
+        ) else { return false }
+        guard editing.makeTimed(block, at: start).changed else { return false }
+        plannedCount += 1
+        return true
     }
 
     /// Plans `todo` at once when it has an estimate, else asks for one first.

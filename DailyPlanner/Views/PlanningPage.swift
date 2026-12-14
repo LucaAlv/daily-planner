@@ -105,7 +105,7 @@ struct PlanningPage: View {
     private func dayPage(backlogIsEmpty: Bool) -> some View {
         DayPage(
             day: day, isShown: true, landing: landingID, onLand: { landingID = $0 },
-            onOpen: { if !blockLifted { onOpen($0) } }, onBlockLift: blockLiftChanged,
+            onOpen: { if !blockLifted { onOpen($0) } }, onBlockLift: blockLiftChanged, onRowDrag: rowDragChanged,
             dragged: dragged, addRequest: addRequest, onPlanned: endDrag,
             onPromptChange: promptChanged,
             planning: DayPage.Planning(backlogIsEmpty: backlogIsEmpty)
@@ -153,6 +153,19 @@ struct PlanningPage: View {
     private func blockLiftChanged(_ lifted: Bool) {
         blockLifted = lifted
         if lifted { lowerDrawer() } else { restoreDrawer() }
+    }
+
+    /// A strip row dragged towards the grid would be under the drawer too.
+    /// Before iOS 27 an undropped drag's end goes unreported, and the drawer
+    /// stays down until it's pulled up, or a drop or a lift ends.
+    /// A backlog drag left over from before lets go (`DayPage.onRowDrag`).
+    private func rowDragChanged(_ dragging: Bool) {
+        if dragging {
+            dragged = nil
+            lowerDrawer()
+        } else {
+            restoreDrawer()
+        }
     }
 
     private func lowerDrawer() {

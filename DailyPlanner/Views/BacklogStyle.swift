@@ -22,6 +22,11 @@ enum BacklogStyle {
     static let estimateFont = TypeScale.durationCallout
     /// Between a row's cards on iOS.
     static let cardSpacing = Spacing.s
+    /// Inside a card on iOS: the system list's own row insets, measured,
+    /// moved into the row so its content spans the card. The reorder's
+    /// lifted preview is the content's shape, and with the list's insets
+    /// around it the card shrank to its middle while it moved.
+    static let cardPadding = EdgeInsets(top: 15, leading: Spacing.l + Spacing.xs, bottom: 15, trailing: Spacing.l + Spacing.xs)
     /// "9 tasks · 5h 15m estimated" under the title.
     static let summaryFont = TypeScale.durationCallout
 

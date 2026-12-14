@@ -21,6 +21,9 @@ struct AnytimeStrip: View {
     /// A timeline block held over the strip (`AnytimeMove.onHover`): the
     /// strip lights for it as for a hovering backlog task.
     var lifted: TimelineDrop.Ghost?
+    /// How tall the rows may grow when the strip's arrow expands it: 3/5 of
+    /// the page. Nil offers no arrow; the rows scroll at the cap.
+    var expandedLimit: CGFloat?
     var actions: Actions
 
     /// What the strip's rows can do. Each is optional, so a call site names
@@ -39,12 +42,16 @@ struct AnytimeStrip: View {
         /// "Move to Timeline" on open rows, in the same menu and as a
         /// VoiceOver action; both tabs pass one.
         var moveToTimeline: MoveToTimeline?
+        /// Makes open rows drag sources, for the timeline to take
+        /// (`TimelineDrop`). Nil where nothing takes them: a past day, a
+        /// page not in front.
+        var drag: RowDrag?
     }
 
     var body: some View {
         AnytimeStripContent(
             blocks: blocks, emptyHint: emptyHint, emptyAccessibilityHint: emptyAccessibilityHint,
-            landing: landing, lifted: lifted, actions: actions
+            landing: landing, lifted: lifted, expandedLimit: expandedLimit, actions: actions
         )
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
@@ -64,6 +71,17 @@ struct MoveToTimeline {
     /// The day's busy events, which the placement steps over when it can and
     /// the announcement names when it lands on one (plan-calendar-events D7).
     var busy: [DayEvents.Timed] = []
+}
+
+/// A strip row's system drag onto the timeline, which gives its block a time
+/// (anytime-blocks D3). The row isn't dimmed meanwhile: a cancelled system
+/// drag isn't always reported, so a dim could stick.
+struct RowDrag {
+    /// The row's drag began: the page lights its targets for this block.
+    let begin: (Block) -> Void
+    /// A drag that began here ended, dropped or not, where the system says
+    /// (`DragEndReader`).
+    let end: () -> Void
 }
 
 /// How the strip takes tasks dragged onto it. A system drag and drop, like
@@ -92,6 +110,7 @@ private struct AnytimeStripContent: View {
     let emptyAccessibilityHint: String?
     let landing: UUID?
     let lifted: TimelineDrop.Ghost?
+    let expandedLimit: CGFloat?
     let actions: AnytimeStrip.Actions
 
     @ScaledMetric(relativeTo: .caption) private var gutterWidth = TimelineStyle.gutterWidth
@@ -107,6 +126,8 @@ private struct AnytimeStripContent: View {
     /// The row tinted after landing.
     @State private var tinted: UUID?
     @State private var rowWidth: CGFloat = 0
+    /// The arrow showed every row (up to `expandedLimit`).
+    @State private var isExpanded = false
 
     private var visibleRows: (full: Int, capped: Double) {
         #if os(iOS)
@@ -131,6 +152,18 @@ private struct AnytimeStripContent: View {
 
     private var isEmptyRow: Bool { blocks.isEmpty && emptyHint != nil }
 
+    private var height: AnytimeStripHeight {
+        AnytimeStripHeight(
+            rowHeight: rowHeight, gap: TimelineStyle.columnGap,
+            visibleRows: visibleRows.full, cappedRows: visibleRows.capped
+        )
+    }
+
+    /// Rows are hidden below the cap, and the page set a limit to grow to.
+    private var isExpandable: Bool {
+        expandedLimit != nil && height.isExpandable(rows: blocks.count)
+    }
+
     /// `landing`, once `blocks` holds it.
     private var landed: UUID? {
         landing.flatMap { id in blocks.contains { $0.id == id } ? id : nil }
@@ -138,13 +171,21 @@ private struct AnytimeStripContent: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: TimelineStyle.gutterSpacing) {
-            Text("Anytime")
-                .font(TypeScale.label)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .frame(width: gutterWidth, height: rowHeight, alignment: .trailing)
-                // The container's label says it.
-                .accessibilityHidden(true)
+            VStack(alignment: .trailing, spacing: TimelineStyle.columnGap) {
+                Text("Anytime")
+                    .font(TypeScale.label)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .frame(width: gutterWidth, height: rowHeight, alignment: .trailing)
+                    // The container's label says it.
+                    .accessibilityHidden(true)
+                if isExpandable {
+                    ExpandToggle(isExpanded: isExpanded, height: rowHeight) {
+                        withAnimation(Motion.standard(reduceMotion: reduceMotion)) { isExpanded.toggle() }
+                    }
+                    .frame(width: gutterWidth, alignment: .trailing)
+                }
+            }
             column
                 // On the column, which is always here: the ghost row when
                 // the strip is empty, and the rows under the lit outline
@@ -180,6 +221,8 @@ private struct AnytimeStripContent: View {
             try? await Task.sleep(for: PlanStyle.landingTintDuration)
             withAnimation(reduceMotion ? nil : PlanStyle.landingFade) { tinted = nil }
         }
+        // Gone once every row shows again, so a later busy day starts collapsed.
+        .onChange(of: isExpandable) { _, expandable in if !expandable { isExpanded = false } }
     }
 
     /// The block column: the rows, or the empty row, with the hover state.
@@ -215,12 +258,13 @@ private struct AnytimeStripContent: View {
 
     /// One scroll view at every count, so a fourth row doesn't swap the
     /// container and reset the rows. It's as tall as its rows up to the cap,
-    /// then scrolls.
+    /// then scrolls; expanded, up to `expandedLimit`.
     private var rows: some View {
-        let count = Double(blocks.count)
-        let height = blocks.count > visibleRows.full
-            ? visibleRows.capped * (rowHeight + TimelineStyle.columnGap)
-            : count * rowHeight + max(count - 1, 0) * TimelineStyle.columnGap
+        let height = if isExpanded, isExpandable, let expandedLimit {
+            height.expanded(rows: blocks.count, maxHeight: expandedLimit)
+        } else {
+            height.collapsed(rows: blocks.count)
+        }
         return ScrollView(.vertical) {
             VStack(spacing: TimelineStyle.columnGap) {
                 ForEach(blocks, id: \.id) { block in
@@ -228,7 +272,8 @@ private struct AnytimeStripContent: View {
                         block: block, height: rowHeight, isTinted: tinted == block.id,
                         onToggle: actions.toggle.map { toggle in { toggle(block) } },
                         onOpen: actions.open.map { open in { open(block) } },
-                        removal: actions.removal, moveToTimeline: actions.moveToTimeline
+                        removal: actions.removal, moveToTimeline: actions.moveToTimeline,
+                        drag: actions.drag
                     )
                 }
             }
@@ -265,6 +310,34 @@ private struct StripAccessibility: ViewModifier {
     }
 }
 
+/// The arrow under "Anytime" that shows every row, or fewer again: accent on
+/// the wash, a button by the Wash Rule, as the all-day row's "+2" is. A row
+/// tall, so it meets the touch target on iOS.
+private struct ExpandToggle: View {
+    let isExpanded: Bool
+    let height: CGFloat
+    let action: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var label: String { isExpanded ? "Show Fewer Anytime Tasks" : "Show All Anytime Tasks" }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                .font(TimelineStyle.allDayToggleFont)
+                .foregroundStyle(Palette.accent)
+                .frame(width: TimelineStyle.anytimeToggleSize.width, height: TimelineStyle.anytimeToggleSize.height)
+                .background(Palette.accentWash(in: colorScheme), in: Capsule())
+                .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .topTrailing)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+
 /// The block column lit for a drop: tinted, with a dashed outline.
 private struct HoverOutline: View {
     var body: some View {
@@ -292,6 +365,7 @@ private struct AnytimeRow: View {
     let onOpen: (() -> Void)?
     let removal: BlockRemoval?
     let moveToTimeline: MoveToTimeline?
+    var drag: RowDrag?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -346,6 +420,15 @@ private struct AnytimeRow: View {
                 }
             }
             .accessibilityOpen(onOpen)
+            .rowDrag(block.isOpen ? drag : nil, block: block) {
+                AnytimeRow(
+                    block: block, height: height, isTinted: false, onToggle: nil, onOpen: nil,
+                    removal: nil, moveToTimeline: nil
+                )
+                .frame(width: PlanStyle.dragPreviewWidth)
+                // The fill is a tint: on its own the row would be see-through.
+                .background(.background, in: TimelineStyle.shape)
+            }
             .rowMenu(removal != nil || moveToTimeline != nil) {
                 if block.isOpen, let moveToTimeline {
                     // Kept visible when it can't fit, as macOS keeps
@@ -474,6 +557,32 @@ private extension View {
         if let delegate {
             contentShape(Rectangle())
                 .onDrop(of: [.planDragItem], delegate: delegate)
+        } else {
+            self
+        }
+    }
+
+    /// A system drag of the row's block onto the timeline, where it's
+    /// offered. On iOS a long press that starts moving turns from the row's
+    /// menu into the drag.
+    @ViewBuilder
+    func rowDrag<Preview: View>(
+        _ drag: RowDrag?, block: Block, @ViewBuilder preview: () -> Preview
+    ) -> some View {
+        if let drag {
+            let id = block.id
+            contentShape(.dragPreview, TimelineStyle.shape)
+            .onDrag {
+                drag.begin(block)
+                // Built here so the provider's `@Sendable` closure captures
+                // the Sendable item, not the model.
+                let provider = NSItemProvider()
+                provider.register(PlanDragItem(source: .anytimeBlock(id)))
+                return provider
+            } preview: {
+                preview()
+            }
+            .modifier(DragEndReader(onEnd: drag.end))
         } else {
             self
         }

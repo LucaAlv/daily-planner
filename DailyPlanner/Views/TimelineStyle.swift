@@ -156,6 +156,11 @@ enum TimelineStyle {
     /// height to give.
     static let anytimeVisibleRowsCompact = (full: 2, capped: 2.5)
     static let anytimeVisibleRowsCompactAccessibility = (full: 1, capped: 1.5)
+    /// How much of the page the rows may take once the strip's arrow shows
+    /// them all; past it they scroll.
+    static let anytimeExpandedFraction: CGFloat = 0.6
+    /// The arrow's capsule under "Anytime".
+    static let anytimeToggleSize = CGSize(width: 32, height: 22)
 
     // MARK: Now-line
 
@@ -219,6 +224,9 @@ enum TimelineStyle {
     /// be to count as over the Anytime strip: past a finger's overshoot
     /// while it holds the top edge to scroll earlier.
     static let anytimeDropReach: CGFloat = 16
+    /// How long after a lift the grid stays held in place on screen, past
+    /// the update that hides the strip the lift showed.
+    static let gridHoldRelease: Duration = .milliseconds(250)
     /// Plan's drawer handle.
     static let grabberSize = CGSize(width: 24, height: 3)
     /// The resize cue, an accent capsule centred on the bottom edge of the

@@ -57,6 +57,14 @@ nonisolated struct BlockLift<ID: Hashable>: Equatable {
 
     var liftedID: ID? { preview?.id }
 
+    /// A drag's move that has passed `moveThreshold`: not a hold released in
+    /// place, a resize, or a held key's steps. The Timeline's empty Anytime
+    /// strip waits for one (`AnytimeMove.onCarry`), so it never slides in
+    /// under a still finger.
+    var isMoving: Bool {
+        preview?.kind == .move && hasMoved && !isStepping
+    }
+
     /// Lifts a block at its stored times. Returns false, changing nothing,
     /// while another block (or this one) is lifted.
     mutating func begin(id: ID, kind: Kind, start: Int, minutes: Int) -> Bool {

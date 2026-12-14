@@ -49,6 +49,34 @@ struct BlockLiftTests {
         #expect(lift.preview == nil)
     }
 
+    // Value: protects=a hold released in place never counts as moving, so the Timeline's empty Anytime strip doesn't slide in under a still finger and take the block; fails_when=a lift counts as moving before the drag passes moveThreshold, or a resize or a held key's steps count; why_new=the strip waits for a real move (review blocker); seam=BlockLift; no_claim=the strip's drop rule or the view's wiring
+    @Test func isMovingOnlyOnceADragsMovePassesTheThreshold() {
+        var lift = lifted()
+        #expect(!lift.isMoving)
+        lift.update(id: 1, translation: 2, geometry: geometry)
+        #expect(!lift.isMoving)
+        lift.update(id: 1, translation: -3, geometry: geometry)
+        #expect(lift.isMoving)
+        _ = lift.end(id: 1, translation: -3, geometry: geometry)
+        #expect(!lift.isMoving)
+
+        // Value: protects=the next hold on the same timeline isn't moving until its own drag passes the threshold, so the empty strip doesn't slide in under it; fails_when=begin keeps the previous lift's travel (hasMoved); why_new=every other case lifts a fresh BlockLift, but a timeline keeps one for all its lifts; seam=BlockLift (non-test callers: DayTimeline's carriesToAnytime); no_claim=the view's onCarry wiring
+        let again = lift.begin(id: 2, kind: .move, start: 600, minutes: 30)
+        #expect(again)
+        #expect(!lift.isMoving)
+        lift.update(id: 2, translation: 2, geometry: geometry)
+        #expect(!lift.isMoving)
+
+        var resize = lifted(kind: .resize)
+        resize.update(id: 1, translation: 40, geometry: geometry)
+        #expect(!resize.isMoving)
+
+        var steps = Lift()
+        _ = steps.step(id: 1, kind: .move, by: 1, start: 540, minutes: 30, bounds: 360..<1440)
+        _ = steps.step(id: 1, kind: .move, by: 1, start: 540, minutes: 30, bounds: 360..<1440)
+        #expect(!steps.isMoving)
+    }
+
     @Test func resizesInGridSteps() {
         var lift = lifted(kind: .resize)
         lift.update(id: 1, translation: 40, geometry: geometry)

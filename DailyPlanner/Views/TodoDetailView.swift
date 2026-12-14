@@ -182,6 +182,9 @@ struct TodoDetailView: View {
 
     private var deleteButton: some View {
         Button("Delete Task", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+            // The role reddens only the title; a form row's icon takes the
+            // app-wide accent, which drew the trash can indigo beside it.
+            .foregroundStyle(Palette.error)
             // Asked here, not on the Backlog's swipe or a block's menu: the
             // detail is where notes and a checklist were just in view. On the
             // button, so iOS 26's popover points at it.

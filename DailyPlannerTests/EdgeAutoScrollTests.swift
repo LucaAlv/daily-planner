@@ -127,6 +127,35 @@ struct EdgeAutoScrollTests {
         #expect(scroll.travel(from: 400, offset: 0) == -100)
     }
 
+    // Value: protects=a block lifted near the top stays put when the empty Anytime strip slides in above the grid; fails_when=the strip's height reads as the pointer moving onto it, so the block jumps later and the grid scrolls earlier at speed; why_new=review blocker (four readers); seam=EdgeAutoScroll; no_claim=the strip's slide-in itself
+    @Test func aTopThatMovesUnderAStillPointerNeitherScrollsNorMovesTheDrag() {
+        // Began at content y 422 with the view's top at 400: visible y 22.
+        var scroll = Scroll(pointerY: 22, visibleHeight: height)
+        // The strip slid in: the top moved 52 down the screen, and the
+        // content held still under it, so the top is now at content y 452.
+        scroll.topMoved(by: 52)
+        #expect(scroll.pointerY == -30)
+        #expect(scroll.velocity == 0)
+        #expect(scroll.travel(from: 422, offset: 452) == 0)
+        // Toward the top, it scrolls again, from a standstill.
+        scroll.move(to: -31, visibleHeight: height - 52)
+        #expect(scroll.velocity < 0 && scroll.velocity > -1)
+    }
+
+    // Value: protects=after the strip slides in, a drag that moves back down into the grid is held inside the visible area again, so the block stays in view; fails_when=the pointer stays free past the new top for the rest of the drag, hiding the block under the strip; why_new=review blocker fix; seam=EdgeAutoScroll; no_claim=where the strip's drop starts (LiftToAnytime)
+    @Test func aDragTheTopMovedPastIsHeldInsideTheViewOnceItMovesDown() {
+        var scroll = Scroll(pointerY: 22, visibleHeight: height)
+        scroll.topMoved(by: 52)
+        // Down, still above the new top: follows the pointer.
+        scroll.move(to: -10, visibleHeight: height - 52)
+        #expect(scroll.travel(from: 422, offset: 452) == 20)
+        // Into the grid, then back up past its top: held at the top.
+        scroll.move(to: 40, visibleHeight: height - 52)
+        #expect(scroll.travel(from: 422, offset: 452) == 70)
+        scroll.move(to: -30, visibleHeight: height - 52)
+        #expect(scroll.travel(from: 422, offset: 452) == 30)
+    }
+
     @Test func aPointerPastAnEdgeTravelsAsIfAtTheEdge() {
         let past = dragged(to: -50)
         let atEdge = dragged(to: 0)
