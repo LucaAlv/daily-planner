@@ -143,9 +143,10 @@ around one habit: **review today and plan tomorrow, every evening.**
   reached, so a strip that slides in under a still finger takes nothing,
   while a lift that went down into the grid can come back up onto it. A row
   dropped above the
-  now-line on today lands on the first grid line after now; one that can't
+  now-line on today lands on the first grid line at or after now; one that can't
   fit before the day ends is refused and stays anytime. Past its capped rows
-  (three and a half, two and a half on a compact width) a chevron under the
+  (three and a half; two and a half on a compact width or at the largest text
+  sizes) a chevron under the
   "Anytime" label expands the strip to show every row, up to 3/5 of the
   page's height, scrolling past that; the chevron collapses it again. Where
   the capped rows are too short to hold the chevron under the label (a
