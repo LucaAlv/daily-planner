@@ -692,9 +692,7 @@ struct DayPage: View {
         guard PlanDrop.takesTimedDrop(on: day, today: today, liveToday: liveToday, now: now) else { return false }
         let blocks = Block.timeline(on: day, from: fetchedBlocks(on: day))
         let hours = TimelineHours.day(startingAt: startHour).widened(toFit: blocks.compactMap(\.minuteSpan))
-        let earliest = isToday
-            ? TimelineGeometry.minute(of: now, on: today).map(BlockDrag.firstLine(atOrAfter:))
-            : nil
+        let earliest = PlanDrop.earliestStart(on: day, today: today, liveToday: liveToday, now: now)
         guard let start = PlanDrop.start(
             of: .anytimeBlock, atMinute: minute, minutes: block.plannedMinutes, hours: hours, earliest: earliest
         ) else { return false }

@@ -1016,9 +1016,13 @@ private struct TimelineContent: View {
         #endif
         #if os(macOS)
         // Only clears: whether a drag drops is `onEnded`'s call, whichever
-        // of the two runs first.
+        // of the two runs first. The pointer hears the held top first, while
+        // a strip that slid in after the last sample still shows, so a
+        // release this cancel came before lands where its preview showed.
         .onChange(of: isMacDragging) { _, dragging in
-            if !dragging { changeLift(animation: TimelineStyle.cancelAnimation) { $0.cancel() } }
+            guard !dragging else { return }
+            followHeldTop()
+            changeLift(animation: TimelineStyle.cancelAnimation) { $0.cancel() }
         }
         // A sizing drag that ends clears its ghost in `onEnded`; one the
         // system cancels reports only this. No animation: on a release the

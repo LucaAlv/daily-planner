@@ -92,4 +92,23 @@ struct PlanDropTests {
         // The Timeline: before its day start the night still belongs to the shown day.
         #expect(PlanDrop.takesTimedDrop(on: shown, today: shown, liveToday: shown, now: justAfterMidnight, calendar: calendar))
     }
+
+    // Value: protects=a strip row dropped on the day that has just become today, in the moment before the app hears of it, starts no earlier than now's next grid line (D4), not at a time already past; fails_when=the earliest start follows the observed today alone; why_new=run-2 pass-3 review blocker (outside voice): the next day's page took a drop at 00:00 at 00:01; seam=PlanDrop; no_claim=how the page works out today from now
+    @Test func aTimedDropStartsNoEarlierThanNowOnTheClocksToday() {
+        let calendar = Calendar.localGregorian
+        let justAfterMidnight = calendar.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: 0, minute: 1))!
+        // Plan's next-day page, today by the clock though the page still
+        // has the day before: 00:15, the first line after 00:01.
+        #expect(PlanDrop.earliestStart(
+            on: shown.next, today: shown, liveToday: shown.next, now: justAfterMidnight, calendar: calendar
+        ) == 15)
+        // The Timeline's day in its night after: 24:15.
+        #expect(PlanDrop.earliestStart(
+            on: shown, today: shown, liveToday: shown, now: justAfterMidnight, calendar: calendar
+        ) == 1455)
+        // A later day has no such limit.
+        #expect(PlanDrop.earliestStart(
+            on: shown.next.next, today: shown, liveToday: shown.next, now: justAfterMidnight, calendar: calendar
+        ) == nil)
+    }
 }

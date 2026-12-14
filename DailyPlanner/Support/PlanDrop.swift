@@ -94,6 +94,17 @@ nonisolated enum PlanDrop {
             && !TimelineGeometry.clockIsBehind(day: day, today: today, now: now, calendar: calendar)
     }
 
+    /// The earliest start a drop that decoded `now` can give `day`: now's
+    /// next grid line when `day` is today by the page's `today` (its night
+    /// after included) or by `liveToday`, which the first can lag; none on a
+    /// later day.
+    static func earliestStart(
+        on day: CalendarDay, today: CalendarDay, liveToday: CalendarDay, now: Date, calendar: Calendar = .current
+    ) -> Int? {
+        guard day == today || day == liveToday else { return nil }
+        return TimelineGeometry.minute(of: now, on: day, calendar: calendar).map(BlockDrag.firstLine(atOrAfter:))
+    }
+
     /// The one decode path both drop delegates use. `perform` gets a
     /// `Landing` on the main actor in every case, its item nil when the bytes
     /// didn't decode (logged with the error's domain and code), so the
