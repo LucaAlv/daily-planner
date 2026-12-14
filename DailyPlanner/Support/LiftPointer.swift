@@ -18,11 +18,10 @@ nonisolated struct LiftPointer<ID: Hashable>: Equatable {
     /// The lowest the pointer has been on screen since the lift began, from
     /// the visible top then (`LiftToAnytime`).
     private var lowestY: CGFloat
-    /// The visible top's offset and the visible height when the pointer last
-    /// heard, as the preview had them: a release its cancel came before
+    /// The visible top's offset when the pointer last heard, as the preview
+    /// had it, with `edge`'s visible height: a release its cancel came before
     /// lands by these, not by the view's, which the cancel can have moved.
     private var offset: CGFloat
-    private var visibleHeight: CGFloat
 
     init(id: ID, contentY: CGFloat, offset: CGFloat, visibleHeight: CGFloat) {
         self.id = id
@@ -30,24 +29,24 @@ nonisolated struct LiftPointer<ID: Hashable>: Equatable {
         lowestY = contentY - offset
         edge = EdgeAutoScroll(pointerY: contentY - offset, visibleHeight: visibleHeight)
         self.offset = offset
-        self.visibleHeight = visibleHeight
     }
 
     /// The visible top has moved `held` points down since the lift began, all
     /// told, over content held in place (the strip sliding in): a still
     /// pointer neither scrolls nor moves the block (`EdgeAutoScroll.topMoved(by:)`).
+    /// The grid hold scrolls the content by as much, so the offset moves too.
     mutating func topHeld(_ held: CGFloat) {
         let distance = held - self.held
         guard distance != 0 else { return }
         self.held = held
         edge.topMoved(by: distance)
+        offset += distance
     }
 
     mutating func move(to contentY: CGFloat, offset: CGFloat, visibleHeight: CGFloat) {
         edge.move(to: contentY - offset, visibleHeight: visibleHeight)
         lowestY = max(lowestY, contentY - offset + held)
         self.offset = offset
-        self.visibleHeight = visibleHeight
     }
 
     /// Edge auto-scroll moved the visible top to `offset` under the still pointer.
@@ -89,6 +88,6 @@ nonisolated struct LiftPointer<ID: Hashable>: Equatable {
     func release(began startY: CGFloat, at contentY: CGFloat, stripReach: CGFloat?) -> Release? {
         guard startY == self.startY else { return nil }
         if let stripReach, isOverStrip(at: contentY, offset: offset, reach: stripReach) { return .anytime }
-        return .moved(by: travel(to: contentY, offset: offset, visibleHeight: visibleHeight))
+        return .moved(by: travel(to: contentY, offset: offset, visibleHeight: edge.visibleHeight))
     }
 }

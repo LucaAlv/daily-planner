@@ -67,6 +67,32 @@ struct LiftPointerTests {
         #expect(pointer.release(began: 500, at: 1180, stripReach: nil) == .moved(by: 680))
     }
 
+    // Value: protects=a Mac release that finds its lift cancelled first, after the strip slid in and edge auto-scroll then carried the grid, lands where the preview showed, not lower by the strip's height (run-2 pass-2 review blocker: the release clamped the pointer to the visible height from before the strip, so it saved a later time than the preview); fails_when=the release clamps by any height but the one the preview last used; why_new=no frame test had the strip slide in before an auto-scroll frame; seam=LiftPointer; no_claim=that the view reports every frame
+    @Test func aCancelledReleaseAfterTheStripSlidInClampsToTheShorterView() {
+        // Lifted at 500, dragged past the bottom of a 600 pt view at offset 400.
+        var pointer = LiftPointer(id: 1, contentY: 500, offset: 400, visibleHeight: 600)
+        pointer.move(to: 1020, offset: 400, visibleHeight: 600)
+        // The strip slid in, 52 pt off the view's top, then auto-scroll
+        // carried the grid to 600. The preview holds the pointer at the new
+        // bottom, 548 below the top: 648 below the start.
+        pointer.topHeld(52)
+        pointer.scrolled(to: 600)
+        #expect(pointer.release(began: 500, at: 1168, stripReach: nil) == .moved(by: 648))
+    }
+
+    // Value: protects=a Mac release that finds its lift cancelled first, over a strip that slid in after the last sample, goes to Anytime as a release that still found its lift would (run-2 pass-2 review: the pointer moved its held top but not the offset it keeps, so it read the release a strip's height lower than it was); fails_when=hearing the held top doesn't move the kept offset with the grid; why_new=every frame test had a sample or auto-scroll frame after the strip slid in; seam=LiftPointer; no_claim=that the view reports every frame
+    @Test func aCancelledReleaseOverAStripThatSlidInUnderAStillPointerGoesToAnytime() {
+        // Lifted at 500, 100 below the visible top at offset 400, moved up to
+        // 10 below it.
+        var pointer = LiftPointer(id: 1, contentY: 500, offset: 400, visibleHeight: 600)
+        pointer.move(to: 410, offset: 400, visibleHeight: 600)
+        // The strip slid in, 52 pt off the view's top, and the grid scrolled
+        // with it to 452: the still pointer is 42 above the new top, over the
+        // strip, and released there.
+        pointer.topHeld(52)
+        #expect(pointer.release(began: 500, at: 410, stripReach: 16) == .anytime)
+    }
+
     // Value: protects=a later drag of the same block whose lift never began (another block was being moved by keyboard) isn't landed by the last lift's pointer, kept past its end (pass-3 review note: a stale strip state sent such a block to Anytime); fails_when=a pointer answers for a drag that began somewhere else; why_new=the view keeps the pointer past the lift's end; seam=LiftPointer; no_claim=what the view does with no pointer
     @Test func anEarlierLiftsPointerDoesNotLandALaterDrag() {
         var pointer = LiftPointer(id: 1, contentY: 410, offset: 400, visibleHeight: 600)
