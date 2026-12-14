@@ -158,8 +158,14 @@ struct PlanningPage: View {
     /// A strip row dragged towards the grid would be under the drawer too.
     /// Before iOS 27 an undropped drag's end goes unreported, and the drawer
     /// stays down until it's pulled up, or a drop or a lift ends.
+    /// A backlog drag left over from before lets go (`DayPage.onRowDrag`).
     private func rowDragChanged(_ dragging: Bool) {
-        if dragging { lowerDrawer() } else { restoreDrawer() }
+        if dragging {
+            dragged = nil
+            lowerDrawer()
+        } else {
+            restoreDrawer()
+        }
     }
 
     private func lowerDrawer() {

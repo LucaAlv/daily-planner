@@ -57,4 +57,24 @@ nonisolated struct LiftPointer<ID: Hashable>: Equatable {
             pointerY: pointerY, lowestY: max(lowestY, pointerY + held), held: held, reach: reach
         )
     }
+
+    /// Where a release lands: on the strip, or moved through the content.
+    enum Release: Equatable {
+        case anytime
+        case moved(by: CGFloat)
+    }
+
+    /// Where a drag released at `contentY` lands once its lift was cancelled
+    /// first (the Mac's release can find it so): by the release's own
+    /// location, like a release that still finds its lift. On the strip when
+    /// it takes the drag (`stripReach`, nil when it doesn't) and the pointer
+    /// is over it; else moved by the travel. Nil for a drag that began
+    /// anywhere but `startY`: this pointer is an earlier lift's.
+    func release(
+        began startY: CGFloat, at contentY: CGFloat, offset: CGFloat, visibleHeight: CGFloat, stripReach: CGFloat?
+    ) -> Release? {
+        guard startY == self.startY else { return nil }
+        if let stripReach, isOverStrip(at: contentY, offset: offset, reach: stripReach) { return .anytime }
+        return .moved(by: travel(to: contentY, offset: offset, visibleHeight: visibleHeight))
+    }
 }

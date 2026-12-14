@@ -160,6 +160,8 @@ struct TimelineTab: View {
                     DayPage(
                         day: day(page), isShown: page == offset, landing: landingID,
                         onLand: { landingID = $0 }, onOpen: open, onBlockLift: { blockLifted = $0 },
+                        // A row's drag lets go of a backlog drag left over.
+                        onRowDrag: { if $0 { endDrag() } },
                         dragged: page == offset ? dragged : nil,
                         addRequest: page == offset ? addRequest : nil,
                         onPlanned: endDrag,

@@ -29,4 +29,27 @@ struct LiftPointerTests {
         pointer.move(to: 426, offset: 452, visibleHeight: 548)
         #expect(pointer.isOverStrip(at: 426, offset: 452, reach: 16))
     }
+
+    // Value: protects=a Mac release that finds its lift cancelled first lands where the pointer is released, not where the last drag sample was (pass-3 review blocker: it dropped on the strip from the last sample, so a release back on the grid lost the block's time); fails_when=the release is judged by anything but its own location; why_new=the cancelled release had no rule of its own; seam=LiftPointer; no_claim=that the Mac cancels before it releases
+    @Test func aCancelledLiftLandsWhereItIsReleased() {
+        // Lifted 10 pt below the visible top at offset 400; the strip slid in.
+        var pointer = LiftPointer(id: 1, contentY: 410, offset: 400, visibleHeight: 600)
+        pointer.topHeld(52)
+        // Down into the grid, then up onto the strip.
+        pointer.move(to: 752, offset: 452, visibleHeight: 548)
+        pointer.move(to: 426, offset: 452, visibleHeight: 548)
+        #expect(pointer.release(began: 410, at: 426, offset: 452, visibleHeight: 548, stripReach: 16) == .anytime)
+        // Released back on the grid, 190 pt below where the lift began.
+        #expect(pointer.release(began: 410, at: 600, offset: 452, visibleHeight: 548, stripReach: 16) == .moved(by: 190))
+    }
+
+    // Value: protects=a later drag of the same block whose lift never began (another block was being moved by keyboard) isn't landed by the last lift's pointer, kept past its end (pass-3 review note: a stale strip state sent such a block to Anytime); fails_when=a pointer answers for a drag that began somewhere else; why_new=the view keeps the pointer past the lift's end; seam=LiftPointer; no_claim=what the view does with no pointer
+    @Test func anEarlierLiftsPointerDoesNotLandALaterDrag() {
+        var pointer = LiftPointer(id: 1, contentY: 410, offset: 400, visibleHeight: 600)
+        pointer.topHeld(52)
+        pointer.move(to: 752, offset: 452, visibleHeight: 548)
+        pointer.move(to: 426, offset: 452, visibleHeight: 548)
+        // A later drag began at 500 and is released over the strip.
+        #expect(pointer.release(began: 500, at: 426, offset: 452, visibleHeight: 548, stripReach: 16) == nil)
+    }
 }

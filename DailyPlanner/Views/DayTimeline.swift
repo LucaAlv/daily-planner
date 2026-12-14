@@ -691,10 +691,6 @@ private struct TimelineContent: View {
         var scrollY: CGFloat = 0
         /// When the last auto-scroll frame ran.
         var lastFrame: Date?
-        /// The lifted block whose pointer was last over the Anytime strip.
-        /// Kept past the lift's end, like `pointer`: the Mac's release can
-        /// find its lift cancelled first, and still has to drop it there.
-        var overAnytime: ObjectIdentifier?
     }
 
     /// The lifted block and where it would land, fed by both platforms'
@@ -1512,7 +1508,6 @@ private struct TimelineContent: View {
             guard new.begin(id: id, kind: kind, start: start, minutes: block.plannedMinutes)
             else { return false }
             droppedID = nil
-            tracker.overAnytime = nil
             scrollOffset.held = 0
             tracker.pointer = LiftPointer(
                 id: id, contentY: contentY(location.y), offset: scrollOffset.y,
@@ -1529,9 +1524,7 @@ private struct TimelineContent: View {
             guard lift.liftedID == id, let travel = travel(to: y, for: id) else { break }
             changeLift { $0.update(id: id, translation: travel, geometry: placementGeometry) }
             tracker.pointer?.move(to: contentY(y), offset: scrollOffset.y, visibleHeight: viewport.visibleHeight)
-            let isOver = isOverStrip(y, lifting: block)
-            tracker.overAnytime = isOver ? id : nil
-            hoverAnytime(isOver ? block : nil)
+            hoverAnytime(isOverStrip(y, lifting: block) ? block : nil)
             followEdge()
         case .ended(let y):
             followHeldTop()
@@ -1585,8 +1578,7 @@ private struct TimelineContent: View {
 
     /// The pointer's travel since `id`'s drag began, to `y` in the "timeline"
     /// space, held inside the visible area (`LiftPointer`), as the preview
-    /// had it, also once the lift has ended. Nil when the last drag that
-    /// began was another block's.
+    /// has it. Nil when the last drag that began was another block's.
     private func travel(to y: CGFloat, for id: ObjectIdentifier) -> CGFloat? {
         guard let pointer = tracker.pointer, pointer.id == id else { return nil }
         return pointer.travel(to: contentY(y), offset: scrollOffset.y, visibleHeight: viewport.visibleHeight)
@@ -1796,23 +1788,35 @@ private struct TimelineContent: View {
             }
             .onEnded { value in
                 let block = placement.block
-                if lift.liftedID == ObjectIdentifier(block) {
+                let id = ObjectIdentifier(block)
+                if lift.liftedID == id {
                     handle(.ended(value.location.y), for: placement)
-                } else if tracker.overAnytime == ObjectIdentifier(block), let anytimeMove {
-                    // The cancel path cleared the lift over the strip: it
-                    // still drops there, not at the top of the grid.
-                    tracker.overAnytime = nil
-                    if anytimeMove.perform(block).changed { drops += 1 }
-                } else if let start = block.startMinute,
-                          let drop = Lift.drop(
-                              id: ObjectIdentifier(block), kind: kind(at: value.startLocation, in: placement),
-                              start: start, minutes: block.plannedMinutes,
-                              translation: travel(to: value.location.y, for: ObjectIdentifier(block))
-                                  ?? value.translation.height,
-                              geometry: placementGeometry
-                          ) {
-                    // The cancel path cleared the lift first: rebuild the drop,
-                    // from this drag's own start when it's the one tracked.
+                    return
+                }
+                // The cancel path cleared the lift first: it lands where it's
+                // released, by this drag's own pointer when it's the one tracked.
+                let kind = kind(at: value.startLocation, in: placement)
+                let takesStrip = kind == .move && anytimeMove.map { $0.onHover != nil && $0.allows(block) } == true
+                let release = tracker.pointer.flatMap { pointer in
+                    pointer.id == id ? pointer.release(
+                        began: contentY(value.startLocation.y), at: contentY(value.location.y),
+                        offset: scrollOffset.y, visibleHeight: viewport.visibleHeight,
+                        stripReach: takesStrip ? TimelineStyle.anytimeDropReach : nil
+                    ) : nil
+                }
+                let translation: CGFloat
+                switch release {
+                case .anytime:
+                    if anytimeMove?.perform(block).changed == true { drops += 1 }
+                    return
+                case .moved(let travel): translation = travel
+                case nil: translation = value.translation.height
+                }
+                if let start = block.startMinute,
+                   let drop = Lift.drop(
+                       id: id, kind: kind, start: start, minutes: block.plannedMinutes,
+                       translation: translation, geometry: placementGeometry
+                   ) {
                     commit(drop)
                 }
             }

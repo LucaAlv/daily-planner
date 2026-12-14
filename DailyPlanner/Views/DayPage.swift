@@ -34,7 +34,8 @@ struct DayPage: View {
     /// A strip row's drag towards the grid began (true) or ended (false,
     /// where the system says: `DragEndReader`): Plan lowers its drawer
     /// meanwhile, as for a backlog drag, so the grid is in sight. A drop
-    /// reports `onPlanned` too.
+    /// reports `onPlanned` too. A begin lets go of a backlog drag left over
+    /// (`dragged`), so the next one is a change even for the same task.
     var onRowDrag: (Bool) -> Void = { _ in }
     /// A backlog task dragged from the bubble: the front page's timeline and
     /// strip take it. Nil on the other pages, which refuse drops.
@@ -461,7 +462,9 @@ struct DayPage: View {
         .sensoryFeedback(.impact(weight: .light), trigger: plannedCount)
         #endif
         // A backlog drag is the newest: a strip row's drag that ended
-        // unreported (before iOS 27) mustn't stand in for it.
+        // unreported (before iOS 27 and macOS 26) mustn't stand in for it.
+        // The row's drag let go of any backlog one (`onRowDrag`), so a
+        // retried drag of the same task still changes this.
         .onChange(of: dragged) { _, dragged in if dragged != nil { draggedRow = nil } }
         // A new task for a day that's now past can't be made (`createPlanned`);
         // one for tomorrow at 23:59 is today's at 00:00, which still can.
