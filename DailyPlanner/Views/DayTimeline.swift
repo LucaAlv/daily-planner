@@ -1695,6 +1695,7 @@ private struct TimelineContent: View {
             return
         }
         guard let y = scroll(pointer.edge, at: date, stuck: stuckSpan) else { return }
+        tracker.pointer?.scrolled(to: y)
         changeLift {
             $0.update(id: id, translation: pointer.edge.travel(from: pointer.startY, offset: y), geometry: placementGeometry)
         }
@@ -1794,13 +1795,13 @@ private struct TimelineContent: View {
                     return
                 }
                 // The cancel path cleared the lift first: it lands where it's
-                // released, by this drag's own pointer when it's the one tracked.
+                // released, by this drag's own pointer when it's the one
+                // tracked, in the frame its preview last had (`LiftPointer`).
                 let kind = kind(at: value.startLocation, in: placement)
                 let takesStrip = kind == .move && anytimeMove.map { $0.onHover != nil && $0.allows(block) } == true
                 let release = tracker.pointer.flatMap { pointer in
                     pointer.id == id ? pointer.release(
                         began: contentY(value.startLocation.y), at: contentY(value.location.y),
-                        offset: scrollOffset.y, visibleHeight: viewport.visibleHeight,
                         stripReach: takesStrip ? TimelineStyle.anytimeDropReach : nil
                     ) : nil
                 }

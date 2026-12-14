@@ -685,11 +685,15 @@ struct DayPage: View {
     /// False when it no longer fits before the day's end, when the day has
     /// passed since the drag began, or when it didn't save.
     private func giveTime(_ block: Block, atMinute minute: Double) -> Bool {
-        guard PlanDrop.takesTimedDrop(on: day, today: today, now: clock.currentDate) else { return false }
+        let now = clock.currentDate
+        // Today as `now` has it by this page's rule: Plan turns at midnight,
+        // the Timeline at its day start.
+        let liveToday = planning == nil ? TimelineHours.day(startingAt: startHour).day(containing: now) : CalendarDay(now)
+        guard PlanDrop.takesTimedDrop(on: day, today: today, liveToday: liveToday, now: now) else { return false }
         let blocks = Block.timeline(on: day, from: fetchedBlocks(on: day))
         let hours = TimelineHours.day(startingAt: startHour).widened(toFit: blocks.compactMap(\.minuteSpan))
         let earliest = isToday
-            ? TimelineGeometry.minute(of: clock.currentDate, on: today).map(BlockDrag.firstLine(atOrAfter:))
+            ? TimelineGeometry.minute(of: now, on: today).map(BlockDrag.firstLine(atOrAfter:))
             : nil
         guard let start = PlanDrop.start(
             of: .anytimeBlock, atMinute: minute, minutes: block.plannedMinutes, hours: hours, earliest: earliest

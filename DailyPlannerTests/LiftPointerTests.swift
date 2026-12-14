@@ -38,9 +38,33 @@ struct LiftPointerTests {
         // Down into the grid, then up onto the strip.
         pointer.move(to: 752, offset: 452, visibleHeight: 548)
         pointer.move(to: 426, offset: 452, visibleHeight: 548)
-        #expect(pointer.release(began: 410, at: 426, offset: 452, visibleHeight: 548, stripReach: 16) == .anytime)
+        #expect(pointer.release(began: 410, at: 426, stripReach: 16) == .anytime)
         // Released back on the grid, 190 pt below where the lift began.
-        #expect(pointer.release(began: 410, at: 600, offset: 452, visibleHeight: 548, stripReach: 16) == .moved(by: 190))
+        #expect(pointer.release(began: 410, at: 600, stripReach: 16) == .moved(by: 190))
+        // Extended — Value: protects=a release over the strip when the strip doesn't take the drag (a resize, or no strip) moves the block instead, held at the visible top; fails_when=the nil stripReach guard is dropped or inverted, or the held travel is wrong; why_new=only the strip-taking case was checked; seam=none; no_claim=which drags the view lets the strip take
+        // Held at the visible top (0), plus the offset 452, less the start 410.
+        #expect(pointer.release(began: 410, at: 426, stripReach: nil) == .moved(by: 42))
+    }
+
+    // Value: protects=a Mac release that finds its lift cancelled first lands where its preview showed, even once the cancel hid the empty strip and the grid scrolled back, or the strip slid in after the last sample (run-2 review blockers: the release read the view's scroll offset then, so a release over the strip moved the block, and a release just below where it began went to Anytime); fails_when=the release reads any frame but the one the pointer last heard; why_new=the release took the view's offset and height as it found them; seam=LiftPointer; no_claim=that the view feeds the pointer every sample and auto-scroll frame
+    @Test func aCancelledReleaseUsesTheFrameItsPreviewLastHad() {
+        // Lifted 22 pt below the visible top at offset 400, moved 3 pt down.
+        var pointer = LiftPointer(id: 1, contentY: 422, offset: 400, visibleHeight: 600)
+        pointer.move(to: 425, offset: 400, visibleHeight: 600)
+        // The strip then slid in, pushing the offset to 452, with no sample
+        // since: the release lands where the preview showed, 3 pt down.
+        #expect(pointer.release(began: 422, at: 425, stripReach: 16) == .moved(by: 3))
+    }
+
+    // Value: protects=a Mac release that finds its lift cancelled first after edge auto-scroll carried the grid under a still pointer lands where the preview showed, not short by the scrolled distance; fails_when=an auto-scroll frame's offset isn't kept for the release; why_new=only drag samples fed the pointer's frame; seam=LiftPointer; no_claim=that the view reports every frame
+    @Test func aCancelledReleaseAfterAutoScrollCountsTheScroll() {
+        // Lifted at 500, moved to 580 below the visible top at offset 400.
+        var pointer = LiftPointer(id: 1, contentY: 500, offset: 400, visibleHeight: 600)
+        pointer.move(to: 980, offset: 400, visibleHeight: 600)
+        // Auto-scroll carried the grid 200 pt under the still pointer.
+        pointer.scrolled(to: 600)
+        // 580 below the top at 600 is content 1180: 680 below the start.
+        #expect(pointer.release(began: 500, at: 1180, stripReach: nil) == .moved(by: 680))
     }
 
     // Value: protects=a later drag of the same block whose lift never began (another block was being moved by keyboard) isn't landed by the last lift's pointer, kept past its end (pass-3 review note: a stale strip state sent such a block to Anytime); fails_when=a pointer answers for a drag that began somewhere else; why_new=the view keeps the pointer past the lift's end; seam=LiftPointer; no_claim=what the view does with no pointer
@@ -50,6 +74,6 @@ struct LiftPointerTests {
         pointer.move(to: 752, offset: 452, visibleHeight: 548)
         pointer.move(to: 426, offset: 452, visibleHeight: 548)
         // A later drag began at 500 and is released over the strip.
-        #expect(pointer.release(began: 500, at: 426, offset: 452, visibleHeight: 548, stripReach: 16) == nil)
+        #expect(pointer.release(began: 500, at: 426, stripReach: 16) == nil)
     }
 }

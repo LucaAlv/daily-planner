@@ -18,12 +18,19 @@ nonisolated struct LiftPointer<ID: Hashable>: Equatable {
     /// The lowest the pointer has been on screen since the lift began, from
     /// the visible top then (`LiftToAnytime`).
     private var lowestY: CGFloat
+    /// The visible top's offset and the visible height when the pointer last
+    /// heard, as the preview had them: a release its cancel came before
+    /// lands by these, not by the view's, which the cancel can have moved.
+    private var offset: CGFloat
+    private var visibleHeight: CGFloat
 
     init(id: ID, contentY: CGFloat, offset: CGFloat, visibleHeight: CGFloat) {
         self.id = id
         startY = contentY
         lowestY = contentY - offset
         edge = EdgeAutoScroll(pointerY: contentY - offset, visibleHeight: visibleHeight)
+        self.offset = offset
+        self.visibleHeight = visibleHeight
     }
 
     /// The visible top has moved `held` points down since the lift began, all
@@ -39,6 +46,13 @@ nonisolated struct LiftPointer<ID: Hashable>: Equatable {
     mutating func move(to contentY: CGFloat, offset: CGFloat, visibleHeight: CGFloat) {
         edge.move(to: contentY - offset, visibleHeight: visibleHeight)
         lowestY = max(lowestY, contentY - offset + held)
+        self.offset = offset
+        self.visibleHeight = visibleHeight
+    }
+
+    /// Edge auto-scroll moved the visible top to `offset` under the still pointer.
+    mutating func scrolled(to offset: CGFloat) {
+        self.offset = offset
     }
 
     /// The travel since the lift began for a pointer at `contentY`, held
@@ -66,13 +80,13 @@ nonisolated struct LiftPointer<ID: Hashable>: Equatable {
 
     /// Where a drag released at `contentY` lands once its lift was cancelled
     /// first (the Mac's release can find it so): by the release's own
-    /// location, like a release that still finds its lift. On the strip when
-    /// it takes the drag (`stripReach`, nil when it doesn't) and the pointer
-    /// is over it; else moved by the travel. Nil for a drag that began
-    /// anywhere but `startY`: this pointer is an earlier lift's.
-    func release(
-        began startY: CGFloat, at contentY: CGFloat, offset: CGFloat, visibleHeight: CGFloat, stripReach: CGFloat?
-    ) -> Release? {
+    /// location, like a release that still finds its lift, in the frame the
+    /// pointer last heard (the cancel hides an empty strip, and the grid
+    /// scrolls back). On the strip when it takes the drag (`stripReach`, nil
+    /// when it doesn't) and the pointer is over it; else moved by the travel.
+    /// Nil for a drag that began anywhere but `startY`: this pointer is an
+    /// earlier lift's.
+    func release(began startY: CGFloat, at contentY: CGFloat, stripReach: CGFloat?) -> Release? {
         guard startY == self.startY else { return nil }
         if let stripReach, isOverStrip(at: contentY, offset: offset, reach: stripReach) { return .anytime }
         return .moved(by: travel(to: contentY, offset: offset, visibleHeight: visibleHeight))

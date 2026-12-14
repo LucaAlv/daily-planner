@@ -73,11 +73,23 @@ struct PlanDropTests {
         let calendar = Calendar.localGregorian
         let noon = calendar.date(from: DateComponents(year: 2026, month: 3, day: 28, hour: 12))!
         let twoDaysOn = calendar.date(from: DateComponents(year: 2026, month: 3, day: 30, hour: 0, minute: 1))!
-        #expect(PlanDrop.takesTimedDrop(on: shown, today: shown, now: noon, calendar: calendar))
-        #expect(PlanDrop.takesTimedDrop(on: shown.next, today: shown, now: noon, calendar: calendar))
+        #expect(PlanDrop.takesTimedDrop(on: shown, today: shown, liveToday: shown, now: noon, calendar: calendar))
+        #expect(PlanDrop.takesTimedDrop(on: shown.next, today: shown, liveToday: shown, now: noon, calendar: calendar))
         // Midnight passed while the drop decoded: yesterday's page.
-        #expect(!PlanDrop.takesTimedDrop(on: shown, today: shown.next, now: noon, calendar: calendar))
+        #expect(!PlanDrop.takesTimedDrop(on: shown, today: shown.next, liveToday: shown.next, now: noon, calendar: calendar))
         // Today, with a clock that hasn't caught up (E22).
-        #expect(!PlanDrop.takesTimedDrop(on: shown, today: shown, now: twoDaysOn, calendar: calendar))
+        #expect(!PlanDrop.takesTimedDrop(on: shown, today: shown, liveToday: shown, now: twoDaysOn, calendar: calendar))
+    }
+
+    // Value: protects=on Plan, which turns at midnight, a strip row's drop in the moment before the app hears of the new day (the notice can lag, as after sleep) doesn't give the day that has just ended a time after midnight; fails_when=the drop is judged by the observed today alone; why_new=run-2 review blocker (outside voice): the night after still passed as today; seam=PlanDrop; no_claim=how the page works out today from now
+    @Test func aTimedDropNeedsItsDayNotToHavePassedByTheClockEither() {
+        let calendar = Calendar.localGregorian
+        let justAfterMidnight = calendar.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: 0, minute: 1))!
+        // Plan: by now, today is the next day, whatever the clock last heard.
+        #expect(!PlanDrop.takesTimedDrop(
+            on: shown, today: shown, liveToday: shown.next, now: justAfterMidnight, calendar: calendar
+        ))
+        // The Timeline: before its day start the night still belongs to the shown day.
+        #expect(PlanDrop.takesTimedDrop(on: shown, today: shown, liveToday: shown, now: justAfterMidnight, calendar: calendar))
     }
 }
