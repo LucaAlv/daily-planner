@@ -410,7 +410,8 @@ private struct TimelineScroller: View {
             switch TimelineAim.afterGeometryChange(
                 heightChanged: new.visibleHeight != old.visibleHeight,
                 contentChanged: new.contentHeight != old.contentHeight,
-                landed: landedEdge != nil, isDragging: isDragging || drop?.prompt != nil
+                landed: landedEdge != nil, isDragging: isDragging || drop?.prompt != nil,
+                holdsGrid: holdsGridInPlace
             ) {
             case .landedEdge: if let landedEdge { scrollToLandedEdge(landedEdge) }
             case .now: scrollToNowUntilUserScrolls()
