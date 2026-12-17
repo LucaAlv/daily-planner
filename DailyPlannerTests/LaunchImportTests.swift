@@ -274,5 +274,22 @@ struct LaunchImportTests {
         current = at(102)
         #expect(!watch.isHolding)
     }
+
+    /// While the store can't be opened, coming back to the app doesn't start
+    /// a hold: the one that counts starts when a retry opens the store.
+    @MainActor @Test func aReturnBeforeTheStoreOpensLeavesItsHold() {
+        var current = at(0)
+        let center = NotificationCenter()
+        let watch = LaunchImportWatch(syncs: true, center: center, now: { current })
+        watch.start(account: { .init(account: .available, readAt: nil) })
+        center.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        #expect(!watch.isHolding)
+
+        current = at(60)
+        watch.arm(at: at(60))
+        #expect(watch.isHolding)
+        current = at(70)
+        #expect(!watch.isHolding)
+    }
     #endif
 }

@@ -16,6 +16,9 @@ extension Notification.Name {
 /// an `Equatable` value alike), so ⌘N stayed disabled or ran in another
 /// window.
 struct NewTaskCommands: Commands {
+    /// False while the store can't be opened (`AppStore`): no window could
+    /// take the task, and ⌘N would open one more. New Window stays.
+    let canAddTasks: Bool
     #if os(macOS)
     /// Set when ⌘N opened a window because none was open; that window's
     /// `RootView` takes the ⌘N when it appears.
@@ -26,6 +29,7 @@ struct NewTaskCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Task", action: newTask)
                 .keyboardShortcut("n")
+                .disabled(!canAddTasks)
             #if os(macOS)
             Button("New Window") { Self.openMainWindow() }
                 .keyboardShortcut("n", modifiers: [.command, .option])

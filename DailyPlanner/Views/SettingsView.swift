@@ -21,6 +21,10 @@ struct SettingsView: View {
     @Environment(CalendarEventStore.self) private var calendarEvents: CalendarEventStore?
     /// Nil in previews without one; iCloud Sync then doesn't show.
     @Environment(SyncStatusMonitor.self) private var syncStatus: SyncStatusMonitor?
+    #if os(macOS)
+    /// The Mac's Settings open whether or not the store did. Nil in previews.
+    @Environment(AppStore.self) private var store: AppStore?
+    #endif
 
     var body: some View {
         #if os(macOS)
@@ -43,11 +47,18 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
             .tabItem { Label("Calendars", systemImage: "calendar") }
-            NavigationStack { ChecklistTemplatesView() }
+            Group {
+                // The only tab that reads the store.
+                if let store {
+                    StoreGate(store: store) { NavigationStack { ChecklistTemplatesView() } }
+                } else {
+                    NavigationStack { ChecklistTemplatesView() }
+                }
+            }
                 .tabItem { Label("Templates", systemImage: "list.bullet.clipboard") }
             // A tab of its own: last in General it would sit below the fold.
             if let syncStatus {
-                Form { SyncSettingsSection(status: syncStatus.status) }
+                Form { SyncSettingsSection(status: syncStatus.status(storeIsOpen: store?.failure == nil)) }
                     .formStyle(.grouped)
                     .tabItem { Label("iCloud", systemImage: "icloud") }
             }
@@ -74,7 +85,8 @@ struct SettingsView: View {
                 }
             }
             if let syncStatus {
-                SyncSettingsSection(status: syncStatus.status)
+                // The Settings tab only shows once the store is open.
+                SyncSettingsSection(status: syncStatus.status(storeIsOpen: true))
             }
         }
         .formStyle(.grouped)

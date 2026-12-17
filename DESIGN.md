@@ -345,6 +345,12 @@ Empty states say what goes here and how it gets there, in the plain voice, and n
 - **Timelines** (Today, Plan) put a Subhead title and a tertiary Footnote hint in the blocks column, beside the hour gutter, over an opaque patch (both timelines, 12 pt corners) so hour lines don't run through the text, tinted a shade off the canvas (grey 7%, 14% dark) so it reads as a panel, not a hole in the grid (decided 2026-11-29). They follow the timeline's accessibility1 cap.
 - **First run** is the rhythm in three steps on Today's empty day, one per tab and with that tab's symbol in secondary (Heading title, secondary Subhead line), then Add a Task (prominent) and Show Calendar (bordered). No welcome screen: nothing to dismiss, and nothing between launch and capture. At large text it falls back to the short message.
 
+### When the store doesn't open
+The app's data can't be opened: a centred `ContentUnavailableView` with a plain `exclamationmark.triangle` (the view's own grey, not `Palette.error`) takes the place of the whole main window, and on the Mac of Settings' Templates tab; Settings' other tabs keep working. It scrolls only when it doesn't fit.
+- **Copy:** "Couldn't Open Your Data", then that nothing was deleted, what to try, and on iPhone and iPad not to delete the app, which would delete the data. A store from a newer version says "Update Daily Planner" instead and has no button, since only an update helps. It never offers to reset or delete anything.
+- **Try Again:** prominent, at the large control size, and Return on the Mac. A try that fails says so under the button, "Still couldn't open it." (Subhead), and VoiceOver announces it. The app also tries quietly each time it comes to the front, with no line and no announcement.
+- **Error code:** one last line, "Error NSCocoaErrorDomain 259" (Footnote, secondary, selectable), for a bug report. The whole error goes to the system log.
+
 ### Motion
 Short and settled, from critically damped springs with no overshoot (`Motion` in `Tokens.swift`):
 - **Step** (0.12 s): each 15-minute step of a drag.

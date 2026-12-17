@@ -18,8 +18,8 @@ final class SyncStatusMonitor {
     @ObservationIgnored private let container: CKContainer?
     @ObservationIgnored private var started = false
 
-    var status: SyncStatus {
-        SyncStatus(syncs: syncs, state: state, platform: .current)
+    func status(storeIsOpen: Bool) -> SyncStatus {
+        SyncStatus(syncs: syncs, state: state, platform: .current, storeIsOpen: storeIsOpen)
     }
 
     init() {

@@ -6,7 +6,8 @@ import SwiftUI
 
 @main
 struct DailyPlannerApp: App {
-    let container: ModelContainer
+    /// No default value, as `reminder`: `init` opens the one store.
+    @State private var store: AppStore
     /// No default value, as `reminder`: `init` makes the one clock from a
     /// local, so the DEBUG offset doesn't build a second.
     @State private var clock: DayClock
@@ -19,12 +20,8 @@ struct DailyPlannerApp: App {
     /// Made from a local in `init`, as `reminder`, and started there.
     @State private var syncStatus: SyncStatusMonitor
     @Environment(\.scenePhase) private var scenePhase
-    /// Lives as long as the app: its observers hold it.
-    private let repairRunner: SyncRepairRunner
-    /// Lives as long as the app: its observers hold it.
-    private let shortcutParameters: ShortcutParametersUpdater
     /// Asks CloudKit for changes while the app is on screen, in builds that
-    /// sync; nil in the others.
+    /// sync; nil in the others. Held here: its observer and timer don't.
     private let syncRefresher: StoreSyncRefresher?
 
     init() {
@@ -66,26 +63,33 @@ struct DailyPlannerApp: App {
                 account: syncMonitor?.state.account ?? .checking, readAt: syncMonitor?.state.accountReadAt
             )
         })
-        do {
+        #if os(macOS)
+        let config = ModelConfiguration(
+            schema: schema,
+            url: directory.appending(path: "DailyPlanner.store"),
+            cloudKitDatabase: StoreSync.database
+        )
+        #else
+        let config = ModelConfiguration(schema: schema, cloudKitDatabase: StoreSync.database)
+        #endif
+        // A store that won't open leaves the app running with the reason on
+        // screen (`StoreGate`); a retry runs this closure again.
+        let store = AppStore(storeURL: config.url) {
             #if os(macOS)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let config = ModelConfiguration(
-                schema: schema,
-                url: directory.appending(path: "DailyPlanner.store"),
-                cloudKitDatabase: StoreSync.database
-            )
-            #else
-            let config = ModelConfiguration(schema: schema, cloudKitDatabase: StoreSync.database)
             #endif
-            // A store written by an older schema converts here, once
-            // (`AppMigrationPlan`), before any view reads it. One older
-            // than the plan's first version is brought up to it first.
-            try StoreUpgrade.bringToV1IfOlder(storeAt: config.url)
-            container = try ModelContainer(for: schema, migrationPlan: AppMigrationPlan.self, configurations: config)
+            let container = try AppStore.openContainer(configuration: config)
             LaunchImportWatch.shared.arm(at: .now)
-        } catch {
-            fatalError("Could not create ModelContainer: \(error)")
+            return container
         }
+        #if os(iOS)
+        // A silent push can launch the app after a restart, before the first
+        // unlock, while its files are still locked. Quit quietly, before
+        // anything below reads the settings, which would be empty then too and
+        // could cancel the evening reminders: the next launch opens normally.
+        if store.failure != nil, AppStore.isLockedByDevice(config.url) { exit(0) }
+        #endif
+        _store = State(initialValue: store)
         // The notification center's delegate is set here, before launch
         // finishes, so a tap that launches the app is delivered.
         let service = EveningReminder()
@@ -120,7 +124,8 @@ struct DailyPlannerApp: App {
         // clock for all three.
         //
         // They and the samples below are ignored in a build that syncs
-        // (`StoreSync.testDataArguments`).
+        // (`StoreSync.testDataArguments`), and the samples also when the store
+        // didn't open at launch.
         let allowsTestData = !StoreSync.syncs
         let ignoredTestArguments = StoreSync.ignoredTestArguments(
             ProcessInfo.processInfo.arguments, syncs: !allowsTestData
@@ -145,7 +150,8 @@ struct DailyPlannerApp: App {
         }
         // `-sampleBacklog N`: on a store without tasks, N backlog tasks with
         // mixed estimates. Before the blocks, whose tasks would count.
-        if allowsTestData, ProcessInfo.processInfo.arguments.contains(SampleBacklog.launchArgument) {
+        if allowsTestData, let container = store.container,
+           ProcessInfo.processInfo.arguments.contains(SampleBacklog.launchArgument) {
             let count = UserDefaults.standard.integer(forKey: String(SampleBacklog.launchArgument.dropFirst()))
             do {
                 try SampleBacklog.insert(count: count, into: container.mainContext)
@@ -155,7 +161,8 @@ struct DailyPlannerApp: App {
         }
         // `-sampleBlocks N`: on a store without blocks, N reviewed days of
         // history and open blocks today and tomorrow, by the clock above.
-        if allowsTestData, ProcessInfo.processInfo.arguments.contains(SampleBlocks.launchArgument) {
+        if allowsTestData, let container = store.container,
+           ProcessInfo.processInfo.arguments.contains(SampleBlocks.launchArgument) {
             let now = DayClock.shifted(.now, days: offsetDays, minutes: offsetMinutes, calendar: .current)
             let days = UserDefaults.standard.integer(forKey: String(SampleBlocks.launchArgument.dropFirst()))
             do {
@@ -166,7 +173,8 @@ struct DailyPlannerApp: App {
         }
         // `-sampleGoals`: on a store without goals, goals three levels deep
         // with their own tasks, by the clock above.
-        if allowsTestData, ProcessInfo.processInfo.arguments.contains(SampleGoals.launchArgument) {
+        if allowsTestData, let container = store.container,
+           ProcessInfo.processInfo.arguments.contains(SampleGoals.launchArgument) {
             let now = DayClock.shifted(.now, days: offsetDays, minutes: offsetMinutes, calendar: .current)
             do {
                 try SampleGoals.insert(now: now, planningDay: .stored(), into: container.mainContext)
@@ -175,7 +183,8 @@ struct DailyPlannerApp: App {
             }
         }
         // `-sampleTemplates`: on a store without templates, two of them.
-        if allowsTestData, ProcessInfo.processInfo.arguments.contains(SampleTemplates.launchArgument) {
+        if allowsTestData, let container = store.container,
+           ProcessInfo.processInfo.arguments.contains(SampleTemplates.launchArgument) {
             do {
                 try SampleTemplates.insert(into: container.mainContext)
             } catch {
@@ -188,12 +197,14 @@ struct DailyPlannerApp: App {
         _clock = State(initialValue: clock)
         _calendarEvents = State(initialValue: calendarEvents)
         // For App Intents, before any can perform, as `EveningReminder`
-        // registers itself. On the main context, whose saves run `SyncRepair`.
+        // registers itself. On the main context, whose saves run `SyncRepair`;
+        // registered once, whether or not the store is open: a missing
+        // dependency would trap, and these throw until a retry opens it.
         AppDependencyManager.shared.add(dependency: clock)
         // Calendar access is read live on each call (`refresh()`), so a grant
         // made while the app was in the background counts; it never asks.
         let actions = PlannerActions(
-            context: container.mainContext, clock: clock,
+            context: store.container?.mainContext, clock: clock,
             isImportHolding: { LaunchImportWatch.shared.isHolding },
             calendar: PlannerCalendar(
                 access: { [calendarEvents] in
@@ -207,12 +218,15 @@ struct DailyPlannerApp: App {
         // After the DEBUG arguments: `-resetTips` and `-showAllTips` (see
         // `TipsSetup`) must run before it.
         TipsSetup.configure(datastoreDirectory: tipsDirectory)
-        repairRunner = SyncRepairRunner(container: container)
-        repairRunner.start()
-        shortcutParameters = ShortcutParametersUpdater(container: container)
-        shortcutParameters.start()
-        syncRefresher = StoreSync.syncs ? StoreSyncRefresher() : nil
-        syncRefresher?.start()
+        let syncRefresher = StoreSync.syncs ? StoreSyncRefresher() : nil
+        self.syncRefresher = syncRefresher
+        // Now, or when a retry opens the store. The first two live as long as
+        // the app: their observers hold them.
+        store.whenOpen { container in
+            SyncRepairRunner(container: container).start()
+            ShortcutParametersUpdater(container: container).start()
+            syncRefresher?.start()
+        }
         // A Debug Mac app has its own store but shares iCloud's key-value store
         // with the Release one, so a planning day set to test something would
         // move the goal weeks on the owner's devices. `-syncSettings` syncs
@@ -247,7 +261,7 @@ struct DailyPlannerApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            StoreGate(store: store) { RootView() }
                 .tint(Palette.accent)
                 .onOpenURL { url in
                     guard url.scheme == "dailyplanner", url.host == "backlog" else { return }
@@ -258,8 +272,7 @@ struct DailyPlannerApp: App {
                 .environment(reminder)
                 .environment(syncStatus)
         }
-        .modelContainer(container)
-        .commands { NewTaskCommands() }
+        .commands { NewTaskCommands(canAddTasks: store.container != nil) }
         .onChange(of: scenePhase) { _, phase in
             // A suspended app misses the day-changed notification, so re-check
             // the date whenever it comes back (e.g. the next morning).
@@ -281,13 +294,13 @@ struct DailyPlannerApp: App {
                 .environment(calendarEvents)
                 .environment(reminder)
                 .environment(syncStatus)
+                // A scene of its own: the Templates tab gets the store's
+                // container from it.
+                .environment(store)
                 // Tells the main windows when it closes, so a new evening
                 // start applies.
                 .background(SettingsCloseReader())
         }
-        // A scene of its own: without this, the Templates tab's queries
-        // would see none of the app's templates.
-        .modelContainer(container)
         #endif
     }
 }

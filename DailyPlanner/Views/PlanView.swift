@@ -689,7 +689,7 @@ enum PlanViewStyle {
 /// Content centred in the available height that scrolls only once it's
 /// taller, as the intro is at the largest text sizes, in a short window, or
 /// with the reminder offer under Plan Again.
-private struct CenteredScroll<Content: View>: View {
+struct CenteredScroll<Content: View>: View {
     @ViewBuilder let content: Content
     @State private var height: CGFloat = 0
 

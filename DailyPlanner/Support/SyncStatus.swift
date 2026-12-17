@@ -274,8 +274,9 @@ nonisolated struct SyncState: Equatable, Sendable {
 /// note about signing out, and the Mac's button. Pure, so the hostless tests
 /// pin every row of the table.
 ///
-/// The first that applies wins: a build that doesn't sync, then the account,
-/// then the worst recorded failure, then whether anything worked yet.
+/// The first that applies wins: a build that doesn't sync, then a store that
+/// isn't open, then the account, then the worst recorded failure, then
+/// whether anything worked yet.
 nonisolated struct SyncStatus: Equatable, Sendable {
     enum Platform: Equatable, Sendable { case iOS, macOS }
 
@@ -299,8 +300,8 @@ nonisolated struct SyncStatus: Equatable, Sendable {
         let explanation: String
     }
 
-    init(syncs: Bool, state: SyncState, platform: Platform) {
-        self.init(rowFor: syncs, state: state, platform: platform)
+    init(syncs: Bool, state: SyncState, platform: Platform, storeIsOpen: Bool = true) {
+        self.init(rowFor: syncs, state: state, platform: platform, storeIsOpen: storeIsOpen)
         if syncs, state.account == .available, state.settingsQuotaExceeded {
             // Not Storage Full's words or advice: this is the app's own
             // key-value limit, and nothing the person can free up.
@@ -311,9 +312,14 @@ nonisolated struct SyncStatus: Equatable, Sendable {
         }
     }
 
-    private init(rowFor syncs: Bool, state: SyncState, platform: Platform) {
+    private init(rowFor syncs: Bool, state: SyncState, platform: Platform, storeIsOpen: Bool) {
         guard syncs else {
             self.init("Off", "This build keeps its data on this device and doesn't sync.")
+            return
+        }
+        guard storeIsOpen else {
+            // No event comes, so "Checking…" would never end.
+            self.init("Not Syncing", "Sync starts again once Daily Planner can open your data.", isError: true)
             return
         }
         switch state.account {

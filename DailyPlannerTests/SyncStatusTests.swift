@@ -822,4 +822,33 @@ struct SyncStatusTests {
             #expect(with.settingsNote != nil)
         }
     }
+
+    // MARK: A store that isn't open
+
+    /// Nothing syncs until the store opens, so "Checking…" would never end
+    /// and "On" would be wrong, whatever the account.
+    @Test(arguments: [SyncAccount.checking, .available, .noAccount, .couldNotDetermine])
+    func aClosedStoreIsNotSyncing(account: SyncAccount) {
+        for platform in Self.platforms {
+            let status = SyncStatus(syncs: true, state: state(account), platform: platform, storeIsOpen: false)
+            #expect(status.value == "Not Syncing")
+            #expect(status.explanation == "Sync starts again once Daily Planner can open your data.")
+            #expect(status.isError)
+            #expect(status.footer.isEmpty)
+            #expect(!status.showsSettingsButton)
+        }
+    }
+
+    @Test func aBuildThatDoesntSyncStaysOffWhileTheStoreIsClosed() {
+        let status = SyncStatus(syncs: false, state: SyncState(), platform: .macOS, storeIsOpen: false)
+        #expect(status == SyncStatus(syncs: false, state: SyncState(), platform: .macOS))
+    }
+
+    private func state(_ account: SyncAccount) -> SyncState {
+        var state = SyncState()
+        guard account != .checking else { return state }
+        let check = state.beginCheck()
+        state.accountRead(account, generation: check)
+        return state
+    }
 }
