@@ -777,6 +777,60 @@ struct EveningQuestionnaireTests {
         #expect(store.context.insertedModelsArray.isEmpty)
     }
 
+    /// Saving works again by the time Finish starts, then its own save fails.
+    /// What another screen left pending is saved by then, so only the review
+    /// is taken back, and Next again saves it once.
+    // Value: protects=another screen's change saved at Finish's start survives Finish's own failed save, and Next again saves the review once with one carried block; fails_when=the rollback undoes or is skipped after that first save, or the retry adds a second block or review; why_new=ReadOnlyStore fails every save, so no test gets past a working first save or retries with one; seam=none; no_claim=real disk-full or CloudKit errors (a SQLite trigger stands in), or PlanView's alert
+    @Test func aPendingChangeSavedFirstSurvivesFinishsOwnFailure() throws {
+        let today = CalendarDay(.now)
+        let yesterday = today.previous
+        let store = try ReviewRefusingStore {
+            $0.insert(Todo(title: "Edited"))
+            let todo = Todo(title: "Leftover")
+            $0.insert(todo)
+            let earlier = Block(todo: todo, day: yesterday.previous, startMinute: 600, plannedMinutes: 30)
+            $0.insert(earlier)
+            earlier.markDone(at: yesterday.previous.start().addingTimeInterval(11 * 3600))
+            $0.insert(Block(todo: todo, day: yesterday, startMinute: 600, plannedMinutes: 30))
+        }
+        defer { store.remove() }
+        let edited = try #require(try store.context.fetch(FetchDescriptor<Todo>()).first { $0.title == "Edited" })
+        let leftover = try #require(try store.context.fetch(FetchDescriptor(predicate: Block.onDay(yesterday))).first)
+        #expect(leftover.isLeftover)
+        var review = QuickReview()
+        review.setChoice(.tomorrow, for: leftover)
+        func finish() throws {
+            try DayReview.finishQuick(
+                days: [yesterday], reviews: [yesterday: review], targetDay: today.next, now: .now, in: store.context
+            )
+        }
+        /// What's in the store, not in `store.context`.
+        func stored() throws -> (notes: String?, blocks: Int, reviews: Int) {
+            let fresh = ModelContext(store.container)
+            return (
+                try fresh.fetch(FetchDescriptor<Todo>()).first { $0.title == "Edited" }?.notes,
+                try fresh.fetchCount(FetchDescriptor<Block>()), try fresh.fetchCount(FetchDescriptor<DayReview>())
+            )
+        }
+
+        edited.notes = "Pending"
+        #expect(store.context.hasChanges)
+        #expect(throws: (any Error).self) { try finish() }
+
+        #expect(edited.notes == "Pending")
+        #expect(try stored() == ("Pending", 2, 0))
+        #expect(leftover.isOpen && leftover.movedTo == nil)
+        #expect(leftover.todo?.blocks?.count == 2)
+        #expect(!store.context.hasChanges)
+
+        // The same Finish works once the trigger is gone, so that is what failed it.
+        try store.acceptReviews()
+        try finish()
+
+        #expect(try stored() == ("Pending", 3, 1))
+        #expect(leftover.outcome == .moved && leftover.movedTo == today.next)
+    }
+
     /// Backlog on a done row opens the task again, which moves it off its
     /// closed goal (`Todo.leaveClosedGoal`). A failed Finish puts it back, and
     /// leaves nothing pending: the next Finish saves what is, before its own

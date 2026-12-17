@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import SwiftData
 import Testing
 
@@ -81,7 +82,7 @@ struct ReadOnlyStore {
         context = container.mainContext
     }
 
-    private static func seedStore(at url: URL, _ seed: (ModelContext) throws -> Void) throws {
+    fileprivate static func seedStore(at url: URL, _ seed: (ModelContext) throws -> Void) throws {
         let writable = try ModelContainer(for: AppSchema.schema, configurations: ModelConfiguration(url: url))
         try seed(writable.mainContext)
         try writable.mainContext.save()
@@ -93,6 +94,50 @@ struct ReadOnlyStore {
 
     func fetch<T: PersistentModel>(_ descriptor: FetchDescriptor<T> = FetchDescriptor<T>()) throws -> [T] {
         try context.fetch(descriptor)
+    }
+}
+
+/// A writable file-backed store that refuses a new `DayReview` until
+/// `acceptReviews()`, so of the saves in Finish only the one that marks a day
+/// reviewed throws. A SQLite trigger does it, with no seam in production code.
+/// Call `remove()` at the end of each test.
+struct ReviewRefusingStore {
+    let container: ModelContainer
+    let context: ModelContext
+    private let directory: URL
+    private var url: URL { directory.appendingPathComponent("test.store") }
+
+    /// `seed` is saved before the trigger exists.
+    init(seed: (ModelContext) throws -> Void) throws {
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ReviewRefusingStore-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("test.store")
+        try ReadOnlyStore.seedStore(at: url, seed)
+        // Overflows, an ordinary error that the save throws. `RAISE(ABORT)`
+        // would crash: Core Data takes it for a locking conflict.
+        try Self.execute(
+            "CREATE TRIGGER refuseReview BEFORE INSERT ON ZDAYREVIEW BEGIN SELECT abs(-9223372036854775807 - 1); END",
+            at: url
+        )
+        container = try ModelContainer(for: AppSchema.schema, configurations: ModelConfiguration(url: url))
+        context = container.mainContext
+    }
+
+    func acceptReviews() throws {
+        try Self.execute("DROP TRIGGER refuseReview", at: url)
+    }
+
+    func remove() {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// Fails the test if SQLite refuses `sql`, such as for a table that isn't there.
+    private static func execute(_ sql: String, at url: URL) throws {
+        var database: OpaquePointer?
+        defer { sqlite3_close(database) }
+        try #require(sqlite3_open(url.path, &database) == SQLITE_OK)
+        try #require(sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK)
     }
 }
 
