@@ -176,6 +176,53 @@ struct AppStoreTests {
         }
     }
 
+    /// A backup tool can take the file while a try is under way: it was there
+    /// as the try began, so no later one makes an empty store in its place.
+    @Test func aFileTakenDuringTheFirstTryIsNotReplaced() throws {
+        try withStoreURL { url in
+            try Self.garbage.write(to: url)
+            var tries = 0
+            let store = AppStore(storeURL: url, center: center, activation: Self.activation) {
+                tries += 1
+                if tries == 1 {
+                    try FileManager.default.removeItem(at: url)
+                    throw CocoaError(.fileReadNoSuchFile)
+                }
+                return try AppStore.openContainer(configuration: configuration(url))
+            }
+
+            store.retry()
+
+            #expect(store.container == nil)
+            #expect(tries == 1)
+            #expect(!exists(url))
+        }
+    }
+
+    /// As above, for a file that only turned up after the first try.
+    @Test func aFileTakenDuringARetryIsNotReplaced() throws {
+        try withStoreURL { url in
+            var tries = 0
+            let store = AppStore(storeURL: url, center: center, activation: Self.activation) {
+                tries += 1
+                if tries == 1 { throw CocoaError(.fileWriteOutOfSpace) }
+                if tries == 2 {
+                    try FileManager.default.removeItem(at: url)
+                    throw CocoaError(.fileReadNoSuchFile)
+                }
+                return try AppStore.openContainer(configuration: configuration(url))
+            }
+            try Self.garbage.write(to: url)
+
+            store.retry()
+            store.retry()
+
+            #expect(store.container == nil)
+            #expect(tries == 2)
+            #expect(!exists(url))
+        }
+    }
+
     /// A failure before there was ever a file (a full disk on the first
     /// launch) has nothing to wait for.
     @Test func aRetryCreatesTheStoreWhenThereNeverWasOne() throws {

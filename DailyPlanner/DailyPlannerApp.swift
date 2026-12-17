@@ -25,9 +25,6 @@ struct DailyPlannerApp: App {
     private let syncRefresher: StoreSyncRefresher?
 
     init() {
-        // Before any view reads the stored days.
-        StoredDay.migrate()
-        WorkingHours.migrate(.standard)
         let schema = AppSchema.schema
         #if os(macOS)
         // The Mac app is unsandboxed, so the default URLs are in the shared
@@ -51,6 +48,25 @@ struct DailyPlannerApp: App {
         #endif
         // Synced through CloudKit's private database in the builds that may
         // (`StoreSync`), local-only in the others.
+        #if os(macOS)
+        let config = ModelConfiguration(
+            schema: schema,
+            url: directory.appending(path: "DailyPlanner.store"),
+            cloudKitDatabase: StoreSync.database
+        )
+        #else
+        let config = ModelConfiguration(schema: schema, cloudKitDatabase: StoreSync.database)
+        #endif
+        // A silent push can launch the iPhone or iPad app after a restart,
+        // before the first unlock, while its files are still locked. Quit
+        // quietly, before anything reads or writes the settings or tries the
+        // store: the next launch opens normally.
+        #if os(iOS)
+        let isLocked = AppStore.isLockedByDevice(config.url)
+        #else
+        let isLocked = false
+        #endif
+        guard LaunchSettings.migrate(isLocked: isLocked, in: .standard) else { exit(0) }
         // Before the container, whose first sync event comes as it opens.
         StoreSyncLog.start()
         let syncMonitor = SyncStatusMonitor()
@@ -63,15 +79,6 @@ struct DailyPlannerApp: App {
                 account: syncMonitor?.state.account ?? .checking, readAt: syncMonitor?.state.accountReadAt
             )
         })
-        #if os(macOS)
-        let config = ModelConfiguration(
-            schema: schema,
-            url: directory.appending(path: "DailyPlanner.store"),
-            cloudKitDatabase: StoreSync.database
-        )
-        #else
-        let config = ModelConfiguration(schema: schema, cloudKitDatabase: StoreSync.database)
-        #endif
         // A store that won't open leaves the app running with the reason on
         // screen (`StoreGate`); a retry runs this closure again.
         let store = AppStore(storeURL: config.url) {
@@ -82,13 +89,6 @@ struct DailyPlannerApp: App {
             LaunchImportWatch.shared.arm(at: .now)
             return container
         }
-        #if os(iOS)
-        // A silent push can launch the app after a restart, before the first
-        // unlock, while its files are still locked. Quit quietly, before
-        // anything below reads the settings, which would be empty then too and
-        // could cancel the evening reminders: the next launch opens normally.
-        if store.failure != nil, AppStore.isLockedByDevice(config.url) { exit(0) }
-        #endif
         _store = State(initialValue: store)
         // The notification center's delegate is set here, before launch
         // finishes, so a tap that launches the app is delivered.
@@ -272,7 +272,7 @@ struct DailyPlannerApp: App {
                 .environment(reminder)
                 .environment(syncStatus)
         }
-        .commands { NewTaskCommands(canAddTasks: store.container != nil) }
+        .commands { NewTaskCommands(store: store) }
         .onChange(of: scenePhase) { _, phase in
             // A suspended app misses the day-changed notification, so re-check
             // the date whenever it comes back (e.g. the next morning).

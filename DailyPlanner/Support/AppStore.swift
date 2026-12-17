@@ -72,8 +72,8 @@ final class AppStore {
     @ObservationIgnored private let center: NotificationCenter
     @ObservationIgnored private var activationObserver: NSObjectProtocol?
     @ObservationIgnored private var waiting: [(ModelContainer) -> Void] = []
-    /// Whether a failed try left a store file behind, so a retry that finds
-    /// none knows it was moved away.
+    /// Whether there was a store file before or after a failed try, so a
+    /// retry that finds none knows it was moved away, even during the try.
     @ObservationIgnored private var hadStoreFile = false
     private nonisolated static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "AppStore")
 
@@ -93,9 +93,10 @@ final class AppStore {
         self.storeURL = storeURL
         self.center = center
         self.open = open
+        let hadFileBefore = FileManager.default.fileExists(atPath: storeURL.path(percentEncoded: false))
         state = Self.attempt(open)
         guard failure != nil else { return }
-        hadStoreFile = storeFileExists
+        hadStoreFile = hadFileBefore || storeFileExists
         // One for the app, so several windows don't each try.
         activationObserver = center.addObserver(forName: activation, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.retry() }
@@ -111,12 +112,13 @@ final class AppStore {
         if case .failed(let failure) = state { failure } else { nil }
     }
 
-    /// Tries a failed store again. Stays failed while the file the last try
-    /// left is gone: `StoreUpgrade` makes an empty store where there is none,
+    /// Tries a failed store again. Stays failed while a file an earlier try
+    /// saw is gone: `StoreUpgrade` makes an empty store where there is none,
     /// which would stand in the way of a backup being moved back.
     func retry() {
         guard let failure else { return }
-        guard !hadStoreFile || storeFileExists else {
+        let hasFile = storeFileExists
+        guard !hadStoreFile || hasFile else {
             Self.logger.error("The store file is gone since the last try; not making a new one")
             return
         }
@@ -130,7 +132,7 @@ final class AppStore {
             waiting = []
             for body in bodies { body(container) }
         case .failed(let newFailure):
-            hadStoreFile = hadStoreFile || storeFileExists
+            hadStoreFile = hasFile || storeFileExists
             // A write would redraw the screen, even with the same failure.
             if newFailure != failure { state = next }
         }

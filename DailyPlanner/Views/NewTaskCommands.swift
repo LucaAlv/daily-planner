@@ -16,9 +16,10 @@ extension Notification.Name {
 /// an `Equatable` value alike), so ⌘N stayed disabled or ran in another
 /// window.
 struct NewTaskCommands: Commands {
-    /// False while the store can't be opened (`AppStore`): no window could
-    /// take the task, and ⌘N would open one more. New Window stays.
-    let canAddTasks: Bool
+    /// Asked at each ⌘N whether it's open, rather than disabling the button
+    /// while it isn't: SwiftUI refreshes the menu item only when the menu
+    /// opens, so ⌘N stayed off after a retry had opened the store.
+    let store: AppStore
     #if os(macOS)
     /// Set when ⌘N opened a window because none was open; that window's
     /// `RootView` takes the ⌘N when it appears.
@@ -29,7 +30,6 @@ struct NewTaskCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Task", action: newTask)
                 .keyboardShortcut("n")
-                .disabled(!canAddTasks)
             #if os(macOS)
             Button("New Window") { Self.openMainWindow() }
                 .keyboardShortcut("n", modifiers: [.command, .option])
@@ -40,7 +40,7 @@ struct NewTaskCommands: Commands {
     private func newTask() {
         #if os(macOS)
         let route = NewTaskRoute.resolve(
-            key: NSApp.keyWindow, mainWindows: Self.mainWindows,
+            canAddTasks: store.container != nil, key: NSApp.keyWindow, mainWindows: Self.mainWindows,
             isCovered: { $0.attachedSheet != nil },
             owner: { $0.sheetParent ?? $0.parent }
         )
@@ -64,7 +64,7 @@ struct NewTaskCommands: Commands {
         #else
         let mainWindows = HostWindow.windows
         let route = NewTaskRoute.resolve(
-            key: mainWindows.first(where: \.isKeyWindow), mainWindows: mainWindows,
+            canAddTasks: store.container != nil, key: mainWindows.first(where: \.isKeyWindow), mainWindows: mainWindows,
             isCovered: { $0.rootViewController?.presentedViewController != nil },
             owner: { _ in nil }
         )

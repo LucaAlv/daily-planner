@@ -650,9 +650,10 @@ Derived state:
   makes an empty store where the file has gone missing since the last one, so
   a backup can be moved back. Until the store opens, App Intents that need it
   answer "Daily Planner couldn't open your data. Open the app, then try
-  again.", and New Task is off on the Mac. An iPhone or iPad that starts the
+  again.", and ⌘N only beeps on the Mac. An iPhone or iPad that starts the
   app in the background before the first unlock after a restart can't read the
-  store yet: the app quits, and the next launch opens as usual.
+  store or the settings yet: the app quits before it touches either, and the
+  next launch opens as usual.
 - Deployment targets:
   - **macOS 15**: the Mac runs 15.7, so APIs that need macOS 26 are off-limits
     unless the Mac is upgraded.

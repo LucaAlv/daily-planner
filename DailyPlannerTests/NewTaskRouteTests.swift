@@ -5,9 +5,11 @@ import Testing
 struct NewTaskRouteTests {
     /// Windows by name; a sheet or popover window names its owner.
     private func route(
-        key: String?, main: [String], covered: Set<String> = [], owners: [String: String] = [:]
+        key: String?, main: [String], covered: Set<String> = [], owners: [String: String] = [:], canAddTasks: Bool = true
     ) -> NewTaskRoute<String> {
-        .resolve(key: key, mainWindows: main, isCovered: covered.contains, owner: { owners[$0] })
+        .resolve(
+            canAddTasks: canAddTasks, key: key, mainWindows: main, isCovered: covered.contains, owner: { owners[$0] }
+        )
     }
 
     @Test func actsInTheKeyMainWindow() {
@@ -45,5 +47,14 @@ struct NewTaskRouteTests {
     @Test func noWindowWhenNoneIsOpen() {
         #expect(route(key: "Settings", main: []) == .noWindow)
         #expect(route(key: nil, main: []) == .noWindow)
+    }
+
+    /// The error screen isn't in a main window as far as ⌘N knows, so without
+    /// this it would open one more each time.
+    @Test func blockedWhileTheStoreIsNotOpen() {
+        #expect(route(key: "Error", main: [], canAddTasks: false) == .blocked)
+        #expect(route(key: nil, main: [], canAddTasks: false) == .blocked)
+        #expect(route(key: "A", main: ["A"], canAddTasks: false) == .blocked)
+        #expect(route(key: "Settings", main: ["A"], canAddTasks: false) == .blocked)
     }
 }
