@@ -22,10 +22,6 @@ struct TodoDetailView: View {
     /// Delete Task alone, for an open task opened from the Timeline, planned
     /// or not: the block's checkbox is there to complete it.
     var deletesPlannedTask = false
-    /// Tells the screen this one goes back to that Mark as Complete or Delete
-    /// Task failed to save, since this one closes either way. Nil (from Goal
-    /// screens and Recently Completed) has VoiceOver say it instead.
-    var onSaveFailed: (() -> Void)?
 
     /// A button for one of the opening block's edits.
     struct BlockAction {
@@ -40,6 +36,8 @@ struct TodoDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    /// The window's or sheet's alert, which stays up as this view closes.
+    @Environment(\.saveFailures) private var failures
     /// For the Goal menu.
     @Query private var goals: [Goal]
     /// For the checklist's Templates menu.
@@ -62,8 +60,6 @@ struct TodoDetailView: View {
     @State private var templateName = ""
     /// Where Reopen Task sent the task (`ReopenNote`), while this view shows.
     @State private var reopenNote: String?
-    /// Shown when an edit here fails to save.
-    @State private var failures = SaveFailureAlert()
 
     private enum Field: Hashable {
         case title, newItem, notes
@@ -71,14 +67,13 @@ struct TodoDetailView: View {
 
     init(
         todo: Todo, blockActions: [BlockAction] = [], blockFootnote: String? = nil, showsBacklogActions: Bool = false,
-        deletesPlannedTask: Bool = false, onSaveFailed: (() -> Void)? = nil
+        deletesPlannedTask: Bool = false
     ) {
         self.todo = todo
         self.blockActions = blockActions
         self.blockFootnote = blockFootnote
         self.showsBacklogActions = showsBacklogActions
         self.deletesPlannedTask = deletesPlannedTask
-        self.onSaveFailed = onSaveFailed
         _titleDraft = State(initialValue: todo.title)
         _notesDraft = State(initialValue: todo.notes)
         _choice = State(initialValue: EstimateChoice(minutes: todo.estimateMinutes))
@@ -177,7 +172,6 @@ struct TodoDetailView: View {
             if phase != .active { commitDrafts() }
         }
         .onDisappear(perform: commitDrafts)
-        .saveFailureAlert($failures)
     }
 
     private var deleteButton: some View {
@@ -290,7 +284,7 @@ struct TodoDetailView: View {
     /// See `Todo.complete`. Drafts are written first, so a renamed title is
     /// kept. Goes back to the Backlog unless the task left it meanwhile and
     /// nothing changed; a failed save leaves the change pending, as the
-    /// Backlog's swipe does, and the screen it goes back to says so.
+    /// Backlog's swipe does, and the window's alert says so.
     private func complete() {
         commitDrafts()
         guard closing.complete(todo, today: clock.today, now: clock.currentDate, in: modelContext) else { return }
@@ -299,8 +293,8 @@ struct TodoDetailView: View {
 
     /// See `Todo.reopen`. Stays on the task and says where it went; the
     /// section above then offers what fits it now. A failed save leaves the
-    /// change pending, as `complete` does, and shows the alert here along with
-    /// the note, since the task moved all the same.
+    /// change pending, as `complete` does, and shows the alert along with the
+    /// note, since the task moved all the same.
     private func reopen() {
         commitDrafts()
         let reopened = failures.attemptReopen(logger: Self.logger, "Reopening a todo") {
@@ -323,10 +317,8 @@ struct TodoDetailView: View {
         if !todo.isGone { dismiss() }
     }
 
-    /// Runs Complete and Delete, which close this view as they save: a failed
-    /// save's alert would go with it, so the screen it goes back to shows one,
-    /// or VoiceOver hears it (`ClosingSave`).
-    private var closing: ClosingSave { ClosingSave(onSaveFailed: onSaveFailed, logger: Self.logger) }
+    /// Runs Complete and Delete, which close this view as they save.
+    private var closing: ClosingSave { ClosingSave(failures: failures, logger: Self.logger) }
 
     /// Neither draft is written to a todo deleted meanwhile: this runs as the
     /// view closes, also when that's why it closes.
@@ -344,9 +336,11 @@ struct TodoDetailView: View {
         save("title")
     }
 
+    /// Untouched notes write nothing, as the title, so closing doesn't retry
+    /// and report a save that already failed.
     private func commitNotes() {
-        guard !todo.isGone else { return }
-        if todo.notes != notesDraft { todo.notes = notesDraft }
+        guard !todo.isGone, notesDraft != todo.notes else { return }
+        todo.notes = notesDraft
         save("notes")
     }
 

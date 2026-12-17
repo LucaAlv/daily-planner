@@ -3,24 +3,21 @@ import os
 import SwiftData
 
 /// A Complete or Delete that closes its screen as it saves. A failed save's
-/// alert would close with the screen, so the screen it goes back to shows one
-/// (`onSaveFailed`), or with none to go back to, VoiceOver hears it
-/// (`SaveFailureAlert.announce`). Kept out of the views so tests can drive it.
+/// alert would close with the screen, so it goes to the window's
+/// (`SaveFailureHost`). Kept out of the views so tests can drive it.
 struct ClosingSave {
-    let onSaveFailed: (() -> Void)?
+    let failures: SaveFailureHost
     let logger: Logger
-    /// Tests swap it for a recorder.
-    var announce: @MainActor () -> Void = SaveFailureAlert.announce
 
     /// `TodoDetailView`'s Complete. Returns whether it acted: false only when
     /// refused (nothing changed, the screen stays). A failed save acted, keeps
-    /// the change pending and hands the failure on.
+    /// the change pending and shows the alert.
     func complete(_ todo: Todo, today: CalendarDay, now: Date, in context: ModelContext) -> Bool {
         do {
             return try todo.complete(today: today, now: now, in: context)
         } catch {
             logger.error("Completing a todo failed: \(error.localizedDescription, privacy: .public)")
-            reportFailure()
+            failures.report()
             return true
         }
     }
@@ -33,7 +30,7 @@ struct ClosingSave {
             return try todo.delete(includingPlanned: includingPlanned, today: today, now: now, in: context) != .refused
         } catch {
             logger.error("Deleting a todo failed: \(error.localizedDescription, privacy: .public)")
-            reportFailure()
+            failures.report()
             return true
         }
     }
@@ -44,16 +41,6 @@ struct ClosingSave {
     func delete(_ template: ChecklistTemplate, in context: ModelContext) {
         guard !template.isGone else { return }
         context.delete(template)
-        guard context.hasChanges else { return }
-        do {
-            try context.save()
-        } catch {
-            logger.error("Saving template delete failed: \(error.localizedDescription, privacy: .public)")
-            reportFailure()
-        }
-    }
-
-    private func reportFailure() {
-        if let onSaveFailed { onSaveFailed() } else { announce() }
+        failures.save(context, logger: logger, "template delete")
     }
 }

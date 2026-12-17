@@ -84,10 +84,8 @@ struct OpenedBlockDetail: View {
     /// The footer under those actions (Plan's leftover note), read here too
     /// so it follows the block.
     var footnote: (Block) -> String? = { _ in nil }
-    /// See `TodoDetailView`: the Timeline's Delete Task, and who hears that
-    /// its save failed.
+    /// See `TodoDetailView`: the Timeline's Delete Task.
     var deletesPlannedTask = false
-    var onSaveFailed: (() -> Void)?
     /// Lets go of the block, which closes the screen.
     let close: () -> Void
 
@@ -98,7 +96,7 @@ struct OpenedBlockDetail: View {
                     // Keyed by the todo, so a second open never reuses the first's drafts.
                     TodoDetailView(
                         todo: todo, blockActions: actions(block), blockFootnote: footnote(block),
-                        deletesPlannedTask: deletesPlannedTask, onSaveFailed: onSaveFailed
+                        deletesPlannedTask: deletesPlannedTask
                     )
                     .id(todo.persistentModelID)
                 }

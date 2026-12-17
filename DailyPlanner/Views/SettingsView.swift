@@ -21,6 +21,11 @@ struct SettingsView: View {
     @Environment(CalendarEventStore.self) private var calendarEvents: CalendarEventStore?
     /// Nil in previews without one; iCloud Sync then doesn't show.
     @Environment(SyncStatusMonitor.self) private var syncStatus: SyncStatusMonitor?
+    #if os(macOS)
+    /// This window's alert for a failed save of a checklist template. On
+    /// iPhone and iPad Settings is a tab, under the main window's.
+    @State private var saveFailures = SaveFailureHost()
+    #endif
 
     var body: some View {
         #if os(macOS)
@@ -52,6 +57,8 @@ struct SettingsView: View {
                     .tabItem { Label("iCloud", systemImage: "icloud") }
             }
         }
+        // Outside the tabs: a template name is saved as its tab goes.
+        .hostsSaveFailures(saveFailures)
         .task { calendarEvents?.listCalendars() }
         #else
         Form {
