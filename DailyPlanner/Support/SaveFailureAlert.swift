@@ -13,16 +13,20 @@ struct SaveFailureAlert: Equatable {
     static let title = "Couldn't Save the Change"
     static let message = "It isn't saved yet. The app keeps trying."
 
-    /// Bound to the alert (`saveFailureAlert(_:)`).
+    /// Bound to the alert (`saveFailureAlert(_:rearmedBySavesOf:)`).
     var isPresented = false
     /// Reported since the last successful save.
     private var isQuiet = false
+    /// Goes up each time the alert is due, so one that was never answered
+    /// can be raised anew (`SaveFailureHosting`).
+    private(set) var timesRaised = 0
 
     /// Shows the alert unless it already did since the last good save.
     mutating func report() {
         guard !isQuiet else { return }
         isQuiet = true
         isPresented = true
+        timesRaised += 1
     }
 
     /// A save succeeded: the next failure shows again.
@@ -126,6 +130,9 @@ final class SaveFailureHost {
         get { alert.isPresented }
         set { alert.isPresented = newValue }
     }
+
+    /// See `SaveFailureAlert.timesRaised`.
+    var timesRaised: Int { alert.timesRaised }
 
     /// For `BacklogUndo.register`, whose handler outlives the screen.
     var binding: Binding<SaveFailureAlert> {
@@ -234,7 +241,18 @@ private struct SaveFailureHosting: ViewModifier {
             // Only OK dismisses it for the host: a sheet that closes under its
             // alert takes it down too, and that one moves to the window.
             .saveFailureAlert(isPresented: $isShown) { host.isPresented = false }
-            .onChange(of: host.isPresented) { Task { isShown = host.isPresented } }
+            // Not on `isPresented`: an alert the system dropped leaves that
+            // true, and no later failure would change it.
+            .onChange(of: host.timesRaised) { Task { await raise() } }
             .onReceive(SaveFailureAlert.goodSaves(of: modelContext)) { _ in host.succeeded() }
+    }
+
+    /// A dropped alert can leave `isShown` true, so it goes down first.
+    private func raise() async {
+        if isShown {
+            isShown = false
+            await Task.yield()
+        }
+        isShown = host.isPresented
     }
 }

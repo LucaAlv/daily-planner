@@ -5,8 +5,8 @@ import SwiftData
 import SwiftUI
 import Testing
 
-/// A failed save keeps the change and shows the screen's alert once, until a
-/// save there succeeds (#146). Failures use `ReadOnlyStore`.
+/// A failed save keeps the change and shows one alert, then stays quiet until
+/// a save succeeds (#146, #162). Failures use `ReadOnlyStore`.
 @Suite("Save failure")
 struct SaveFailureTests {
     let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "SaveFailureTests")
@@ -129,6 +129,31 @@ struct SaveFailureTests {
         #expect(host.isPresented)
     }
 
+    /// iOS can drop an alert, or take it down without OK (a sheet is in the
+    /// way). Once saves work again, the next failure must raise it anew.
+    @Test func anAlertNeverAnsweredIsRaisedAgainAfterAGoodSave() {
+        let host = SaveFailureHost()
+        host.report()
+        let raised = host.timesRaised
+
+        host.succeeded()
+        host.report()
+
+        #expect(host.isPresented)
+        #expect(host.timesRaised == raised + 1)
+    }
+
+    @Test func aQuietHostIsNotRaisedAgain() {
+        let host = SaveFailureHost()
+        host.report()
+        let raised = host.timesRaised
+        host.isPresented = false
+
+        host.report()
+
+        #expect(host.timesRaised == raised)
+    }
+
     // MARK: A sheet's alert
 
     /// Recently Completed closes with its alert up (an evening reminder's tap
@@ -171,20 +196,6 @@ struct SaveFailureTests {
         #expect(window.isPresented)
         #expect(!sheet.isPresented)
         #expect(todo.notes == "Ask about the card")
-    }
-
-    /// Each opening of a sheet starts with a new host, so an alert dismissed
-    /// in the last one doesn't keep this one quiet.
-    @Test func aNewHostIsNotQuietAfterAnEarlierOneWas() {
-        let first = SaveFailureHost()
-        first.report()
-        first.isPresented = false
-        first.close(handingOverTo: SaveFailureHost())
-
-        let second = SaveFailureHost()
-        second.report()
-
-        #expect(second.isPresented)
     }
 
     /// Recently Completed's Reopen: the task moved all the same, so its note
