@@ -145,7 +145,9 @@ drawer, drag and drop, and the estimate prompt.
   `context.delete`) or stays pending in memory (as Today and Backlog do).
   Planning code never calls `context.rollback()`, which would discard other
   unsaved changes in the shared context. `DayReview.finish` is the one
-  exception: it rolls back because it's a whole-day transaction.
+  exception: it rolls back because it's a whole-day transaction. Since
+  2026-12-17 (#163) it saves what other screens left pending first, so it
+  takes back only its own changes (`docs/plans/review-lifecycle.md`, D4).
 - **SwiftData / CloudKit rules** (model headers). This slice changes no schema:
   it inserts `Block`s and sets `Todo.estimateMinutes`, and both already exist.
   CloudKit can duplicate rows, so lookups don't assume unique UUIDs.
@@ -1093,9 +1095,10 @@ PR with the same commit order.
     of the plan either way. It never calls `context.rollback()` (see
     `plan`). It returns false and changes
     nothing for a past, today or closed block. A later failed
-    `DayReview.finish` rolls back the shared context, which brings a pending
-    removal back. The views re-derive from `@Query`, so the block simply
-    reappears; that's accepted, since it takes two save failures in a row.
+    `DayReview.finish` leaves a pending removal alone (2026-12-17, #163): it
+    saves what's pending before its own changes, and changes nothing if that
+    fails. Until then its rollback of the shared context brought the block
+    back, which was accepted, since it takes two save failures in a row.
     `PlanTests`: it removes only an open future block, and the todo is back in
     `Todo.backlog`. In the save-fails suite, after `processPendingChanges()`
     the todo is back in `Todo.backlog` and another todo's ticked block is
