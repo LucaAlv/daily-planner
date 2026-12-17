@@ -155,22 +155,24 @@ struct WeeklySessionTests {
     }
 
     // Value: protects=a PeriodPlan fetch that fails once right after an import not letting the weekly session offer a week another device planned (#139 item 1); fails_when=refresh gives up after its first failed fetch; why_new=new retry; seam=FetchedPlans.refresh; no_claim=that a real failure clears within the immediate retries (no such failure has been seen, only that a failed fetch leaves the same context usable, measured 2026-12-17)
-    /// A fetch that fails and then succeeds gives the new plans and no error,
-    /// and stops at the first success.
+    /// A fetch that fails and then succeeds replaces the plans it had with the
+    /// new ones, gives no error, and stops at the first success.
     @Test(arguments: [2, 3])
     func aFailedFetchIsTriedAgain(succeedingOnTry succeedingTry: Int) {
         struct FetchFailed: Error {}
+        let earlier = PeriodPlan(horizon: .week, periodStart: day(16))
         let week = PeriodPlan(horizon: .week, periodStart: day(23))
         var fetched = FetchedPlans()
+        fetched.refresh(through: 0) { [earlier] }
 
         var calls = 0
         let error = fetched.refresh(through: 1) {
             calls += 1
             if calls < succeedingTry { throw FetchFailed() }
-            return [week]
+            return [earlier, week]
         }
         #expect(error == nil)
-        #expect(fetched.plans.map(\.periodStart) == [week.periodStart])
+        #expect(fetched.plans.map(\.periodStart) == [earlier.periodStart, week.periodStart])
         #expect(fetched.through == 1)
         #expect(calls == succeedingTry)
     }

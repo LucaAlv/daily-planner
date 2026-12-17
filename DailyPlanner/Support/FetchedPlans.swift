@@ -21,11 +21,11 @@ struct FetchedPlans {
     /// three times in all with no wait: it leaves the context usable (measured
     /// 2026-12-17), and `refresh` runs on the main actor, which a wait would
     /// block. That is a cheap precaution, not a cure: a cause that outlasts
-    /// the three tries, such as a locked device's protected file, still fails
-    /// them all. Returns the last error, for the log, or nil once a try
-    /// succeeds. After the last failure it keeps the plans it had, never none:
-    /// plans are only ever added, so those are still planned. It catches up
-    /// anyway, so the weekly session isn't held for good.
+    /// the three tries still fails them all. Returns the last error, for the
+    /// log, or nil once a try succeeds. After the last failure it keeps the
+    /// plans it had, never none: plans are only ever added, so those are still
+    /// planned. It catches up anyway, so the weekly session isn't held for
+    /// good.
     @discardableResult
     mutating func refresh(through importsEnded: Int, fetch: () throws -> [PeriodPlan]) -> (any Error)? {
         defer { through = importsEnded }
