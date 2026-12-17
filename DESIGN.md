@@ -318,7 +318,7 @@ System styles throughout. Prominent buttons (Next, Done, Start, Add) are `.borde
 A failed save keeps the change and shows a system alert, "Couldn't Save the Change" / "It isn't saved yet. The app keeps trying.", with OK. That alert then stays quiet until a save succeeds.
 - **Backlog and Timeline:** each shows its own, for changes made in the list or on the timeline itself.
 - **A task's detail, checklist templates and Undo:** the window shows it, one alert for all of them, so it's seen when the screen closes as its save fails or another tab is in front. On the Mac, Settings is a window of its own.
-- **Recently Completed:** the sheet shows its own, and hands it to the window if it closes first. A sheet added later that opens a task must do the same.
+- **Recently Completed:** the sheet shows its own, and hands it to the window if it closes first with the change still unsaved. A sheet added later that opens a task must do the same.
 
 Quick entry keeps its Footnote line under the field, and Review's Finish its own alert. A goal's own edits and block edits only log a failed save for now.
 

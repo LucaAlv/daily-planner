@@ -17,6 +17,9 @@ struct SaveFailureAlert: Equatable {
     var isPresented = false
     /// Reported since the last successful save.
     private var isQuiet = false
+    /// The last failure is still waiting for a good save. An alert can be up
+    /// without it: a good save doesn't take down one being read.
+    var isUnsaved: Bool { isQuiet }
     /// Goes up each time the alert is due, so one that was never answered
     /// can be raised anew (`SaveFailureHosting`).
     private(set) var timesRaised = 0
@@ -158,13 +161,14 @@ final class SaveFailureHost {
     }
 
     /// The sheet this host belongs to closed: an alert still up moves to
-    /// `window`, and so does anything reported from now on, such as a draft
-    /// saved as the sheet's last screen disappears.
+    /// `window`, unless its change was saved since, and so does anything
+    /// reported from now on, such as a draft saved as the sheet's last screen
+    /// disappears.
     func close(handingOverTo window: SaveFailureHost) {
         successor = window
         guard isPresented else { return }
         isPresented = false
-        window.report()
+        if alert.isUnsaved { window.report() }
     }
 
     /// On a copy: a good save tells the host it succeeded while `body` is

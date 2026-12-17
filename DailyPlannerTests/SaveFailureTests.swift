@@ -166,7 +166,26 @@ struct SaveFailureTests {
         sheet.close(handingOverTo: window)
 
         #expect(window.isPresented)
+        #expect(window.timesRaised == 1)
         #expect(!sheet.isPresented)
+    }
+
+    /// The sheet's alert is still up, but its change was saved since: moved to
+    /// the window it would be wrong, and would keep the next failure quiet.
+    @Test func anAlertWhoseChangeWasSavedSinceStaysBehindAsItsSheetCloses() {
+        let sheet = SaveFailureHost()
+        let window = SaveFailureHost()
+        sheet.report()
+        sheet.succeeded()
+
+        sheet.close(handingOverTo: window)
+
+        #expect(!window.isPresented)
+        #expect(!sheet.isPresented)
+
+        window.report()
+
+        #expect(window.timesRaised == 1)
     }
 
     @Test func aDismissedAlertStaysDismissedAsItsSheetCloses() {
@@ -178,6 +197,21 @@ struct SaveFailureTests {
         sheet.close(handingOverTo: window)
 
         #expect(!window.isPresented)
+    }
+
+    /// The window's alert was already answered for the same failing store: the
+    /// sheet's must not raise it a second time.
+    @Test func aWindowAlreadyAnsweredStaysQuietAsAnAlertMovesToIt() {
+        let sheet = SaveFailureHost()
+        let window = SaveFailureHost()
+        window.report()
+        window.isPresented = false
+        sheet.report()
+
+        sheet.close(handingOverTo: window)
+
+        #expect(!window.isPresented)
+        #expect(window.timesRaised == 1)
     }
 
     /// Notes edited in a task opened from the sheet are saved as the task
