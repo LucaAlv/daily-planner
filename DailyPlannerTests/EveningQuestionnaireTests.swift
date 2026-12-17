@@ -735,10 +735,9 @@ struct EveningQuestionnaireTests {
 
     // MARK: Failed saves
 
-    /// Finish over yesterday on a store whose saves fail, Tomorrow landing on
-    /// today's tomorrow.
-    func finishFails(_ review: QuickReview, in store: ReadOnlyStore) {
-        let today = CalendarDay(.now)
+    /// Finish over the day before `today` on a store whose saves fail,
+    /// Tomorrow landing on the day after it.
+    func finishFails(_ review: QuickReview, today: CalendarDay, in store: ReadOnlyStore) {
         #expect(throws: (any Error).self) {
             try DayReview.finishQuick(
                 days: [today.previous], reviews: [today.previous: review], targetDay: today.next, now: .now,
@@ -769,7 +768,7 @@ struct EveningQuestionnaireTests {
         var review = QuickReview()
         review.setChoice(.backlog, for: block)
 
-        finishFails(review, in: store)
+        finishFails(review, today: today, in: store)
 
         #expect(edited.notes == "Pending")
         #expect(deleted.isDeleted)
@@ -809,7 +808,9 @@ struct EveningQuestionnaireTests {
         review.toggleDone(block)
         review.setChoice(.backlog, for: block)
 
-        finishFails(review, in: store)
+        // Else the save of what's pending fails first, and nothing is rolled back.
+        #expect(!store.context.hasChanges)
+        finishFails(review, today: today, in: store)
 
         #expect(todo.goal === week)
         #expect(week.todos?.map(\.title) == ["Task"])
@@ -849,7 +850,9 @@ struct EveningQuestionnaireTests {
         review.setChoice(.drop, for: drop)
         review.setChoice(.tomorrow, for: leftover)
 
-        finishFails(review, in: store)
+        // Else the save of what's pending fails first, and nothing is rolled back.
+        #expect(!store.context.hasChanges)
+        finishFails(review, today: today, in: store)
 
         #expect(rows.allSatisfy { $0.isOpen && $0.movedTo == nil && $0.actualMinutes == nil })
         #expect(done.todo?.completedAt == nil)

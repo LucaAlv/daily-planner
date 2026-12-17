@@ -272,8 +272,8 @@ between those rules:
     `finish` saves those before it changes anything; if that fails, it
     rethrows with nothing changed and they stay pending. A task that Finish
     moved off a closed goal is put back on it before the rollback, which alone
-    leaves the task in the new goal's `todos`. Nothing may stay pending after
-    a failed Finish, since the next one would save it.
+    leaves the task in the new goal's `todos`. None of Finish's own changes
+    may stay pending after it fails, since the next Finish would save them.
   - **Rejected: judging by the state before the review** (the task was
     completed, so delete nothing). It would leave a done task with a block its
     own Done row says isn't needed, and contradict the two-open-blocks test.
