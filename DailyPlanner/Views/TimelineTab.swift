@@ -39,8 +39,10 @@ struct TimelineTab: View {
     @State private var popoverIsOpen = false
     /// The block whose task is open, pushed on the tab's stack.
     @State private var openedBlock: Block?
-    /// Shown when deleting a task here, or its undo, fails to save.
+    /// Shown when deleting a task here fails to save.
     @State private var failures = SaveFailureAlert()
+    /// The window's, for the delete's undo: ⌘Z also works from another tab.
+    @Environment(\.saveFailures) private var windowFailures
     /// The block Move to Anytime last sent to a strip.
     @State private var landingID: UUID?
     @Query(Todo.openDescriptor) private var openTodos: [Todo]
@@ -109,10 +111,7 @@ struct TimelineTab: View {
         .animation(Motion.settle(reduceMotion: reduceMotion), value: evening.showsCue)
         .navigationDestination(item: $openedBlock) { block in
             OpenedBlockDetail(
-                block: block, actions: detailActions(for:), deletesPlannedTask: true,
-                // On the next turn, so the alert isn't set while the detail is popping.
-                onSaveFailed: { Task { failures.report() } },
-                close: { openedBlock = nil }
+                block: block, actions: detailActions(for:), deletesPlannedTask: true, close: { openedBlock = nil }
             )
         }
         .saveFailureAlert($failures, rearmedBySavesOf: modelContext)
@@ -426,7 +425,8 @@ struct TimelineTab: View {
         guard let undo else { return .unchanged }
         if let undoManager {
             undo.register(
-                on: undoManager, in: modelContext, animation: animation, failures: $failures, logger: Self.logger
+                on: undoManager, in: modelContext, animation: animation, failures: windowFailures.binding,
+                logger: Self.logger
             )
         }
         return modelContext.hasChanges ? .unsaved : .saved

@@ -10,6 +10,8 @@ struct RecentlyCompletedView: View {
 
     @Environment(DayClock.self) private var clock
     @Environment(\.modelContext) private var modelContext
+    /// The sheet's alert.
+    @Environment(\.saveFailures) private var failures
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -103,21 +105,20 @@ struct RecentlyCompletedView: View {
 
     private static let noteID = "reopen-note"
 
-    /// See `Todo.reopen`, which saves; a failed save is logged and the change
-    /// stays pending, as the Backlog's Complete does, so the row leaves
-    /// either way.
+    /// See `Todo.reopen`, which saves. A failed save keeps the change pending,
+    /// as the Backlog's Complete does, so the row leaves either way and the
+    /// note shows along with the alert.
     private func reopen(_ todo: Todo) {
         let title = todo.title
-        do {
-            let result = try withAnimation(Motion.standard(reduceMotion: reduceMotion)) { try todo.reopen(today: clock.today, in: modelContext) }
-            guard let reopening = result else { return }
-            let line = ReopenNote.reopened(title: title, reopening: reopening, today: clock.today)
-            withAnimation(Motion.standard(reduceMotion: reduceMotion)) { note = line }
-            reopenCount += 1
-            ReopenNote.announce(line)
-        } catch {
-            Self.logger.error("Reopening a todo failed: \(error.localizedDescription, privacy: .public)")
+        let animation = Motion.standard(reduceMotion: reduceMotion)
+        let reopened = failures.attemptReopen(logger: Self.logger, "Reopening a todo") {
+            try withAnimation(animation) { try todo.reopen(today: clock.today, in: modelContext) }
         }
+        guard let reopening = reopened else { return }
+        let line = ReopenNote.reopened(title: title, reopening: reopening, today: clock.today)
+        withAnimation(animation) { note = line }
+        reopenCount += 1
+        ReopenNote.announce(line)
     }
 }
 
@@ -128,6 +129,10 @@ struct RecentlyCompletedEntry: ViewModifier {
     @Query private var completedTodos: [Todo]
     @Query private var doneBlocks: [Block]
     @State private var isPresented = false
+    /// The sheet's alert for a failed save: the window's would stay hidden
+    /// behind the sheet.
+    @State private var failures = SaveFailureHost()
+    @Environment(\.saveFailures) private var windowFailures
     /// Nil in previews without one. Only `sessionOpens` is read.
     @Environment(EveningReminder.self) private var reminder: EveningReminder?
     private let today: CalendarDay
@@ -158,8 +163,9 @@ struct RecentlyCompletedEntry: ViewModifier {
             }
             // A sheet with its own stack: the Backlog's path holds only
             // todos, and ⌘N clears it (reopen-completed E7).
-            .sheet(isPresented: $isPresented) {
+            .sheet(isPresented: $isPresented, onDismiss: closeFailures) {
                 NavigationStack { RecentlyCompletedView(today: today, timeZone: timeZone) }
+                    .hostsSaveFailures(failures)
                     #if os(macOS)
                     .frame(minWidth: BacklogStyle.completedSheetMinWidth, minHeight: BacklogStyle.completedSheetMinHeight)
                     #endif
@@ -170,6 +176,14 @@ struct RecentlyCompletedEntry: ViewModifier {
             // at once; only an unsent Add Item draft in a pushed task detail
             // is lost, as when the sheet is swiped away.
             .onChange(of: reminder?.sessionOpens) { isPresented = false }
+    }
+
+    /// The window shows what the closing sheet no longer can. The next
+    /// opening gets a new host, so an alert dismissed in this one doesn't
+    /// keep that one quiet.
+    private func closeFailures() {
+        failures.close(handingOverTo: windowFailures)
+        failures = SaveFailureHost()
     }
 }
 

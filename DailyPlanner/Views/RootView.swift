@@ -44,6 +44,9 @@ struct RootView: View {
     @State private var evening = EveningStatus()
     /// The Backlog and Evening Session controls ask for a screen here.
     private let screenRequest = ScreenRequest.shared
+    /// The window's alert for a failed save in a task's detail, a checklist
+    /// template or an undo.
+    @State private var saveFailures = SaveFailureHost()
 
     /// Timeline, or in Debug builds the tab `-openTab backlog|goals|timeline|plan|settings`
     /// names ("today" still opens Timeline). The Mac has no Settings tab, so
@@ -98,6 +101,8 @@ struct RootView: View {
             #endif
         }
         .tabViewStyle(.sidebarAdaptable)
+        // Outside the tabs, so switching one or closing a screen leaves it up.
+        .hostsSaveFailures(saveFailures)
         // Leaving Settings is what closing its sheet was: a new evening start
         // applies now (`EveningSessionHandling`).
         .onChange(of: selection) { old, _ in

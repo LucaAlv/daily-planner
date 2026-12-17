@@ -4,10 +4,11 @@ import SwiftUI
 
 /// The alert a screen shows when one of its saves fails: the change stays on
 /// screen and pending in memory, where SwiftData's autosave and the next save
-/// retry it, so nothing is undone. Shown once, then quiet until a save on
-/// that screen succeeds: a failing store fails every save, and a checklist
-/// tick or a focus change shouldn't each raise it again. Kept out of the
-/// views so tests can drive it.
+/// retry it, so nothing is undone. Shown once, then quiet until a save
+/// succeeds: a failing store fails every save, and a checklist tick or a
+/// focus change shouldn't each raise it again. The Backlog and the Timeline
+/// each have their own; everything else shares the window's or sheet's
+/// (`SaveFailureHost`). Kept out of the views so tests can drive it.
 struct SaveFailureAlert: Equatable {
     static let title = "Couldn't Save the Change"
     static let message = "It isn't saved yet. The app keeps trying."
@@ -17,20 +18,20 @@ struct SaveFailureAlert: Equatable {
     /// Reported since the last successful save.
     private var isQuiet = false
 
-    /// Shows the alert unless this screen already did since its last good save.
+    /// Shows the alert unless it already did since the last good save.
     mutating func report() {
         guard !isQuiet else { return }
         isQuiet = true
         isPresented = true
     }
 
-    /// A save on this screen succeeded: the next failure shows again.
+    /// A save succeeded: the next failure shows again.
     mutating func succeeded() {
         isQuiet = false
     }
 
-    /// Every good save of `context`, whoever made it, for a screen whose
-    /// saves don't all go through its alert (`saveFailureAlert(_:rearmedBySavesOf:)`).
+    /// Every good save of `context`, whoever made it, since a screen's saves
+    /// don't all go through its alert (`saveFailureAlert(_:rearmedBySavesOf:)`).
     static func goodSaves(of context: ModelContext) -> NotificationCenter.Publisher {
         NotificationCenter.default.publisher(for: ModelContext.didSave, object: context)
     }
@@ -104,14 +105,68 @@ struct SaveFailureAlert: Equatable {
             return nil
         }
     }
+}
 
-    /// For a failure whose screen closed with no parent to show the alert:
-    /// VoiceOver hears the message. High priority, as quick entry's, so the
-    /// focus change as the screen closes doesn't cut it off.
-    static func announce() {
-        var announcement = AttributedString("\(title). \(message)")
-        announcement.accessibilitySpeechAnnouncementPriority = .high
-        AccessibilityNotification.Announcement(announcement).post()
+/// The one save-failure alert of a window or sheet, shown outside its tabs
+/// and navigation stacks (`hostsSaveFailures(_:)`). A task's detail, the
+/// checklist template screens and Undo report every failure here rather than
+/// on an alert of their own, which would go with a screen that closes as its
+/// save fails, or stay unseen behind another tab. One alert for all of them
+/// also means two failures in a row (a draft, then Complete) show once.
+@Observable
+final class SaveFailureHost {
+    static let unattached = SaveFailureHost()
+
+    private var alert = SaveFailureAlert()
+    /// The window's host, once this one's sheet has closed.
+    private var successor: SaveFailureHost?
+
+    /// Whether the alert is up, or about to be.
+    var isPresented: Bool {
+        get { alert.isPresented }
+        set { alert.isPresented = newValue }
+    }
+
+    /// For `BacklogUndo.register`, whose handler outlives the screen.
+    var binding: Binding<SaveFailureAlert> {
+        Binding { self.alert } set: { self.alert = $0 }
+    }
+
+    /// See `SaveFailureAlert.report`.
+    func report() { update { $0.report() } }
+
+    /// See `SaveFailureAlert.succeeded`.
+    func succeeded() { update { $0.succeeded() } }
+
+    /// See `SaveFailureAlert.save`.
+    func save(_ context: ModelContext, logger: Logger, _ what: String) {
+        update { $0.save(context, logger: logger, what) }
+    }
+
+    /// See `SaveFailureAlert.attemptReopen`.
+    func attemptReopen(
+        logger: Logger, _ what: String, _ body: () throws -> Todo.Reopening?
+    ) -> Todo.Reopening? {
+        update { $0.attemptReopen(logger: logger, what, body) }
+    }
+
+    /// The sheet this host belongs to closed: an alert still up moves to
+    /// `window`, and so does anything reported from now on, such as a draft
+    /// saved as the sheet's last screen disappears.
+    func close(handingOverTo window: SaveFailureHost) {
+        successor = window
+        guard isPresented else { return }
+        isPresented = false
+        window.report()
+    }
+
+    /// On a copy: a good save tells the host it succeeded while `body` is
+    /// still running, which would be a second access to `alert`.
+    private func update<T>(_ body: (inout SaveFailureAlert) -> T) -> T {
+        if let successor { return successor.update(body) }
+        var copy = alert
+        defer { alert = copy }
+        return body(&copy)
     }
 }
 
@@ -135,21 +190,51 @@ extension BacklogUndo {
 }
 
 extension View {
-    /// The system alert for a failed save, with OK. VoiceOver reads it as it
-    /// appears.
-    func saveFailureAlert(_ alert: Binding<SaveFailureAlert>) -> some View {
-        self.alert(SaveFailureAlert.title, isPresented: alert.isPresented) {
-            Button("OK", role: .cancel) {}
+    /// The system alert for a failed save on the Backlog or the Timeline, with
+    /// OK; VoiceOver reads it as it appears. Any good save of `context` lets
+    /// the next failure show again, since tasks opened from there and the
+    /// Timeline's block edits save on their own. It took every pending change
+    /// along, so the store works.
+    func saveFailureAlert(_ alert: Binding<SaveFailureAlert>, rearmedBySavesOf context: ModelContext) -> some View {
+        saveFailureAlert(isPresented: alert.isPresented)
+            .onReceive(SaveFailureAlert.goodSaves(of: context)) { _ in alert.wrappedValue.succeeded() }
+    }
+
+    fileprivate func saveFailureAlert(isPresented: Binding<Bool>, onOK: @escaping () -> Void = {}) -> some View {
+        alert(SaveFailureAlert.title, isPresented: isPresented) {
+            Button("OK", role: .cancel, action: onOK)
         } message: {
             Text(SaveFailureAlert.message)
         }
     }
 
-    /// The same for the Timeline, whose block edits and opened task save on
-    /// their own: any good save of `context` lets the next failure show
-    /// again. It took every pending change along, so the store works.
-    func saveFailureAlert(_ alert: Binding<SaveFailureAlert>, rearmedBySavesOf context: ModelContext) -> some View {
-        saveFailureAlert(alert)
-            .onReceive(SaveFailureAlert.goodSaves(of: context)) { _ in alert.wrappedValue.succeeded() }
+    /// Shows `host`'s alert over this whole window or sheet, and hands the
+    /// host to the screens in it. Goes outside the tabs and navigation
+    /// stacks, so no screen closing or tab switch takes the alert along.
+    func hostsSaveFailures(_ host: SaveFailureHost) -> some View { modifier(SaveFailureHosting(host: host)) }
+}
+
+extension EnvironmentValues {
+    /// The window's or sheet's save-failure alert. Without one (previews) a
+    /// failure is only logged.
+    @Entry var saveFailures = SaveFailureHost.unattached
+}
+
+/// A modifier of its own, so a save redraws this and not the window's content.
+private struct SaveFailureHosting: ViewModifier {
+    let host: SaveFailureHost
+    @Environment(\.modelContext) private var modelContext
+    /// Follows the host a turn later, so the alert isn't raised in the same
+    /// update that pops a screen, closes a dialog or switches the tab.
+    @State private var isShown = false
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.saveFailures, host)
+            // Only OK dismisses it for the host: a sheet that closes under its
+            // alert takes it down too, and that one moves to the window.
+            .saveFailureAlert(isPresented: $isShown) { host.isPresented = false }
+            .onChange(of: host.isPresented) { Task { isShown = host.isPresented } }
+            .onReceive(SaveFailureAlert.goodSaves(of: modelContext)) { _ in host.succeeded() }
     }
 }

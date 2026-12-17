@@ -14,12 +14,8 @@ struct ChecklistTemplatesView: View {
     @State private var newName = ""
     /// The template New Template just made, pushed once it's named.
     @State private var created: ChecklistTemplate?
-    /// Shown when a template fails to save, here or in its editor as it closes.
-    @State private var failures = SaveFailureAlert()
-    /// New Template's create, and whether the template it just made failed to
-    /// save: its editor says so, since the push would swallow an alert raised
-    /// here (`NewTemplate`).
-    @State private var newTemplate = NewTemplate()
+    /// The window's alert, which no push or pop here takes along.
+    @Environment(\.saveFailures) private var failures
 
     private var ordered: [ChecklistTemplate] { ChecklistTemplate.inOrder(templates) }
 
@@ -31,9 +27,7 @@ struct ChecklistTemplatesView: View {
             Section {
                 ForEach(shown) { template in
                     NavigationLink {
-                        WhileStored(template) {
-                            ChecklistTemplateEditor(template: template, onSaveFailed: reportAfterClose)
-                        }
+                        WhileStored(template) { ChecklistTemplateEditor(template: template) }
                     } label: {
                         LabeledContent(template.name, value: Self.count(template))
                     }
@@ -65,14 +59,8 @@ struct ChecklistTemplatesView: View {
             Text("For example, Trip Home.")
         }
         .navigationDestination(item: $created) { template in
-            WhileStored(template, onGone: { created = nil }) {
-                ChecklistTemplateEditor(
-                    template: template, onSaveFailed: reportAfterClose,
-                    opensWithSaveFailure: newTemplate.opensWithSaveFailure
-                )
-            }
+            WhileStored(template, onGone: { created = nil }) { ChecklistTemplateEditor(template: template) }
         }
-        .saveFailureAlert($failures)
     }
 
     /// "12 items".
@@ -82,8 +70,8 @@ struct ChecklistTemplatesView: View {
 
     /// See `NewTemplate.create`.
     private func create() {
-        if let template = newTemplate.create(
-            named: newName, among: templates, in: modelContext, failures: &failures, logger: Self.logger
+        if let template = NewTemplate.create(
+            named: newName, among: templates, in: modelContext, failures: failures, logger: Self.logger
         ) {
             created = template
         }
@@ -93,12 +81,6 @@ struct ChecklistTemplatesView: View {
         guard !template.isGone else { return }
         modelContext.delete(template)
         save("template delete")
-    }
-
-    /// The editor's Delete Template failed to save as it closed. On the next
-    /// turn, so the alert isn't set while the editor is popping.
-    private func reportAfterClose() {
-        Task { failures.report() }
     }
 
     /// On failure the change stays in memory and the alert says so.
@@ -113,9 +95,6 @@ struct ChecklistTemplateEditor: View {
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "ChecklistTemplates")
 
     let template: ChecklistTemplate
-    /// Tells the templates list that Delete Template failed to save, since a
-    /// pending delete closes this view (`WhileStored`).
-    var onSaveFailed: (() -> Void)?
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -126,23 +105,15 @@ struct ChecklistTemplateEditor: View {
     @State private var newItemDraft = ""
     @State private var confirmingDelete = false
     @FocusState private var focus: Field?
-    /// Shown when an edit here fails to save.
-    @State private var failures = SaveFailureAlert()
-    /// The opening failure is reported once per editor, not on each reappearance.
-    @State private var opening = OpeningSaveFailure()
+    /// The window's alert, which stays up as this view closes.
+    @Environment(\.saveFailures) private var failures
 
     private enum Field: Hashable {
         case name, newItem
     }
 
-    /// New Template made this template but couldn't save it: the editor
-    /// shows the alert once it's on screen.
-    private let opensWithSaveFailure: Bool
-
-    init(template: ChecklistTemplate, onSaveFailed: (() -> Void)? = nil, opensWithSaveFailure: Bool = false) {
+    init(template: ChecklistTemplate) {
         self.template = template
-        self.onSaveFailed = onSaveFailed
-        self.opensWithSaveFailure = opensWithSaveFailure
         _nameDraft = State(initialValue: template.name)
     }
 
@@ -202,10 +173,6 @@ struct ChecklistTemplateEditor: View {
             if phase != .active { commitName() }
         }
         .onDisappear(perform: commitName)
-        .saveFailureAlert($failures)
-        .task {
-            opening.report(opensWithFailure: opensWithSaveFailure, into: &failures)
-        }
     }
 
     /// A blank name, or another template's, reverts.
@@ -256,9 +223,9 @@ struct ChecklistTemplateEditor: View {
     }
 
     /// `WhileStored` closes this view once the template is gone, also while
-    /// the delete is pending after a failed save, so the list says so.
+    /// the delete is pending after a failed save.
     private func deleteTemplate() {
-        ClosingSave(onSaveFailed: onSaveFailed, logger: Self.logger).delete(template, in: modelContext)
+        ClosingSave(failures: failures, logger: Self.logger).delete(template, in: modelContext)
     }
 
     /// On failure the edit stays in memory and the alert says so.

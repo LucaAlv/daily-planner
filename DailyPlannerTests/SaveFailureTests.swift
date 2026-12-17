@@ -90,6 +90,124 @@ struct SaveFailureTests {
         #expect(alert.isPresented)
     }
 
+    // MARK: The window's alert
+
+    /// Leaving a task with an edited title and completing it are two failed
+    /// saves in a row: one alert says so, and neither change is lost (#162).
+    @Test func twoFailuresThroughOneHostShowOneAlert() throws {
+        let store = try ReadOnlyStore { $0.insert(Todo(title: "Call the bank", backlogSortIndex: 0)) }
+        defer { store.remove() }
+        let todo = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
+        let host = SaveFailureHost()
+
+        todo.rename(to: "Call the bank today")
+        host.save(store.context, logger: logger, "title")
+        #expect(host.isPresented)
+        host.isPresented = false
+        let acted = closing(host).complete(todo, today: today, now: .now, in: store.context)
+
+        #expect(acted)
+        #expect(!host.isPresented)
+        #expect(todo.title == "Call the bank today")
+        #expect(todo.completedAt != nil)
+    }
+
+    /// The window hears every good save of the context, also one the host is
+    /// making: that must not be a second access to the alert being changed.
+    @Test func aGoodSaveThroughTheHostRearmsItWhileItListens() throws {
+        let store = try Store()
+        let host = SaveFailureHost()
+        let listening = SaveFailureAlert.goodSaves(of: store.context).sink { _ in host.succeeded() }
+        defer { listening.cancel() }
+        host.report()
+        host.isPresented = false
+
+        store.todo("Saved")
+        host.save(store.context, logger: logger, "todo")
+        host.report()
+
+        #expect(host.isPresented)
+    }
+
+    // MARK: A sheet's alert
+
+    /// Recently Completed closes with its alert up (an evening reminder's tap
+    /// closes the sheet): the window shows it instead.
+    @Test func anAlertStillUpAsItsSheetClosesMovesToTheWindow() {
+        let sheet = SaveFailureHost()
+        let window = SaveFailureHost()
+        sheet.report()
+
+        sheet.close(handingOverTo: window)
+
+        #expect(window.isPresented)
+        #expect(!sheet.isPresented)
+    }
+
+    @Test func aDismissedAlertStaysDismissedAsItsSheetCloses() {
+        let sheet = SaveFailureHost()
+        let window = SaveFailureHost()
+        sheet.report()
+        sheet.isPresented = false
+
+        sheet.close(handingOverTo: window)
+
+        #expect(!window.isPresented)
+    }
+
+    /// Notes edited in a task opened from the sheet are saved as the task
+    /// disappears, which can be after the sheet has closed.
+    @Test func aDraftThatFailsAfterItsSheetClosedShowsOnTheWindow() throws {
+        let store = try ReadOnlyStore { $0.insert(Todo(title: "Call the bank", backlogSortIndex: 0)) }
+        defer { store.remove() }
+        let todo = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
+        let sheet = SaveFailureHost()
+        let window = SaveFailureHost()
+        sheet.close(handingOverTo: window)
+
+        todo.notes = "Ask about the card"
+        sheet.save(store.context, logger: logger, "notes")
+
+        #expect(window.isPresented)
+        #expect(!sheet.isPresented)
+        #expect(todo.notes == "Ask about the card")
+    }
+
+    /// Each opening of a sheet starts with a new host, so an alert dismissed
+    /// in the last one doesn't keep this one quiet.
+    @Test func aNewHostIsNotQuietAfterAnEarlierOneWas() {
+        let first = SaveFailureHost()
+        first.report()
+        first.isPresented = false
+        first.close(handingOverTo: SaveFailureHost())
+
+        let second = SaveFailureHost()
+        second.report()
+
+        #expect(second.isPresented)
+    }
+
+    /// Recently Completed's Reopen: the task moved all the same, so its note
+    /// shows along with the alert.
+    @Test func aFailedReopenThroughAHostShowsItsAlertAndStillSaysWhereTheTaskWent() throws {
+        let store = try ReadOnlyStore {
+            let todo = Todo(title: "Call the bank", backlogSortIndex: 0)
+            todo.completedAt = .now
+            $0.insert(todo)
+        }
+        defer { store.remove() }
+        let todo = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
+        let host = SaveFailureHost()
+
+        let reopening = host.attemptReopen(logger: logger, "Reopening a todo") {
+            try todo.reopen(today: today, in: store.context)
+        }
+
+        #expect(reopening != nil)
+        #expect(host.isPresented)
+        #expect(todo.completedAt == nil)
+    }
+
     // MARK: Complete and Delete (D1)
 
     /// The row stays gone and the user still gets an Undo.
@@ -374,12 +492,12 @@ struct SaveFailureTests {
 
     /// The handler mustn't hold the undo manager that holds it: a closed
     /// window's undo history would never be freed.
-    // Value: protects=BacklogUndo.register's handler captures nothing that holds its undo manager; fails_when=register captures the manager or a view; why_new=the leak fixed in this branch; seam=none; no_claim=BacklogView's call site passing a binding that captures the view, or how a @State binding retains (AlertBox stands in for $failures)
+    // Value: protects=BacklogUndo.register's handler captures nothing that holds its undo manager; fails_when=register captures the manager or a view; why_new=the leak fixed in this branch; seam=none; no_claim=BacklogView's call site passing a binding that captures the view, or how a @State binding retains (SaveFailureHost.binding stands in for it)
     @Test func aRegisteredUndoDoesNotKeepItsUndoManagerAlive() throws {
         let store = try ReadOnlyStore { $0.insert(Todo(title: "Backlog", backlogSortIndex: 0)) }
         defer { store.remove() }
         let todo = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
-        let alert = AlertBox()
+        let host = SaveFailureHost()
         weak var released: UndoManager?
 
         autoreleasepool {
@@ -388,7 +506,7 @@ struct SaveFailureTests {
             released = manager
             manager.beginUndoGrouping()
             BacklogUndo.complete(todo).register(
-                on: manager, in: store.context, animation: nil, failures: alert.binding, logger: logger
+                on: manager, in: store.context, animation: nil, failures: host.binding, logger: logger
             )
             manager.endUndoGrouping()
             #expect(manager.canUndo)
@@ -404,17 +522,17 @@ struct SaveFailureTests {
         let failed = try #require(throws: BacklogUndo.SaveFailed.self) {
             try todo.completeUndoably(today: today, now: .now, in: store.context)
         }
-        let alert = AlertBox()
+        let host = SaveFailureHost()
         let manager = UndoManager()
         manager.groupsByEvent = false
         manager.beginUndoGrouping()
-        failed.undo.register(on: manager, in: store.context, animation: nil, failures: alert.binding, logger: logger)
+        failed.undo.register(on: manager, in: store.context, animation: nil, failures: host.binding, logger: logger)
         manager.endUndoGrouping()
 
         manager.undo()
 
         #expect(todo.completedAt == nil)
-        #expect(alert.value.isPresented)
+        #expect(host.isPresented)
     }
 
     // Value: protects=a successful registered undo reverts the action, names it in the Undo menu and re-arms the alert; fails_when=the handler skips attempt's success or setActionName; why_new=aFailedRegisteredUndoShowsTheAlert covers failure only; seam=none; no_claim=how the Edit menu renders the name
@@ -422,21 +540,21 @@ struct SaveFailureTests {
         let store = try Store()
         let todo = store.todo("Backlog")
         let undo = try #require(try todo.completeUndoably(today: store.today, now: store.now, in: store.context))
-        let alert = AlertBox()
-        alert.value.report()
-        alert.value.isPresented = false
+        let host = SaveFailureHost()
+        host.report()
+        host.isPresented = false
         let manager = UndoManager()
         manager.groupsByEvent = false
         manager.beginUndoGrouping()
-        undo.register(on: manager, in: store.context, animation: nil, failures: alert.binding, logger: logger)
+        undo.register(on: manager, in: store.context, animation: nil, failures: host.binding, logger: logger)
         manager.endUndoGrouping()
 
         #expect(manager.undoActionName == undo.actionName)
         manager.undo()
-        alert.value.report()
+        host.report()
 
         #expect(todo.completedAt == nil)
-        #expect(alert.value.isPresented)
+        #expect(host.isPresented)
     }
 
     // MARK: A failed change stays pending
@@ -481,31 +599,6 @@ struct SaveFailureTests {
         #expect(!alert.isPresented)
     }
 
-    @Test func theOpeningFailureShowsOncePerEditor() {
-        var alert = SaveFailureAlert()
-        var opening = OpeningSaveFailure()
-
-        // First appearance after a failed create: the alert shows once.
-        opening.report(opensWithFailure: true, into: &alert)
-        #expect(alert.isPresented)
-
-        // A later good save re-arms the alert, then the editor appears
-        // again (Settings tab switch): the template is saved, so no alert.
-        alert.isPresented = false
-        alert.succeeded()
-        opening.report(opensWithFailure: true, into: &alert)
-        #expect(!alert.isPresented)
-    }
-
-    @Test func anEditorOpenedAfterAGoodCreateReportsNothing() {
-        var alert = SaveFailureAlert()
-        var opening = OpeningSaveFailure()
-
-        opening.report(opensWithFailure: false, into: &alert)
-
-        #expect(!alert.isPresented)
-    }
-
     // MARK: New Template
 
     private func existingTemplates(_ store: ReadOnlyStore) throws -> [ChecklistTemplate] {
@@ -516,160 +609,114 @@ struct SaveFailureTests {
     func aBlankNameMakesNothing(name: String) throws {
         let store = try ReadOnlyStore()
         defer { store.remove() }
-        var newTemplate = NewTemplate()
-        var failures = SaveFailureAlert()
+        let host = SaveFailureHost()
 
-        let template = newTemplate.create(
-            named: name, among: [], in: store.context, failures: &failures, logger: logger
-        )
+        let template = NewTemplate.create(named: name, among: [], in: store.context, failures: host, logger: logger)
 
         #expect(template == nil)
         #expect(store.context.insertedModelsArray.isEmpty)
-        #expect(!newTemplate.opensWithSaveFailure)
-        #expect(!failures.isPresented)
+        #expect(!host.isPresented)
     }
 
-    /// The new template opens all the same; its editor shows the alert, so
-    /// the list, which the push would hide it behind, stays quiet.
-    @Test func aFailedNewTemplateStaysPendingAndOpensWithTheFailure() throws {
+    /// The new template opens all the same, under the window's alert.
+    @Test func aFailedNewTemplateStaysPendingAndShowsTheAlert() throws {
         let store = try ReadOnlyStore()
         defer { store.remove() }
-        var newTemplate = NewTemplate()
-        var failures = SaveFailureAlert()
+        let host = SaveFailureHost()
 
-        let template = try #require(newTemplate.create(
-            named: " Trip Home ", among: [], in: store.context, failures: &failures, logger: logger
+        let template = try #require(NewTemplate.create(
+            named: " Trip Home ", among: [], in: store.context, failures: host, logger: logger
         ))
 
         #expect(template.name == "Trip Home")
         #expect(store.context.insertedModelsArray.contains { $0 as? ChecklistTemplate === template })
-        #expect(newTemplate.opensWithSaveFailure)
-        #expect(!failures.isPresented)
+        #expect(host.isPresented)
     }
 
-    @Test func aTakenNameOpensThatTemplateAndResetsTheFailure() throws {
+    /// Nothing is made or saved, so there's no failure to show, also with an
+    /// earlier template's save still pending.
+    @Test func aTakenNameOpensThatTemplateAndSaysNothing() throws {
         let store = try ReadOnlyStore { $0.insert(ChecklistTemplate(name: "Trip Home")) }
         defer { store.remove() }
         let existing = try existingTemplates(store)
-        var newTemplate = NewTemplate()
-        var failures = SaveFailureAlert()
-        _ = newTemplate.create(named: "Gym Bag", among: existing, in: store.context, failures: &failures, logger: logger)
-        #expect(newTemplate.opensWithSaveFailure)
+        _ = NewTemplate.create(
+            named: "Gym Bag", among: existing, in: store.context, failures: SaveFailureHost(), logger: logger
+        )
+        let host = SaveFailureHost()
 
-        let opened = newTemplate.create(
-            named: " trip home ", among: existing, in: store.context, failures: &failures, logger: logger
+        let opened = NewTemplate.create(
+            named: " trip home ", among: existing, in: store.context, failures: host, logger: logger
         )
 
         #expect(opened === existing.first)
-        #expect(!newTemplate.opensWithSaveFailure)
+        #expect(!host.isPresented)
         #expect(store.context.insertedModelsArray.filter { $0 is ChecklistTemplate }.count == 1)
     }
 
-    /// A save that works after a failed one re-arms the list's alert and
-    /// clears the failure the next editor would open with.
-    @Test func aLaterGoodSaveClearsTheFailureAndRearmsTheAlert() throws {
-        let failing = try ReadOnlyStore()
-        defer { failing.remove() }
-        let working = try Store()
-        var newTemplate = NewTemplate()
-        var failures = SaveFailureAlert()
-        _ = newTemplate.create(named: "Trip Home", among: [], in: failing.context, failures: &failures, logger: logger)
-        failures.report()
-        failures.isPresented = false
-        #expect(newTemplate.opensWithSaveFailure)
+    @Test func aGoodNewTemplateIsSavedAndRearmsTheAlert() throws {
+        let store = try Store()
+        let host = SaveFailureHost()
+        host.report()
+        host.isPresented = false
 
-        let saved = newTemplate.create(
-            named: "Gym Bag", among: [], in: working.context, failures: &failures, logger: logger
-        )
+        let saved = NewTemplate.create(named: "Gym Bag", among: [], in: store.context, failures: host, logger: logger)
 
         #expect(saved?.name == "Gym Bag")
-        #expect(!newTemplate.opensWithSaveFailure)
-        #expect(try working.fetch(FetchDescriptor<ChecklistTemplate>()).count == 1)
-        failures.report()
-        #expect(failures.isPresented)
-    }
-
-    /// Create's failure reaches the editor as its opening alert.
-    @Test func aFailedNewTemplateShowsTheEditorsAlert() throws {
-        let store = try ReadOnlyStore()
-        defer { store.remove() }
-        var newTemplate = NewTemplate()
-        var listAlert = SaveFailureAlert()
-        var editorAlert = SaveFailureAlert()
-        var opening = OpeningSaveFailure()
-        _ = newTemplate.create(named: "Trip Home", among: [], in: store.context, failures: &listAlert, logger: logger)
-
-        opening.report(opensWithFailure: newTemplate.opensWithSaveFailure, into: &editorAlert)
-
-        #expect(editorAlert.isPresented)
-        #expect(!listAlert.isPresented)
+        #expect(try store.fetch(FetchDescriptor<ChecklistTemplate>()).count == 1)
+        #expect(!store.context.hasChanges)
+        #expect(!host.isPresented)
+        host.report()
+        #expect(host.isPresented)
     }
 
     // MARK: Closing screens
 
-    /// What `ClosingSave` handed the failure to.
-    private final class Handoff {
-        var parent = 0
-        var announced = 0
-    }
+    private func closing(_ host: SaveFailureHost) -> ClosingSave { ClosingSave(failures: host, logger: logger) }
 
-    private func closing(_ handoff: Handoff, hasParent: Bool) -> ClosingSave {
-        ClosingSave(
-            onSaveFailed: hasParent ? { handoff.parent += 1 } : nil, logger: logger,
-            announce: { handoff.announced += 1 }
-        )
-    }
-
-    /// With a parent screen it shows the alert; without one VoiceOver hears it.
-    private func expectHandedOn(_ handoff: Handoff, hasParent: Bool) {
-        #expect(handoff.parent == (hasParent ? 1 : 0))
-        #expect(handoff.announced == (hasParent ? 0 : 1))
-    }
-
-    private func expectNothingHandedOn(_ handoff: Handoff) {
-        #expect(handoff.parent == 0)
-        #expect(handoff.announced == 0)
-    }
-
-    @Test(arguments: [true, false])
-    func aFailedCompleteClosesAndHandsTheFailureOn(hasParent: Bool) throws {
+    @Test func aFailedCompleteClosesAndShowsTheWindowsAlert() throws {
         let store = try ReadOnlyStore { $0.insert(Todo(title: "Call the bank", backlogSortIndex: 0)) }
         defer { store.remove() }
         let todo = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
-        let handoff = Handoff()
+        let host = SaveFailureHost()
 
-        let acted = closing(handoff, hasParent: hasParent).complete(todo, today: today, now: .now, in: store.context)
+        let acted = closing(host).complete(todo, today: today, now: .now, in: store.context)
 
         #expect(acted)
-        expectHandedOn(handoff, hasParent: hasParent)
+        #expect(host.isPresented)
         #expect(todo.completedAt != nil)
     }
 
+    /// A task with history is cancelled, one without is deleted.
     @Test(arguments: [true, false])
-    func aFailedDeleteClosesAndHandsTheFailureOn(hasParent: Bool) throws {
-        let store = try ReadOnlyStore { $0.insert(Todo(title: "Typo", backlogSortIndex: 0)) }
+    func aFailedDeleteClosesAndShowsTheWindowsAlert(hasHistory: Bool) throws {
+        let store = try ReadOnlyStore {
+            let todo = Todo(title: "Typo", backlogSortIndex: 0)
+            $0.insert(todo)
+            guard hasHistory else { return }
+            $0.insert(Block(todo: todo, day: CalendarDay(.now).adding(days: -1), startMinute: 600, plannedMinutes: 30))
+        }
         defer { store.remove() }
         let todo = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
-        let handoff = Handoff()
+        let host = SaveFailureHost()
 
-        let acted = closing(handoff, hasParent: hasParent).delete(
+        let acted = closing(host).delete(
             todo, includingPlanned: false, today: today, now: .now, in: store.context
         )
 
         #expect(acted)
-        expectHandedOn(handoff, hasParent: hasParent)
+        #expect(host.isPresented)
+        #expect(hasHistory ? todo.cancelledAt != nil : todo.isDeleted)
     }
 
-    @Test(arguments: [true, false])
-    func aFailedTemplateDeleteHandsTheFailureOn(hasParent: Bool) throws {
+    @Test func aFailedTemplateDeleteShowsTheWindowsAlert() throws {
         let store = try ReadOnlyStore { $0.insert(ChecklistTemplate(name: "Trip Home")) }
         defer { store.remove() }
         let template = try #require(try store.fetch(FetchDescriptor<ChecklistTemplate>()).first)
-        let handoff = Handoff()
+        let host = SaveFailureHost()
 
-        closing(handoff, hasParent: hasParent).delete(template, in: store.context)
+        closing(host).delete(template, in: store.context)
 
-        expectHandedOn(handoff, hasParent: hasParent)
+        #expect(host.isPresented)
         #expect(template.isDeleted)
     }
 
@@ -680,13 +727,16 @@ struct SaveFailureTests {
         let store = try ReadOnlyStore { $0.insert(ChecklistTemplate(name: "Trip Home")) }
         defer { store.remove() }
         let template = try #require(try store.fetch(FetchDescriptor<ChecklistTemplate>()).first)
-        let handoff = Handoff()
-        let closing = closing(handoff, hasParent: true)
+        let host = SaveFailureHost()
+        let closing = closing(host)
 
         closing.delete(template, in: store.context)
+        host.isPresented = false
+        // So a second report would show.
+        host.succeeded()
         closing.delete(template, in: store.context)
 
-        #expect(handoff.parent == 1)
+        #expect(!host.isPresented)
         #expect(template.isDeleted)
     }
 
@@ -699,13 +749,13 @@ struct SaveFailureTests {
         }
         defer { store.remove() }
         let todo = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
-        let handoff = Handoff()
-        let closing = closing(handoff, hasParent: true)
+        let host = SaveFailureHost()
+        let closing = closing(host)
 
         #expect(!closing.complete(todo, today: today, now: .now, in: store.context))
         #expect(!closing.delete(todo, includingPlanned: false, today: today, now: .now, in: store.context))
 
-        expectNothingHandedOn(handoff)
+        #expect(!host.isPresented)
         #expect(!todo.isDeleted)
         #expect(todo.cancelledAt == nil)
     }
@@ -713,30 +763,30 @@ struct SaveFailureTests {
     @Test func aGoodCompleteActsAndSaysNothing() throws {
         let store = try Store()
         let todo = store.todo("Call the bank")
-        let handoff = Handoff()
+        let host = SaveFailureHost()
 
-        let acted = closing(handoff, hasParent: true).complete(todo, today: store.today, now: store.now, in: store.context)
+        let acted = closing(host).complete(todo, today: store.today, now: store.now, in: store.context)
 
         #expect(acted)
         #expect(todo.completedAt == store.now)
         #expect(!store.context.hasChanges)
-        expectNothingHandedOn(handoff)
+        #expect(!host.isPresented)
     }
 
     @Test func aGoodDeleteActsAndSaysNothing() throws {
         let store = try Store()
         let todo = store.todo("Typo")
         try store.context.save()
-        let handoff = Handoff()
+        let host = SaveFailureHost()
 
-        let acted = closing(handoff, hasParent: true).delete(
+        let acted = closing(host).delete(
             todo, includingPlanned: false, today: store.today, now: store.now, in: store.context
         )
 
         #expect(acted)
         #expect(todo.isGone)
         #expect(!store.context.hasChanges)
-        expectNothingHandedOn(handoff)
+        #expect(!host.isPresented)
     }
 
     @Test func aGoodTemplateDeleteSaysNothing() throws {
@@ -744,13 +794,13 @@ struct SaveFailureTests {
         let template = ChecklistTemplate(name: "Trip Home")
         store.context.insert(template)
         try store.context.save()
-        let handoff = Handoff()
+        let host = SaveFailureHost()
 
-        closing(handoff, hasParent: true).delete(template, in: store.context)
+        closing(host).delete(template, in: store.context)
 
         #expect(template.isGone)
         #expect(!store.context.hasChanges)
-        expectNothingHandedOn(handoff)
+        #expect(!host.isPresented)
     }
 
     /// Delete failing keeps its change pending (never a rollback, which would
@@ -769,8 +819,8 @@ struct SaveFailureTests {
         let other = try #require(todos.first { $0.title == "Other" })
         let planned = try #require(todos.first { $0.title == "Planned once" })
         other.rename(to: "Other, renamed")
-        let handoff = Handoff()
-        let closing = closing(handoff, hasParent: true)
+        let host = SaveFailureHost()
+        let closing = closing(host)
 
         #expect(closing.delete(typo, includingPlanned: false, today: today, now: .now, in: store.context))
         #expect(closing.delete(planned, includingPlanned: false, today: today, now: .now, in: store.context))
@@ -778,7 +828,7 @@ struct SaveFailureTests {
         #expect(typo.isDeleted)
         #expect(planned.cancelledAt != nil)
         #expect(other.title == "Other, renamed")
-        #expect(handoff.parent == 2)
+        #expect(host.isPresented)
     }
 
     /// Timeline's Delete Task takes a task planned for today; the Backlog's
@@ -789,15 +839,15 @@ struct SaveFailureTests {
         let todo = store.todo("Planned today")
         store.block(todo, day: 0, startMinute: 15 * 60)
         try store.context.save()
-        let handoff = Handoff()
+        let host = SaveFailureHost()
 
-        let acted = closing(handoff, hasParent: true).delete(
+        let acted = closing(host).delete(
             todo, includingPlanned: includingPlanned, today: store.today, now: store.now, in: store.context
         )
 
         #expect(acted == includingPlanned)
         #expect(todo.isGone == includingPlanned)
-        expectNothingHandedOn(handoff)
+        #expect(!host.isPresented)
     }
 
     @Test func aTemplateAlreadyGoneIsNotDeletedAgain() throws {
@@ -807,11 +857,11 @@ struct SaveFailureTests {
         try store.context.save()
         store.context.delete(template)
         try store.context.save()
-        let handoff = Handoff()
+        let host = SaveFailureHost()
 
-        closing(handoff, hasParent: true).delete(template, in: store.context)
+        closing(host).delete(template, in: store.context)
 
-        expectNothingHandedOn(handoff)
+        #expect(!host.isPresented)
         #expect(!store.context.hasChanges)
     }
 
@@ -826,20 +876,12 @@ struct SaveFailureTests {
         for gone in try other.fetch(FetchDescriptor<ChecklistTemplate>()) { other.delete(gone) }
         try other.save()
         #expect(template.isGone)
-        let handoff = Handoff()
+        let host = SaveFailureHost()
 
-        closing(handoff, hasParent: true).delete(template, in: store.context)
+        closing(host).delete(template, in: store.context)
 
-        expectNothingHandedOn(handoff)
+        #expect(!host.isPresented)
         #expect(!store.context.hasChanges)
-    }
-}
-
-/// A screen's `@State` alert, for code that takes it as a binding.
-private final class AlertBox {
-    var value = SaveFailureAlert()
-    var binding: Binding<SaveFailureAlert> {
-        Binding(get: { self.value }, set: { self.value = $0 })
     }
 }
 
