@@ -131,11 +131,11 @@ struct WeeklySessionTests {
     }
 
     // Value: protects=a failed PeriodPlan fetch keeping the plans fetched before instead of none (review 2026-11-30: [] read as current reoffered a planned week); fails_when=refresh replaces the plans on failure or doesn't catch up; why_new=new type; seam=FetchedPlans; no_claim=that SwiftData fetches fail in practice
-    /// A failed fetch keeps the plans it had: plans are only ever added, so
-    /// they're still planned. It catches up anyway, so the session isn't held
-    /// for good.
+    /// A fetch that fails every time is tried three times, then keeps the
+    /// plans it had and returns the last error. It catches up anyway, so the
+    /// session isn't held for good.
     @Test func aFailedFetchKeepsThePlansItHad() {
-        struct FetchFailed: Error {}
+        struct FetchFailed: Error { let call: Int }
         let week = PeriodPlan(horizon: .week, periodStart: day(23))
         var fetched = FetchedPlans()
         #expect(fetched.through == -1)
@@ -143,9 +143,38 @@ struct WeeklySessionTests {
         #expect(fetched.refresh(through: 0) { [week] } == nil)
         #expect(fetched.plans.map(\.periodStart) == [week.periodStart])
 
-        #expect(fetched.refresh(through: 1) { throw FetchFailed() } is FetchFailed)
+        var calls = 0
+        let error = fetched.refresh(through: 1) {
+            calls += 1
+            throw FetchFailed(call: calls)
+        }
+        #expect(calls == 3)
+        #expect((error as? FetchFailed)?.call == 3)
         #expect(fetched.plans.map(\.periodStart) == [week.periodStart])
         #expect(fetched.through == 1)
+    }
+
+    // Value: protects=a PeriodPlan fetch that fails once right after an import not letting the weekly session offer a week another device planned (#139 item 1); fails_when=refresh gives up after its first failed fetch; why_new=new retry; seam=FetchedPlans.refresh; no_claim=that a real failure clears within the immediate retries (no such failure has been seen, only that a failed fetch leaves the same context usable, measured 2026-12-17)
+    /// A fetch that fails and then succeeds replaces the plans it had with the
+    /// new ones, gives no error, and stops at the first success.
+    @Test(arguments: [2, 3])
+    func aFailedFetchIsTriedAgain(succeedingOnTry succeedingTry: Int) {
+        struct FetchFailed: Error {}
+        let earlier = PeriodPlan(horizon: .week, periodStart: day(16))
+        let week = PeriodPlan(horizon: .week, periodStart: day(23))
+        var fetched = FetchedPlans()
+        fetched.refresh(through: 0) { [earlier] }
+
+        var calls = 0
+        let error = fetched.refresh(through: 1) {
+            calls += 1
+            if calls < succeedingTry { throw FetchFailed() }
+            return [earlier, week]
+        }
+        #expect(error == nil)
+        #expect(fetched.plans.map(\.periodStart) == [earlier.periodStart, week.periodStart])
+        #expect(fetched.through == 1)
+        #expect(calls == succeedingTry)
     }
 
     // Value: protects=the weekly session's fetched plans after an iCloud sign-out purges the store (TODOS "Import hold, smaller follow-ups": FetchedPlans kept PeriodPlan models until the next import end, and a model deleted in the store by another context traps on its first unread value, GoneModel); fails_when=FetchedPlans keeps models whose values are read only later; why_new=no test deleted a fetched plan; seam=FetchedPlans, WeeklySession.dueWeek; no_claim=that a second ModelContext's delete behaves like the mirroring container's store-level purge (here the fetched models' values stay cached and don't trap, 2026-12-06, so the test pins values over models)
