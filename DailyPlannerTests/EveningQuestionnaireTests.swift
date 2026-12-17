@@ -733,6 +733,134 @@ struct EveningQuestionnaireTests {
         #expect(todo.completedAt != nil && todo.cancelledAt == nil)
     }
 
+    // MARK: Failed saves
+
+    /// Finish over yesterday on a store whose saves fail, Tomorrow landing on
+    /// today's tomorrow.
+    func finishFails(_ review: QuickReview, in store: ReadOnlyStore) {
+        let today = CalendarDay(.now)
+        #expect(throws: (any Error).self) {
+            try DayReview.finishQuick(
+                days: [today.previous], reviews: [today.previous: review], targetDay: today.next, now: .now,
+                in: store.context
+            )
+        }
+    }
+
+    /// The other screens' alert said the app keeps trying, so Finish's own
+    /// failure may not drop what they left pending.
+    // Value: protects=an edit and a Delete whose save failed on another screen stay pending when Finish fails too; fails_when=finish rolls the shared context back with other screens' changes in it; why_new=no test fails a Finish with another change pending; seam=none; no_claim=a first save that works before Finish's own fails (ReadOnlyStore fails every save)
+    @Test func aFailedFinishKeepsAnotherScreensPendingEditAndDelete() throws {
+        let today = CalendarDay(.now)
+        let store = try ReadOnlyStore {
+            for title in ["Reviewed", "Edited", "Deleted"] { $0.insert(Todo(title: title)) }
+            let reviewed = try #require(try $0.fetch(FetchDescriptor<Todo>()).first { $0.title == "Reviewed" })
+            $0.insert(Block(todo: reviewed, day: today.previous, startMinute: 600, plannedMinutes: 30))
+        }
+        defer { store.remove() }
+        let todos = try store.fetch(FetchDescriptor<Todo>())
+        let edited = try #require(todos.first { $0.title == "Edited" })
+        let deleted = try #require(todos.first { $0.title == "Deleted" })
+        let block = try #require(try store.fetch(FetchDescriptor<Block>()).first)
+        edited.notes = "Pending"
+        #expect(throws: BacklogUndo.SaveFailed.self) {
+            try deleted.deleteUndoably(today: today, now: .now, in: store.context)
+        }
+        var review = QuickReview()
+        review.setChoice(.backlog, for: block)
+
+        finishFails(review, in: store)
+
+        #expect(edited.notes == "Pending")
+        #expect(deleted.isDeleted)
+        #expect(store.context.hasChanges)
+        #expect(block.isOpen)
+        #expect(store.context.insertedModelsArray.isEmpty)
+    }
+
+    /// Backlog on a done row opens the task again, which moves it off its
+    /// closed goal (`Todo.leaveClosedGoal`). A failed Finish puts it back, and
+    /// leaves nothing pending: the next Finish saves what is, before its own
+    /// changes.
+    // Value: protects=a failed Finish leaves a reopened task on its closed goal, in memory and for the next save; fails_when=finish relies on rollback() to put the goal back, or puts it back after the rollback; why_new=no test fails a Finish that changes a relationship; seam=none; no_claim=what the app's @Query shows
+    @Test func aFailedFinishLeavesAReopenedTaskOnItsGoal() throws {
+        let today = CalendarDay(.now)
+        let store = try ReadOnlyStore {
+            let month = Goal(title: "Month", horizon: .month, periodStart: today)
+            let week = Goal(title: "Week", horizon: .week, periodStart: today)
+            $0.insert(month)
+            $0.insert(week)
+            week.parent = month
+            week.outcome = .achieved
+            let todo = Todo(title: "Task")
+            $0.insert(todo)
+            todo.goal = week
+            let block = Block(todo: todo, day: today.previous, startMinute: 600, plannedMinutes: 30)
+            $0.insert(block)
+            block.markDone(at: today.previous.start().addingTimeInterval(11 * 3600))
+        }
+        defer { store.remove() }
+        let todo = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
+        let block = try #require(todo.blocks?.first)
+        let goals = try store.fetch(FetchDescriptor<Goal>())
+        let month = try #require(goals.first { $0.title == "Month" })
+        let week = try #require(goals.first { $0.title == "Week" })
+        var review = QuickReview()
+        review.toggleDone(block)
+        review.setChoice(.backlog, for: block)
+
+        finishFails(review, in: store)
+
+        #expect(todo.goal === week)
+        #expect(week.todos?.map(\.title) == ["Task"])
+        #expect(month.todos?.isEmpty == true)
+        #expect(todo.completedAt != nil && block.outcome == .done)
+        #expect(!store.context.hasChanges)
+    }
+
+    /// One row of each other kind Finish writes: a tick, a mark for a day, a
+    /// cancelled task and, for a leftover's Tomorrow, a new block. Left in
+    /// memory, that block would make the next Finish see the session as
+    /// planned already (`isPlannedOnTarget`) and add none.
+    // Value: protects=a failed Finish takes back its tick, day mark, cancel and inserted block, so Try Next again starts clean; fails_when=rollback or refresh leaves one of them in memory or pending; why_new=the failed-Finish tests in ReviewTests cover D16's delete, an untick and a moved block only; seam=none; no_claim=a retry that saves (ReadOnlyStore fails every save)
+    @Test func aFailedFinishLeavesNoneOfItsOwnChanges() throws {
+        let today = CalendarDay(.now)
+        let yesterday = today.previous
+        let store = try ReadOnlyStore {
+            for title in ["Done", "Tomorrow", "Drop", "Leftover"] {
+                let todo = Todo(title: title)
+                $0.insert(todo)
+                if title == "Leftover" {
+                    let earlier = Block(todo: todo, day: yesterday.previous, startMinute: 600, plannedMinutes: 30)
+                    $0.insert(earlier)
+                    earlier.markDone(at: yesterday.previous.start().addingTimeInterval(11 * 3600))
+                }
+                $0.insert(Block(todo: todo, day: yesterday, startMinute: 600, plannedMinutes: 30))
+            }
+        }
+        defer { store.remove() }
+        let rows = try store.fetch(FetchDescriptor(predicate: Block.onDay(yesterday)))
+        func row(_ title: String) throws -> Block { try #require(rows.first { $0.todo?.title == title }) }
+        let done = try row("Done"), tomorrow = try row("Tomorrow"), drop = try row("Drop"), leftover = try row("Leftover")
+        #expect(leftover.isLeftover)
+        var review = QuickReview()
+        review.toggleDone(done)
+        review.setChoice(.tomorrow, for: tomorrow)
+        review.setChoice(.drop, for: drop)
+        review.setChoice(.tomorrow, for: leftover)
+
+        finishFails(review, in: store)
+
+        #expect(rows.allSatisfy { $0.isOpen && $0.movedTo == nil && $0.actualMinutes == nil })
+        #expect(done.todo?.completedAt == nil)
+        #expect(tomorrow.todo?.preferredDay == nil)
+        #expect(drop.todo?.cancelledAt == nil)
+        #expect(leftover.todo?.blocks?.count == 2)
+        #expect(try store.fetch(FetchDescriptor<Block>()).count == 5)
+        #expect(try store.fetch(FetchDescriptor<DayReview>()).isEmpty)
+        #expect(!store.context.hasChanges)
+    }
+
     // MARK: Words
 
     func words(review: [Int], plan: Int) -> EveningWords {
