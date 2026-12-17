@@ -234,6 +234,13 @@ private struct SaveFailureHosting: ViewModifier {
     /// Follows the host a turn later, so the alert isn't raised in the same
     /// update that pops a screen, closes a dialog or switches the tab.
     @State private var isShown = false
+    /// The raise under way; a failure meanwhile is shown by it.
+    @State private var raising: Task<Void, Never>?
+
+    /// Taking down an alert that is still animating in clears `isShown` once
+    /// more when it has closed, up to 0.9 s later in UI tests on iOS 27.3,
+    /// which would take a new alert down too.
+    private static let closingTime = Duration.seconds(1.5)
 
     func body(content: Content) -> some View {
         content
@@ -243,7 +250,13 @@ private struct SaveFailureHosting: ViewModifier {
             .saveFailureAlert(isPresented: $isShown) { host.isPresented = false }
             // Not on `isPresented`: an alert the system dropped leaves that
             // true, and no later failure would change it.
-            .onChange(of: host.timesRaised) { Task { await raise() } }
+            .onChange(of: host.timesRaised) {
+                guard raising == nil else { return }
+                raising = Task {
+                    await raise()
+                    raising = nil
+                }
+            }
             .onReceive(SaveFailureAlert.goodSaves(of: modelContext)) { _ in host.succeeded() }
     }
 
@@ -251,7 +264,7 @@ private struct SaveFailureHosting: ViewModifier {
     private func raise() async {
         if isShown {
             isShown = false
-            await Task.yield()
+            try? await Task.sleep(for: Self.closingTime)
         }
         isShown = host.isPresented
     }
