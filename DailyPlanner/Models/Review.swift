@@ -280,8 +280,10 @@ extension DayReview {
 
 extension DayReview {
     /// Applies the draft to `day`'s blocks and marks the day reviewed, with one
-    /// save. On failure the context is rolled back and the error rethrown, so
-    /// the caller can keep the draft and retry.
+    /// save. Changes other screens left pending are saved before it; if that
+    /// fails, nothing changes here. If this call's own save fails, the rollback
+    /// takes back only its own changes. Either error is rethrown, so the caller
+    /// can keep the draft and retry.
     ///
     /// Every choice is read first, then applied in two passes: the not-done
     /// choices (Tomorrow, Backlog; Drops are collected), then the Done
@@ -304,8 +306,8 @@ extension DayReview {
     /// block records it in `movedTo`.
     ///
     /// Call it when `draft.isComplete(for:)`; a block left undecided keeps the
-    /// day in `unreviewedDays` anyway. On failure the models are fetched again
-    /// after the rollback, so they read their stored values at once.
+    /// day in `unreviewedDays` anyway. After a rollback the models are fetched
+    /// again, so they read their stored values at once.
     ///
     /// Tomorrow sends the task back to the backlog marked for the target day
     /// (`Todo.preferredDay`), where planning lists it first, unless the task
@@ -330,6 +332,11 @@ extension DayReview {
         leftovers: Set<UUID>? = nil, calendar: Calendar = .current,
         in context: ModelContext
     ) throws {
+        // Another screen's change whose save failed is still pending, and its
+        // alert said the app keeps trying. Saved first, so the rollback below
+        // discards only this call's own changes. If it can't be saved, nothing
+        // has changed here.
+        if context.hasChanges { try context.save() }
         let start = day
         let target = targetDay
         // Fetched before any change, so a failing fetch leaves nothing to undo.
@@ -341,8 +348,8 @@ extension DayReview {
         let today = CalendarDay(now, calendar: calendar)
         // Read before any change: a close in the first pass changes the
         // state a later row's choice was made against. Each Tomorrow row's
-        // category comes from the same snapshot (D8), so it agrees with the
-        // hint the row showed and with `finished` below.
+        // category comes from the same snapshot (D8), so it agrees with
+        // `finished` below.
         let reviewed = Block.review(on: start, from: blocks)
         let decided = reviewed.compactMap { block -> (
             block: Block, todo: Todo, choice: ReviewChoice, category: CarryOutcome?, isChosen: Bool, isLeftover: Bool
@@ -354,6 +361,9 @@ extension DayReview {
             let isLeftover = leftovers.map { $0.contains(block.id) } ?? block.isLeftover
             return (block, todo, choice, category, draft.isChosenHere(block), isLeftover)
         }
+        // A row that opens its task again moves it off a closed goal
+        // (`Todo.leaveClosedGoal`); kept to put it back if the save fails.
+        let goals = decided.map { (todo: $0.todo, goal: $0.todo.goal) }
         var finished: [Todo] = []
         for row in decided where !finished.contains(where: { $0 === row.todo })
             && draft.finishes(row.todo, on: start, from: reviewed) {
@@ -451,6 +461,9 @@ extension DayReview {
         do {
             try context.save()
         } catch {
+            // `rollback()` alone leaves the task in the new goal's `todos`.
+            // Before it, so putting the goal back isn't left pending either.
+            for (todo, goal) in goals where todo.goal !== goal { todo.goal = goal }
             context.rollback()
             refresh(context)
             throw error

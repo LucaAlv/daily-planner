@@ -267,6 +267,13 @@ between those rules:
     closed, skip it as locked, and save the day as reviewed while the store
     still has it done: a correction lost for good, reported as success.
     `ReviewSession.finishing`'s comment about stale reads goes.
+  - **The rollback takes back only Finish's own changes** (2026-12-17, #163).
+    Other screens keep a change whose save failed pending in the same context.
+    `finish` saves those before it changes anything; if that fails, it
+    rethrows with nothing changed and they stay pending. A task that Finish
+    moved off a closed goal is put back on it before the rollback, which alone
+    leaves the task in the new goal's `todos`. None of Finish's own changes
+    may stay pending after it fails, since the next Finish would save them.
   - **Rejected: judging by the state before the review** (the task was
     completed, so delete nothing). It would leave a done task with a block its
     own Done row says isn't needed, and contradict the two-open-blocks test.
@@ -379,6 +386,7 @@ between those rules:
 ### `DayReview.finish` (D4)
 
 ```
+save what's already pending; on failure: rethrow, nothing changed   // #163
 let decided = Block.review(on: start, from: blocks).compactMap { block in
     draft.choice(for: block).map { (block, $0) }   // every choice read before any change
 }
@@ -387,7 +395,7 @@ let category = carryOutcome(…) per Tomorrow row (D8)
 for (block, choice) in decided where choice isn't .done   // Tomorrow via carry(…), Backlog; Drop collected
 for (block, choice) in decided where choice is .done      // tick, actual time
 drops (unchanged), then the D16 cleanup for the tasks in `finishes`
-save; on failure: rollback, refetch blocks and todos (try?), rethrow
+save; on failure: put goals back, rollback, refetch blocks and todos (try?), rethrow
 ```
 
 The doc comment adds that the Done pass runs after the not-done pass, so D16,
@@ -691,9 +699,9 @@ check uses the iPad Pro 13" simulator.
 - **R8: Pairs made before this build stay.** A task already planned today and
   tomorrow keeps both until Remove (Mac, VoiceOver) or that day's review closes
   one. Rare, and the cost is one extra block on Plan.
-- **R9: The rollback refresh relies on observed SwiftData behaviour.** The
-  pregate runs the tests on macOS only, so step 7 runs them once on the iOS
-  simulator too.
+- **R9: The rollback refresh relies on observed SwiftData behaviour,** and so
+  does putting a goal back before the rollback (D4). The pregate runs the tests
+  on macOS only, so step 7 runs them once on the iOS simulator too.
 
 ## Docs
 
