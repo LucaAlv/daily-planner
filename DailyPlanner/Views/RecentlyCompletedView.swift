@@ -132,6 +132,9 @@ struct RecentlyCompletedEntry: ViewModifier {
     /// The sheet's alert for a failed save: the window's would stay hidden
     /// behind the sheet.
     @State private var failures = SaveFailureHost()
+    /// The sheet's task details, whose drafts it writes as the evening
+    /// session's opening closes it.
+    @State private var drafts = SheetDrafts()
     @Environment(\.saveFailures) private var windowFailures
     /// Nil in previews without one. Only `sessionOpens` is read.
     @Environment(EveningReminder.self) private var reminder: EveningReminder?
@@ -163,9 +166,9 @@ struct RecentlyCompletedEntry: ViewModifier {
             }
             // A sheet with its own stack: the Backlog's path holds only
             // todos, and ⌘N clears it (reopen-completed E7).
-            .sheet(isPresented: $isPresented, onDismiss: closeFailures) {
+            .sheet(isPresented: $isPresented, onDismiss: sheetClosed) {
                 NavigationStack { RecentlyCompletedView(today: today, timeZone: timeZone) }
-                    .environment(\.sessionOpenBehavior, .closes)
+                    .environment(\.sheetDrafts, drafts)
                     .hostsSaveFailures(failures)
                     #if os(macOS)
                     .frame(minWidth: BacklogStyle.completedSheetMinWidth, minHeight: BacklogStyle.completedSheetMinHeight)
@@ -174,19 +177,24 @@ struct RecentlyCompletedEntry: ViewModifier {
             // Opening the evening session (a reminder tap or the Open Evening
             // Session intent) switches to Plan, which would open behind the
             // sheet, so it closes, as Settings does. Reopen and the list save
-            // at once, and a pushed task detail writes its title and notes
-            // drafts as the session opens (the Mac gives it no `onDisappear`
-            // here). Text not yet added in Add Item or in Save as Template's
-            // name is lost, as when the sheet is swiped away.
-            .onChange(of: reminder?.sessionOpens) { isPresented = false }
+            // at once, and a pushed task detail's title and notes drafts are
+            // written here first (the Mac gives it no `onDisappear` as the
+            // sheet closes). Text not yet added in Add Item or in Save as
+            // Template's name is lost, as when the sheet is swiped away.
+            .onChange(of: reminder?.sessionOpens) {
+                drafts.commitAll()
+                isPresented = false
+            }
     }
 
     /// The window shows what the closing sheet no longer can. The next
     /// opening gets a new host, so an alert dismissed in this one doesn't
-    /// keep that one quiet.
-    private func closeFailures() {
+    /// keep that one quiet, and new drafts, as a detail the Mac took down
+    /// without `onDisappear` is still in these.
+    private func sheetClosed() {
         failures.close(handingOverTo: windowFailures)
         failures = SaveFailureHost()
+        drafts = SheetDrafts()
     }
 }
 

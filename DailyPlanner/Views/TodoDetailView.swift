@@ -38,10 +38,11 @@ struct TodoDetailView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// The window's or sheet's alert, which stays up as this view closes.
     @Environment(\.saveFailures) private var failures
-    /// Nil in previews without one. Only `sessionOpens` is read.
-    @Environment(EveningReminder.self) private var reminder: EveningReminder?
-    /// `.closes` only inside Recently Completed.
-    @Environment(\.sessionOpenBehavior) private var sessionOpenBehavior
+    /// Set only inside Recently Completed, which writes these drafts as the
+    /// evening session's opening closes it.
+    @Environment(\.sheetDrafts) private var sheetDrafts
+    /// This detail in `sheetDrafts`.
+    @State private var draftsKey = UUID()
     /// For the Goal menu.
     @Query private var goals: [Goal]
     /// For the checklist's Templates menu.
@@ -50,8 +51,8 @@ struct TodoDetailView: View {
 
     /// Title and notes are drafts, written on return, focus loss, leaving the
     /// view, the scene going inactive or, in Recently Completed, the evening
-    /// session opening, so
-    /// nothing saves per keystroke and a blank title can revert.
+    /// session opening, so nothing saves per keystroke and a blank title can
+    /// revert.
     @State private var titleDraft: String
     @State private var notesDraft: String
     @State private var newItemDraft = ""
@@ -176,14 +177,14 @@ struct TodoDetailView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { commitDrafts() }
         }
-        // Opening it closes Recently Completed, and the Mac then takes this
-        // view down without `onDisappear` or a focus loss. Only that one
-        // writes: a detail that stays open keeps its drafts, so its untouched
-        // copy can't go over what another window just saved.
-        .onChange(of: reminder?.sessionOpens) {
-            if sessionOpenBehavior.commitsDrafts { commitDrafts() }
+        // Opening the evening session closes Recently Completed, and the Mac
+        // then takes this view down without `onDisappear` or a focus loss, so
+        // the sheet writes these drafts before it closes.
+        .onAppear { sheetDrafts?.add(draftsKey, commit: commitDrafts) }
+        .onDisappear {
+            sheetDrafts?.remove(draftsKey)
+            commitDrafts()
         }
-        .onDisappear(perform: commitDrafts)
     }
 
     private var deleteButton: some View {
