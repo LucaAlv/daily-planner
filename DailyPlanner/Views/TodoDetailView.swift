@@ -38,6 +38,11 @@ struct TodoDetailView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// The window's or sheet's alert, which stays up as this view closes.
     @Environment(\.saveFailures) private var failures
+    /// Set only inside Recently Completed, which writes these drafts as the
+    /// evening session's opening closes it.
+    @Environment(\.sheetDrafts) private var sheetDrafts
+    /// This detail in `sheetDrafts`.
+    @State private var draftsKey = UUID()
     /// For the Goal menu.
     @Query private var goals: [Goal]
     /// For the checklist's Templates menu.
@@ -45,8 +50,9 @@ struct TodoDetailView: View {
     @AppStorage(PlanningDay.key) private var planningWeekday = PlanningDay.default.weekday
 
     /// Title and notes are drafts, written on return, focus loss, leaving the
-    /// view or the scene going inactive, so nothing saves per keystroke and a
-    /// blank title can revert.
+    /// view, the scene going inactive or, in Recently Completed, the evening
+    /// session opening, so nothing saves per keystroke and a blank title can
+    /// revert.
     @State private var titleDraft: String
     @State private var notesDraft: String
     @State private var newItemDraft = ""
@@ -171,7 +177,14 @@ struct TodoDetailView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { commitDrafts() }
         }
-        .onDisappear(perform: commitDrafts)
+        // Opening the evening session closes Recently Completed, and the Mac
+        // then takes this view down without `onDisappear` or a focus loss, so
+        // the sheet writes these drafts before it closes.
+        .onAppear { sheetDrafts?.add(draftsKey, commit: commitDrafts) }
+        .onDisappear {
+            sheetDrafts?.remove(draftsKey)
+            commitDrafts()
+        }
     }
 
     private var deleteButton: some View {
