@@ -454,6 +454,8 @@ tab. A new evening start applies when you leave it.
   that template); a template opens to rename it, add, retype, reorder and
   delete its items, or delete it. A swipe (the Mac's context menu) deletes
   one too. Checklists already made from a template stay as they are.
+  While the store can't be opened (§ Tech stack), the Mac's Templates tab
+  says so in place of the list; the other tabs keep working.
 - Calendar events: access, and which calendars show.
 - **iCloud Sync** (last on iPhone and iPad, its own iCloud tab on the Mac):
   whether sync works, what that means for your data, and how to fix it
@@ -466,7 +468,9 @@ tab. A new evening start applies when you leave it.
   under Status reads Not Syncing and says those two settings are saved on this
   device; it stays until the next launch or until the store reports an account
   change. The iCloud Off, Restricted and Sign-In Needed lines name the evening
-  start and the planning day as staying on the device.
+  start and the planning day as staying on the device. While the store
+  can't be opened, Status reads Not Syncing and says sync starts again once
+  the app can open your data.
 
 ## Device layout
 
@@ -637,6 +641,21 @@ Derived state:
 - The Mac app is unsandboxed. Its store is
   `~/Library/Application Support/de.lucaveh.DailyPlanner/DailyPlanner.store`;
   Debug builds use `de.lucaveh.DailyPlanner.debug` in the same place.
+- A store that can't be opened doesn't stop the app (`AppStore`). The main
+  window says so in place of everything else (`StoreFailureView`), with Try
+  Again and the error's code, and never offers to reset or delete anything;
+  the file stays as it is. A store written by a newer version asks for an
+  update instead, and isn't tried again. Otherwise the app also tries again
+  each time it comes to the front, and once the store opens it goes on as
+  after a normal launch. While the app runs, a try never makes an empty store
+  where the file has gone missing since an earlier one, so a backup can be
+  moved back; a later launch that finds no file starts afresh, as a first
+  install does. Until the store opens, App Intents that need it answer "Daily
+  Planner couldn't open your data. Open the app, then try again.", and on the
+  Mac ⌘N beeps, or opens a window on the error screen when none is open. An iPhone or iPad that starts the
+  app in the background before the first unlock after a restart can't read the
+  store or the settings yet: the app quits before it touches either, and the
+  next launch opens as usual.
 - Deployment targets:
   - **macOS 15**: the Mac runs 15.7, so APIs that need macOS 26 are off-limits
     unless the Mac is upgraded.

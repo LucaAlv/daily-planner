@@ -107,7 +107,10 @@ final class LaunchImportWatch {
         return state.isHolding(now: now(), account: state.account(from: account()))
     }
 
+    /// Only once armed: while the store can't be opened (`AppStore`), a
+    /// return would use up the hold of the store a later retry opens.
     private func rearm() {
+        guard state.armedAt != nil else { return }
         state.rearm(at: now())
         scheduleCap()
     }

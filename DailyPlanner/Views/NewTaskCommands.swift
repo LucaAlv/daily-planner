@@ -16,6 +16,10 @@ extension Notification.Name {
 /// an `Equatable` value alike), so ⌘N stayed disabled or ran in another
 /// window.
 struct NewTaskCommands: Commands {
+    /// Asked at each ⌘N whether it's open, rather than disabling the button
+    /// while it isn't: SwiftUI refreshes the menu item only when the menu
+    /// opens, so ⌘N stayed off after a retry had opened the store.
+    let store: AppStore
     #if os(macOS)
     /// Set when ⌘N opened a window because none was open; that window's
     /// `RootView` takes the ⌘N when it appears.
@@ -36,6 +40,7 @@ struct NewTaskCommands: Commands {
     private func newTask() {
         #if os(macOS)
         let route = NewTaskRoute.resolve(
+            canAddTasks: store.container != nil, failureShown: StoreFailureWindows.isAnyOpen,
             key: NSApp.keyWindow, mainWindows: Self.mainWindows,
             isCovered: { $0.attachedSheet != nil },
             owner: { $0.sheetParent ?? $0.parent }
@@ -54,12 +59,16 @@ struct NewTaskCommands: Commands {
                 Self.newTaskInNextWindow = false
                 NSSound.beep()
             }
+        case .openWindow:
+            if !Self.openMainWindow() { NSSound.beep() }
         case .blocked:
             NSSound.beep()
         }
         #else
         let mainWindows = HostWindow.windows
         let route = NewTaskRoute.resolve(
+            // Every scene shows the error screen while the store isn't open.
+            canAddTasks: store.container != nil, failureShown: true,
             key: mainWindows.first(where: \.isKeyWindow), mainWindows: mainWindows,
             isCovered: { $0.rootViewController?.presentedViewController != nil },
             owner: { _ in nil }
