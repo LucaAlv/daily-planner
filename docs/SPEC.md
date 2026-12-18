@@ -645,12 +645,14 @@ Derived state:
   window says so in place of everything else (`StoreFailureView`), with Try
   Again and the error's code, and never offers to reset or delete anything;
   the file stays as it is. A store written by a newer version asks for an
-  update instead. The app also tries again each time it comes to the front,
-  and once the store opens it goes on as after a normal launch. A try never
-  makes an empty store where the file has gone missing since the last one, so
-  a backup can be moved back. Until the store opens, App Intents that need it
-  answer "Daily Planner couldn't open your data. Open the app, then try
-  again.", and ⌘N only beeps on the Mac. An iPhone or iPad that starts the
+  update instead, and isn't tried again. Otherwise the app also tries again
+  each time it comes to the front, and once the store opens it goes on as
+  after a normal launch. While the app runs, a try never makes an empty store
+  where the file has gone missing since an earlier one, so a backup can be
+  moved back; a later launch that finds no file starts afresh, as a first
+  install does. Until the store opens, App Intents that need it answer "Daily
+  Planner couldn't open your data. Open the app, then try again.", and on the
+  Mac ⌘N beeps, or opens a window on the error screen when none is open. An iPhone or iPad that starts the
   app in the background before the first unlock after a restart can't read the
   store or the settings yet: the app quits before it touches either, and the
   next launch opens as usual.

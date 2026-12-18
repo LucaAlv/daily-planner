@@ -40,7 +40,8 @@ struct NewTaskCommands: Commands {
     private func newTask() {
         #if os(macOS)
         let route = NewTaskRoute.resolve(
-            canAddTasks: store.container != nil, key: NSApp.keyWindow, mainWindows: Self.mainWindows,
+            canAddTasks: store.container != nil, failureShown: StoreFailureWindows.isAnyOpen,
+            key: NSApp.keyWindow, mainWindows: Self.mainWindows,
             isCovered: { $0.attachedSheet != nil },
             owner: { $0.sheetParent ?? $0.parent }
         )
@@ -58,13 +59,17 @@ struct NewTaskCommands: Commands {
                 Self.newTaskInNextWindow = false
                 NSSound.beep()
             }
+        case .openWindow:
+            if !Self.openMainWindow() { NSSound.beep() }
         case .blocked:
             NSSound.beep()
         }
         #else
         let mainWindows = HostWindow.windows
         let route = NewTaskRoute.resolve(
-            canAddTasks: store.container != nil, key: mainWindows.first(where: \.isKeyWindow), mainWindows: mainWindows,
+            // Every scene shows the error screen while the store isn't open.
+            canAddTasks: store.container != nil, failureShown: true,
+            key: mainWindows.first(where: \.isKeyWindow), mainWindows: mainWindows,
             isCovered: { $0.rootViewController?.presentedViewController != nil },
             owner: { _ in nil }
         )

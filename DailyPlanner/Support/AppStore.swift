@@ -58,7 +58,8 @@ nonisolated struct StoreFailure: Error, Equatable {
 
 /// The app's store: open, or why it isn't. Tried once at launch; after a
 /// failure again on Try Again, and quietly each time the app comes to the
-/// front. Never goes from open back to failed.
+/// front, unless only an update opens it (`StoreFailure.canRetry`). Never
+/// goes from open back to failed.
 @MainActor @Observable
 final class AppStore {
     enum State {
@@ -74,6 +75,8 @@ final class AppStore {
     @ObservationIgnored private var waiting: [(ModelContainer) -> Void] = []
     /// Whether there was a store file before or after a failed try, so a
     /// retry that finds none knows it was moved away, even during the try.
+    /// In memory only: a launch that finds no file starts afresh, as a first
+    /// install does, so nothing can keep the app on the error screen.
     @ObservationIgnored private var hadStoreFile = false
     private nonisolated static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "AppStore")
 
@@ -95,7 +98,7 @@ final class AppStore {
         self.open = open
         let hadFileBefore = FileManager.default.fileExists(atPath: storeURL.path(percentEncoded: false))
         state = Self.attempt(open)
-        guard failure != nil else { return }
+        guard let failure, failure.canRetry else { return }
         hadStoreFile = hadFileBefore || storeFileExists
         // One for the app, so several windows don't each try.
         activationObserver = center.addObserver(forName: activation, object: nil, queue: .main) { [weak self] _ in
@@ -113,10 +116,11 @@ final class AppStore {
     }
 
     /// Tries a failed store again. Stays failed while a file an earlier try
-    /// saw is gone: `StoreUpgrade` makes an empty store where there is none,
-    /// which would stand in the way of a backup being moved back.
+    /// in this launch saw is gone: `StoreUpgrade` makes an empty store where
+    /// there is none, which would stand in the way of a backup being moved
+    /// back while the app is running.
     func retry() {
-        guard let failure else { return }
+        guard let failure, failure.canRetry else { return }
         let hasFile = storeFileExists
         guard !hadStoreFile || hasFile else {
             Self.logger.error("The store file is gone since the last try; not making a new one")

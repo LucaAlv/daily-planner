@@ -102,6 +102,24 @@ struct AppStoreTests {
         }
     }
 
+    /// Only an update opens it, and an update relaunches the app: another try
+    /// would only log the same refusal.
+    @Test func aStoreFromALaterSchemaIsNotTriedAgain() throws {
+        try withStoreURL { url in
+            var tries = 0
+            let store = AppStore(storeURL: url, center: center, activation: Self.activation) {
+                tries += 1
+                throw StoreUpgrade.Refusal(url: url)
+            }
+
+            store.retry()
+            center.post(name: Self.activation, object: nil)
+
+            #expect(tries == 1)
+            #expect(store.failure?.kind == .newerVersion)
+        }
+    }
+
     private func metadata(_ url: URL) throws -> NSDictionary {
         try NSPersistentStoreCoordinator.metadataForPersistentStore(
             ofType: NSSQLiteStoreType, at: url, options: nil
@@ -157,6 +175,7 @@ struct AppStoreTests {
 
     /// `StoreUpgrade` makes an empty store where there is none: tried while
     /// someone is moving a backup into place, that would stand in its way.
+    /// For this launch only: the next one starts afresh.
     @Test func aRetryWhileTheFileIsMovedAwayStaysFailedAndCreatesNone() throws {
         try withStoreURL { url in
             try Self.garbage.write(to: url)

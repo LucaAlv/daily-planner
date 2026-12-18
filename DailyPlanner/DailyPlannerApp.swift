@@ -262,6 +262,9 @@ struct DailyPlannerApp: App {
     var body: some Scene {
         WindowGroup {
             StoreGate(store: store) { RootView() }
+                #if os(macOS)
+                .background { if store.failure != nil { StoreFailureWindowReader() } }
+                #endif
                 .tint(Palette.accent)
                 .onOpenURL { url in
                     guard url.scheme == "dailyplanner", url.host == "backlog" else { return }

@@ -78,6 +78,34 @@ private final class ReaderView: PlatformView {
 }
 
 #if os(macOS)
+/// The main windows on the error screen (`StoreGate`). They hold no
+/// `HostWindowReader`, since `RootView` isn't in them, so ⌘N reads this to
+/// tell one being open from no window at all.
+@MainActor
+enum StoreFailureWindows {
+    fileprivate static let views = NSHashTable<NSView>.weakObjects()
+
+    /// Visible or minimized, as `NewTaskCommands.mainWindows`: a closed
+    /// window can linger.
+    static var isAnyOpen: Bool {
+        views.allObjects.compactMap(\.window).contains { $0.isVisible || $0.isMiniaturized }
+    }
+}
+
+/// Counts its window in `StoreFailureWindows`. Only in the main window
+/// group: the Settings window's Templates tab shows the error screen too.
+struct StoreFailureWindowReader: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        StoreFailureWindows.views.add(view)
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
+}
+#endif
+
+#if os(macOS)
 extension HostWindowReader: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let view = ReaderView()
