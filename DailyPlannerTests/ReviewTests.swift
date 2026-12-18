@@ -685,6 +685,8 @@ struct ReviewTests {
         var draft = ReviewDraft()
         draft.setChoice(.done(actualMinutes: 20), for: old)
 
+        // Else the save of what's pending fails first, and nothing is rolled back.
+        #expect(!store.context.hasChanges)
         #expect(throws: (any Error).self) {
             try DayReview.finish(
                 day: yesterday, blocks: all, draft: draft, targetDay: tomorrow, now: .now, in: store.context
@@ -723,6 +725,8 @@ struct ReviewTests {
         var draft = ReviewDraft()
         draft.setChoice(.backlog, for: block)
 
+        // Else the save of what's pending fails first, and nothing is rolled back.
+        #expect(!store.context.hasChanges)
         #expect(throws: (any Error).self) {
             try DayReview.finish(
                 day: yesterday, blocks: all, draft: draft, targetDay: tomorrow, now: .now, in: store.context
@@ -1056,6 +1060,8 @@ struct ReviewTests {
         var draft = ReviewDraft()
         draft.setChoice(.tomorrow, for: old)
 
+        // Else the save of what's pending fails first, and nothing is rolled back.
+        #expect(!store.context.hasChanges)
         #expect(throws: (any Error).self) {
             try DayReview.finish(
                 day: yesterday, blocks: all, draft: draft, targetDay: today, now: .now, in: store.context

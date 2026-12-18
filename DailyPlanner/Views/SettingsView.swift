@@ -24,6 +24,9 @@ struct SettingsView: View {
     #if os(macOS)
     /// The Mac's Settings open whether or not the store did. Nil in previews.
     @Environment(AppStore.self) private var store: AppStore?
+    /// This window's alert for a failed save of a checklist template. On
+    /// iPhone and iPad Settings is a tab, under the main window's.
+    @State private var saveFailures = SaveFailureHost()
     #endif
 
     var body: some View {
@@ -63,6 +66,8 @@ struct SettingsView: View {
                     .tabItem { Label("iCloud", systemImage: "icloud") }
             }
         }
+        // Outside the tabs: a template name is saved as its tab goes.
+        .hostsSaveFailures(saveFailures)
         .task { calendarEvents?.listCalendars() }
         #else
         Form {

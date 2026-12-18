@@ -32,9 +32,10 @@ struct BacklogView: View {
     /// Counts taps on a circle, tick or take-back, for the haptic; a row
     /// leaving after its hold plays none.
     @State private var tickFeedback = 0
-    /// Shown when a Complete, Delete, reorder, goal or undo fails to save, or
-    /// the task detail's Complete or Delete as it closes.
+    /// Shown when a Complete, Delete, reorder or goal here fails to save.
     @State private var failures = SaveFailureAlert()
+    /// The window's, for undo: ⌘Z also works from another tab.
+    @Environment(\.saveFailures) private var windowFailures
 
     var body: some View {
         let backlog = Todo.backlog(from: openTodos, today: clock.today)
@@ -135,12 +136,10 @@ struct BacklogView: View {
         }
         .navigationTitle("Backlog")
         .navigationDestination(for: Todo.self) { todo in
-            WhileStored(todo) {
-                TodoDetailView(todo: todo, showsBacklogActions: true, onSaveFailed: reportAfterClose)
-            }
+            WhileStored(todo) { TodoDetailView(todo: todo, showsBacklogActions: true) }
         }
         .modifier(RecentlyCompletedEntry(today: clock.today, timeZone: clock.timeZone))
-        .saveFailureAlert($failures)
+        .saveFailureAlert($failures, rearmedBySavesOf: modelContext)
     }
 
     #if os(macOS)
@@ -220,19 +219,13 @@ struct BacklogView: View {
         })
     }
 
-    /// The task detail's Complete or Delete failed to save as it closed. On
-    /// the next turn, so the alert isn't set while the detail is popping.
-    private func reportAfterClose() {
-        Task { failures.report() }
-    }
-
     /// See `BacklogUndo.register`. The row comes back where it was, with
     /// `Motion.standard`.
     private func register(_ undo: BacklogUndo?) {
         guard let undo, let undoManager else { return }
         undo.register(
             on: undoManager, in: modelContext, animation: Motion.standard(reduceMotion: reduceMotion),
-            failures: $failures, logger: Self.logger
+            failures: windowFailures.binding, logger: Self.logger
         )
     }
 

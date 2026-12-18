@@ -62,10 +62,11 @@ nonisolated enum BacklogUndo {
             }
             removed.forEach { $0.restore(to: todo, in: context) }
         case .delete(let snapshot):
-            // Back already: a rollback elsewhere (Review's Finish, sync
-            // repair) undid a Delete whose save failed. Restoring would
-            // duplicate it. Not `isGone`: right after a rollback, fetches
-            // can miss the todo. A saved delete leaves it without a context.
+            // Back already: a rollback undid a Delete whose save failed.
+            // Restoring would duplicate it. Only a guard: Review's Finish and
+            // sync repair roll back, but never with another screen's change
+            // pending. Not `isGone`: right after a rollback, fetches can miss
+            // the todo. A saved delete leaves it without a context.
             let original = snapshot.original
             guard original.isDeleted || original.modelContext == nil else { return }
             snapshot.restore(in: context)

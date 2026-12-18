@@ -14,18 +14,30 @@ struct FetchedPlans {
     /// None fetched yet at -1.
     private(set) var through = -1
 
-    /// Fetches again at `importsEnded` and returns the fetch's error, for the
-    /// log. A failed fetch keeps the plans it had, never none: plans are only
-    /// ever added, so those are still planned. It catches up anyway, so the
-    /// weekly session isn't held for good.
+    /// Tries at most this often, one right after the other.
+    private static let maxTries = 3
+
+    /// Fetches again at `importsEnded`. A failed fetch is tried again, up to
+    /// three times in all with no wait: it leaves the context usable (measured
+    /// 2026-12-17), and `refresh` runs on the main actor, which a wait would
+    /// block. That is a cheap precaution, not a cure: a cause that outlasts
+    /// the three tries still fails them all. Returns the last error, for the
+    /// log, or nil once a try succeeds. After the last failure it keeps the
+    /// plans it had, never none: plans are only ever added, so those are still
+    /// planned. It catches up anyway, so the weekly session isn't held for
+    /// good.
     @discardableResult
     mutating func refresh(through importsEnded: Int, fetch: () throws -> [PeriodPlan]) -> (any Error)? {
         defer { through = importsEnded }
-        do {
-            plans = try fetch().map(\.planned)
-            return nil
-        } catch {
-            return error
+        var lastError: (any Error)?
+        for _ in 0..<Self.maxTries {
+            do {
+                plans = try fetch().map(\.planned)
+                return nil
+            } catch {
+                lastError = error
+            }
         }
+        return lastError
     }
 }
