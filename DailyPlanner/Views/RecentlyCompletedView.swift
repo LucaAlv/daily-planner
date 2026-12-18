@@ -165,6 +165,7 @@ struct RecentlyCompletedEntry: ViewModifier {
             // todos, and ⌘N clears it (reopen-completed E7).
             .sheet(isPresented: $isPresented, onDismiss: closeFailures) {
                 NavigationStack { RecentlyCompletedView(today: today, timeZone: timeZone) }
+                    .environment(\.sessionOpenBehavior, .closes)
                     .hostsSaveFailures(failures)
                     #if os(macOS)
                     .frame(minWidth: BacklogStyle.completedSheetMinWidth, minHeight: BacklogStyle.completedSheetMinHeight)
@@ -173,8 +174,10 @@ struct RecentlyCompletedEntry: ViewModifier {
             // Opening the evening session (a reminder tap or the Open Evening
             // Session intent) switches to Plan, which would open behind the
             // sheet, so it closes, as Settings does. Reopen and the list save
-            // at once; only an unsent Add Item draft in a pushed task detail
-            // is lost, as when the sheet is swiped away.
+            // at once, and a pushed task detail writes its title and notes
+            // drafts as the session opens (the Mac gives it no `onDisappear`
+            // here). Text not yet added in Add Item or in Save as Template's
+            // name is lost, as when the sheet is swiped away.
             .onChange(of: reminder?.sessionOpens) { isPresented = false }
     }
 

@@ -38,6 +38,10 @@ struct TodoDetailView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// The window's or sheet's alert, which stays up as this view closes.
     @Environment(\.saveFailures) private var failures
+    /// Nil in previews without one. Only `sessionOpens` is read.
+    @Environment(EveningReminder.self) private var reminder: EveningReminder?
+    /// `.closes` only inside Recently Completed.
+    @Environment(\.sessionOpenBehavior) private var sessionOpenBehavior
     /// For the Goal menu.
     @Query private var goals: [Goal]
     /// For the checklist's Templates menu.
@@ -45,8 +49,9 @@ struct TodoDetailView: View {
     @AppStorage(PlanningDay.key) private var planningWeekday = PlanningDay.default.weekday
 
     /// Title and notes are drafts, written on return, focus loss, leaving the
-    /// view or the scene going inactive, so nothing saves per keystroke and a
-    /// blank title can revert.
+    /// view, the scene going inactive or, in Recently Completed, the evening
+    /// session opening, so
+    /// nothing saves per keystroke and a blank title can revert.
     @State private var titleDraft: String
     @State private var notesDraft: String
     @State private var newItemDraft = ""
@@ -170,6 +175,13 @@ struct TodoDetailView: View {
         // the system may end a backgrounded app without `onDisappear`.
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { commitDrafts() }
+        }
+        // Opening it closes Recently Completed, and the Mac then takes this
+        // view down without `onDisappear` or a focus loss. Only that one
+        // writes: a detail that stays open keeps its drafts, so its untouched
+        // copy can't go over what another window just saved.
+        .onChange(of: reminder?.sessionOpens) {
+            if sessionOpenBehavior.commitsDrafts { commitDrafts() }
         }
         .onDisappear(perform: commitDrafts)
     }
