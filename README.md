@@ -40,8 +40,9 @@ scripts/install-mac-app
 ```
 
 It quits the running app, replaces it and opens the new one; a failed build, or
-one not signed for iCloud, leaves the installed app as it was. Xcode's Run
-button builds Debug, which keeps its own local data (see below).
+one not signed for iCloud, leaves the installed app as it was. It stops if a
+Release copy is running from another folder, since both would use the same data.
+Xcode's Run button builds Debug, which keeps its own local data (see below).
 
 ## Tests
 

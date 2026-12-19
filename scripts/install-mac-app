@@ -13,6 +13,11 @@ build_dir="${BUILD_DIR:-$PWD/build/release-mac.noindex}"
 built="$build_dir/Build/Products/Release/DailyPlanner.app"
 installed="$install_dir/DailyPlanner.app"
 incoming="$install_dir/.DailyPlanner.app.incoming"
+previous="$install_dir/.DailyPlanner.app.previous"
+
+# Read before the build, so it names what was built.
+version="$(git log -1 --format='%h %s')"
+[ -z "$(git status --porcelain)" ] || version="$version, plus uncommitted changes,"
 
 echo "Building Release..."
 xcodegen generate --quiet
@@ -27,8 +32,24 @@ if ! codesign -d --entitlements - --xml "$built" 2>/dev/null |
   exit 1
 fi
 
+# The running copies that use the real data: all but Debug builds, which have
+# their own store.
+program="DailyPlanner.app/Contents/MacOS/DailyPlanner"
+running_copies() {
+  ps -xwwo comm= | grep "/$program\$" | grep -v "/Debug/$program\$" || true
+}
+is_running() { running_copies | grep -qxF "$install_dir/$program"; }
+
+# `open` would start the new app beside a copy running from another folder, and
+# both would write to the same store.
+others="$(running_copies | grep -vxF "$install_dir/$program" || true)"
+if [ -n "$others" ]; then
+  echo "Not installed: another copy of Daily Planner is open. Quit it and run this again:" >&2
+  echo "$others" | sed 's#/Contents/MacOS/DailyPlanner$##' >&2
+  exit 1
+fi
+
 # Ask the app to quit, so it saves first. Never force it.
-is_running() { pgrep -f "$installed/Contents/MacOS/DailyPlanner" >/dev/null; }
 if is_running; then
   echo "Quitting Daily Planner..."
   osascript -e "tell application \"$installed\" to quit" >/dev/null || true
@@ -43,15 +64,21 @@ if is_running; then
   done
 fi
 
-# Copy beside the old app, then swap, so a broken copy never replaces it.
-rm -rf "$incoming"
+# Copy beside the old app, then swap. The old app is deleted only once the new
+# one is in place, and goes back if the swap fails or is interrupted.
+put_back() { [ -e "$installed" ] || [ ! -e "$previous" ] || mv "$previous" "$installed"; }
+trap put_back EXIT
+trap 'exit 1' HUP INT TERM
+put_back
+rm -rf "$incoming" "$previous"
 ditto "$built" "$incoming"
-rm -rf "$installed"
+[ ! -e "$installed" ] || mv "$installed" "$previous"
 mv "$incoming" "$installed"
+rm -rf "$previous"
 
 # Links and Shortcuts should open the installed copy, not the one just built.
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
   -u "$built" >/dev/null 2>&1 || true
 
 open "$installed"
-echo "Installed $(git log -1 --format='%h %s') in $install_dir"
+echo "Installed $version in $install_dir"
