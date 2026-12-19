@@ -31,6 +31,18 @@ every pull, branch switch and rebase, install the hooks once per clone:
 scripts/install-git-hooks
 ```
 
+To install or update the Mac app for everyday use, build Release into
+`/Applications`:
+
+```sh
+git pull
+scripts/install-mac-app
+```
+
+It quits the running app, replaces it and opens the new one; a failed build, or
+one not signed for iCloud, leaves the installed app as it was. Xcode's Run
+button builds Debug, which keeps its own local data (see below).
+
 ## Tests
 
 ```sh
@@ -43,6 +55,9 @@ xcodebuild test -scheme DailyPlanner -destination 'platform=iOS Simulator,name=i
 
 The test bundle is hostless: it compiles only `DailyPlanner/Models` and
 `DailyPlanner/Support`.
+
+After changing `scripts/install-mac-app`, run
+`scripts/tests/install-mac-app.test.sh`; CI doesn't.
 
 ## Where the data lives
 
