@@ -260,8 +260,8 @@ struct ReopenCompletedTests {
 
     /// A done task with a done block yesterday and an open one tomorrow,
     /// in a store that refuses every save.
-    func readOnlyStoreWithADoneTask() throws -> (store: ReadOnlyStore, todo: Todo) {
-        let yesterday = CalendarDay(.now).previous
+    func readOnlyStoreWithADoneTask(today: CalendarDay) throws -> (store: ReadOnlyStore, todo: Todo) {
+        let yesterday = today.previous
         let store = try ReadOnlyStore {
             let done = Todo(title: "Done", backlogSortIndex: 0)
             $0.insert(done)
@@ -278,7 +278,7 @@ struct ReopenCompletedTests {
     /// the task went, as `BacklogUndo.SaveFailed` carries the undo.
     @Test func failedReopenStillSaysWhereTheTaskWent() throws {
         let today = CalendarDay(.now)
-        let (store, todo) = try readOnlyStoreWithADoneTask()
+        let (store, todo) = try readOnlyStoreWithADoneTask(today: today)
         defer { store.remove() }
 
         let failed = try #require(throws: Todo.ReopenSaveFailed.self) {
@@ -286,7 +286,7 @@ struct ReopenCompletedTests {
         }
 
         #expect(failed.reopening == Todo.Reopening(reviewDays: [today.previous], plannedDay: today.next))
-        #expect(failed.underlying is CocoaError)
+        #expect(store.context.hasChanges)
         #expect(todo.completedAt == nil)
     }
 
@@ -294,7 +294,7 @@ struct ReopenCompletedTests {
     /// feeds this return value to `reopenNote` and `ReopenNote.announce`.
     @Test func failedReopenShowsTheAlertAndStillReturnsTheReopening() throws {
         let today = CalendarDay(.now)
-        let (store, todo) = try readOnlyStoreWithADoneTask()
+        let (store, todo) = try readOnlyStoreWithADoneTask(today: today)
         defer { store.remove() }
         var alert = SaveFailureAlert()
 
@@ -329,6 +329,17 @@ struct ReopenCompletedTests {
         }
         #expect(reopened == Todo.Reopening(reviewDays: [store.day(-1)], plannedDay: nil))
         alert.report()
+        #expect(alert.isPresented)
+    }
+
+    // Value: protects=an error other than ReopenSaveFailed shows the alert and returns no reopening; fails_when=the generic catch stops reporting or returns a reopening; why_new=only refusals, successes and ReopenSaveFailed were tested; seam=none; no_claim=no production path is known to throw another error here
+    @Test func attemptReopenReportsAnotherThrowAndReturnsNothing() {
+        var alert = SaveFailureAlert()
+        struct Failure: Error {}
+
+        let reopening = alert.attemptReopen(logger: logger, "Reopening a todo") { throw Failure() }
+
+        #expect(reopening == nil)
         #expect(alert.isPresented)
     }
 
