@@ -97,35 +97,36 @@ struct ReadOnlyStore {
     }
 }
 
-/// A writable file-backed store that refuses a new `DayReview` until
-/// `acceptReviews()`, so of the saves in Finish only the one that marks a day
-/// reviewed throws. A SQLite trigger does it, with no seam in production code.
-/// Call `remove()` at the end of each test.
-struct ReviewRefusingStore {
+/// A writable file-backed store that refuses inserts into one table until
+/// `acceptInserts()`, so a save that adds such a row throws and any other one
+/// works. A SQLite trigger does it, with no seam in production code. Call
+/// `remove()` at the end of each test.
+struct InsertRefusingStore {
     let container: ModelContainer
     let context: ModelContext
     private let directory: URL
     private var url: URL { directory.appendingPathComponent("test.store") }
 
+    /// `table` is Core Data's name for the model's, such as `ZDAYREVIEW`.
     /// `seed` is saved before the trigger exists.
-    init(seed: (ModelContext) throws -> Void) throws {
+    init(refusing table: String, seed: (ModelContext) throws -> Void = { _ in }) throws {
         directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ReviewRefusingStore-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("InsertRefusingStore-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent("test.store")
         try ReadOnlyStore.seedStore(at: url, seed)
         // Overflows, an ordinary error that the save throws. `RAISE(ABORT)`
         // would crash: Core Data takes it for a locking conflict.
         try Self.execute(
-            "CREATE TRIGGER refuseReview BEFORE INSERT ON ZDAYREVIEW BEGIN SELECT abs(-9223372036854775807 - 1); END",
+            "CREATE TRIGGER refuseInsert BEFORE INSERT ON \(table) BEGIN SELECT abs(-9223372036854775807 - 1); END",
             at: url
         )
         container = try ModelContainer(for: AppSchema.schema, configurations: ModelConfiguration(url: url))
         context = container.mainContext
     }
 
-    func acceptReviews() throws {
-        try Self.execute("DROP TRIGGER refuseReview", at: url)
+    func acceptInserts() throws {
+        try Self.execute("DROP TRIGGER refuseInsert", at: url)
     }
 
     func remove() {
@@ -142,6 +143,17 @@ struct ReviewRefusingStore {
         sqlite3_busy_timeout(database, 5000)
         try #require(sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK)
     }
+}
+
+/// Of the saves in Finish, only the one that marks a day reviewed throws.
+typealias ReviewRefusingStore = InsertRefusingStore
+
+extension ReviewRefusingStore {
+    init(seed: (ModelContext) throws -> Void) throws {
+        try self.init(refusing: "ZDAYREVIEW", seed: seed)
+    }
+
+    func acceptReviews() throws { try acceptInserts() }
 }
 
 @Suite("Backlog")

@@ -8,9 +8,40 @@ import SwiftUI
 /// pulled away with it. Everything that pushes a detail on a goal, task or
 /// block wraps it in this, also its own Delete, which must not pop a second
 /// time.
+///
+/// A model's `persistentModelID` changes at its first save, which can come
+/// long after its screen opened, when the save that made it failed. The screen
+/// stays then, with what's typed in it. So content that must start afresh for
+/// another model is keyed by `ObjectIdentifier`, not by that ID; the screen
+/// holds the model, so no other one can take over its identity.
 struct WhileStored<Model: PersistentModel, Content: View>: View {
     private let model: Model
     private let onGone: (() -> Void)?
+    private let content: () -> Content
+
+    /// The ID the first save gave the model. Read in `body` only to run it
+    /// again then: a view can't change its own `@Query`, so this one makes
+    /// `StoredScreen` a new one, on the new ID.
+    @State private var savedID: PersistentIdentifier?
+
+    /// `onGone` closes the screen in place of `dismiss`, for one shown from
+    /// a binding.
+    init(_ model: Model, onGone: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.model = model
+        self.onGone = onGone
+        self.content = content
+    }
+
+    var body: some View {
+        let _ = savedID
+        StoredScreen(model: model, onGone: onGone, onNewID: { savedID = $0 }, content: content)
+    }
+}
+
+private struct StoredScreen<Model: PersistentModel, Content: View>: View {
+    private let model: Model
+    private let onGone: (() -> Void)?
+    private let onNewID: (PersistentIdentifier) -> Void
     private let content: () -> Content
 
     @Environment(\.dismiss) private var dismiss
@@ -22,19 +53,22 @@ struct WhileStored<Model: PersistentModel, Content: View>: View {
     @State private var isShown = false
     @State private var isClosing = false
 
-    /// `onGone` closes the screen in place of `dismiss`, for one shown from
-    /// a binding.
-    init(_ model: Model, onGone: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) {
+    init(
+        model: Model, onGone: (() -> Void)?, onNewID: @escaping (PersistentIdentifier) -> Void,
+        content: @escaping () -> Content
+    ) {
         self.model = model
         self.onGone = onGone
+        self.onNewID = onNewID
         self.content = content
         let id = model.persistentModelID
         _stored = Query(filter: #Predicate { $0.persistentModelID == id })
     }
 
     var body: some View {
-        // `isDeleted` for a deletion whose save failed, still pending.
-        let isGone = stored.isEmpty || model.isDeleted
+        // `isDeleted` for a deletion whose save failed, still pending. An
+        // empty query can also be one on the ID from before the first save.
+        let isGone = model.isDeleted || (stored.isEmpty && model.isGone)
         ZStack {
             // Not built once it's gone: its first unread value would trap.
             if isGone { Color.clear } else { content() }
@@ -50,6 +84,7 @@ struct WhileStored<Model: PersistentModel, Content: View>: View {
         .onChange(of: isGone && isShown && screens?.isInFront(screen) != false) { _, closes in
             if closes { close() }
         }
+        .onChange(of: model.persistentModelID) { _, id in onNewID(id) }
     }
 
     private func close() {
@@ -98,7 +133,7 @@ struct OpenedBlockDetail: View {
                         todo: todo, blockActions: actions(block), blockFootnote: footnote(block),
                         deletesPlannedTask: deletesPlannedTask
                     )
-                    .id(todo.persistentModelID)
+                    .id(ObjectIdentifier(todo))
                 }
             }
         }

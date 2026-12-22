@@ -109,7 +109,7 @@ private struct GoalDestinations: ViewModifier {
     func body(content: Content) -> some View {
         content
             .navigationDestination(for: Goal.self) { goal in
-                WhileStored(goal) { GoalDetailView(goal: goal).id(goal.persistentModelID) }
+                WhileStored(goal) { GoalDetailView(goal: goal).id(ObjectIdentifier(goal)) }
                     .environment(screens)
             }
             // With the Backlog's actions, which the detail shows only while
@@ -117,7 +117,7 @@ private struct GoalDestinations: ViewModifier {
             // deleted from here, and a done one reopened.
             .navigationDestination(for: Todo.self) { todo in
                 WhileStored(todo) {
-                    TodoDetailView(todo: todo, showsBacklogActions: true).id(todo.persistentModelID)
+                    TodoDetailView(todo: todo, showsBacklogActions: true).id(ObjectIdentifier(todo))
                 }
                 .environment(screens)
             }

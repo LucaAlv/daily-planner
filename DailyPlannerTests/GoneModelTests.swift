@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SwiftData
 import Testing
 
@@ -16,13 +17,17 @@ struct GoneModelTests {
     enum Deleter: CaseIterable { case here, elsewhere }
 
     func delete<Model: PersistentModel>(_ model: Model, by deleter: Deleter) throws {
+        try delete(model, by: deleter, in: context)
+    }
+
+    func delete<Model: PersistentModel>(_ model: Model, by deleter: Deleter, in context: ModelContext) throws {
         try context.save()
         switch deleter {
         case .here:
             context.delete(model)
             try context.save()
         case .elsewhere:
-            let other = ModelContext(store.container)
+            let other = ModelContext(context.container)
             let copy = try #require(other.model(for: model.persistentModelID) as? Model)
             other.delete(copy)
             try other.save()
@@ -60,6 +65,56 @@ struct GoneModelTests {
         context.delete(unsaved)
         #expect(unsaved.isGone)
         #expect(Goal(title: "Never inserted", horizon: .week, periodStart: nil).isGone)
+    }
+
+    // MARK: First saved after a failed save
+
+    /// New Template on a store that refuses it: the template the editor
+    /// opens on, inserted but not saved.
+    func templateNotSaved(in store: InsertRefusingStore) throws -> ChecklistTemplate {
+        let template = try #require(NewTemplate.create(
+            named: "Trip home", among: [], in: store.context, failures: SaveFailureHost(),
+            logger: Logger(subsystem: "de.lucaveh.DailyPlannerTests", category: "GoneModel")
+        ))
+        try #require(store.context.hasChanges)
+        return template
+    }
+
+    func count(_ id: PersistentIdentifier, in context: ModelContext) throws -> Int {
+        try context.fetchCount(FetchDescriptor<ChecklistTemplate>(predicate: #Predicate { $0.persistentModelID == id }))
+    }
+
+    /// The first good save gives a model a new ID, and a fetch or `@Query` on
+    /// the old one then finds nothing. So an empty query on an ID kept from
+    /// before doesn't mean the model is gone (`WhileStored`); `isGone` tells.
+    @Test func aModelFirstSavedAfterAFailedSaveMovesToANewID() throws {
+        let store = try InsertRefusingStore(refusing: "ZCHECKLISTTEMPLATE")
+        defer { store.remove() }
+        let template = try templateNotSaved(in: store)
+        let unsaved = template.persistentModelID
+        #expect(throws: (any Error).self) { try store.context.save() }
+        #expect(template.persistentModelID == unsaved)
+        #expect(try count(unsaved, in: store.context) == 1)
+        #expect(!template.isGone)
+
+        try store.acceptInserts()
+        try store.context.save()
+
+        #expect(template.persistentModelID != unsaved)
+        #expect(try count(unsaved, in: store.context) == 0)
+        #expect(try count(template.persistentModelID, in: store.context) == 1)
+        #expect(!template.isGone)
+    }
+
+    @Test(arguments: Deleter.allCases) func aModelFirstSavedAfterAFailedSaveCanStillGo(deleter: Deleter) throws {
+        let store = try InsertRefusingStore(refusing: "ZCHECKLISTTEMPLATE")
+        defer { store.remove() }
+        let template = try templateNotSaved(in: store)
+        try store.acceptInserts()
+        try store.context.save()
+        #expect(!template.isGone)
+        try delete(template, by: deleter, in: store.context)
+        #expect(template.isGone)
     }
 
     // MARK: Goals
