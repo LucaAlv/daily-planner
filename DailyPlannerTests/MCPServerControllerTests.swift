@@ -39,7 +39,8 @@ struct MCPServerControllerTests {
     }
 
     func controller() -> MCPServerController {
-        MCPServerController(build: build, actions: planner.actions(), tokens: tokens, defaults: defaults)
+        let tools = MCPTools(actions: planner.actions(), clock: planner.clock, settings: { PlannerActionsTests.settings })
+        return MCPServerController(build: build, tools: tools, tokens: tokens, defaults: defaults)
     }
 
     /// The status of a `ping` with `token`; nil when nothing listens.

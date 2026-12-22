@@ -83,7 +83,7 @@ final class MCPServerController {
     private var tokenWasReplaced: Bool
 
     let build: MCPServerBuild
-    @ObservationIgnored private let actions: PlannerActions
+    @ObservationIgnored private let tools: MCPTools
     @ObservationIgnored private let tokens: any MCPTokenStore
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var storeIsOpen = false
@@ -93,11 +93,11 @@ final class MCPServerController {
     private nonisolated static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "MCPServer")
 
     init(
-        build: MCPServerBuild = .current, actions: PlannerActions, tokens: (any MCPTokenStore)? = nil,
+        build: MCPServerBuild = .current, tools: MCPTools, tokens: (any MCPTokenStore)? = nil,
         defaults: UserDefaults = .standard
     ) {
         self.build = build
-        self.actions = actions
+        self.tools = tools
         self.tokens = tokens ?? MCPKeychainTokenStore(service: build.keychainService)
         self.defaults = defaults
         isOn = defaults.bool(forKey: build.isOnKey)
@@ -185,7 +185,7 @@ final class MCPServerController {
         }
         guard generation == self.generation, state == .starting else { return }
         guard let token = existingOrNewToken() else { return }
-        let run = await MCPServerRun(build: build, token: token, tools: MCPTools(actions: actions)) { [weak self] failure in
+        let run = await MCPServerRun(build: build, token: token, tools: tools) { [weak self] failure in
             Task { @MainActor in self?.stopped(failure, generation) }
         }
         do {
