@@ -135,8 +135,8 @@ final class MCPServerController {
         } catch {
             log("Saving a new token failed", error)
             replaceFailure = switch error {
-            case .unsigned: Self.unsignedLine
-            case .failed(let status): Self.notSavedLine(status)
+            case .unsigned: State.unsignedLine
+            case .failed(let status): State.notSavedLine(status)
             }
             return
         }
@@ -149,10 +149,14 @@ final class MCPServerController {
         enqueue { [build] in await run.replaceGate(MCPRequestGate(port: build.port, token: new)) }
     }
 
-    /// What Copy Command copies. Claude Code refuses to add a name it has, so
-    /// once the token was replaced, the old entry goes first.
-    var command: String? {
-        guard let token else { return nil }
+    /// What Copy Command copies.
+    var command: String? { token.map(command) }
+    /// The same with dots for the token.
+    var shownCommand: String { command(token: nil) }
+
+    /// Claude Code refuses to add a name it has, so once the token was
+    /// replaced, the old entry goes first.
+    private func command(token: MCPToken?) -> String {
         let add = build.addCommand(token: token)
         return tokenWasReplaced ? "\(build.removeCommand)\n\(add)" : add
     }
@@ -280,9 +284,15 @@ final class MCPServerController {
 // MARK: - Words
 
 extension MCPServerController {
+    var line: String? { state.line(for: build) }
+    var lineIsError: Bool { state.isError }
+    var canRetry: Bool { state.canRetry }
+}
+
+extension MCPServerController.State {
     /// The line under the toggle; nil while there's nothing to say.
-    var line: String? {
-        switch state {
+    func line(for build: MCPServerBuild) -> String? {
+        switch self {
         case .off, .starting: nil
         case .running: "On, at \(build.address)"
         case .storeUnavailable: "Daily Planner can't open your data, so agents can't connect. See the main window."
@@ -294,8 +304,8 @@ extension MCPServerController {
         }
     }
 
-    var lineIsError: Bool {
-        switch state {
+    var isError: Bool {
+        switch self {
         case .off, .starting, .running: false
         case .storeUnavailable, .portTaken, .unsigned, .tokenUnreadable, .tokenNotSaved, .failed: true
         }
@@ -304,13 +314,13 @@ extension MCPServerController {
     /// Whether Try Again shows. The main window retries the store, and an
     /// unsigned copy stays unsigned.
     var canRetry: Bool {
-        switch state {
+        switch self {
         case .portTaken, .tokenUnreadable, .tokenNotSaved, .failed: true
         case .off, .starting, .running, .storeUnavailable, .unsigned: false
         }
     }
 
-    private static let unsignedLine = "This copy isn't signed, so it can't keep a token."
-    private static func notSavedLine(_ status: OSStatus) -> String { "Couldn't save the token (\(status))." }
+    fileprivate static let unsignedLine = "This copy isn't signed, so it can't keep a token."
+    fileprivate static func notSavedLine(_ status: OSStatus) -> String { "Couldn't save the token (\(status))." }
 }
 #endif

@@ -202,6 +202,8 @@ struct MCPServerControllerTests {
         // Claude Code refuses to add a name it has.
         let replacing = "claude mcp remove --scope user daily-planner-debug\n" + build.addCommand(token: new)
         #expect(controller.command == replacing)
+        // Settings shows the same with the token hidden.
+        #expect(controller.shownCommand == replacing.replacing(new.value, with: "••••••••"))
         controller.setOn(false)
         await controller.waitUntilSettled()
 
