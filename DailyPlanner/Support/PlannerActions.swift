@@ -449,6 +449,23 @@ struct PlannerCalendar {
     static let unavailable = PlannerCalendar(access: { .notDetermined }, events: { _, _ in [] })
 }
 
+/// iCloud as the actions see it: the app's `StoreSyncRefresher`, in the builds
+/// that sync.
+struct PlannerSync {
+    /// Asks iCloud for other devices' changes, unless the store heard from it
+    /// in the last minute. A write then waits for them (`isImportHolding`).
+    var refresh: () -> Void
+    /// Whether other devices' latest changes may not be here yet.
+    var isBehind: () -> Bool
+
+    /// With no refresher, in a build that doesn't sync, there are no other
+    /// devices to hear from.
+    init(_ refresher: StoreSyncRefresher?) {
+        refresh = { refresher?.askIfDue() }
+        isBehind = { refresher?.isBehind ?? false }
+    }
+}
+
 /// The parts of a goal read that cost the most, each done once per call
 /// however many goals or tasks it returns. The app uses these defaults;
 /// tests count them.
@@ -583,6 +600,7 @@ final class PlannerActions {
     private let sleep: (Duration) async throws -> Void
     private let settings: () -> PlannerSettings
     private let calendar: PlannerCalendar
+    private let sync: PlannerSync
     private let goalReads: GoalReads
     /// The tasks whose completion is pending in memory after a failed save,
     /// with the day a block was ticked off on (nil: from the backlog). Empty
@@ -606,13 +624,13 @@ final class PlannerActions {
 
     /// `context` is read on every call, so the one instance registered at
     /// launch works once a retry opens the store. `isImportHolding` is
-    /// `LaunchImportWatch.shared.isHolding` in the app; `sleep` and
-    /// `goalReads` are for tests.
+    /// `LaunchImportWatch`'s hold or `StoreSyncRefresher`'s in the app; `sleep`
+    /// and `goalReads` are for tests.
     init(
         context: @autoclosure @escaping () -> ModelContext?, clock: DayClock, isImportHolding: @escaping () -> Bool,
         sleep: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         settings: @escaping () -> PlannerSettings = { .stored() }, calendar: PlannerCalendar = .unavailable,
-        goalReads: GoalReads = GoalReads()
+        sync: PlannerSync = PlannerSync(nil), goalReads: GoalReads = GoalReads()
     ) {
         openContext = context
         self.clock = clock
@@ -620,6 +638,7 @@ final class PlannerActions {
         self.sleep = sleep
         self.settings = settings
         self.calendar = calendar
+        self.sync = sync
         self.goalReads = goalReads
     }
 
@@ -1409,15 +1428,17 @@ final class PlannerActions {
     /// bounds a hold that somehow doesn't.
     static let longestWait: Duration = LaunchImport.cap + .seconds(1)
 
-    /// Runs before every write, which writes nothing until it returns: waits
-    /// while the store is still hearing from iCloud after launch, so a write
-    /// doesn't land on data an import is about to change, then reads the date
-    /// afresh. Polls rather than observes: `isHolding` compares the time with
+    /// Runs before every write, which writes nothing until it returns: asks
+    /// iCloud for changes if the store hasn't heard from it lately (`sync`),
+    /// waits while it's still hearing from it, after that or after launch, so
+    /// a write doesn't land on data an import is about to change, then reads
+    /// the date afresh. Polls rather than observes: `isHolding` compares the time with
     /// the cap itself. A cancelled request (Siri or a shortcut giving up)
     /// throws out of the wait, and is checked once more before the write.
     private func prepareWrite() async throws {
         // A store that isn't open hears nothing from iCloud.
         _ = try context
+        sync.refresh()
         var waited: Duration = .zero
         while isImportHolding(), waited < Self.longestWait {
             try await sleep(Self.pollInterval)

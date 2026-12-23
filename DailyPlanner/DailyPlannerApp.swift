@@ -205,25 +205,27 @@ struct DailyPlannerApp: App {
         // registered once, whether or not the store is open: a missing
         // dependency would trap, and these throw until a retry opens it.
         AppDependencyManager.shared.add(dependency: clock)
+        let syncRefresher = StoreSync.syncs
+            ? StoreSyncRefresher(account: { [weak syncMonitor] in syncMonitor?.state.account ?? .checking }) : nil
+        self.syncRefresher = syncRefresher
         // Calendar access is read live on each call (`refresh()`), so a grant
         // made while the app was in the background counts; it never asks.
         let actions = PlannerActions(
             context: store.container?.mainContext, clock: clock,
-            isImportHolding: { LaunchImportWatch.shared.isHolding },
+            isImportHolding: { LaunchImportWatch.shared.isHolding || syncRefresher?.isHolding == true },
             calendar: PlannerCalendar(
                 access: { [calendarEvents] in
                     calendarEvents.refresh()
                     return calendarEvents.access
                 },
                 events: { [calendarEvents] in calendarEvents.events(on: $0, hours: $1) }
-            )
+            ),
+            sync: PlannerSync(syncRefresher)
         )
         AppDependencyManager.shared.add(dependency: actions)
         // After the DEBUG arguments: `-resetTips` and `-showAllTips` (see
         // `TipsSetup`) must run before it.
         TipsSetup.configure(datastoreDirectory: tipsDirectory)
-        let syncRefresher = StoreSync.syncs ? StoreSyncRefresher() : nil
-        self.syncRefresher = syncRefresher
         #if os(macOS)
         let mcpServer = MCPServerController(tools: MCPTools(actions: actions, clock: clock, settings: { .stored() }))
         self.mcpServer = mcpServer

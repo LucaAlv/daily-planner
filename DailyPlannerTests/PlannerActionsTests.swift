@@ -63,11 +63,11 @@ struct PlannerActionsTests {
     func actions(
         isImportHolding: @escaping () -> Bool = { false },
         sleep: @escaping (Duration) async throws -> Void = { _ in },
-        settings: @escaping () -> PlannerSettings = { Self.settings }
+        settings: @escaping () -> PlannerSettings = { Self.settings }, sync: PlannerSync = PlannerSync(nil)
     ) -> PlannerActions {
         PlannerActions(
             context: store.context, clock: clock, isImportHolding: isImportHolding, sleep: sleep,
-            settings: settings, calendar: calendar.seam
+            settings: settings, calendar: calendar.seam, sync: sync
         )
     }
 
