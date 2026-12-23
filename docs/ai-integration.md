@@ -2,7 +2,7 @@
 
 Status: **draft for discussion** (December 2026), revised after an adversarial review.
 
-Built so far (slice 1, issue #152): `PlannerActions` in `DailyPlanner/Support/`; `TodoEntity` without `goal` and `nextPlanned`, whose `suggestedEntities` returns the backlog only; Get Backlog with `limit` only; Add Task without `goal`; and the App Shortcut "Add a task in Daily Planner". Slice 2 (#153): `PlanItemEntity`, Get Day Plan, Plan Task, and the App Shortcut "What's on my plan in Daily Planner" (or "What's planned today in Daily Planner"). Slice 3 (#154): Complete Task; `suggestedEntities` in three groups; the App Shortcuts "Plan *task* in Daily Planner" and "Complete *task* in Daily Planner" (or "Tick off *task*…"), each with a variant where Siri asks for the task; and `ShortcutParametersUpdater`, which calls `updateAppShortcutParameters`. Slice 4 (#155): `GoalEntity`; `goal` on `TodoEntity`, Add Task and Get Backlog; Get Goals, Get Unreviewed Days, Set Task Goal, Create Goal and Close Goal; Get Weekly Goals; and the App Shortcut "How are my goals in Daily Planner" (or "How are my weekly goals…"). Two parts of principle 3 are still open: holding again after a wake from suspension (#171), and reads saying when the first import hasn't arrived (#172). Phase 2, the MCP server on the Mac, is built too (#156). `nextPlanned` on `TodoEntity` isn't built yet.
+Built so far (slice 1, issue #152): `PlannerActions` in `DailyPlanner/Support/`; `TodoEntity` without `goal` and `nextPlanned`, whose `suggestedEntities` returns the backlog only; Get Backlog with `limit` only; Add Task without `goal`; and the App Shortcut "Add a task in Daily Planner". Slice 2 (#153): `PlanItemEntity`, Get Day Plan, Plan Task, and the App Shortcut "What's on my plan in Daily Planner" (or "What's planned today in Daily Planner"). Slice 3 (#154): Complete Task; `suggestedEntities` in three groups; the App Shortcuts "Plan *task* in Daily Planner" and "Complete *task* in Daily Planner" (or "Tick off *task*…"), each with a variant where Siri asks for the task; and `ShortcutParametersUpdater`, which calls `updateAppShortcutParameters`. Slice 4 (#155): `GoalEntity`; `goal` on `TodoEntity`, Add Task and Get Backlog; Get Goals, Get Unreviewed Days, Set Task Goal, Create Goal and Close Goal; Get Weekly Goals; and the App Shortcut "How are my goals in Daily Planner" (or "How are my weekly goals…"). Principle 3 is complete: a write waits for fresh data after a wake too, not only after a launch (#171), and reads say when changes from other devices may be missing (#172). Phase 2, the MCP server on the Mac, is built too (#156). `nextPlanned` on `TodoEntity` isn't built yet.
 
 Siri, Shortcuts and local agents (Claude Code, or an Ollama model behind an MCP client) should be able to read and change tasks and goals without breaking the app's rules. This draft lists the entities and intents for that, what each is built on, and what each has to check that the model call doesn't.
 
@@ -22,13 +22,18 @@ Siri, Shortcuts and local agents (Claude Code, or an Ollama model behind an MCP 
    | `Block.markDone`, `setGoal` | no | — |
 
    So `PlannerActions` saves the ones that don't save themselves, and handles errors as `BlockEditing` and `GoalDetailView.close` do. A pending change has to reach the store, or `SyncRepair` waits until the next save.
-3. **Wait for the first iCloud import, and read the time fresh.** An intent can wake the iPhone app in the background before its first import lands, the 28 November case in `LaunchImport.swift`. A background intent also gets no `scenePhase` change, so `DayClock` may still hold yesterday. So every write:
-   - waits while `LaunchImportWatch.isHolding` is true (it gives up after 10 s);
-   - calls `DayClock.refresh()` first.
+3. **Wait for fresh data from iCloud, and read the time fresh.** An intent can wake the iPhone app in the background before its first import lands, the 28 November case in `LaunchImport.swift`. A background intent also gets no `scenePhase` change, so `DayClock` may still hold yesterday. So every write:
+   - asks iCloud for changes when no import ended, and none was asked for, in the last minute (`StoreSyncRefresher.askIfDue`);
+   - waits while `LaunchImportWatch` or that request holds (each gives up after 10 s);
+   - calls `DayClock.refresh()` before it reads the date.
 
-   Reads say so in their result when the import hasn't arrived yet.
+   Reads never wait. They ask in the same way, so the next one has the changes, and until an import that worked started in the last minute their result ends with "Your other devices' latest changes may not be here yet." Over MCP that is `may_be_outdated`. The entity queries that only fill pickers do neither.
 
-   The watch holds only after a launch and, on iPhone, after `willEnterForeground`. An intent that wakes a suspended app in the background triggers neither, so its store may be hours behind with nothing holding. `LaunchImportWatch` therefore gets a way to hold again (its `rearm`, made callable), which `PlannerActions` calls before a write when the app was woken from suspension rather than launched. On the Mac, where the watch never holds again after launch, the same applies to an app that has been in the background.
+   The watch holds only after a launch and, on iPhone, after `willEnterForeground`. An intent that wakes a suspended app in the background triggers neither, so its store may be hours behind with nothing holding. The same goes for a Mac app that has been hidden, where the watch never holds again after launch. So a write has a hold of its own (`FreshImport`), rather than the watch's armed again: that one also gates the weekly session and Plan's Start, and an agent's write would put "Checking iCloud…" in front of whoever is using the app.
+
+   When nothing can come, nothing waits: in a build that doesn't sync, without an iCloud account, or without a network. A failed import ends the wait. When iCloud doesn't answer at all, one write a minute waits the 10 s and the others go ahead. With the app in front, its own check every 20 s keeps the data fresh, so writes neither ask nor wait.
+
+   There's no API to start an import. The app posts the activation notification that Core Data imports on, which Apple doesn't document (`StoreSyncRefresh`). If that does nothing, such as in an iPhone app an intent woke, the write waits the 10 s once and goes ahead on what the store has.
 4. **One device can't double-plan; two devices still can.** The model refuses a second open block for a task on one device. But two devices that plan the same task before syncing make two blocks with different ids. When both plan it for the same day, `SyncRepair` keeps the block with the smallest `copyID` and deletes the other, the same one on every device (#150). Plans on different days both stay: the repair has no notion of today, so it can't tell them from a missed block and its replan, and the first day's review settles them. A Review carry on one device beside a plan on the other stays too, since the app makes that shape on purpose. Waiting for the import makes these rare, not impossible.
 5. **Domain words, not database words.** The operations are "add to the backlog" and "plan on a day", not "insert a Block".
 6. **The evening session stays human.** The review (Done, Tomorrow, Backlog, Worked on It, effort) and the weekly session are the habit the app exists for. Agents can see which days are unreviewed and open the session, but they can't fill it in.
@@ -149,7 +154,7 @@ On the Mac, `IntentModes` needs macOS 26 and the target is macOS 15. So on the M
 
 Built (#156), in `DailyPlanner/Support/MCPServer/`, with its switch in Settings › Agents. How to connect a client is in the [README](../README.md#local-agents-mac).
 
-- **Tools.** They map one to one onto the intents, except Close Goal: `get_day_plan`, `get_backlog`, `get_goals`, `get_unreviewed_days`, `add_task`, `plan_task`, `complete_task`, `set_task_goal`, `create_goal`. `readOnlyHint` goes on the getters. IDs are UUID strings; days are `yyyy-mm-dd`; a start is the Mac's local time without a zone, `yyyy-mm-ddThh:mm`, so a late-night block of the 8th starts at `2026-12-09T00:30`.
+- **Tools.** They map one to one onto the intents, except Close Goal: `get_day_plan`, `get_backlog`, `get_goals`, `get_unreviewed_days`, `add_task`, `plan_task`, `complete_task`, `set_task_goal`, `create_goal`. `readOnlyHint` goes on the getters. The getters' results carry `may_be_outdated` (principle 3), and their descriptions say to call again then. IDs are UUID strings; days are `yyyy-mm-dd`; a start is the Mac's local time without a zone, `yyyy-mm-ddThh:mm`, so a late-night block of the 8th starts at `2026-12-09T00:30`.
 - **Errors.** A refused call returns `code`, which stays the same between versions, and `message`, the sentence Siri says. Titles and notes appear only as data in results, never in a tool's description, and the server's instructions say not to act on them.
 - **No `close_goal` in v1.** MCP clients often approve tools automatically, and `requestConfirmation` exists only inside App Intents. Goals are closed in the app, in the weekly session, or with the Siri intent, which confirms. If it's added later, it takes two calls: a preview with a short-lived token, then the close carrying that token.
 - **Security.** The Mac app is unsandboxed (`DailyPlannerApp.swift`), so the token doesn't protect the store from other programs: they can already read its SQLite file. What it has to stop is web pages and other user accounts reaching the server.
@@ -165,7 +170,8 @@ Built (#156), in `DailyPlanner/Support/MCPServer/`, with its switch in Settings 
 - **No help from Apple here.** The current App Intents SDK has no MCP API, and the target is macOS 15 anyway.
 - **No other way in.** `shortcuts run` runs only shortcuts the user built, can't pass a task, and returns no structured output. So without the server, agents have no useful way in.
 - **Known limits.**
-  - The Mac waits for iCloud only at launch, and a hidden app never asks for an import, so an agent can act on an old store until #171 lands.
+  - An agent can still act on an old store: a write goes ahead after 10 s without an answer from iCloud, and at once offline or after a failed import. A change that another device made in the last minute, or hasn't uploaded, can be missing with `may_be_outdated` false.
+  - A Mac app hidden for hours may import late, since the system can put CloudKit's work off for an app in the background. Not checked yet with the signed app.
   - A client that disconnects just before or after the save gets no answer, so its retry can add a second task.
   - While the app is closed, another account on this Mac could listen on the port and be sent the token by Claude Code.
   - The `claude mcp add` command leaves the token in the shell history and in Claude Code's config.
@@ -180,7 +186,8 @@ Test-first, per CLAUDE.md. Most tests target `PlannerActions` in `Support/`, aga
 - ✓ a closed goal is refused by Add Task, Get Backlog, Set Task Goal and as a parent;
 - ✓ Create Goal's default period on the planning-day evening, and its refusal of a period New Goal doesn't offer;
 - Plan Task never makes up an estimate: with no `minutes` and no estimate it asks, and given `minutes` for an unestimated task, `Todo.plan` keeps them as the estimate, as a drag does;
-- writes wait while the import watch holds, including after a wake from suspension;
+- ✓ writes wait while the import watch holds, and after a wake from suspension for an import they ask for, but not on fresh data, twice in a row, offline or without an account;
+- ✓ reads say when other devices' changes may be missing, and don't wait;
 - ✓ a duplicate id resolves to SyncRepair's copy (tasks and goals);
 - ✓ a block's copies read the same before SyncRepair merges them and after it;
 - ✓ Complete Task, Plan Task and the suggestions agree when a task has copies, whichever copy its blocks hang on;

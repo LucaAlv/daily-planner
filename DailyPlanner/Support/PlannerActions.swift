@@ -1503,9 +1503,9 @@ final class PlannerActions {
     /// iCloud for changes if the store hasn't heard from it lately (`sync`),
     /// waits while it's still hearing from it, after that or after launch, so
     /// a write doesn't land on data an import is about to change, then reads
-    /// the date afresh. Polls rather than observes: `isHolding` compares the time with
-    /// the cap itself. A cancelled request (Siri or a shortcut giving up)
-    /// throws out of the wait, and is checked once more before the write.
+    /// the date afresh. Polls rather than observes: `isHolding` compares the
+    /// time with the cap itself. A cancelled request (Siri or a shortcut giving
+    /// up) throws out of the wait, and is checked once more before the write.
     private func prepareWrite() async throws {
         // A store that isn't open hears nothing from iCloud.
         _ = try context

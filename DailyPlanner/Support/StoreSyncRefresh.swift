@@ -35,7 +35,7 @@ import UIKit
 /// watch it.
 ///
 /// **In the background.** A Mac app that isn't in front imported on it too,
-/// within 2 to 3 s, and a burst gave one import (a scratch copy, 2026-11-26).
+/// within 2 to 3 s, and a burst gave one import (tried in a scratch copy).
 /// Not tried: a Mac app hidden for hours, and an iPhone app that an intent
 /// woke, where the system may put the import off, or Core Data may not import
 /// at all. A write then waits for the cap once and goes ahead.
