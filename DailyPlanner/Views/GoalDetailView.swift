@@ -144,7 +144,7 @@ struct GoalDetailView: View {
         } message: {
             Text("Its tasks stay, without a goal.")
         }
-        .sheet(isPresented: $addingFromBacklog) { GoalBacklogPicker(goal: goal) }
+        .goalBacklogPicker(for: goal, isPresented: $addingFromBacklog)
         .sheet(isPresented: $addingGoal) { GoalEditor(under: goal) }
         .onChange(of: focus) { old, _ in
             switch old {
@@ -408,10 +408,12 @@ struct GoalTaskRow: View {
 /// Add from Backlog: the backlog's tasks to tick into a goal, its parent's
 /// tasks first, since a week's goal mostly takes from the month or project
 /// above it.
-struct GoalBacklogPicker: View {
+private struct GoalBacklogPicker: View {
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Goals")
 
     let goal: Goal
+    /// The sheet's own (`GoalBacklogSheet`).
+    let failures: SaveFailureHost
 
     @Environment(DayClock.self) private var clock
     @Environment(\.modelContext) private var modelContext
@@ -471,16 +473,45 @@ struct GoalBacklogPicker: View {
         #if os(macOS)
         .frame(minWidth: GoalStyle.sheetMinWidth, minHeight: GoalStyle.sheetMinHeight)
         #endif
+        // Autosave can still save the tasks while the sheet closes.
+        .onReceive(SaveFailureAlert.goodSaves(of: modelContext)) { _ in failures.succeeded() }
     }
 
     private func add() {
-        for todo in openTodos where selected.contains(todo.id) { todo.setGoal(goal) }
-        do {
-            try modelContext.save()
-        } catch {
-            Self.logger.error("Adding tasks to a goal failed: \(error.localizedDescription, privacy: .public)")
-        }
+        GoalEditing(context: modelContext, failures: failures, logger: Self.logger)
+            .add(openTodos.filter { selected.contains($0.id) }, to: goal)
         dismiss()
+    }
+}
+
+extension View {
+    /// Add from Backlog for `goal`, over a goal's page or Plan's goals page.
+    func goalBacklogPicker(for goal: Goal, isPresented: Binding<Bool>) -> some View {
+        modifier(GoalBacklogSheet(goal: goal, isPresented: isPresented))
+    }
+}
+
+/// The sheet closes itself as it saves, and iOS can drop an alert the window
+/// raises while a sheet is still closing. So a failed save waits on a host of
+/// the sheet's own, and the window shows it once the sheet has closed. The
+/// sheet has no alert: it would only flash up in it.
+private struct GoalBacklogSheet: ViewModifier {
+    let goal: Goal
+    @Binding var isPresented: Bool
+
+    @State private var failures = SaveFailureHost()
+    @Environment(\.saveFailures) private var windowFailures
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $isPresented, onDismiss: sheetClosed) {
+            GoalBacklogPicker(goal: goal, failures: failures)
+        }
+    }
+
+    /// The next opening gets a new host: this one is the window's from now on.
+    private func sheetClosed() {
+        failures.close(handingOverTo: windowFailures)
+        failures = SaveFailureHost()
     }
 }
 

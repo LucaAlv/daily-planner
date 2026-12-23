@@ -62,6 +62,13 @@ struct GoalEditing {
         save("a task's removal from its goal")
     }
 
+    /// Add from Backlog's Add, which closes its sheet as it saves: `failures`
+    /// is the sheet's then, handed to the window once the sheet has closed.
+    func add(_ todos: [Todo], to goal: Goal) {
+        for todo in todos { todo.setGoal(goal) }
+        save("tasks added to a goal")
+    }
+
     private func save(_ what: String) {
         failures.save(context, logger: logger, what)
     }

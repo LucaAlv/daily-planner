@@ -215,7 +215,7 @@ private struct PeriodGoalSection: View {
                     }
                     .onDisappear(perform: saveDraft)
                 Button("Add from Backlog", systemImage: "tray") { addingFromBacklog = true }
-                    .sheet(isPresented: $addingFromBacklog) { GoalBacklogPicker(goal: goal) }
+                    .goalBacklogPicker(for: goal, isPresented: $addingFromBacklog)
             }
         }
     }

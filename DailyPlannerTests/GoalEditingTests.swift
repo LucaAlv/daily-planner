@@ -152,4 +152,51 @@ struct GoalEditingTests {
         #expect(!host.isPresented)
         #expect(!store.context.hasChanges)
     }
+
+    // MARK: Add from Backlog
+
+    /// A store with a goal for this week and two tasks in the backlog.
+    func backlogStore() throws -> FaultyStore {
+        let day = CalendarDay(now)
+        return try FaultyStore {
+            $0.insert(Goal(title: "Write the docs", horizon: .week, periodStart: day))
+            for (index, title) in ["Outline", "Screenshots"].enumerated() {
+                $0.insert(Todo(title: title, backlogSortIndex: Double(index)))
+            }
+        }
+    }
+
+    /// The sheet closes as it saves, so its failure waits for it to be gone
+    /// and then shows on the window. The tasks are in the goal all the same.
+    @Test func aFailedAddFromBacklogShowsOnTheWindowOnceTheSheetHasClosed() throws {
+        let store = try backlogStore()
+        defer { store.remove() }
+        let goal = try goal(in: store)
+        let sheet = SaveFailureHost()
+        try store.refuseSaves()
+
+        GoalEditing(context: store.context, failures: sheet, logger: logger)
+            .add(try store.fetch(FetchDescriptor<Todo>()), to: goal)
+        #expect(!host.isPresented)
+        sheet.close(handingOverTo: host)
+
+        #expect(host.isPresented)
+        #expect(goal.sortedTodos.open.count == 2)
+        #expect(store.context.hasChanges)
+    }
+
+    @Test func aGoodAddFromBacklogSaysNothing() throws {
+        let store = try backlogStore()
+        defer { store.remove() }
+        let goal = try goal(in: store)
+        let sheet = SaveFailureHost()
+
+        GoalEditing(context: store.context, failures: sheet, logger: logger)
+            .add(try store.fetch(FetchDescriptor<Todo>()), to: goal)
+        sheet.close(handingOverTo: host)
+
+        #expect(!host.isPresented)
+        #expect(goal.sortedTodos.open.count == 2)
+        #expect(!store.context.hasChanges)
+    }
 }
