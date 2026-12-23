@@ -14,6 +14,8 @@ Branch: `claude/anytime-blocks-999d3e` · Base: `main` @ 9d97e15
   `TimelineStyle.anytimeDropReach` (16 pt) above the edge, and up to there the
   grid still scrolls, so there's no `stopsPastTop`. A release never enters the
   strip: it drops there only while the strip is lit.
+- Leaving sideways (#213): `DragPhase` carries the whole point, and the
+  tracker keeps the timeline's width, as planned.
 
 **Status (2026-12-14): PR 3's drags built** on
 `claude/anytime-drags-and-expand`, asked for after daily use: strip rows

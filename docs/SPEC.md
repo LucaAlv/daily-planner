@@ -151,7 +151,8 @@ around one habit: **review today and plan tomorrow, every evening.**
   strip lights while it has the block, and letting go drops it there exactly
   then. It keeps the block until the finger is 8 pt back inside the timeline,
   so a finger resting at the edge doesn't flicker between the two, and the
-  grid doesn't scroll meanwhile. A row
+  grid doesn't scroll meanwhile. A pointer beside the timeline, over the
+  backlog pane on iPad or the Mac, is never over the strip, however high. A row
   dropped above the
   now-line on today lands on the first grid line at or after now; one that can't
   fit before the day ends is refused and stays anytime. On the Mac a row can
