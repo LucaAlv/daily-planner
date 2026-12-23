@@ -1244,7 +1244,9 @@ struct PlannerActionsTests {
         try store.context.save()
         let actions = actions()
         func said(_ completed: CompletedTask) -> String {
-            String(localized: completed.spokenConfirmation(locale: Self.english, calendar: .localGregorian))
+            String(localized: completed.spokenConfirmation(
+                today: clock.today, locale: Self.english, calendar: .localGregorian
+            ))
         }
 
         let ticked = try await actions.completeTask(id: planned.id)
@@ -1254,7 +1256,22 @@ struct PlannerActionsTests {
         #expect(said(completed) == "Completed “Call the bank”.")
         let tuesday = SpokenDay.name(store.day(2))
         #expect(String(localized: PlannerError.plannedLater("Write report", on: store.day(2)).localizedStringResource)
-            == "“Write report” is planned for \(tuesday), so it can't be ticked off yet.")
+            == "“Write report” is planned for \(tuesday), so it can't be ticked off yet. You can tick it off that day.")
+    }
+
+    /// At 00:30 the block ticked off is the evening's: "on Sunday 29 March"
+    /// would sound like a tick dated back to yesterday.
+    @Test func afterMidnightCompleteTaskSaysWhosePlanTheTaskWasIn() async throws {
+        let todo = store.todo("Write report")
+        store.block(todo, day: 0, startMinute: 21 * 60)
+        try store.context.save()
+        fakeNow.date = at(1, 0, 30)
+
+        let ticked = try await actions().completeTask(id: todo.id)
+
+        #expect(ticked.tickedOn == store.day(0))
+        let said = ticked.spokenConfirmation(today: clock.today, locale: Self.english, calendar: .localGregorian)
+        #expect(String(localized: said) == "Ticked off “Write report” in Sunday's plan.")
     }
 }
 
