@@ -158,8 +158,9 @@ extension ReviewRefusingStore {
 
 /// A writable file-backed store that a test makes fail and then work again,
 /// with no seam in production code: the test changes the SQLite file under
-/// SwiftData. Works until told otherwise. Call `remove()` at the end of each
-/// test.
+/// SwiftData. For a save that fails and then succeeds on a retry, call
+/// `refuseSaves()` before the first and `acceptSaves()` before the second.
+/// Works until told otherwise. Call `remove()` at the end of each test.
 struct FaultyStore {
     let container: ModelContainer
     let context: ModelContext
@@ -175,6 +176,31 @@ struct FaultyStore {
         try ReadOnlyStore.seedStore(at: url, seed)
         container = try ModelContainer(for: AppSchema.schema, configurations: ModelConfiguration(url: url))
         context = container.mainContext
+    }
+
+    /// Every save that writes a model throws until `acceptSaves()`, and
+    /// leaves its changes pending in the context, as a full disk does.
+    func refuseSaves() throws {
+        for trigger in Self.triggers {
+            // Overflows, as in `InsertRefusingStore`.
+            try InsertRefusingStore.execute("""
+                CREATE TRIGGER \(trigger.name) BEFORE \(trigger.event) ON \(trigger.table) \
+                BEGIN SELECT abs(-9223372036854775807 - 1); END
+                """, at: url)
+        }
+    }
+
+    func acceptSaves() throws {
+        for trigger in Self.triggers { try InsertRefusingStore.execute("DROP TRIGGER \(trigger.name)", at: url) }
+    }
+
+    /// One per kind of write to each model's table, by Core Data's names.
+    private static var triggers: [(name: String, event: String, table: String)] {
+        AppSchema.schema.entities.flatMap { entity in
+            ["INSERT", "UPDATE", "DELETE"].map { event in
+                ("refuse_\(event)_\(entity.name)", event, "Z\(entity.name.uppercased())")
+            }
+        }
     }
 
     /// Every fetch of goals throws until `acceptGoalFetches()`: a column each

@@ -176,6 +176,31 @@ struct GoalActionsTests {
         #expect(counter.progress == ["Ship v1": 1, "Write docs": 1, "March": 1, "Launch": 1])
     }
 
+    /// Tasks of one goal share its info, whichever read returns them.
+    @Test func aReadOfSeveralTasksOfOneGoalBuildsItsInfoOnce() throws {
+        let march = try goal("March", .month)
+        let week = try goal("Ship v1", parent: march)
+        let inbox = [todo("Write docs", in: week), todo("Fix the build", in: week)]
+        let planned = [todo("Call the bank", in: week), todo("Send the invoice", in: week)]
+        let blocks = planned.map { store.block($0, day: 0) }
+        try context.save()
+        let reads: [(PlannerActions) throws -> [TaskInfo]] = [
+            { try $0.tasks(ids: (inbox + planned).map(\.id)) },
+            { try $0.backlog(limit: nil).tasks },
+            { try $0.suggestedTasks() },
+            { try $0.dayPlan(on: nil).items.map(\.task) },
+            { try $0.planItems(ids: blocks.map(\.id)).map(\.task) },
+        ]
+
+        for (read, count) in zip(reads, [4, 2, 4, 2, 2]) {
+            let counter = GoalReadCounter()
+            let goals = try read(actions(goalReads: counter.seam)).map(\.goal)
+            #expect(goals.map { $0?.title } == Array(repeating: "Ship v1", count: count))
+            #expect(goals.allSatisfy { $0 == goals.first && $0?.progress.total == 4 })
+            #expect(counter.progress == ["Ship v1": 1, "March": 1])
+        }
+    }
+
     /// With changes not saved yet, a deleted goal can look as if it were
     /// there: which ones are is asked once, not once per goal.
     @Test func aReadWithUnsavedChangesFetchesTheGoalsStillThereOnce() throws {
@@ -907,6 +932,79 @@ struct RecoveringGoalActionsTests {
             MainActor.assumeIsolated { #expect(throws: Never.self) { try store.refuseGoalFetches() } }
         }
     }
+
+    // MARK: A retried save that succeeds
+
+    /// A close whose save failed, asked for again once saves work: no second
+    /// question, the close is in the store, and only then is the goal closed
+    /// like any other.
+    @Test(arguments: [GoalCloseOutcome.dropped, .continued])
+    func aCloseGoalRetriedOnceSavesWorkIsSavedAndDone(outcome: GoalCloseOutcome) async throws {
+        let store = try FaultyStore {
+            let goal = Goal(title: "Ship v1", horizon: .week, periodStart: CalendarDay(.now))
+            $0.insert(goal)
+            let todo = Todo(title: "Write docs", backlogSortIndex: 0)
+            $0.insert(todo)
+            todo.goal = goal
+        }
+        defer { store.remove() }
+        let actions = actions(store)
+        let id = try #require(try store.fetch(FetchDescriptor<Goal>()).first?.id)
+        /// What's in the store, not in `store.context`: the goal's outcome,
+        /// whether its task is under the goal that continues it, and how many
+        /// goals there are.
+        func stored() throws -> (outcome: Goal.Outcome?, isTaskContinued: Bool, goals: Int) {
+            let fresh = ModelContext(store.container)
+            let goals = try fresh.fetch(FetchDescriptor<Goal>())
+            let task = try #require(try fresh.fetch(FetchDescriptor<Todo>()).first)
+            return (goals.first { $0.id == id }?.outcome, task.goal?.continuesID == id, goals.count)
+        }
+
+        try store.refuseSaves()
+        let preview = try actions.closePreview(goalID: id, outcome: outcome)
+        await #expect(throws: PlannerError.goalNotSaved) { try await actions.closeGoal(preview) }
+        #expect(try stored() == (nil, false, 1))
+
+        try store.acceptSaves()
+        let retry = try actions.closePreview(goalID: id, outcome: outcome)
+        #expect(retry.isPending)
+        let closed = try await actions.closeGoal(retry)
+
+        let isContinued = outcome == .continued
+        #expect(closed.status == (isContinued ? .continued : .dropped))
+        #expect(try stored() == (isContinued ? .continued : .dropped, isContinued, isContinued ? 2 : 1))
+        #expect(!store.context.hasChanges)
+        #expect(throws: PlannerError.goalClosed("Ship v1")) { try actions.closePreview(goalID: id, outcome: outcome) }
+    }
+
+    @Test func aSetTaskGoalRetriedOnceSavesWorkIsSaved() async throws {
+        let store = try FaultyStore {
+            $0.insert(Todo(title: "Write docs", backlogSortIndex: 0))
+            $0.insert(Goal(title: "Ship v1", horizon: .project, periodStart: nil))
+        }
+        defer { store.remove() }
+        let actions = actions(store)
+        let task = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
+        let goal = try #require(try store.fetch(FetchDescriptor<Goal>()).first)
+        func storedGoal() throws -> UUID? {
+            try ModelContext(store.container).fetch(FetchDescriptor<Todo>()).first?.goal?.id
+        }
+
+        try store.refuseSaves()
+        await #expect(throws: PlannerError.notSaved) {
+            try await actions.setTaskGoal(taskID: task.id, goalID: goal.id)
+        }
+        #expect(try storedGoal() == nil)
+
+        try store.acceptSaves()
+        let set = try await actions.setTaskGoal(taskID: task.id, goalID: goal.id)
+
+        #expect(set.goal?.id == goal.id)
+        #expect(try storedGoal() == goal.id)
+        #expect(!store.context.hasChanges)
+    }
+
+    // MARK: A goal fetch that fails
 
     @Test func aFailedGoalFetchFailsTheReadRatherThanGiveTheStoredOutcome() throws {
         let store = try continuedGoalStore()
