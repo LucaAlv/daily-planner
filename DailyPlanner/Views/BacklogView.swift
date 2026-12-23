@@ -32,10 +32,10 @@ struct BacklogView: View {
     /// Counts taps on a circle, tick or take-back, for the haptic; a row
     /// leaving after its hold plays none.
     @State private var tickFeedback = 0
-    /// Shown when a Complete, Delete, reorder or goal here fails to save.
-    @State private var failures = SaveFailureAlert()
-    /// The window's, for undo: ⌘Z also works from another tab.
-    @Environment(\.saveFailures) private var windowFailures
+    /// The window's alert, for every change here that fails to save: a tick
+    /// completes its task a moment later, and ⌘Z works from any tab, so
+    /// another one can be in front by then.
+    @Environment(\.saveFailures) private var failures
 
     var body: some View {
         let backlog = Todo.backlog(from: openTodos, today: clock.today)
@@ -139,7 +139,6 @@ struct BacklogView: View {
             WhileStored(todo) { TodoDetailView(todo: todo, showsBacklogActions: true) }
         }
         .modifier(RecentlyCompletedEntry(today: clock.today, timeZone: clock.timeZone))
-        .saveFailureAlert($failures, rearmedBySavesOf: modelContext)
     }
 
     #if os(macOS)
@@ -225,7 +224,7 @@ struct BacklogView: View {
         guard let undo, let undoManager else { return }
         undo.register(
             on: undoManager, in: modelContext, animation: Motion.standard(reduceMotion: reduceMotion),
-            failures: windowFailures.binding, logger: Self.logger
+            failures: failures.binding, logger: Self.logger
         )
     }
 

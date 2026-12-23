@@ -6,14 +6,14 @@ import SwiftUI
 /// screen and pending in memory, where SwiftData's autosave and the next save
 /// retry it, so nothing is undone. Shown once, then quiet until a save
 /// succeeds: a failing store fails every save, and a checklist tick or a
-/// focus change shouldn't each raise it again. The Backlog and the Timeline
-/// each have their own; everything else shares the window's or sheet's
-/// (`SaveFailureHost`). Kept out of the views so tests can drive it.
+/// focus change shouldn't each raise it again. Every screen shares the
+/// window's or sheet's (`SaveFailureHost`). Kept out of the views so tests
+/// can drive it.
 struct SaveFailureAlert: Equatable {
     static let title = "Couldn't Save the Change"
     static let message = "It isn't saved yet. The app keeps trying."
 
-    /// Bound to the alert (`saveFailureAlert(_:rearmedBySavesOf:)`).
+    /// Whether the alert is up, or about to be (`SaveFailureHosting`).
     var isPresented = false
     /// Reported since the last successful save.
     private var isQuiet = false
@@ -37,8 +37,9 @@ struct SaveFailureAlert: Equatable {
         isQuiet = false
     }
 
-    /// Every good save of `context`, whoever made it, since a screen's saves
-    /// don't all go through its alert (`saveFailureAlert(_:rearmedBySavesOf:)`).
+    /// Every good save of `context`, whoever made it, since not every save
+    /// goes through the alert (`SaveFailureHosting`). It took every pending
+    /// change along, so the store works.
     static func goodSaves(of context: ModelContext) -> NotificationCenter.Publisher {
         NotificationCenter.default.publisher(for: ModelContext.didSave, object: context)
     }
@@ -115,11 +116,11 @@ struct SaveFailureAlert: Equatable {
 }
 
 /// The one save-failure alert of a window or sheet, shown outside its tabs
-/// and navigation stacks (`hostsSaveFailures(_:)`). A task's detail, the
-/// checklist template screens and Undo report every failure here rather than
-/// on an alert of their own, which would go with a screen that closes as its
-/// save fails, or stay unseen behind another tab. One alert for all of them
-/// also means two failures in a row (a draft, then Complete) show once.
+/// and navigation stacks (`hostsSaveFailures(_:)`). Every screen and Undo
+/// report here rather than on an alert of their own, which would go with a
+/// screen that closes as its save fails, or stay unseen behind another tab.
+/// One alert for all of them also means two failures in a row (a draft, then
+/// Complete) show once.
 @Observable
 final class SaveFailureHost {
     static let unattached = SaveFailureHost()
@@ -223,24 +224,6 @@ extension UndoStep {
 }
 
 extension View {
-    /// The system alert for a failed save on the Backlog or the Timeline, with
-    /// OK; VoiceOver reads it as it appears. Any good save of `context` lets
-    /// the next failure show again, since tasks opened from there and the
-    /// Timeline's block edits save on their own. It took every pending change
-    /// along, so the store works.
-    func saveFailureAlert(_ alert: Binding<SaveFailureAlert>, rearmedBySavesOf context: ModelContext) -> some View {
-        saveFailureAlert(isPresented: alert.isPresented)
-            .onReceive(SaveFailureAlert.goodSaves(of: context)) { _ in alert.wrappedValue.succeeded() }
-    }
-
-    fileprivate func saveFailureAlert(isPresented: Binding<Bool>, onOK: @escaping () -> Void = {}) -> some View {
-        alert(SaveFailureAlert.title, isPresented: isPresented) {
-            Button("OK", role: .cancel, action: onOK)
-        } message: {
-            Text(SaveFailureAlert.message)
-        }
-    }
-
     /// Shows `host`'s alert over this whole window or sheet, and hands the
     /// host to the screens in it. Goes outside the tabs and navigation
     /// stacks, so no screen closing or tab switch takes the alert along.
@@ -273,7 +256,12 @@ private struct SaveFailureHosting: ViewModifier {
             .environment(\.saveFailures, host)
             // Only OK dismisses it for the host: a sheet that closes under its
             // alert takes it down too, and that one moves to the window.
-            .saveFailureAlert(isPresented: $isShown) { host.isPresented = false }
+            // VoiceOver reads it as it appears.
+            .alert(SaveFailureAlert.title, isPresented: $isShown) {
+                Button("OK", role: .cancel) { host.isPresented = false }
+            } message: {
+                Text(SaveFailureAlert.message)
+            }
             // Not on `isPresented`: an alert the system dropped leaves that
             // true, and no later failure would change it.
             .onChange(of: host.timesRaised) {
