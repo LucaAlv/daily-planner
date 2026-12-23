@@ -474,6 +474,19 @@ tab. A new evening start applies when you leave it.
   start and the planning day as staying on the device. While the store
   can't be opened, Status reads Not Syncing and says sync starts again once
   the app can open your data.
+- **Agents** (a Mac tab; off by default, per device): Allow local agents lets
+  Claude Code and other MCP clients on this Mac read the plan, the backlog and
+  goals, and add, plan and complete tasks, set a task's goal and create goals,
+  while the app is open. They don't ask in the app first, and they can't close
+  a goal or delete anything. While it's on, the tab shows the address and the
+  Claude Code command with the token hidden, with Copy Command, Copy Token and
+  New Token…, which asks first, since connected agents stop working. The line
+  under the toggle says when agents can't connect: the store isn't open, the
+  port is in use, this copy isn't signed, or the token couldn't be read or
+  saved, with Try Again where that can help. A try that fails too says "Still
+  couldn't start." beside the button, and VoiceOver announces it. The server
+  answers only on this Mac, only with the token, and never a web page
+  ([ai-integration.md](ai-integration.md), Phase 2).
 
 ## Device layout
 
@@ -613,7 +626,8 @@ Derived state:
 - **SwiftData** for storage, synced through CloudKit's private database
   (container `iCloud.de.lucaveh.DailyPlanner`); the evening start and the
   weekly planning day sync through iCloud's key-value store. There is no other
-  server and no account system. `StoreSync` decides which builds sync: never a
+  server on the internet and no account system; the Mac app can run one for
+  agents on the same Mac (§ Settings, Agents). `StoreSync` decides which builds sync: never a
   simulator or a Debug Mac app, whose sample data would reach the owner's
   devices, and never a build without the entitlement, where CloudKit traps. A
   Debug iPhone or iPad app syncs. Without an iCloud account the store stays on

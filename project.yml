@@ -15,6 +15,25 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     # The paid Apple Developer team. Not a secret: every signed build carries it.
     DEVELOPMENT_TEAM: ML653KKUT4
+# For the Mac app's MCP server (DailyPlanner/Support/MCPServer), nothing on
+# iPhone and iPad. `Package.resolved` sits in the generated, git-ignored project,
+# so the SDK and the packages it builds with are pinned exactly here.
+packages:
+  MCP:
+    url: https://github.com/modelcontextprotocol/swift-sdk
+    exactVersion: 1.0.0
+  swift-crypto:
+    url: https://github.com/apple/swift-crypto.git
+    exactVersion: 5.4.0
+  swift-log:
+    url: https://github.com/apple/swift-log.git
+    exactVersion: 1.18.0
+  swift-system:
+    url: https://github.com/apple/swift-system.git
+    exactVersion: 1.9.1
+  Yams:
+    url: https://github.com/jpsim/Yams.git
+    exactVersion: 6.4.1
 targets:
   DailyPlanner:
     type: application
@@ -62,6 +81,9 @@ targets:
       # The Lock Screen's Backlog button. iPhone and iPad only.
       - target: DailyPlannerWidgets
         destinationFilters: [iOS]
+      - package: MCP
+        product: MCP
+        destinationFilters: [macOS]
     scheme:
       testTargets: [DailyPlannerTests]
   # Controls for the Lock Screen and Control Center (`OpenBacklogControl`).
@@ -98,6 +120,10 @@ targets:
       - path: DailyPlannerTests
       - path: DailyPlanner/Models
       - path: DailyPlanner/Support
+    dependencies:
+      - package: MCP
+        product: MCP
+        destinationFilters: [macOS]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.lucaveh.DailyPlannerTests

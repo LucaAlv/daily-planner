@@ -9,11 +9,11 @@ import AppKit
 
 /// The app's settings: when the evening session starts, the hour range Timeline
 /// and Plan show, the working hours the capacity bar counts, which calendar
-/// events Timeline shows, the checklist templates, and whether iCloud sync
-/// works.
+/// events Timeline shows, the checklist templates, whether iCloud sync works,
+/// and on the Mac whether local agents can use the app.
 ///
 /// A window of its own on the Mac (Daily Planner › Settings…, ⌘,), with a
-/// General, a Calendars, a Templates and an iCloud tab. On iPhone and iPad
+/// General, a Calendars, a Templates, an iCloud and an Agents tab. On iPhone and iPad
 /// it's the Settings tab; there the templates and the calendars are rows
 /// that push their lists, and iCloud Sync is the last section.
 struct SettingsView: View {
@@ -24,6 +24,8 @@ struct SettingsView: View {
     #if os(macOS)
     /// The Mac's Settings open whether or not the store did. Nil in previews.
     @Environment(AppStore.self) private var store: AppStore?
+    /// Nil in previews without one; the Agents tab then doesn't show.
+    @Environment(MCPServerController.self) private var mcpServer: MCPServerController?
     /// This window's alert for a failed save of a checklist template. On
     /// iPhone and iPad Settings is a tab, under the main window's.
     @State private var saveFailures = SaveFailureHost()
@@ -64,6 +66,11 @@ struct SettingsView: View {
                 Form { SyncSettingsSection(status: syncStatus.status(storeIsOpen: store?.failure == nil)) }
                     .formStyle(.grouped)
                     .tabItem { Label("iCloud", systemImage: "icloud") }
+            }
+            if let mcpServer {
+                Form { MCPSettingsSection(server: mcpServer) }
+                    .formStyle(.grouped)
+                    .tabItem { Label("Agents", systemImage: "terminal") }
             }
         }
         // Outside the tabs: a template name is saved as its tab goes.

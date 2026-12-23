@@ -6,7 +6,7 @@ one habit: review today and plan tomorrow, every evening.
 
 Built with SwiftUI and SwiftData. Your data, the evening start and the weekly
 planning day sync between your devices through your own iCloud; there is no
-other server and no account to make. Simulators, Debug Mac builds and builds
+other server on the internet and no account to make. Simulators, Debug Mac builds and builds
 without the iCloud entitlement keep the store local (`StoreSync`).
 
 ## Requirements
@@ -66,6 +66,49 @@ After changing `scripts/install-mac-app`, run
 - Mac: `~/Library/Application Support/de.lucaveh.DailyPlanner/DailyPlanner.store`.
   The Mac app is unsandboxed. Debug builds on the Mac use
   `de.lucaveh.DailyPlanner.debug`.
+
+## Local agents (Mac)
+
+Claude Code, or any other MCP client on the same Mac, can read the plan, the
+backlog and the goals, and add, plan and complete tasks, while Daily Planner is
+open. It's off until you turn it on:
+
+1. In Settings › Agents, turn on Allow local agents.
+2. Choose Copy Command and run it in Terminal. It adds the server to Claude Code
+   as `daily-planner`.
+
+Other clients need the address and the token (Copy Token), sent as a header.
+The server speaks MCP's Streamable HTTP, without sessions or event streams:
+
+```sh
+curl http://127.0.0.1:27461/mcp \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+Good to know:
+
+- The token keeps out web pages and other people's accounts on this Mac, not
+  programs you run yourself: those can read the app's data anyway.
+- Copy Command puts the token in your shell's history and in Claude Code's
+  settings. New Token… replaces it; Copy Command then removes the old entry
+  before it adds the new one.
+- While the app is closed, another account on this Mac could listen on the port
+  and be sent the token by Claude Code. If the port was taken, Settings says so
+  and recommends a new token.
+- Use `127.0.0.1` in the address, not `localhost`, which a client may try as
+  `::1` first: another account could listen there and be sent the token.
+- The Mac waits for iCloud only at launch, and doesn't ask for changes while
+  hidden. An agent can then see tasks as they were before your other devices
+  changed them (#171).
+- A client that disconnects just as a task is saved gets no answer. If it tries
+  again, it can add the task twice. Closing only the sending side of the
+  connection counts as disconnecting.
+- A Debug build has its own data, token and port, 27462, and is added as
+  `daily-planner-debug`. A build that isn't signed can't keep a token, so its
+  server doesn't start.
 
 ## Debug launch arguments
 

@@ -23,6 +23,10 @@ struct DailyPlannerApp: App {
     /// Asks CloudKit for changes while the app is on screen, in builds that
     /// sync; nil in the others. Held here: its observer and timer don't.
     private let syncRefresher: StoreSyncRefresher?
+    #if os(macOS)
+    /// Local agents' way to the actions, off until Settings turns it on.
+    private let mcpServer: MCPServerController
+    #endif
 
     init() {
         let schema = AppSchema.schema
@@ -220,12 +224,19 @@ struct DailyPlannerApp: App {
         TipsSetup.configure(datastoreDirectory: tipsDirectory)
         let syncRefresher = StoreSync.syncs ? StoreSyncRefresher() : nil
         self.syncRefresher = syncRefresher
+        #if os(macOS)
+        let mcpServer = MCPServerController(tools: MCPTools(actions: actions, clock: clock, settings: { .stored() }))
+        self.mcpServer = mcpServer
+        #endif
         // Now, or when a retry opens the store. The first two live as long as
         // the app: their observers hold them.
         store.whenOpen { container in
             SyncRepairRunner(container: container).start()
             ShortcutParametersUpdater(container: container).start()
             syncRefresher?.start()
+            #if os(macOS)
+            mcpServer.storeOpened()
+            #endif
         }
         // A Debug Mac app has its own store but shares iCloud's key-value store
         // with the Release one, so a planning day set to test something would
@@ -297,6 +308,7 @@ struct DailyPlannerApp: App {
                 .environment(calendarEvents)
                 .environment(reminder)
                 .environment(syncStatus)
+                .environment(mcpServer)
                 // A scene of its own: the Templates tab gets the store's
                 // container from it.
                 .environment(store)
