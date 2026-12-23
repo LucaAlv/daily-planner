@@ -16,6 +16,9 @@ struct GoalDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    /// The window's: Delete, and going back with an unsaved title or notes,
+    /// close this screen as they save.
+    @Environment(\.saveFailures) private var failures
     /// For the Part of menu.
     @Query private var goals: [Goal]
     @AppStorage(PlanningDay.key) private var planningWeekday = PlanningDay.default.weekday
@@ -76,13 +79,13 @@ struct GoalDetailView: View {
                         NavigationLink(value: todo) { GoalTaskRow(todo: todo, today: clock.today) }
                             .stackLinkRow()
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button("Remove", systemImage: "minus.circle") { remove(todo) }
+                                Button("Remove", systemImage: "minus.circle") { editing.remove(todo) }
                             }
                             // The Mac has no swipe.
                             .contextMenu {
-                                Button("Remove from Goal", systemImage: "minus.circle") { remove(todo) }
+                                Button("Remove from Goal", systemImage: "minus.circle") { editing.remove(todo) }
                             }
-                            .accessibilityAction(named: "Remove from Goal") { remove(todo) }
+                            .accessibilityAction(named: "Remove from Goal") { editing.remove(todo) }
                     }
                     if goal.isOpen {
                         TextField("Add Task", text: $newTaskDraft)
@@ -249,8 +252,7 @@ struct GoalDetailView: View {
             goal.parent?.id
         } set: { id in
             guard !goal.isGone, id != goal.parent?.id else { return }
-            goal.setParent(goals.first { $0.id == id })
-            save("parent")
+            editing.setParent(goals.first { $0.id == id }, of: goal)
         }
     }
 
@@ -302,35 +304,26 @@ struct GoalDetailView: View {
 
     // MARK: Writes
 
+    private var editing: GoalEditing {
+        GoalEditing(
+            context: modelContext, failures: failures, logger: Self.logger,
+            animation: GoalStyle.animation(reduceMotion: reduceMotion)
+        )
+    }
+
     private func close(_ outcome: Goal.Outcome) {
         commitDrafts()
         let nextStart = goal.continuationStart(today: clock.today, planningDay: planningDay)
-        do {
-            try withAnimation(GoalStyle.animation(reduceMotion: reduceMotion)) {
-                _ = try goal.close(outcome, continuingAt: nextStart, now: clock.currentDate, in: modelContext)
-            }
-        } catch {
-            Self.logger.error("Closing a goal failed: \(error.localizedDescription, privacy: .public)")
-        }
+        editing.close(goal, outcome, continuingAt: nextStart, now: clock.currentDate)
     }
 
     private func reopen() {
-        do {
-            try withAnimation(GoalStyle.animation(reduceMotion: reduceMotion)) {
-                _ = try goal.reopen(in: modelContext)
-            }
-        } catch {
-            Self.logger.error("Reopening a goal failed: \(error.localizedDescription, privacy: .public)")
-        }
+        editing.reopen(goal)
     }
 
     /// `WhileStored` closes this view once the goal is gone.
     private func delete() {
-        do {
-            _ = try goal.delete(now: clock.currentDate, in: modelContext)
-        } catch {
-            Self.logger.error("Deleting a goal failed: \(error.localizedDescription, privacy: .public)")
-        }
+        editing.delete(goal, now: clock.currentDate)
     }
 
     /// Keeps the field focused for the next task; return on a blank field
@@ -346,11 +339,6 @@ struct GoalDetailView: View {
         }
     }
 
-    private func remove(_ todo: Todo) {
-        withAnimation(GoalStyle.animation(reduceMotion: reduceMotion)) { _ = todo.setGoal(nil) }
-        save("task removal")
-    }
-
     /// Neither draft is written to a goal deleted meanwhile: this runs as the
     /// view closes, also when that's why it closes.
     private func commitDrafts() {
@@ -360,24 +348,13 @@ struct GoalDetailView: View {
 
     private func commitTitle() {
         guard !goal.isGone, titleDraft != goal.title else { return }
-        goal.rename(to: titleDraft)
+        editing.rename(goal, to: titleDraft)
+        // Trimmed, or the old one after a blank draft.
         titleDraft = goal.title
-        save("title")
     }
 
     private func commitNotes() {
-        guard !goal.isGone else { return }
-        if goal.notes != notesDraft { goal.notes = notesDraft }
-        save("notes")
-    }
-
-    private func save(_ what: String) {
-        guard modelContext.hasChanges else { return }
-        do {
-            try modelContext.save()
-        } catch {
-            Self.logger.error("Saving a goal's \(what, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
-        }
+        editing.setNotes(notesDraft, of: goal)
     }
 }
 

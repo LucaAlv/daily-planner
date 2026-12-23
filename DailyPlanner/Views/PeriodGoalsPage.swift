@@ -179,6 +179,8 @@ private struct PeriodGoalSection: View {
 
     @Environment(DayClock.self) private var clock
     @Environment(\.modelContext) private var modelContext
+    /// The window's: Next takes the page away.
+    @Environment(\.saveFailures) private var failures
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var newTaskDraft = ""
@@ -193,13 +195,13 @@ private struct PeriodGoalSection: View {
                 NavigationLink(value: todo) { GoalTaskRow(todo: todo, today: clock.today) }
                     .stackLinkRow()
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button("Remove", systemImage: "minus.circle") { remove(todo) }
+                        Button("Remove", systemImage: "minus.circle") { editing.remove(todo) }
                     }
                     // The Mac has no swipe.
                     .contextMenu {
-                        Button("Remove from Goal", systemImage: "minus.circle") { remove(todo) }
+                        Button("Remove from Goal", systemImage: "minus.circle") { editing.remove(todo) }
                     }
-                    .accessibilityAction(named: "Remove from Goal") { remove(todo) }
+                    .accessibilityAction(named: "Remove from Goal") { editing.remove(todo) }
             }
             if goal.isOpen {
                 TextField("Add Task", text: $newTaskDraft)
@@ -243,13 +245,11 @@ private struct PeriodGoalSection: View {
         }
     }
 
-    private func remove(_ todo: Todo) {
-        withAnimation(GoalStyle.animation(reduceMotion: reduceMotion)) { _ = todo.setGoal(nil) }
-        do {
-            try modelContext.save()
-        } catch {
-            Self.logger.error("Removing a task from a goal failed: \(error.localizedDescription, privacy: .public)")
-        }
+    private var editing: GoalEditing {
+        GoalEditing(
+            context: modelContext, failures: failures, logger: Self.logger,
+            animation: GoalStyle.animation(reduceMotion: reduceMotion)
+        )
     }
 }
 

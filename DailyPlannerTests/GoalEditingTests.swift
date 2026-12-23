@@ -1,0 +1,155 @@
+import Foundation
+import os
+import SwiftData
+import SwiftUI
+import Testing
+
+/// A goal edit whose save fails, on the goal's page and on Plan's goals page:
+/// it stays, and the window's alert says it isn't saved (#219). Failures use
+/// `FaultyStore`.
+@Suite("Goal editing")
+struct GoalEditingTests {
+    let host = SaveFailureHost()
+    let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "GoalEditingTests")
+    let now = Date.now
+
+    /// As a screen makes one, reporting to the window's alert.
+    func editing(_ context: ModelContext) -> GoalEditing {
+        GoalEditing(context: context, failures: host, logger: logger)
+    }
+
+    /// A store with a project, a goal for this week and a task of that goal.
+    func store(closed: Bool = false) throws -> FaultyStore {
+        let now = now
+        return try FaultyStore {
+            $0.insert(Goal(title: "Ship v1", horizon: .project, periodStart: nil, sortIndex: 0))
+            let goal = Goal(title: "Write the docs", horizon: .week, periodStart: CalendarDay(now), sortIndex: 1)
+            $0.insert(goal)
+            let todo = Todo(title: "Outline", backlogSortIndex: 0)
+            $0.insert(todo)
+            todo.goal = goal
+            if closed { _ = goal.markClosed(.dropped, now: now, in: $0) }
+        }
+    }
+
+    func goal(_ horizon: Horizon = .week, in store: FaultyStore) throws -> Goal {
+        try #require(try store.fetch(FetchDescriptor<Goal>()).first { $0.horizon == horizon })
+    }
+
+    enum Edit: CaseIterable {
+        case title, notes, parent, close, reopen, delete, removeTask
+
+        func make(_ goal: Goal, project: Goal, with editing: GoalEditing, now: Date) throws {
+            switch self {
+            case .title: editing.rename(goal, to: "Write the guide")
+            case .notes: editing.setNotes("Start with setup", of: goal)
+            case .parent: editing.setParent(project, of: goal)
+            case .close: editing.close(goal, .achieved, continuingAt: nil, now: now)
+            case .reopen: editing.reopen(goal)
+            case .delete: editing.delete(goal, now: now)
+            case .removeTask: editing.remove(try #require(goal.todos?.first))
+            }
+        }
+
+        func isMade(on goal: Goal, project: Goal) -> Bool {
+            switch self {
+            case .title: goal.title == "Write the guide"
+            case .notes: goal.notes == "Start with setup"
+            case .parent: goal.parent === project
+            case .close: goal.outcome == .achieved
+            case .reopen: goal.isOpen
+            case .delete: goal.isDeleted
+            case .removeTask: goal.todos?.isEmpty == true
+            }
+        }
+    }
+
+    @Test(arguments: Edit.allCases)
+    func anEditThatFailsToSaveStaysAndShowsTheWindowsAlert(_ edit: Edit) throws {
+        let store = try store(closed: edit == .reopen)
+        defer { store.remove() }
+        let project = try goal(.project, in: store)
+        let goal = try goal(in: store)
+        try store.refuseSaves()
+
+        try edit.make(goal, project: project, with: editing(store.context), now: now)
+
+        #expect(host.isPresented)
+        #expect(edit.isMade(on: goal, project: project))
+        #expect(store.context.hasChanges)
+    }
+
+    /// Leaving the title for the ⋯ menu saves the draft, then Delete: two
+    /// failed saves, one alert.
+    @Test func aDraftAndThenADeleteShowOneAlert() throws {
+        let store = try store()
+        defer { store.remove() }
+        let goal = try goal(in: store)
+        let editing = editing(store.context)
+        try store.refuseSaves()
+        editing.rename(goal, to: "Write the guide")
+        #expect(host.isPresented)
+        host.isPresented = false
+
+        editing.delete(goal, now: now)
+
+        #expect(goal.isDeleted)
+        #expect(!host.isPresented)
+    }
+
+    /// The next good save takes the failed edit along, and says nothing.
+    @Test(arguments: [Edit.notes, .close])
+    func aGoodEditSavesTheFailedOneAndLetsTheNextFailureShow(_ edit: Edit) throws {
+        let store = try store()
+        defer { store.remove() }
+        let project = try goal(.project, in: store)
+        let goal = try goal(in: store)
+        let editing = editing(store.context)
+        try store.refuseSaves()
+        editing.rename(goal, to: "Write the guide")
+        host.isPresented = false
+        try store.acceptSaves()
+
+        try edit.make(goal, project: project, with: editing, now: now)
+
+        #expect(!host.isPresented)
+        let saved = try ModelContext(store.container).fetch(FetchDescriptor<Goal>())
+        #expect(saved.contains { $0.title == "Write the guide" })
+        host.report()
+        #expect(host.isPresented)
+    }
+
+    /// Refused, so nothing was saved: that says nothing, neither that it
+    /// failed nor that the store works again.
+    @Test func aRefusedEditSaysNothing() throws {
+        let store = try store(closed: true)
+        defer { store.remove() }
+        let goal = try goal(in: store)
+        let editing = editing(store.context)
+        host.report()
+        host.isPresented = false
+
+        editing.close(goal, .achieved, continuingAt: nil, now: now)
+        editing.rename(goal, to: "Write the docs")
+        host.report()
+
+        #expect(!host.isPresented)
+        #expect(goal.outcome == .dropped)
+    }
+
+    /// Its page saves the drafts as it closes, also because the goal is gone.
+    @Test func aDraftIsNotWrittenToAGoalThatIsGone() throws {
+        let store = try store()
+        defer { store.remove() }
+        let goal = try goal(in: store)
+        let editing = editing(store.context)
+        editing.delete(goal, now: now)
+        try store.refuseSaves()
+
+        editing.rename(goal, to: "Write the guide")
+        editing.setNotes("Start with setup", of: goal)
+
+        #expect(!host.isPresented)
+        #expect(!store.context.hasChanges)
+    }
+}
