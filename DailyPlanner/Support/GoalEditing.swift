@@ -70,7 +70,7 @@ struct GoalEditing {
     }
 
     /// Plan's Add Task, for a title still typed as its field leaves the screen.
-    /// Quick entry's line under the field would go unseen, so a failed save
+    /// Quick entry's line by the field would go unseen, so a failed save
     /// keeps the task, as any other edit here, under the window's alert. A
     /// blank title adds nothing.
     func addTask(titled title: String, to goal: Goal) {

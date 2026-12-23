@@ -407,8 +407,8 @@ extension View {
     }
 }
 
-/// Under a field whose task wasn't saved, while its title is still in it:
-/// quick entry's and Add Task's on a goal. A plain stack, since a `Label` in a
+/// By a field whose task wasn't saved, while its title is still in it: under
+/// quick entry's, over Add Task's on a goal. A plain stack, since a `Label` in a
 /// list row opens a wide icon column.
 struct SaveFailedLine: View {
     var body: some View {
@@ -425,13 +425,15 @@ struct SaveFailedLine: View {
 }
 
 extension View {
-    /// `SaveFailedLine` under a goal's Add Task field, in the field's row.
+    /// `SaveFailedLine` over a goal's Add Task field, in the field's row. Not
+    /// under it: iOS scrolls only the field itself clear of the keyboard,
+    /// which would cover the line.
     func saveFailedLine(shows: Bool) -> some View {
         VStack(alignment: .leading, spacing: GoalStyle.captionSpacing) {
-            self
             if shows { SaveFailedLine() }
+            self
         }
-        // The row's separator stays under the field, not under the message.
+        // The row's separator starts at the row's edge, not at the message.
         .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
     }
 }

@@ -5,7 +5,7 @@ import Testing
 
 /// Add Task on a goal's page and on Plan's goals page, which goes by quick
 /// entry's rules: a failed save keeps the typed title and shows quick entry's
-/// line under the field (#219). Failures use `FaultyStore`.
+/// line by the field (#219). Failures use `FaultyStore`.
 @Suite("Add Task on a goal")
 struct QuickCaptureTests {
     let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "QuickCaptureTests")
