@@ -5,14 +5,24 @@ import SwiftUI
 /// The block edits Today and tomorrow's timeline share: each is animated, then
 /// saved explicitly so it survives the app being killed right after. The store
 /// is local, so a failed save is logged and the change stays in memory.
+///
+/// Each goes on the window's undo stack (`UndoStep`), also when its save
+/// failed, since the change was made. The actions Siri, Shortcuts and agents
+/// run don't come through here (`PlannerActions`), so they never do.
 struct BlockEditing {
     let context: ModelContext
+    /// The window's; nil offers no undo.
+    let undoManager: UndoManager?
+    /// The window's alert, for an undo that fails to save: ⌘Z also works from
+    /// another tab.
+    let undoFailures: SaveFailureHost
     let reduceMotion: Bool
     let logger: Logger
 
     /// Ticks a block done, or reopens it.
     func toggle(_ block: Block, at date: Date) {
-        commit("tick", block, animation: TimelineStyle.tickAnimation) {
+        let action: BlockEdit.Action = block.outcome == .done ? .markNotDone : .markDone
+        commit("tick", action, block, animation: TimelineStyle.tickAnimation) {
             if block.outcome == .done {
                 block.reopen()
             } else {
@@ -25,11 +35,11 @@ struct BlockEditing {
     /// Every move and resize, by drag, key or VoiceOver, on either tab, comes
     /// through here, so the move-and-resize tip retires here.
     func move(_ block: Block, to start: Int) -> Bool {
-        rescheduled(commit("move", block, animation: TimelineStyle.dropAnimation) { block.move(toStartMinute: start) })
+        rescheduled(commit("move", .move, block, animation: TimelineStyle.dropAnimation) { block.move(toStartMinute: start) })
     }
 
     func resize(_ block: Block, to minutes: Int) -> Bool {
-        rescheduled(commit("resize", block, animation: TimelineStyle.dropAnimation) { block.resize(toMinutes: minutes) })
+        rescheduled(commit("resize", .resize, block, animation: TimelineStyle.dropAnimation) { block.resize(toMinutes: minutes) })
     }
 
     /// Whether a move or resize changed the block. An unsaved change counts:
@@ -42,18 +52,20 @@ struct BlockEditing {
     /// Takes an open timed block off the timeline into the Anytime strip
     /// (see `Block.makeAnytime`).
     func makeAnytime(_ block: Block) -> EditResult {
-        commit("move to anytime", block, animation: TimelineStyle.dropAnimation) { block.makeAnytime() }
+        commit("move to anytime", .moveToAnytime, block, animation: TimelineStyle.dropAnimation) { block.makeAnytime() }
     }
 
     /// Gives an open anytime block a start (see `Block.makeTimed`).
     func makeTimed(_ block: Block, at start: Int) -> EditResult {
-        commit("move to timeline", block, animation: TimelineStyle.dropAnimation) { block.makeTimed(atStartMinute: start) }
+        commit("move to timeline", .moveToTimeline, block, animation: TimelineStyle.dropAnimation) {
+            block.makeTimed(atStartMinute: start)
+        }
     }
 
     /// Moves an open anytime block to another day, at `start` or still
     /// anytime when nil (see `Block.moveAnytime`).
     func moveAnytime(_ block: Block, to day: CalendarDay, at start: Int?, today: CalendarDay, now: Date) -> EditResult {
-        commit("move to another day", block, animation: TimelineStyle.dropAnimation) {
+        commit("move to another day", .moveToAnotherDay, block, animation: TimelineStyle.dropAnimation) {
             block.moveAnytime(to: day, startMinute: start, today: today, now: now)
         }
     }
@@ -65,9 +77,11 @@ struct BlockEditing {
     @discardableResult
     func plan(_ todo: Todo, on day: CalendarDay, startMinute: Int?, minutes: Int, today: CalendarDay) -> UUID? {
         do {
-            return try withAnimation(animation(TimelineStyle.dropAnimation)) {
-                try todo.plan(on: day, startMinute: startMinute, minutes: minutes, today: today, in: context)
-            }?.id
+            let undo = try withAnimation(animation(TimelineStyle.dropAnimation)) {
+                try todo.planUndoably(on: day, startMinute: startMinute, minutes: minutes, today: today, in: context)
+            }
+            register(undo)
+            return undo?.blockID
         } catch {
             logFailure("plan", Self.describe(todo: todo, day: day, start: startMinute, minutes: minutes), error)
             return nil
@@ -83,22 +97,39 @@ struct BlockEditing {
         guard !block.isGone else { return .unchanged }
         // Read first: a deleted block can't be asked afterwards.
         let description = Self.describe(block)
+        let undo = block.removalUndo(in: context)
         do {
-            return try withAnimation(animation(TimelineStyle.dropAnimation)) {
+            let removed = try withAnimation(animation(TimelineStyle.dropAnimation)) {
                 try block.removeFromPlan(today: today, now: now, in: context)
-            } ? .saved : .unchanged
+            }
+            guard removed else { return .unchanged }
+            register(undo)
+            return .saved
         } catch {
+            // Removed all the same, only not saved yet.
+            register(undo)
             logFailure("removal", description, error)
             return .unsaved
         }
+    }
+
+    /// Puts a task just made on the timeline (`Todo.createPlanned`) on the
+    /// undo stack.
+    func registerCreation(of block: Block) {
+        register(block.creationUndo(in: context))
     }
 
     /// Applies `change` animated and saves it, unless it reports no change or
     /// the block was deleted meanwhile (by another window or device, under a
     /// drag or a menu).
     @discardableResult
-    private func commit(_ name: String, _ block: Block, animation: Animation, _ change: () -> Bool) -> EditResult {
-        guard !block.isGone, withAnimation(self.animation(animation), change) else { return .unchanged }
+    private func commit(
+        _ name: String, _ action: BlockEdit.Action, _ block: Block, animation: Animation, _ change: () -> Bool
+    ) -> EditResult {
+        guard !block.isGone,
+              let undo = block.undoably(action, in: context, { withAnimation(self.animation(animation), change) })
+        else { return .unchanged }
+        register(undo)
         do {
             try context.save()
             return .saved
@@ -106,6 +137,14 @@ struct BlockEditing {
             logFailure(name, Self.describe(block), error)
             return .unsaved
         }
+    }
+
+    private func register(_ undo: (any UndoStep)?) {
+        guard let undo, let undoManager else { return }
+        undo.register(
+            on: undoManager, in: context, animation: animation(TimelineStyle.dropAnimation),
+            failures: undoFailures.binding, logger: logger
+        )
     }
 
     /// The operation, which block, and the error's domain and code, all

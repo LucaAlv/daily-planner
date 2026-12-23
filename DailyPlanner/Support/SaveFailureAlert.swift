@@ -56,7 +56,7 @@ struct SaveFailureAlert: Equatable {
         }
     }
 
-    /// Runs a model call that saves itself (`BacklogUndo.perform`);
+    /// Runs a model call that saves (`UndoStep.register`'s);
     /// nil when it threw. `what` reads as "Undoing a Complete".
     @discardableResult
     mutating func attempt<T>(logger: Logger, _ what: String, _ body: () throws -> T) -> T? {
@@ -137,10 +137,14 @@ final class SaveFailureHost {
     /// See `SaveFailureAlert.timesRaised`.
     var timesRaised: Int { alert.timesRaised }
 
-    /// For `BacklogUndo.register`, whose handler outlives the screen.
+    /// For `UndoStep.register`, whose handler outlives the screen.
+    /// Follows `close(handingOverTo:)` for the same reason.
     var binding: Binding<SaveFailureAlert> {
-        Binding { self.alert } set: { self.alert = $0 }
+        Binding { self.current.alert } set: { self.current.alert = $0 }
     }
+
+    /// This host, or the window's once this one's sheet has closed.
+    private var current: SaveFailureHost { successor?.current ?? self }
 
     /// See `SaveFailureAlert.report`.
     func report() { update { $0.report() } }
@@ -151,6 +155,13 @@ final class SaveFailureHost {
     /// See `SaveFailureAlert.save`.
     func save(_ context: ModelContext, logger: Logger, _ what: String) {
         update { $0.save(context, logger: logger, what) }
+    }
+
+    /// See `SaveFailureAlert.attemptUndoable`.
+    func attemptUndoable(
+        logger: Logger, _ what: String, _ body: () throws -> BacklogUndo?
+    ) -> BacklogUndo? {
+        update { $0.attemptUndoable(logger: logger, what, body) }
     }
 
     /// See `SaveFailureAlert.attemptReopen`.
@@ -181,20 +192,31 @@ final class SaveFailureHost {
     }
 }
 
-extension BacklogUndo {
+extension UndoStep {
     /// Offers the action to the window's undo (shake on iOS, ⌘Z and the Edit
-    /// menu on the Mac); a failed undo shows `failures`. The handler holds
-    /// only the alert's binding, never the view: the view holds this undo
-    /// manager, which holds the handler, so a closed window's undo history
-    /// would never be freed.
+    /// menu on the Mac), and once undone to its redo; a failed undo shows
+    /// `failures`. The handler holds only the alert's binding, never the view
+    /// or, but weakly, the undo manager: both hold the handler, so a closed
+    /// window's undo history would never be freed.
     func register(
         on undoManager: UndoManager, in context: ModelContext, animation: Animation?,
         failures: Binding<SaveFailureAlert>, logger: Logger
     ) {
-        undoManager.registerUndo(withTarget: context) { context in
-            failures.wrappedValue.attempt(logger: logger, "Undoing a \(actionName)") {
-                try withAnimation(animation) { try perform(in: context) }
+        undoManager.registerUndo(withTarget: context) { [weak undoManager] context in
+            var redo: (any UndoStep)?
+            withAnimation(animation) {
+                redo = revert(in: context)
+                // Nothing changed, so there's nothing to save, which also
+                // says nothing about whether the store works.
+                guard redo != nil else { return }
+                let what = undoManager?.isRedoing == true ? "Redoing" : "Undoing"
+                failures.wrappedValue.attempt(logger: logger, "\(what) \(actionName)") { try context.save() }
             }
+            // After a failed save too: the change was made and stays pending.
+            // Registered while undoing, it goes on the redo stack, and while
+            // redoing back on the undo stack.
+            guard let redo, let undoManager else { return }
+            redo.register(on: undoManager, in: context, animation: animation, failures: failures, logger: logger)
         }
         undoManager.setActionName(actionName)
     }

@@ -219,7 +219,7 @@ struct BacklogView: View {
         })
     }
 
-    /// See `BacklogUndo.register`. The row comes back where it was, with
+    /// See `UndoStep.register`. The row comes back where it was, with
     /// `Motion.standard`.
     private func register(_ undo: BacklogUndo?) {
         guard let undo, let undoManager else { return }
