@@ -546,6 +546,112 @@ struct PlannerActionsTests {
         #expect(try blocks().map(\.startMinute) == [1470])
     }
 
+    /// At 00:30 the night still belongs to the evening's day, as on the Today
+    /// page: 1:00 is still ahead, so it's planned there.
+    @Test func aStartLaterTonightIsPlannedOnTheEveningsDay() async throws {
+        let todo = estimated("Night owl")
+        try store.context.save()
+        fakeNow.date = at(1, 0, 30)
+        let actions = actions()
+
+        let placed = try actions.placement(day: nil, start: at(1, 1))
+        let item = try await actions.planTask(id: todo.id, on: placed.day, startMinute: placed.startMinute, minutes: nil)
+
+        #expect(item.day == store.day(0))
+        #expect(item.startMinute == 1500)
+        #expect(item.start == at(1, 1))
+        #expect(item.task.status == .planned)
+        #expect(try blocks().map(\.day) == [store.day(0)])
+
+        await #expect(throws: PlannerError.alreadyPlanned("Night owl", on: store.day(0))) {
+            try await actions.planTask(id: todo.id, on: placed.day, startMinute: placed.startMinute, minutes: nil)
+        }
+        #expect(try blocks().count == 1)
+    }
+
+    /// At 00:30, 00:15 and the evening's 22:00 are behind on the evening's day.
+    @Test(arguments: [1455, 22 * 60])
+    func aStartEarlierThatNightHasPassed(startMinute: Int) async throws {
+        let todo = estimated("Night owl")
+        try store.context.save()
+        fakeNow.date = at(1, 0, 30)
+
+        await #expect(throws: PlannerError.startPassed(minute: startMinute)) {
+            try await actions().planTask(id: todo.id, on: store.day(0), startMinute: startMinute, minutes: nil)
+        }
+        #expect(try blocks().isEmpty)
+    }
+
+    /// With a 12:00 day start, the morning is still the day before's night.
+    @Test func aStartBeforeALateDayStartIsPlannedOnTheDayBefore() async throws {
+        let todo = estimated("Write report")
+        try store.context.save()
+        fakeNow.date = at(1, 10)
+        let clock = DayClock(now: { [fakeNow] in fakeNow.date }, dayStartHour: { 12 }, notificationCenter: NotificationCenter())
+        var settings = Self.settings
+        settings.timeline = .day(startingAt: 12)
+        let actions = PlannerActions(
+            context: store.context, clock: clock, isImportHolding: { false }, settings: { settings }
+        )
+
+        let placed = try actions.placement(day: nil, start: at(1, 11))
+        let item = try await actions.planTask(id: todo.id, on: placed.day, startMinute: placed.startMinute, minutes: nil)
+
+        #expect(item.day == store.day(0))
+        #expect(item.startMinute == 2100)
+        #expect(item.start == at(1, 11))
+    }
+
+    /// At 00:30 only a start on the evening's day is still ahead there: the
+    /// new date with 1:00 names two days, and anytime on the evening's day is over.
+    @Test func atNightTheNewDateWithALateStartAndTheEveningsDayAnytimeAreRefused() async throws {
+        let todo = estimated("Night owl")
+        try store.context.save()
+        fakeNow.date = at(1, 0, 30)
+        let actions = actions()
+
+        #expect(throws: PlannerError.dayMismatch(store.day(1), startDay: store.day(0))) {
+            try actions.placement(day: store.day(1).start(in: .current), start: at(1, 1))
+        }
+        await #expect(throws: PlannerError.dayOver(store.day(0))) {
+            try await actions.planTask(id: todo.id, on: store.day(0), startMinute: nil, minutes: nil)
+        }
+        #expect(try blocks().isEmpty)
+    }
+
+    /// At 00:30 the evening's missed block doesn't hold its task: the backlog
+    /// lists it again, so it's planned on the new date.
+    @Test func atNightATaskMissedInTheEveningIsPlannedOnTheNewDate() async throws {
+        let todo = estimated("Write report")
+        store.block(todo, day: 0, startMinute: 23 * 60)
+        try store.context.save()
+        fakeNow.date = at(1, 0, 30)
+
+        let item = try await actions().planTask(id: todo.id, on: store.day(1), startMinute: 9 * 60, minutes: nil)
+
+        #expect(item.day == store.day(1))
+        #expect(try blocks().count == 2)
+    }
+
+    /// The day can turn at the day start while a write waits for the import:
+    /// the evening's day is over then, whatever it was before the wait.
+    @Test func aNightThatEndsWhileTheImportHoldsIsOver() async throws {
+        let todo = estimated("Night owl", 1)
+        try store.context.save()
+        fakeNow.date = at(1, 5, 59)
+        var polls = 0
+        let actions = actions(isImportHolding: { polls < 1 }, sleep: { [fakeNow, end = at(1, 6)] _ in
+            polls += 1
+            fakeNow.date = end
+        })
+
+        await #expect(throws: PlannerError.dayOver(store.day(0))) {
+            try await actions.planTask(id: todo.id, on: store.day(0), startMinute: 29 * 60 + 59, minutes: nil)
+        }
+        #expect(polls == 1)
+        #expect(try blocks().isEmpty)
+    }
+
     /// The estimate counts toward estimate accuracy: never made up.
     @Test func planTaskNeverWritesAnEstimateItWasntGiven() async throws {
         let unestimated = estimated("Call the bank", nil, sortIndex: 0)

@@ -542,7 +542,8 @@ nonisolated enum PlannerError: Error, Equatable, CustomLocalizedStringResourceCo
 ///
 /// Every model call gets `clock.today`, the calendar date, never
 /// `timelineToday`, after `clock.refresh()`: a background intent gets no
-/// `scenePhase` change.
+/// `scenePhase` change. The one exception is Plan Task with a start on
+/// `timelineToday` (`today(for:startMinute:)`).
 @MainActor
 final class PlannerActions {
     private let openContext: () -> ModelContext?
@@ -874,11 +875,13 @@ final class PlannerActions {
     ///
     /// Refuses what the app wouldn't place: a day before today, a start
     /// outside the day's 24 hours from its day start or before now on today,
-    /// a block running past the day's end, a length outside a minute to a
-    /// day, and a task that is gone, closed or already planned. The request's
-    /// own checks run before the write gate too, so a bad one is refused at
-    /// once; the task's only after it, since the task or its estimate can
-    /// arrive in the import the gate waits for.
+    /// where today is still the evening's day for a start on it between
+    /// midnight and the day start (`today(for:startMinute:)`); a block running
+    /// past the day's end, a length outside a minute to a day, and a task that
+    /// is gone, closed or already planned. The request's own checks run before
+    /// the write gate too, so a bad one is refused at once; the task's only
+    /// after it, since the task or its estimate can arrive in the import the
+    /// gate waits for.
     func planTask(id: UUID, on requested: CalendarDay?, startMinute: Int?, minutes: Int?) async throws -> PlanItemInfo {
         let context = try self.context
         clock.refresh()
@@ -886,15 +889,15 @@ final class PlannerActions {
         try await prepareWrite()
         // Read again: the evening start syncs, and can arrive in the import.
         let settings = settings()
-        let (todo, day, length) = try checked(id: id, on: requested, startMinute: startMinute, minutes: minutes, settings: settings)
+        let (todo, day, length, today) = try checked(id: id, on: requested, startMinute: startMinute, minutes: minutes, settings: settings)
         let block: Block?
         do {
-            block = try todo.plan(on: day, startMinute: startMinute, minutes: length, today: clock.today, in: context)
+            block = try todo.plan(on: day, startMinute: startMinute, minutes: length, today: today, in: context)
         } catch {
             logFailure("plan task", error)
             throw PlannerError.notSaved
         }
-        guard let block, let item = try planItem(block) else {
+        guard let block, let item = try planItem(block, today: today) else {
             // Says why, if a check can; the state may have moved meanwhile.
             _ = try checked(id: id, on: requested, startMinute: startMinute, minutes: minutes, settings: settings)
             throw PlannerError.notPlanned
@@ -903,27 +906,38 @@ final class PlannerActions {
     }
 
     /// The request's checks, which read no task: the length if given, the
-    /// day, and the start within the day's hours. Returns the day.
+    /// day, and the start within the day's hours. Returns the day, and the
+    /// `today` it was checked against.
     private func checkedDay(
         _ requested: CalendarDay?, startMinute: Int?, minutes: Int?, settings: PlannerSettings
-    ) throws -> CalendarDay {
+    ) throws -> (day: CalendarDay, today: CalendarDay) {
         if let minutes, !Self.minutesRange.contains(minutes) { throw PlannerError.invalidMinutes }
         let day = requested ?? PlanDay.standard(now: clock.currentDate, evening: settings.evening)
-        guard day >= clock.today else { throw PlannerError.dayOver(day) }
+        let today = today(for: day, startMinute: startMinute)
+        guard day >= today else { throw PlannerError.dayOver(day) }
         let hours = settings.timeline
         if let startMinute, !(hours.startMinute..<hours.endMinute).contains(startMinute) {
             throw PlannerError.outsideDay(day, hours)
         }
-        return day
+        return (day, today)
+    }
+
+    /// The "today" a Plan Task request is checked and planned with. Between
+    /// midnight and the day start the night still belongs to the evening's
+    /// day, as on the Today page, so a start on that day counts from it.
+    /// Anything else counts from the calendar date, so an anytime task on the
+    /// evening's day is refused: that day is over.
+    private func today(for day: CalendarDay, startMinute: Int?) -> CalendarDay {
+        startMinute != nil && day == clock.timelineToday ? day : clock.today
     }
 
     /// Every check, in order: the request's, then the task's, then the
-    /// block's end and, on today, its start against now.
+    /// block's end and, on today, its start against now. Returns `today` too
+    /// (`today(for:startMinute:)`), for `Todo.plan` to use the same one.
     private func checked(
         id: UUID, on requested: CalendarDay?, startMinute: Int?, minutes: Int?, settings: PlannerSettings
-    ) throws -> (todo: Todo, day: CalendarDay, minutes: Int) {
-        let day = try checkedDay(requested, startMinute: startMinute, minutes: minutes, settings: settings)
-        let today = clock.today
+    ) throws -> (todo: Todo, day: CalendarDay, minutes: Int, today: CalendarDay) {
+        let (day, today) = try checkedDay(requested, startMinute: startMinute, minutes: minutes, settings: settings)
         let fetched = try context.fetch(FetchDescriptor<Todo>(predicate: #Predicate { $0.id == id }))
         guard let todo = try canonical(fetched.filter { !$0.isGone }).first else { throw PlannerError.taskNotFound }
         if todo.cancelledAt != nil { throw PlannerError.taskClosed(todo.title, done: false) }
@@ -943,7 +957,7 @@ final class PlannerActions {
                 throw PlannerError.startPassed(minute: startMinute)
             }
         }
-        return (todo, day, length)
+        return (todo, day, length, today)
     }
 
     // MARK: Reads
@@ -1276,11 +1290,11 @@ final class PlannerActions {
 
     // MARK: Helpers
 
-    /// Nil for a block whose task hasn't arrived yet.
-    private func planItem(_ block: Block, goals: GoalInfoBuilder? = nil) throws -> PlanItemInfo? {
+    /// Nil for a block whose task hasn't arrived yet. `today` as in `info`.
+    private func planItem(_ block: Block, goals: GoalInfoBuilder? = nil, today: CalendarDay? = nil) throws -> PlanItemInfo? {
         guard let todo = block.todo else { return nil }
         return PlanItemInfo(
-            id: block.id, task: try info(todo, goals: goals), day: block.day, startMinute: block.startMinute,
+            id: block.id, task: try info(todo, goals: goals, today: today), day: block.day, startMinute: block.startMinute,
             start: block.startMinute.map { TimelineGeometry.instant(minute: $0, on: block.day) },
             minutes: block.clampedPlannedMinutes, outcome: PlanItemOutcome(block)
         )
@@ -1292,9 +1306,10 @@ final class PlannerActions {
         return try todos.map { try info($0, goals: goals) }
     }
 
-    /// `goals` is the call's builder; a single task makes its own.
-    private func info(_ todo: Todo, goals: GoalInfoBuilder? = nil) throws -> TaskInfo {
-        let today = clock.today
+    /// `goals` is the call's builder; a single task makes its own. `today`
+    /// decides the status, the calendar date when nil.
+    private func info(_ todo: Todo, goals: GoalInfoBuilder? = nil, today: CalendarDay? = nil) throws -> TaskInfo {
+        let today = today ?? clock.today
         let status: TaskStatus = if todo.cancelledAt != nil {
             .cancelled
         } else if todo.completedAt != nil {
