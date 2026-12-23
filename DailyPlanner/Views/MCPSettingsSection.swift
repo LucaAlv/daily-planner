@@ -9,7 +9,8 @@ struct MCPSettingsSection: View {
 
     var body: some View {
         MCPSettingsContent(
-            build: server.build, isOn: server.isOn, state: server.state, command: server.shownCommand,
+            build: server.build, isOn: server.isOn, state: server.state, isRetrying: server.isRetrying,
+            stillFailed: server.stillFailed, command: server.shownCommand,
             recommendsNewToken: server.recommendsNewToken, replaceFailure: server.replaceFailure,
             setOn: server.setOn, retry: server.retry, replaceToken: server.replaceToken,
             copyCommand: { Self.copy(server.command) }, copyToken: { Self.copy(server.token?.value) }
@@ -35,6 +36,8 @@ private struct MCPSettingsContent: View {
     let build: MCPServerBuild
     let isOn: Bool
     let state: MCPServerController.State
+    var isRetrying = false
+    var stillFailed = false
     /// With the token hidden.
     let command: String
     let recommendsNewToken: Bool
@@ -66,7 +69,18 @@ private struct MCPSettingsContent: View {
             .accessibilityHint(line ?? "")
 
             if state.canRetry {
-                Button("Try Again", action: retry)
+                // Beside the button, so the row keeps its height.
+                HStack(spacing: Spacing.s) {
+                    Button("Try Again", action: retry).disabled(isRetrying)
+                    if stillFailed {
+                        Text(MCPServerController.State.stillFailedLine)
+                            .font(TypeScale.footnote)
+                            .foregroundStyle(Palette.error)
+                    }
+                }
+                .onChange(of: stillFailed) {
+                    if stillFailed { announceEdit(MCPServerController.State.stillFailedLine) }
+                }
             }
         } footer: {
             Text("Claude Code and other agents on this Mac can read and change your tasks and goals while Daily Planner is open. They don't ask here first.")
@@ -150,6 +164,8 @@ private struct MCPCopyButton: View {
 
 private struct MCPSettingsPreview: View {
     var state: MCPServerController.State
+    var isRetrying = false
+    var stillFailed = false
     var replaced = false
     var recommendsNewToken = false
     var replaceFailure: String?
@@ -159,7 +175,7 @@ private struct MCPSettingsPreview: View {
         let add = build.addCommand(token: nil)
         Form {
             MCPSettingsContent(
-                build: build, isOn: state != .off, state: state,
+                build: build, isOn: state != .off, state: state, isRetrying: isRetrying, stillFailed: stillFailed,
                 command: replaced ? "\(build.removeCommand)\n\(add)" : add,
                 recommendsNewToken: recommendsNewToken, replaceFailure: replaceFailure
             )
@@ -177,6 +193,8 @@ private struct MCPSettingsPreview: View {
 }
 #Preview("Store failed") { MCPSettingsPreview(state: .storeUnavailable) }
 #Preview("Port taken") { MCPSettingsPreview(state: .portTaken) }
+#Preview("Port taken, trying again") { MCPSettingsPreview(state: .portTaken, isRetrying: true) }
+#Preview("Port taken, still") { MCPSettingsPreview(state: .portTaken, stillFailed: true) }
 #Preview("Unsigned") { MCPSettingsPreview(state: .unsigned) }
 #Preview("Keychain error") { MCPSettingsPreview(state: .tokenUnreadable(-25308)) }
 #endif

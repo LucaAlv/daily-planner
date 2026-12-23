@@ -272,6 +272,63 @@ struct MCPServerControllerTests {
         await controller.waitUntilSettled()
     }
 
+    /// A retry leaves the failure on show until it has an answer, so neither
+    /// the line nor Try Again blinks, and says so when it fails as well.
+    @Test func aRetryThatFailsAgainSaysSo() async throws {
+        let other = MCPListener(gate: MCPRequestGate(port: build.port, token: .random())) { _, _ in MCPHTTPResponse(status: 200) }
+        try await other.start()
+        let controller = controller()
+        controller.storeOpened()
+        controller.setOn(true)
+        await controller.waitUntilSettled()
+        #expect(controller.state == .portTaken)
+        #expect(!controller.stillFailed)
+
+        for _ in 0..<2 {
+            controller.retry()
+            #expect(controller.state == .portTaken)
+            #expect(controller.isRetrying)
+            // Gone first the second time, so its return reads as an answer.
+            #expect(!controller.stillFailed)
+            await controller.waitUntilSettled()
+            #expect(controller.state == .portTaken)
+            #expect(!controller.isRetrying)
+            #expect(controller.stillFailed)
+        }
+
+        await other.close()
+        await other.waitUntilClosed()
+        controller.retry()
+        await controller.waitUntilSettled()
+        #expect(controller.state == .running)
+        #expect(!controller.isRetrying)
+        #expect(!controller.stillFailed)
+        controller.setOn(false)
+        await controller.waitUntilSettled()
+    }
+
+    /// Turning it off during a retry wins, and leaves nothing of the retry.
+    @Test func turningOffDuringARetryEndsIt() async throws {
+        tokens.readError = .failed(-25308)
+        let controller = controller()
+        controller.storeOpened()
+        controller.setOn(true)
+        await controller.waitUntilSettled()
+        controller.retry()
+        await controller.waitUntilSettled()
+        #expect(controller.stillFailed)
+
+        tokens.readError = nil
+        controller.retry()
+        controller.setOn(false)
+        #expect(controller.state == .off)
+        #expect(!controller.isRetrying)
+        #expect(!controller.stillFailed)
+        await controller.waitUntilSettled()
+        #expect(controller.state == .off)
+        #expect(await ping(token: tokens.token) == nil)
+    }
+
     /// A token made just now was never copied, so no agent can have sent it.
     @Test func aTakenPortSaysNothingAboutATokenNoAgentHas() async throws {
         let other = MCPListener(gate: MCPRequestGate(port: build.port, token: .random())) { _, _ in MCPHTTPResponse(status: 200) }

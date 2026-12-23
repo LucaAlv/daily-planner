@@ -480,8 +480,9 @@ tab. A new evening start applies when you leave it.
   New Token…, which asks first, since connected agents stop working. The line
   under the toggle says when agents can't connect: the store isn't open, the
   port is in use, this copy isn't signed, or the token couldn't be read or
-  saved, with Try Again where that can help. The server answers only on this
-  Mac, only with the token, and never a web page
+  saved, with Try Again where that can help. A try that fails too says "Still
+  couldn't start." beside the button, and VoiceOver announces it. The server
+  answers only on this Mac, only with the token, and never a web page
   ([ai-integration.md](ai-integration.md), Phase 2).
 
 ## Device layout

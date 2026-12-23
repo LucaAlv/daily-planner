@@ -78,6 +78,11 @@ final class MCPServerController {
 
     private(set) var state: State = .off
     private(set) var isOn: Bool
+    /// While a Try Again runs. `state` keeps the failure until it has an
+    /// answer.
+    private(set) var isRetrying = false
+    /// Whether the last Try Again failed as well.
+    private(set) var stillFailed = false
     /// Only while running.
     private(set) var token: MCPToken?
     /// Why the last New Token left the old one in place.
@@ -124,8 +129,8 @@ final class MCPServerController {
 
     /// Tries to start again after a failure.
     func retry() {
-        guard canRetry else { return }
-        update()
+        guard canRetry, !isRetrying else { return }
+        update(isRetry: true)
     }
 
     /// Makes a new token and asks for it from now on, cancelling what the old
@@ -167,12 +172,14 @@ final class MCPServerController {
 
     // MARK: Runs
 
-    private func update() {
+    private func update(isRetry: Bool = false) {
         generation += 1
         let generation = generation
         replaceFailure = nil
         token = nil
-        state = !isOn ? .off : storeIsOpen ? .starting : .storeUnavailable
+        isRetrying = isRetry
+        stillFailed = false
+        if !isRetry { state = !isOn ? .off : storeIsOpen ? .starting : .storeUnavailable }
         enqueue { [weak self] in await self?.apply(generation) }
     }
 
@@ -191,7 +198,10 @@ final class MCPServerController {
             await run.stop()
             Self.logger.info("Stopped")
         }
-        guard generation == self.generation, state == .starting else { return }
+        // A taken port answers within milliseconds: the disabled button and
+        // the line's going show first, so a second failure reads as an answer.
+        if isRetrying { try? await Task.sleep(for: .milliseconds(150)) }
+        guard generation == self.generation, state == .starting || isRetrying else { return }
         guard let token = existingOrNewToken() else { return }
         let run = await MCPServerRun(build: build, token: token, tools: tools) { [weak self] failure in
             Task { @MainActor in self?.stopped(failure, generation) }
@@ -211,6 +221,7 @@ final class MCPServerController {
         self.token = token
         defaults.set(true, forKey: build.tokenWasShownKey)
         recommendsNewToken = defaults.bool(forKey: build.portWasTakenKey)
+        isRetrying = false
         state = .running
     }
 
@@ -221,10 +232,11 @@ final class MCPServerController {
             if let token = try tokens.read() { return token }
         } catch {
             log("Reading the token failed", error)
-            state = switch error {
+            let failure: State = switch error {
             case .unsigned: .unsigned
             case .failed(let status): .tokenUnreadable(status)
             }
+            showFailure(failure)
             return nil
         }
         let token = MCPToken.random()
@@ -233,10 +245,11 @@ final class MCPServerController {
             return token
         } catch {
             log("Saving the token failed", error)
-            state = switch error {
+            let failure: State = switch error {
             case .unsigned: .unsigned
             case .failed(let status): .tokenNotSaved(status)
             }
+            showFailure(failure)
             return nil
         }
     }
@@ -259,10 +272,18 @@ final class MCPServerController {
         switch failure {
         case .portTaken:
             if defaults.bool(forKey: build.tokenWasShownKey) { defaults.set(true, forKey: build.portWasTakenKey) }
-            state = .portTaken
+            showFailure(.portTaken)
         case .failed(let code):
-            state = .failed(code)
+            showFailure(.failed(code))
         }
+    }
+
+    /// Also the answer to a retry, if one runs.
+    private func showFailure(_ failure: State) {
+        state = failure
+        guard isRetrying else { return }
+        isRetrying = false
+        stillFailed = true
     }
 
     /// Never a header, a body or the token: these errors hold codes only.
@@ -295,6 +316,9 @@ extension MCPServerController {
 }
 
 extension MCPServerController.State {
+    /// Beside Try Again once that failed too; the line says why.
+    static let stillFailedLine = "Still couldn't start."
+
     /// The line under the toggle; nil while there's nothing to say.
     func line(for build: MCPServerBuild) -> String? {
         switch self {
