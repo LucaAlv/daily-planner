@@ -104,6 +104,10 @@ struct DayPage: View {
     /// A prompt waiting for a cancelled popover to close before it opens
     /// (`schedule`). The page leaving the front or going away cancels it.
     @State private var promptSwap = PromptSwap<QueuedPrompt>()
+    #if os(macOS)
+    /// The page's window, which a drop's estimate prompt makes key.
+    @State private var windowBox = WindowBox()
+    #endif
     /// A dragged task is over the grid, which hides the empty-day message.
     @State private var dragOverTimeline = false
     /// What VoiceOver hears once the estimate prompt or the new-task sheet
@@ -411,6 +415,9 @@ struct DayPage: View {
                 CancelShortcut { pendingDrop = nil }
             }
         }
+        #if os(macOS)
+        .background { WindowBoxReader(box: windowBox).frame(width: 0, height: 0).accessibilityHidden(true) }
+        #endif
         // A popover drop whose page went from the front or moved on to
         // another day has nothing to point at: it's cancelled, as a dismissal
         // would. Sheets are modal and keep the midnight rule below.
@@ -808,10 +815,15 @@ struct DayPage: View {
         promptSwap.opened()
         // A new prompt never posts an earlier one's announcement.
         pendingAnnouncement = nil
-        pendingDrop = PendingDrop(
-            todo: todo, placement: placement, day: day,
-            style: EstimatePromptStyle.resolve(host: promptHost, origin: placement.promptOrigin)
-        )
+        let style = EstimatePromptStyle.resolve(host: promptHost, origin: placement.promptOrigin)
+        #if os(macOS)
+        // A drop leaves the keyboard with the window the drag came from,
+        // where Esc couldn't cancel this prompt.
+        if style.takesKeyboard, let window = windowBox.window, !window.isKeyWindow {
+            window.makeKeyAndOrderFront(nil)
+        }
+        #endif
+        pendingDrop = PendingDrop(todo: todo, placement: placement, day: day, style: style)
         onPromptChange(true)
     }
 
