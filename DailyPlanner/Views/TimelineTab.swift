@@ -186,7 +186,7 @@ struct TimelineTab: View {
         // Before iOS 27 and macOS 26 a cancelled drag never says it ended
         // (`DragEndReader`), so the next tap lets go of one left over, from
         // whichever window.
-        .simultaneousGesture(TapGesture().onEnded { clearLeftover() }, isEnabled: windowDrag.session.current != nil)
+        .simultaneousGesture(TapGesture().onEnded { clearLeftover() }, isEnabled: windowDrag.session.leftover() != nil)
         .onChange(of: windowDrag.session.current?.id) { _, id in dragChanged(to: id) }
         // The bubble or strip this window's drag came from goes with the view.
         .onDisappear { letGo() }
@@ -326,7 +326,7 @@ struct TimelineTab: View {
         addRequest = nil
     }
 
-    /// A click: no drag is running, so whatever is there is left over.
+    /// A click lets go of a drag left over (`PlanDragSession.leftover`).
     private func clearLeftover() {
         windowDrag.clicked()
         tidyUp()
@@ -501,8 +501,9 @@ struct TimelineTab: View {
 }
 
 /// Reports the end of a drag that began inside, where the system tells
-/// (iOS 27, macOS 26). Before that a cancelled drag clears at the next tap,
-/// page change or bubble tap. Plan's planning page uses it too.
+/// (iOS 27, macOS 26). Before that a cancelled drag clears at the next tap or
+/// bubble tap in any window's Timeline, or as its own window's page changes.
+/// Plan's planning page uses it too.
 struct DragEndReader: ViewModifier {
     let onEnd: () -> Void
 

@@ -74,8 +74,9 @@ struct MoveToTimeline {
 }
 
 /// A strip row's system drag onto the timeline, which gives its block a time
-/// (anytime-blocks D3), or in another window onto another day. The row isn't dimmed meanwhile: a cancelled system
-/// drag isn't always reported, so a dim could stick.
+/// (anytime-blocks D3), or in another window onto another day. The row isn't
+/// dimmed meanwhile: a cancelled system drag isn't always reported, so a dim
+/// could stick.
 struct RowDrag {
     /// The row's drag began: the page lights its targets for this block.
     let begin: (Block) -> Void

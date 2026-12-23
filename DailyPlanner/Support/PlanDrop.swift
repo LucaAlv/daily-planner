@@ -55,11 +55,13 @@ nonisolated enum PlanDrop {
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Plan")
 
     /// Whether `target` on `day` takes `drag`: the one rule the hover, the
-    /// empty strip and the drop itself ask, in every window. Any backlog
-    /// task. An Anytime row goes on its own day's grid, for a time, not back
-    /// on its strip; and on another day's grid or strip, which moves it
-    /// there, unless its own day has passed by that page's `today` (the
-    /// review has it then) or its task is open on `day` already
+    /// empty strip and the drop itself ask, in every window. A backlog task,
+    /// unless that page's `today` says it's still planned: between midnight
+    /// and the day start Plan lists last night's tasks again, but the
+    /// Timeline doesn't. An Anytime row goes on its own day's grid, for a
+    /// time, not back on its strip; and on another day's grid or strip, which
+    /// moves it there, unless its own day has passed by that page's `today`
+    /// (the review has it then) or its task is open on `day` already
     /// (`taskIsOpenHere`): `SyncRepair.mergeSameDayPlans` would delete one
     /// of the two. `Block.moveAnytime` checks the block itself again.
     static func takes(
@@ -67,7 +69,7 @@ nonisolated enum PlanDrop {
     ) -> Bool {
         guard let drag else { return false }
         switch drag.kind {
-        case .task: return true
+        case .task: return drag.lastOpenDay.map { $0 < today } ?? true
         case .anytimeBlock:
             guard let own = drag.day else { return false }
             return own == day ? target == .grid : own >= today && !taskIsOpenHere

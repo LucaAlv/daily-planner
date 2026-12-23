@@ -46,10 +46,12 @@ struct PlanDragSessionTests {
         #expect(session.current == nil)
     }
 
-    // Value: protects=a click clears a drag the system never reported as cancelled (macOS 15 to 25); fails_when=a leftover needs its own id to go; why_new=no window may own the leftover any more; seam=PlanDragSession; no_claim=which clicks call it
-    @Test func aClickClearsALeftover() {
+    // Value: protects=a click clears a drag the system never reported as cancelled (macOS 15 to 25), a window's that began none too; fails_when=a leftover needs its own id to go; why_new=no window may own the leftover any more; seam=WindowDrag; no_claim=which clicks call it
+    @Test(arguments: [true, false])
+    func aClickClearsALeftover(onePointer: Bool) {
+        var window = WindowDrag(session: session)
         beginTask()
-        session.endAny()
+        window.clicked(onePointer: onePointer)
         #expect(session.current == nil)
     }
 
@@ -179,9 +181,24 @@ struct PlanDragSessionTests {
     @Test func aClickClearsAnotherWindowsLeftover() {
         var window = WindowDrag(session: session), other = WindowDrag(session: session)
         begin(&other)
-        window.clicked()
+        window.clicked(onePointer: true)
         #expect(session.current == nil)
         let lost = other.lost()
         #expect(lost)
+    }
+
+    // Value: protects=on the iPad a tap with a second finger leaves a row held by the first draggable, as before windows shared the drag, while a backlog drag left over still goes; fails_when=any tap clears any drag; why_new=the tap's clear used to reach backlog drags only (#129); seam=WindowDrag; no_claim=which taps call it
+    @Test func aSecondFingersTapLeavesAHeldRowAlone() {
+        var window = WindowDrag(session: session)
+        window.begin(PlanDragSession.Drag(title: "Row", minutes: 15, kind: .anytimeBlock, day: day, todoID: UUID()))
+        let held = window.id
+        window.clicked(onePointer: false)
+        #expect(session.current?.id == held)
+        #expect(window.id == held)
+
+        begin(&window)
+        window.clicked(onePointer: false)
+        #expect(session.current == nil)
+        #expect(window.id == nil)
     }
 }

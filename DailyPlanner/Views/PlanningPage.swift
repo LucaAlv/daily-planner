@@ -137,7 +137,8 @@ struct PlanningPage: View {
 
     /// A strip row dragged towards the grid would be under the drawer too.
     /// Before iOS 27 an undropped drag's end goes unreported, and the drawer
-    /// stays down until it's pulled up, or a drop or a lift ends.
+    /// stays down until it's pulled up, a drop or a lift ends, a task is added
+    /// or the page goes.
     private func beginRowDrag(_ block: Block) {
         guard let drag = PlanDragSession.Drag(row: block) else { return }
         windowDrag.begin(drag)

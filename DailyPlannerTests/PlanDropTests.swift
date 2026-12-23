@@ -145,6 +145,27 @@ struct PlanDropTests {
         #expect(takes(drag(.task), on: target, day: shown.next))
     }
 
+    // Value: protects=at 00:30 a task planned last night, which Plan lists again since midnight, isn't taken by a Timeline still on that day, whose drop would do nothing; fails_when=any task lights every window; why_new=Plan's backlog can now be dropped on a Timeline (#129); seam=PlanDrop; no_claim=how each page works out today
+    @Test(arguments: [PlanDrop.Target.grid, .strip])
+    func aTaskStillPlannedByThePagesTodayIsRefused(target: PlanDrop.Target) {
+        var lastNights = drag(.task)
+        lastNights.lastOpenDay = shown
+        #expect(!takes(lastNights, on: target, day: shown, today: shown))
+        #expect(!takes(lastNights, on: target, day: shown.next, today: shown))
+        #expect(takes(lastNights, on: target, day: shown.next, today: shown.next))
+    }
+
+    // Value: protects=a task dragged out of a backlog carries the last day it's open on, so a page can tell it's still planned there; fails_when=a closed block counts, or an earlier open one hides a later; why_new=the drag never said; seam=PlanDragSession.Drag; no_claim=what a page does with it
+    @Test func aTasksDragKnowsTheLastDayItIsOpenOn() throws {
+        let store = try Store()
+        let todo = store.todo()
+        #expect(PlanDragSession.Drag(task: todo).lastOpenDay == nil)
+        store.block(todo, day: -1)
+        store.block(todo, day: -3)
+        store.block(todo, day: 0, outcome: .moved)
+        #expect(PlanDragSession.Drag(task: todo).lastOpenDay == store.day(-1))
+    }
+
     // Value: protects=an Anytime row on its own day still gets a time on the grid and is refused by its own strip, in a second window too; fails_when=the row's own block counts as a second plan, or the strip takes it back; why_new=rows cross windows (#129); seam=PlanDrop; no_claim=the forbidden cursor
     @Test func aRowOnItsOwnDayGoesOnTheGridOnly() {
         // Its own block is the open one on that day.

@@ -21,6 +21,10 @@ final class PlanDragSession {
         let day: CalendarDay?
         /// The task dragged, or the one the row's block belongs to.
         let todoID: UUID
+        /// The last day a backlog task has an open block on, if any: a day
+        /// already past for the page it was dragged from. The page it's
+        /// dropped on can still call that day today (`PlanDrop.takes`).
+        var lastOpenDay: CalendarDay? = nil
     }
 
     static let shared = PlanDragSession()
@@ -28,6 +32,14 @@ final class PlanDragSession {
     /// How long a reported end waits before it clears its drag: a drop's own
     /// handler runs only after its payload decodes.
     static let endDelay: Duration = .milliseconds(400)
+
+    /// Whether a click proves no drag is running. On the iPad a second finger
+    /// can tap while the first still holds a row.
+    #if os(macOS)
+    static let hasOnePointer = true
+    #else
+    static let hasOnePointer = false
+    #endif
 
     private(set) var current: Drag?
 
@@ -45,18 +57,22 @@ final class PlanDragSession {
         current = nil
     }
 
-    /// Clears a leftover whoever began it: for a click, which proves no drag
-    /// is running. Before iOS 27 and macOS 26 a cancelled drag never says it
-    /// ended (`DragEndReader`).
-    func endAny() {
-        end(current?.id)
+    /// The drag a click lets go of, whoever began it. Before iOS 27 and
+    /// macOS 26 a cancelled drag never says it ended (`DragEndReader`). On
+    /// the iPad a row may still be held, so only a backlog drag counts: a
+    /// row left over lights nothing on its own day.
+    func leftover(onePointer: Bool = PlanDragSession.hasOnePointer) -> Drag? {
+        onePointer || current?.kind == .task ? current : nil
     }
 }
 
 extension PlanDragSession.Drag {
     /// A backlog row's drag.
     @MainActor init(task todo: Todo) {
-        self.init(title: todo.title, minutes: todo.estimateMinutes, kind: .task, day: nil, todoID: todo.id)
+        self.init(
+            title: todo.title, minutes: todo.estimateMinutes, kind: .task, day: nil, todoID: todo.id,
+            lastOpenDay: (todo.blocks ?? []).filter(\.isOpen).map(\.day).max()
+        )
     }
 
     /// An Anytime row's drag; nil for a block without a task, which no strip
@@ -110,10 +126,11 @@ struct WindowDrag {
         id = nil
     }
 
-    /// A click, which proves no drag is running in any window.
-    mutating func clicked() {
-        session.endAny()
-        id = nil
+    /// A click, which clears a leftover (`PlanDragSession.leftover`) whichever
+    /// window began it.
+    mutating func clicked(onePointer: Bool = PlanDragSession.hasOnePointer) {
+        session.end(session.leftover(onePointer: onePointer)?.id)
+        if session.current?.id != id { id = nil }
     }
 
     /// A strip row's drag ended: no longer this window's to tidy up after,
