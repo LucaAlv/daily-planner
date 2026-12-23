@@ -424,6 +424,18 @@ struct SaveFailedLine: View {
     }
 }
 
+extension View {
+    /// `SaveFailedLine` under a goal's Add Task field, in the field's row.
+    func saveFailedLine(shows: Bool) -> some View {
+        VStack(alignment: .leading, spacing: GoalStyle.captionSpacing) {
+            self
+            if shows { SaveFailedLine() }
+        }
+        // The row's separator stays under the field, not under the message.
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+    }
+}
+
 /// Always-visible quick entry, pinned below the backlog (and Plan's backlog
 /// pane): the estimate chips above the field. On iOS the two share one glass
 /// card that floats over the list, like Messages' field; the Mac, which has

@@ -205,19 +205,17 @@ private struct PeriodGoalSection: View {
                     .accessibilityAction(named: "Remove from Goal") { editing.remove(todo) }
             }
             if goal.isOpen {
-                VStack(alignment: .leading, spacing: GoalStyle.captionSpacing) {
-                    TextField("Add Task", text: $newTask.title)
-                        .focused($newTaskFocused)
-                        .submitLabel(.done)
-                        .onSubmit(addTask)
-                        // A title typed but not returned is a task too: Next
-                        // takes the page away without a submit.
-                        .onChange(of: newTaskFocused) { _, focused in
-                            if !focused { saveDraft() }
-                        }
-                        .onDisappear(perform: fieldLeft)
-                    if newTask.saveFailed { SaveFailedLine() }
-                }
+                TextField("Add Task", text: $newTask.title)
+                    .focused($newTaskFocused)
+                    .submitLabel(.done)
+                    .onSubmit(addTask)
+                    // A title typed but not returned is a task too: Next
+                    // takes the page away without a submit.
+                    .onChange(of: newTaskFocused) { _, focused in
+                        if !focused { saveDraft() }
+                    }
+                    .onDisappear(perform: fieldLeft)
+                    .saveFailedLine(shows: newTask.saveFailed)
                 Button("Add from Backlog", systemImage: "tray") { addingFromBacklog = true }
                     .goalBacklogPicker(for: goal, isPresented: $addingFromBacklog)
             }

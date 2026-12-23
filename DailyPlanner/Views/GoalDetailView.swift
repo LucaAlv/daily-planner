@@ -89,13 +89,11 @@ struct GoalDetailView: View {
                             .accessibilityAction(named: "Remove from Goal") { editing.remove(todo) }
                     }
                     if goal.isOpen {
-                        VStack(alignment: .leading, spacing: GoalStyle.captionSpacing) {
-                            TextField("Add Task", text: $newTask.title)
-                                .focused($focus, equals: .newTask)
-                                .submitLabel(.done)
-                                .onSubmit(addTask)
-                            if newTask.saveFailed { SaveFailedLine() }
-                        }
+                        TextField("Add Task", text: $newTask.title)
+                            .focused($focus, equals: .newTask)
+                            .submitLabel(.done)
+                            .onSubmit(addTask)
+                            .saveFailedLine(shows: newTask.saveFailed)
                         Button("Add from Backlog", systemImage: "tray") { addingFromBacklog = true }
                     }
                 }
@@ -492,10 +490,10 @@ extension View {
     }
 }
 
-/// The sheet closes itself as it saves, and iOS can drop an alert the window
-/// raises while a sheet is still closing. So a failed save waits on a host of
-/// the sheet's own, and the window shows it once the sheet has closed. The
-/// sheet has no alert: it would only flash up in it.
+/// The sheet closes itself as it saves, and an alert raised with a sheet in
+/// the way can be dropped (`SaveFailureHosting`). So a failed save waits on a
+/// host of the sheet's own, and the window shows it once the sheet has closed.
+/// The sheet has no alert: it would only flash up in it.
 private struct GoalBacklogSheet: ViewModifier {
     let goal: Goal
     @Binding var isPresented: Bool
