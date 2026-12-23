@@ -64,6 +64,11 @@ nonisolated struct MCPServerRun: Sendable {
         await listener.waitUntilClosed()
     }
 
+    /// See `MCPListener.failForTests`.
+    func failForTests(_ code: POSIXErrorCode) async {
+        await listener.failForTests(code)
+    }
+
     /// Requests need `gate`'s token from now on; those let in before are
     /// cancelled.
     func replaceGate(_ gate: MCPRequestGate) async {
