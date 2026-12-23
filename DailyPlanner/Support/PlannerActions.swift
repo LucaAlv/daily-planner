@@ -264,8 +264,10 @@ nonisolated struct ClosePreview: Sendable, Equatable {
         /// The parent's id and title (achieved, back to the parent).
         case goal(UUID, String)
         /// A new goal of the same title for the week or month from `start`:
-        /// this one when `isCurrent`, else the next.
-        case continuation(Horizon, start: CalendarDay, isCurrent: Bool)
+        /// this one when `isCurrent`, else the next. It goes under the
+        /// closed goal's parent (`parentID`), which the question doesn't
+        /// name.
+        case continuation(Horizon, start: CalendarDay, isCurrent: Bool, parentID: UUID?)
     }
 
     var goalID: UUID
@@ -289,7 +291,7 @@ nonisolated struct ClosePreview: Sendable, Equatable {
     /// "Close “Ship v1” as achieved? Its 2 open tasks move to “Q4 launch”."
     func spokenQuestion(locale: Locale = .current) -> LocalizedStringResource {
         let question: String = switch (outcome, destination) {
-        case (.continued, .continuation(let horizon, _, let isCurrent)):
+        case (.continued, .continuation(let horizon, _, let isCurrent, _)):
             "Close “\(title)” and continue it \(isCurrent ? "this" : "next") \(horizon.title.lowercased())?"
         case (.returned, .goal(_, let parent)): "Close “\(title)” and hand its work back to “\(parent)”?"
         case (.dropped, _): "Drop “\(title)”?"
@@ -303,7 +305,7 @@ nonisolated struct ClosePreview: Sendable, Equatable {
     /// What Siri says once it's done: "Closed “Ship v1” as achieved."
     func spokenResult(locale: Locale = .current) -> LocalizedStringResource {
         var resource: LocalizedStringResource = switch (outcome, destination) {
-        case (.continued, .continuation(let horizon, _, let isCurrent)):
+        case (.continued, .continuation(let horizon, _, let isCurrent, _)):
             "Continued “\(title)” into \(isCurrent ? "this" : "next") \(horizon.title.lowercased())."
         case (.returned, .goal(_, let parent)): "Handed “\(title)” back to “\(parent)”."
         case (.dropped, _): "Dropped “\(title)”."
@@ -842,7 +844,9 @@ final class PlannerActions {
                   let start = goal.continuationStart(today: clock.today, planningDay: planningDay)
             else { throw PlannerError.cannotContinueProject(goal.title) }
             let current = GoalPeriod.period(of: goal.horizon, containing: clock.today, planningDay: planningDay)
-            destination = .continuation(goal.horizon, start: start, isCurrent: start == current?.lowerBound)
+            destination = .continuation(
+                goal.horizon, start: start, isCurrent: start == current?.lowerBound, parentID: goal.parent?.id
+            )
         }
         return ClosePreview(
             goalID: goal.id, title: goal.title, outcome: outcome,

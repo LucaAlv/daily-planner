@@ -405,7 +405,7 @@ struct GoalActionsTests {
         let preview = try actions.closePreview(goalID: stale.id, outcome: .continued)
         #expect(preview.openTasks == 2)
         #expect(preview.openSubGoals == 0)
-        #expect(preview.destination == .continuation(.week, start: thisWeek, isCurrent: true))
+        #expect(preview.destination == .continuation(.week, start: thisWeek, isCurrent: true, parentID: march.id))
 
         let closed = try await actions.closeGoal(preview)
 
@@ -494,6 +494,29 @@ struct GoalActionsTests {
         try context.save()
         await #expect(throws: PlannerError.closeChanged("Ship v1")) { try await actions.closeGoal(fresh) }
         #expect(week.isOpen)
+    }
+
+    /// The new goal goes under the old one's parent: one it got, lost or
+    /// changed while Siri asked would put it somewhere else.
+    @Test(arguments: [("March", "Launch"), ("March", nil), (nil, "Launch")] as [(String?, String?)])
+    func continueRefusesWhenTheParentChangedMeanwhile(asked: String?, synced: String?) async throws {
+        let parents = ["March": try goal("March", .month), "Launch": try goal("Launch", .project)]
+        let week = try goal("Ship v1", parent: asked.flatMap { parents[$0] })
+        try context.save()
+        let actions = actions()
+        let preview = try actions.closePreview(goalID: week.id, outcome: .continued)
+
+        week.parent = synced.flatMap { parents[$0] }
+        try context.save()
+
+        await #expect(throws: PlannerError.closeChanged("Ship v1")) { try await actions.closeGoal(preview) }
+        #expect(week.isOpen)
+        #expect(try store.fetch(FetchDescriptor<Goal>()).count == 3)
+
+        // Asked again, it goes under the parent it has now.
+        _ = try await actions.closeGoal(actions.closePreview(goalID: week.id, outcome: .continued))
+        let next = try #require(try store.fetch(FetchDescriptor<Goal>()).first { $0.continuesID == week.id })
+        #expect(next.parent?.title == synced)
     }
 
     // MARK: Get Goals and the suggested goals
@@ -658,11 +681,11 @@ struct GoalActionsTests {
         #expect(asked(preview(.achieved, tasks: 0, .noGoal)) == "Close “Ship v1” as achieved?")
         #expect(asked(preview(.dropped, tasks: 1, goals: 1, .noGoal))
             == "Drop “Ship v1”? Its open task and open goal under it stay open, without a goal.")
-        #expect(asked(preview(.continued, tasks: 1, .continuation(.week, start: nextWeek, isCurrent: false)))
+        #expect(asked(preview(.continued, tasks: 1, .continuation(.week, start: nextWeek, isCurrent: false, parentID: nil)))
             == "Close “Ship v1” and continue it next week? Its open task moves with it.")
         #expect(asked(preview(.returned, tasks: 3, .goal(parent, "March")))
             == "Close “Ship v1” and hand its work back to “March”? Its 3 open tasks move to “March”.")
-        let continued = preview(.continued, tasks: 0, .continuation(.month, start: march, isCurrent: true))
+        let continued = preview(.continued, tasks: 0, .continuation(.month, start: march, isCurrent: true, parentID: parent))
         #expect(said(continued.spokenResult(locale: Self.english)) == "Continued “Ship v1” into this month.")
         // Value: protects=what Siri says after each kind of close; fails_when=a returned or dropped close is announced as achieved; why_new=only Continue's result line was checked; seam=none; no_claim=localised wording
         func result(_ preview: ClosePreview) -> String { said(preview.spokenResult(locale: Self.english)) }
