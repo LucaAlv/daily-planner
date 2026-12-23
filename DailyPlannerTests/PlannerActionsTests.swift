@@ -1075,9 +1075,11 @@ struct PlannerActionsTests {
         let both = store.todo("Today and later", sortIndex: 2)
         store.block(both, day: 2)
         store.block(both, day: 0)
+        // Between the groups, so a task in the wrong one is out of order.
+        store.todo("Inbox", sortIndex: 3)
         try store.context.save()
 
-        #expect(try actions().suggestedTasks().map(\.title) == ["Today and later", "Spread", "Third"])
+        #expect(try actions().suggestedTasks().map(\.title) == ["Today and later", "Inbox", "Spread", "Third"])
     }
 
     // MARK: Complete Task
@@ -1365,6 +1367,31 @@ struct FailedPlannerActionsTests {
         seed.cancelledAt = .now
 
         await #expect(throws: PlannerError.taskClosed("Seed", done: false)) {
+            try await actions.completeTask(id: seed.id)
+        }
+    }
+
+    // Value: protects=once any later save has stored a completion whose own save failed, "Complete X" says it's already done; fails_when=the pending completion outlives that save, so Siri confirms again and names the old day (#193); why_new=the retry tests above never save; seam=none (a pending insert the store refuses fails every save); no_claim=a retry whose own save succeeds
+    @Test(arguments: [false, true]) func aFailedCompletionStoredByALaterSaveIsAlreadyDone(planned: Bool) async throws {
+        let clock = DayClock(notificationCenter: NotificationCenter())
+        let today = clock.timelineToday
+        let store = try InsertRefusingStore(refusing: "ZCHECKLISTTEMPLATE") {
+            let todo = Todo(title: "Seed", backlogSortIndex: 0)
+            $0.insert(todo)
+            if planned { $0.insert(Block(todo: todo, day: today, startMinute: nil, plannedMinutes: 30)) }
+        }
+        defer { store.remove() }
+        let actions = PlannerActions(context: store.context, clock: clock, isImportHolding: { false })
+        let seed = try #require(try store.context.fetch(FetchDescriptor<Todo>()).first)
+        store.context.insert(ChecklistTemplate(name: "Refused"))
+        await #expect(throws: PlannerError.notSaved) {
+            try await actions.completeTask(id: seed.id)
+        }
+
+        try store.acceptInserts()
+        try store.context.save()
+
+        await #expect(throws: PlannerError.taskClosed("Seed", done: true)) {
             try await actions.completeTask(id: seed.id)
         }
     }

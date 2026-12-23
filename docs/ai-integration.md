@@ -138,7 +138,7 @@ There is a limit of 10. Each phrase must contain the app name. An entity or enum
 | "Complete *task* in Daily Planner" (or "Tick off *task*…") | Complete Task |
 | "Open my evening session in Daily Planner" | exists |
 
-Siri knows a task's name only from the suggested entities. So `ShortcutParametersUpdater` calls `DailyPlannerShortcuts.updateAppShortcutParameters()` once at launch, then after every save to the main context and after remote changes that CloudKit imports into the app's store: at once, unless it ran in the last 2 seconds, and then once at the end of those 2 seconds for everything that came meanwhile. On a suspended iPhone a task added on another device becomes a name Siri knows only once the import reaches the app.
+Siri knows a task's name only from the suggested entities. So `ShortcutParametersUpdater` calls `DailyPlannerShortcuts.updateAppShortcutParameters()` once at launch, then after every save to the main context and after remote changes that CloudKit imports into the app's store: at once, unless it ran in the last 2 seconds, and then once at the end of those 2 seconds for everything that came meanwhile (`RefreshThrottle`). On a suspended iPhone a task added on another device becomes a name Siri knows only once the import reaches the app.
 
 On the Mac, `IntentModes` needs macOS 26 and the target is macOS 15. So on the Mac the new intents leave out both `supportedModes` and `openAppWhenRun`, and run in the background by default. `OpenEveningSessionIntent` isn't the pattern here: on the Mac it sets `openAppWhenRun`, because it opens the app.
 

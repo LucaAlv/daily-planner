@@ -553,8 +553,10 @@ final class PlannerActions {
     private let settings: () -> PlannerSettings
     private let calendar: PlannerCalendar
     /// The tasks whose completion is pending in memory after a failed save,
-    /// with the day a block was ticked off on (nil: from the backlog).
+    /// with the day a block was ticked off on (nil: from the backlog). Empty
+    /// again once the context saves, whoever saves it (`keepForRetry`).
     private var unsavedCompletions: [UUID: CalendarDay?] = [:]
+    private var saveObserver: NSObjectProtocol?
     /// The goals whose close is pending in memory after a failed save, with
     /// what that close was.
     private var unsavedCloses: [UUID: ClosePreview] = [:]
@@ -619,8 +621,9 @@ final class PlannerActions {
     /// Its blocks are those on any copy of it (`taskBlocks`).
     ///
     /// A failed save leaves the completion pending in memory, where the task
-    /// now reads as done; a retry for that task, while it still reads as done,
-    /// tries the save again rather than calling it already done.
+    /// now reads as done; a retry for that task, while it still reads as done
+    /// and nothing else has saved it, tries the save again rather than
+    /// calling it already done.
     func completeTask(id: UUID) async throws -> CompletedTask {
         let context = try self.context
         try await prepareWrite()
@@ -657,7 +660,7 @@ final class PlannerActions {
                 try context.save()
             } catch {
                 logFailure("complete task", error)
-                unsavedCompletions.updateValue(timelineToday, forKey: id)
+                keepForRetry(completionOf: id, tickedOn: timelineToday, in: context)
                 throw PlannerError.notSaved
             }
             return CompletedTask(task: try info(todo), tickedOn: timelineToday)
@@ -671,7 +674,7 @@ final class PlannerActions {
             completed = try todo.complete(today: clock.today, now: clock.currentDate, in: context)
         } catch {
             logFailure("complete task", error)
-            unsavedCompletions.updateValue(nil, forKey: id)
+            keepForRetry(completionOf: id, tickedOn: nil, in: context)
             throw PlannerError.notSaved
         }
         guard completed else {
@@ -679,6 +682,19 @@ final class PlannerActions {
             throw PlannerError.notCompleted
         }
         return CompletedTask(task: try info(todo), tickedOn: nil)
+    }
+
+    /// Keeps a completion whose save failed, so a retry saves it and says
+    /// the day it was ticked on. Only until `context` next saves: any save,
+    /// such as an edit's in the app, stores the completion with it, and then
+    /// the task is already done.
+    private func keepForRetry(completionOf id: UUID, tickedOn: CalendarDay?, in context: ModelContext) {
+        unsavedCompletions.updateValue(tickedOn, forKey: id)
+        guard saveObserver == nil else { return }
+        saveObserver = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: context, queue: .main) {
+            [weak self] _ in
+            MainActor.assumeIsolated { self?.unsavedCompletions.removeAll() }
+        }
     }
 
     /// Puts an open task under an open goal, or under none with nil, through
