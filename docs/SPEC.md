@@ -196,6 +196,8 @@ around one habit: **review today and plan tomorrow, every evening.**
     haven't started.
     A done task has no Delete Task: untick it first
   - tap a calendar event to see its details (read-only)
+  - every one of these changes, and a new, planned or removed task, can be
+    undone (see [Undo](#undo))
 - Past blocks that aren't done get a muted, highlighted style.
 - **Calendar events** from Apple Calendar appear as read-only, greyed blocks.
   The app never asks for calendar access on its own: the system prompt
@@ -502,6 +504,32 @@ tab. A new evening start applies when you leave it.
   couldn't start." beside the button, and VoiceOver announces it. The server
   answers only on this Mac, only with the token, and never a web page
   ([ai-integration.md](ai-integration.md), Phase 2).
+
+### Undo
+
+Shake on iPhone and iPad, or ⌘Z and the Edit menu on the Mac, takes back the
+last change made in that window; Redo (⇧⌘Z) makes it again. The result is
+saved like any change.
+
+- **What can be undone:** on a day (Timeline, Plan and Your plan), ticking and
+  unticking a block, moving it, changing its length, Move to Anytime, Move to
+  Timeline, moving it to another day, planning a task, Remove, and a task made
+  or logged right there. In the Backlog, on the Timeline and in a task's
+  detail, Mark as Complete and Delete.
+- **What can't:** the evening review's Finish, what sync repairs or brings in
+  from another device, and what Siri, Shortcuts or an agent did. ⌘Z after one
+  of them is about your own last change. Reopening a task, its title, notes,
+  estimate, checklist and goal, the backlog's order and changes to goals can't
+  be undone yet.
+- **Newer changes win.** Undo does nothing when the block or task was deleted
+  or changed since, in another window or on another device, or its day has been
+  reviewed since. It never gives a task two open plans on one day, and never
+  opens a block on a day reviewed since. Undoing a Delete brings the task back
+  without such a block.
+- Undoing a new task takes it away only while it's just as it was made.
+- Only the change itself is taken back: a task renamed since keeps its name,
+  and an estimate that planning filled in is cleared only if it's still that.
+- The history belongs to its window and is gone once the app quits.
 
 ## Device layout
 

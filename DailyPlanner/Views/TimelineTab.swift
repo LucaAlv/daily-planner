@@ -41,7 +41,7 @@ struct TimelineTab: View {
     @State private var openedBlock: Block?
     /// Shown when deleting a task here fails to save.
     @State private var failures = SaveFailureAlert()
-    /// The window's, for the delete's undo: ⌘Z also works from another tab.
+    /// The window's, for undo: ⌘Z also works from another tab.
     @Environment(\.saveFailures) private var windowFailures
     /// The block Move to Anytime last sent to a strip.
     @State private var landingID: UUID?
@@ -93,7 +93,10 @@ struct TimelineTab: View {
     private var plansShownDay: Bool { day(offset) >= clock.timelineToday }
 
     private var editing: BlockEditing {
-        BlockEditing(context: modelContext, reduceMotion: reduceMotion, logger: Self.logger)
+        BlockEditing(
+            context: modelContext, undoManager: undoManager, undoFailures: windowFailures, reduceMotion: reduceMotion,
+            logger: Self.logger
+        )
     }
 
     var body: some View {

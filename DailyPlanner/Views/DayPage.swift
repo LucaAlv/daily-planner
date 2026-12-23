@@ -75,6 +75,9 @@ struct DayPage: View {
     // Optional: nil (previews, `RootView`'s preview) means no events and no prompt.
     @Environment(CalendarEventStore.self) private var calendarEvents: CalendarEventStore?
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.undoManager) private var undoManager
+    /// The window's alert, for an undo that fails to save.
+    @Environment(\.saveFailures) private var windowFailures
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
@@ -177,7 +180,10 @@ struct DayPage: View {
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Timeline")
 
     private var editing: BlockEditing {
-        BlockEditing(context: modelContext, reduceMotion: reduceMotion, logger: Self.logger)
+        BlockEditing(
+            context: modelContext, undoManager: undoManager, undoFailures: windowFailures, reduceMotion: reduceMotion,
+            logger: Self.logger
+        )
     }
 
     /// Today as this page reads it: on the Timeline, the day whose hours
@@ -975,6 +981,7 @@ struct DayPage: View {
                 newTask = nil
                 return true
             }
+            editing.registerCreation(of: block)
             if slot.day == day { revealedID = block.id }
             let start = TimelineHours.label(forMinute: slot.start)
             pendingAnnouncement = logs

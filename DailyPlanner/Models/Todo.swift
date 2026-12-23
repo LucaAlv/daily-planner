@@ -435,6 +435,15 @@ extension Todo {
     func delete(
         includingPlanned: Bool = false, today: CalendarDay, now: Date, in context: ModelContext
     ) throws -> Deletion {
+        let deletion = markDeleted(includingPlanned: includingPlanned, today: today, now: now, in: context)
+        if deletion != .refused { try context.save() }
+        return deletion
+    }
+
+    /// `delete` without the save, for Redo (`BacklogRedo`).
+    func markDeleted(
+        includingPlanned: Bool, today: CalendarDay, now: Date, in context: ModelContext
+    ) -> Deletion {
         guard !isGone, includingPlanned ? isOpen : isPlannable(today: today) else { return .refused }
         let keepsHistory = hasHistory(today: today, now: now)
         // Out of the relationship first, as in `Block.removeFromPlan`. Not
@@ -445,7 +454,6 @@ extension Todo {
         ahead.forEach(context.delete)
         guard keepsHistory else {
             context.delete(self)
-            try context.save()
             return .deleted
         }
         cancelledAt = now
@@ -453,7 +461,6 @@ extension Todo {
             block.outcome = .dropped
             block.actualMinutes = nil
         }
-        try context.save()
         return .cancelled
     }
 

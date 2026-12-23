@@ -20,6 +20,44 @@ final class DayReview {
     }
 }
 
+// MARK: - Reviewed since
+
+extension DayReview {
+    /// When some days were last reviewed, noted as an action is made on them.
+    /// A day reviewed since is settled: undoing the action would open it
+    /// again. Compared with what was noted then, not with the time of the
+    /// action, so a review made on another device before it and synced after
+    /// it counts too: it didn't know the action either.
+    nonisolated struct Stamp {
+        private let days: Set<Int>
+        /// Nil when the reviews couldn't be read.
+        private let latest: [Int: Date]?
+
+        init(of days: Set<CalendarDay>, in context: ModelContext) {
+            self.days = Set(days.map(\.number))
+            latest = Self.latest(of: self.days, in: context)
+        }
+
+        /// Whether none of the days was reviewed since; false as well when
+        /// that can't be read.
+        func isCurrent(in context: ModelContext) -> Bool {
+            guard let latest else { return false }
+            return latest == Self.latest(of: days, in: context)
+        }
+
+        /// CloudKit can duplicate reviews, so each day's newest.
+        private static func latest(of days: Set<Int>, in context: ModelContext) -> [Int: Date]? {
+            var latest: [Int: Date] = [:]
+            for day in days {
+                let ofDay = FetchDescriptor<DayReview>(predicate: #Predicate { $0.dayNumber == day })
+                guard let reviews = try? context.fetch(ofDay) else { return nil }
+                latest[day] = reviews.map(\.reviewedAt).max()
+            }
+            return latest
+        }
+    }
+}
+
 // MARK: - Unreviewed days
 
 extension DayReview {

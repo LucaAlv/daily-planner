@@ -14,7 +14,7 @@ check. You never need a refresh button.
 - Tasks as cards with a circle to tick one off (tap again within a moment to take it back), and a count and estimated total under the title. On iPhone and iPad, quick entry is a floating glass card with a send button.
 - Task detail with notes and a checklist you can reorder; drag to reorder the backlog.
 - Checklist templates: a task's Templates menu adds a saved list, such as everything to pack for the trip home, to its checklist in one tap, skipping items it already has, or saves the checklist as a template. Templates sync between your devices and can be renamed, deleted and have their items edited and reordered in Settings (a Templates tab on the Mac).
-- Complete or delete a task from the list or its detail, and undo either (shake, or ⌘Z on the Mac). A full swipe deletes at once, and a swiped card keeps its rounded shape.
+- Complete or delete a task from the list or its detail, and undo either (shake, or ⌘Z on the Mac) or redo it. A full swipe deletes at once, and a swiped card keeps its rounded shape.
 - Pulling down on the list dismisses the keyboard gradually, with quick entry riding on top of it.
 - Recently Completed: reopen a task completed in the last 14 days; a block ticked by mistake goes back into its day's review.
 - Add a task from Siri or Shortcuts without opening the app. Say "Add a task in Daily Planner" and Siri asks for the title; the Add Task action also takes an estimate and notes. Get Backlog in Shortcuts returns your backlog, tasks marked for a day first.
@@ -29,6 +29,7 @@ check. You never need a refresh button.
 - Timeline with a now-line, blocks sized to their length, and overlaps side by side.
 - Tick, move, resize and open blocks; keyboard moves and resizes; auto-scroll at the edges; a Calendar-style grabber for short blocks on touch.
 - Delete a task right from the Timeline: Delete Task in the task's detail (it asks first), in a block's menu on the Mac, in an Anytime row's menu or as a VoiceOver action. The task goes from every day it's planned. If none of its time has started yet it's deleted; if it has, it's cancelled, so that day's review still shows it. Undo brings it back with its blocks and its goal (shake, or ⌘Z on the Mac).
+- Undo and redo what you do to a day, on the Timeline and in Plan: ticks, moves, new lengths, Move to Anytime and back, a move to another day, planning a task, Remove, and tasks you made or logged there. Shake, or ⌘Z and ⇧⌘Z on the Mac, where the Edit menu names what comes back. Undo leaves anything changed since alone, such as a block moved on another device or a day you've reviewed.
 - Anytime strip, Move to Anytime / Move to Timeline, and a one-time hint on moving blocks. A block dragged up off the top of the timeline onto the strip becomes an anytime task.
 - Apple Calendar events as read-only blocks.
 - Every day runs 24 hours from the day start in Settings (6:00 to 6:00 by default), so you can plan past midnight; until the day start the Timeline stays on the evening's day, now-line included.
