@@ -739,6 +739,31 @@ extension FailedGoalActionsTests {
         #expect(throws: PlannerError.goalClosed("Ship v1")) {
             try actions.closePreview(goalID: goal.id, outcome: .achieved)
         }
+        // Asking about it leaves the close that failed pending.
+        #expect(try actions.closePreview(goalID: goal.id, outcome: .dropped).isPending)
+        await #expect(throws: PlannerError.goalNotSaved) { try await actions.closeGoal(preview) }
+    }
+
+    /// Only the close that failed is saved again without a question: once
+    /// the goal was reopened and closed in the app, it's just closed, the
+    /// same way too.
+    @Test func aFailedCloseThatWasClosedAgainInTheAppIsNoLongerPending() async throws {
+        let store = try ReadOnlyStore { $0.insert(Goal(title: "Ship v1", horizon: .project, periodStart: nil)) }
+        defer { store.remove() }
+        let actions = PlannerActions(
+            context: store.context, clock: DayClock(notificationCenter: NotificationCenter()), isImportHolding: { false }
+        )
+        let goal = try #require(try store.fetch(FetchDescriptor<Goal>()).first)
+        let preview = try actions.closePreview(goalID: goal.id, outcome: .dropped)
+        await #expect(throws: PlannerError.goalNotSaved) { try await actions.closeGoal(preview) }
+
+        #expect(throws: (any Error).self) { try goal.reopen(in: store.context) }
+        #expect(goal.isOpen)
+        #expect(goal.markClosed(.dropped, now: .now.addingTimeInterval(60), in: store.context) == .closed)
+
+        #expect(throws: PlannerError.goalClosed("Ship v1")) {
+            try actions.closePreview(goalID: goal.id, outcome: .dropped)
+        }
     }
 }
 

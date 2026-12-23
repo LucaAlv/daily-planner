@@ -557,8 +557,8 @@ final class PlannerActions {
     /// with the day a block was ticked off on (nil: from the backlog).
     private var unsavedCompletions: [UUID: CalendarDay?] = [:]
     /// The goals whose close is pending in memory after a failed save, with
-    /// what that close was.
-    private var unsavedCloses: [UUID: ClosePreview] = [:]
+    /// what that close was and when it was made.
+    private var unsavedCloses: [UUID: (preview: ClosePreview, closedAt: Date?)] = [:]
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "PlannerActions")
 
     /// The store's context, or `.storeUnavailable` while it isn't open. Each
@@ -803,23 +803,25 @@ final class PlannerActions {
             )
         } catch {
             logFailure("close goal", error)
-            unsavedCloses[goal.id] = preview
+            unsavedCloses[goal.id] = (preview, goal.closedAt)
             throw PlannerError.goalNotSaved
         }
         guard closing != .refused else { throw PlannerError.goalNotClosed }
         return try goalInfoBuilder(afterSave: true).info(goal)
     }
 
-    /// The close of `goal` with `outcome` whose save failed, while the goal
-    /// still reads closed so; otherwise forgets it, and a close is a fresh
-    /// one.
+    /// The close of `goal` with `outcome` whose save failed. It's forgotten
+    /// only once the goal no longer reads closed by it (reopened, or closed
+    /// again since), and a close is then a fresh one. Asking about another
+    /// outcome leaves it, so the one that failed can still be saved.
     private func pendingClose(_ goal: Goal, _ outcome: GoalCloseOutcome) -> ClosePreview? {
         guard let unsaved = unsavedCloses[goal.id] else { return nil }
-        guard unsaved.outcome == outcome, goal.outcomeRaw == outcome.rawValue else {
+        guard goal.outcomeRaw == unsaved.preview.outcome.rawValue, goal.closedAt == unsaved.closedAt else {
             unsavedCloses.removeValue(forKey: goal.id)
             return nil
         }
-        var pending = unsaved
+        guard unsaved.preview.outcome == outcome else { return nil }
+        var pending = unsaved.preview
         pending.isPending = true
         return pending
     }
