@@ -232,6 +232,9 @@ button, opens it the same way too.
      Backlog. Its Tomorrow plans a block on the planned day, and its Drop ends
      only that session: the task stays done, and the closed row reads
      "Dropped · Task done".
+   A past day with two or more tasks without one that can go to the backlog
+   ends with **All to Backlog**, which chooses Backlog for those and leaves the
+   other choices; tonight's review has none. Each can still change until Next.
    Next waits until every task has one. **Skip** sends every task without one
    to the backlog, or drops a leftover's session, and goes on. There's no actual-time step: a done block's
    planned time counts as its actual time (kept in `actualMinutes`, so the

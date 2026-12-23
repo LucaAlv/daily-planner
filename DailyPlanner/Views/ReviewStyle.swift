@@ -28,6 +28,9 @@ enum ReviewStyle {
     static let outcomeSpacing = Spacing.s
     /// "5 of 7 done · 2 left" beside each day's heading.
     static let digestFont = TypeScale.durationFootnote
+    /// All to Backlog, under a past day's rows.
+    static let allToBacklogFont = TypeScale.footnote
+    static let allToBacklogHeight: CGFloat = 44
 
     // MARK: Controls
 

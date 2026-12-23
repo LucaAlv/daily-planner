@@ -146,6 +146,29 @@ nonisolated struct QuickReview: Equatable, Sendable {
         return tally
     }
 
+    /// The rows All to Backlog sends (#127): not done, and without a choice.
+    /// A leftover isn't one, since its row has no Backlog; it's left to be
+    /// decided.
+    func undecidedForBacklog(in blocks: [Block]) -> [Block] {
+        blocks.filter { choice(for: $0) == nil && !$0.isReviewLocked && !$0.isLeftover }
+    }
+
+    /// Whether `day` shows All to Backlog: a past day (never tonight's
+    /// review) with two or more rows to decide that can go to the backlog.
+    /// Rows decided here still count, so once shown it stays until Next and
+    /// the list doesn't jump as they're decided.
+    func offersAllToBacklog(on day: CalendarDay, today: CalendarDay, blocks: [Block]) -> Bool {
+        guard day < today else { return false }
+        return undecidedForBacklog(in: blocks).count + blocks.count { isDecidedHere($0) && !$0.isLeftover } >= 2
+    }
+
+    /// Whether the choice that applies to `block` was made here, rather than
+    /// by a tick on the Timeline.
+    private func isDecidedHere(_ block: Block) -> Bool {
+        guard let basis = Basis(block), let entry = entries[block.id] else { return false }
+        return entry.basis == basis && entry.choice != nil
+    }
+
     /// The `ReviewDraft` that `DayReview.finish` applies: done rows with
     /// their planned length as the actual time (a time confirmed earlier is
     /// kept as stored, not rewritten), the other choices as they are, and a
@@ -218,6 +241,16 @@ final class EveningChoices {
         change(&review)
         reviews[day] = review
         if review.holdsChoice(for: block.id) { watch(block, on: day) } else { watches[block.id] = nil }
+    }
+
+    /// All to Backlog (#127): chooses Backlog on each of `day`'s rows that
+    /// can go there and has no choice. The choices made stay, and as with a
+    /// tap on each row's chip, nothing is saved until Next, so any row can
+    /// still change.
+    func sendAllToBacklog(_ day: CalendarDay, blocks: [Block]) {
+        for block in review(for: day).undecidedForBacklog(in: blocks) {
+            update(day, for: block) { $0.setChoice(.backlog, for: block) }
+        }
     }
 
     /// Lets go of a finished day's choices.
