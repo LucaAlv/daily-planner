@@ -270,7 +270,8 @@ struct MCPReadToolsTests {
 
     // MARK: Errors
 
-    /// Agents branch on the code, so each reason has its own.
+    /// Agents branch on the code, so each reason has its own, and it stays the
+    /// same between versions.
     @Test func everyRefusalHasItsOwnCode() {
         let day = store.today, hours = TimelineHours.default
         let errors: [PlannerError] = [
@@ -284,7 +285,13 @@ struct MCPReadToolsTests {
         let codes = errors.map { MCPToolError($0).code }
         #expect(Set(codes).count == errors.count)
         #expect(!codes.contains("invalid_argument") && !codes.contains("internal_error"))
-        #expect(codes.prefix(6) == ["store_unavailable", "blank_title", "not_saved", "task_not_found", "task_done", "task_cancelled"])
+        #expect(codes == [
+            "store_unavailable", "blank_title", "not_saved", "task_not_found", "task_done", "task_cancelled",
+            "already_planned", "day_over", "day_mismatch", "outside_day", "runs_past_day_end", "start_passed",
+            "invalid_minutes", "needs_minutes", "not_planned", "planned_later", "not_completed", "goal_not_found",
+            "goal_closed", "blank_goal_title", "period_not_offered", "parent_doesnt_fit", "goal_not_saved",
+            "cannot_continue_project", "no_parent_to_return_to", "goal_not_closed", "close_changed",
+        ])
         #expect(MCPToolError(PlannerError.needsMinutes).message == "How many minutes will it take?")
     }
 
