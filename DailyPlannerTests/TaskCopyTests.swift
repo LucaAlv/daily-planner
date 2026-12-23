@@ -123,6 +123,23 @@ struct TaskCopyTests {
         #expect((kept.blocks ?? []).filter(\.isOpen).map(\.day) == (planned ? [store.day(1)] : []))
     }
 
+    // Value: protects=Complete Task on a task whose block today is one the repair will keep on a copy of the task that hasn't arrived says it couldn't, and changes nothing; fails_when=the guard after Todo.complete goes, so Siri says "Completed" of a task still open, or the merged values stay on the copy; why_new=no test reaches notCompleted (#193); seam=none; no_claim=that CloudKit delivers a block before its task
+    /// Sync brought the block's kept copy before the task it hangs on, so the
+    /// block isn't any task's yet, while its other copy holds this one.
+    @Test func aTaskHeldByABlockWhoseOwnTaskHasntArrivedIsntCompleted() async throws {
+        let blocks = splitBlock()
+        blocks.kept.startMinute = 10 * 60
+        blocks.deleted.startMinute = 9 * 60
+        blocks.kept.todo = nil
+        try store.context.save()
+
+        await #expect(throws: PlannerError.notCompleted) { try await actions(store).completeTask(id: kept.id) }
+
+        #expect(kept.isOpen)
+        #expect(blocks.deleted.isOpen && blocks.deleted.startMinute == 9 * 60)
+        #expect(blocks.kept.isOpen && blocks.kept.startMinute == 10 * 60)
+    }
+
     // Value: protects=a Plan Task whose save fails leaves the task's block copies as they were; fails_when=the merged values it wrote ahead of the plan stay pending, so the repair waits for the next save; why_new=aFailedPlanTaskThrowsNotSavedAndLeavesTheTaskInTheBacklog has no blocks; seam=none (read-only store); no_claim=real disk-full or CloudKit errors
     @Test func aFailedPlanTaskLeavesTheBlockCopiesAsTheyWere() async throws {
         let copyIDs = [copyID(1), copyID(2)]

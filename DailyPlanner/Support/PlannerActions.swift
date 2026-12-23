@@ -643,11 +643,11 @@ final class PlannerActions {
     private let goalReads: GoalReads
     /// The tasks whose completion is pending in memory after a failed save,
     /// with the day a block was ticked off on (nil: from the backlog). Empty
-    /// again once the context saves, whoever saves it (`keepForRetry`).
+    /// again once the context saves, whoever saves it (`forgetRetries`).
     private var unsavedCompletions: [UUID: CalendarDay?] = [:]
     private var saveObserver: NSObjectProtocol?
     /// The goals whose close is pending in memory after a failed save, with
-    /// what that close was and when it was made.
+    /// what that close was and when it was made. Emptied the same way.
     private var unsavedCloses: [UUID: (preview: ClosePreview, closedAt: Date?)] = [:]
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "PlannerActions")
 
@@ -779,15 +779,23 @@ final class PlannerActions {
     }
 
     /// Keeps a completion whose save failed, so a retry saves it and says
-    /// the day it was ticked on. Only until `context` next saves: any save,
-    /// such as an edit's in the app, stores the completion with it, and then
-    /// the task is already done.
+    /// the day it was ticked on.
     private func keepForRetry(completionOf id: UUID, tickedOn: CalendarDay?, in context: ModelContext) {
         unsavedCompletions.updateValue(tickedOn, forKey: id)
+        forgetRetries(onceSaved: context)
+    }
+
+    /// Keeps failed writes for a retry only until `context` next saves: any
+    /// save, such as an edit's in the app, stores them with it, and then the
+    /// task is already done and the goal already closed.
+    private func forgetRetries(onceSaved context: ModelContext) {
         guard saveObserver == nil else { return }
         saveObserver = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: context, queue: .main) {
             [weak self] _ in
-            MainActor.assumeIsolated { self?.unsavedCompletions.removeAll() }
+            MainActor.assumeIsolated {
+                self?.unsavedCompletions.removeAll()
+                self?.unsavedCloses.removeAll()
+            }
         }
     }
 
@@ -925,6 +933,7 @@ final class PlannerActions {
         } catch {
             logFailure("close goal", error)
             unsavedCloses[goal.id] = (preview, goal.closedAt)
+            forgetRetries(onceSaved: context)
             throw PlannerError.goalNotSaved
         }
         guard closing != .refused else { throw PlannerError.goalNotClosed }
@@ -932,9 +941,10 @@ final class PlannerActions {
     }
 
     /// The close of `goal` with `outcome` whose save failed. It's forgotten
-    /// only once the goal no longer reads closed by it (reopened, or closed
-    /// again since), and a close is then a fresh one. Asking about another
-    /// outcome leaves it, so the one that failed can still be saved.
+    /// once a save stores it (`forgetRetries`), or once the goal no longer
+    /// reads closed by it (reopened, or closed again since), and a close is
+    /// then a fresh one. Asking about another outcome leaves it, so the one
+    /// that failed can still be saved.
     private func pendingClose(_ goal: Goal, _ outcome: GoalCloseOutcome) -> ClosePreview? {
         guard let unsaved = unsavedCloses[goal.id] else { return nil }
         guard goal.outcomeRaw == unsaved.preview.outcome.rawValue, goal.closedAt == unsaved.closedAt else {
