@@ -9,7 +9,7 @@ xcodebuild test -scheme DailyPlanner -destination 'platform=macOS' -quiet -resul
 { xcrun xcresulttool get test-results summary --path "$R"; false; }
 ```
 
-For the simulator, use `-destination 'platform=iOS Simulator,name=iPhone 18 Pro'`.
+For the simulator, use `-destination 'platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2'`. Name the `OS`: without it `xcodebuild` looks only at the newest installed runtime, and exits 70 if that one has no such device. `xcrun simctl list devices available` shows which runtimes do.
 
 Judge the run by its exit code: simulator runs that pass still print `error: the following command failed with exit code 0`. A summary with `"result" : "unknown"` and no tests means the build failed; the compile errors are in the output above it.
 

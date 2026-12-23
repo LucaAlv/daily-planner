@@ -51,7 +51,7 @@ Xcode's Run button builds Debug, which keeps its own local data (see below).
 xcodebuild test -scheme DailyPlanner -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO
 
 # iOS simulator
-xcodebuild test -scheme DailyPlanner -destination 'platform=iOS Simulator,name=iPhone 18 Pro' CODE_SIGNING_ALLOWED=NO
+xcodebuild test -scheme DailyPlanner -destination 'platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2' CODE_SIGNING_ALLOWED=NO
 ```
 
 The test bundle is hostless: it compiles only `DailyPlanner/Models` and
@@ -95,6 +95,9 @@ Good to know:
 - Copy Command puts the token in your shell's history and in Claude Code's
   settings. New Token… replaces it; Copy Command then removes the old entry
   before it adds the new one.
+- The token stays on the Mac that made it, while Claude Code's settings may move
+  to a new one. If `claude mcp add` then says the server already exists, run
+  `claude mcp remove --scope user daily-planner` and add it again.
 - While the app is closed, another account on this Mac could listen on the port
   and be sent the token by Claude Code. If the port was taken, Settings says so
   and recommends a new token.
