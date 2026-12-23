@@ -3,8 +3,9 @@ import SwiftData
 import SwiftUI
 
 /// The block edits Today and tomorrow's timeline share: each is animated, then
-/// saved explicitly so it survives the app being killed right after. The store
-/// is local, so a failed save is logged and the change stays in memory.
+/// saved explicitly so it survives the app being killed right after. A failed
+/// save keeps the change in memory, where the next save retries it, and shows
+/// the window's alert.
 ///
 /// Each goes on the window's undo stack (`UndoStep`), also when its save
 /// failed, since the change was made. The actions Siri, Shortcuts and agents
@@ -16,8 +17,8 @@ struct BlockEditing {
     let context: ModelContext
     /// The window's; nil offers no undo.
     let undoManager: UndoManager?
-    /// The window's alert, for an undo that fails to save: ⌘Z also works from
-    /// another tab.
+    /// The window's alert, for an edit or an undo that fails to save: Plan's
+    /// Remove from … closes its screen, and ⌘Z also works from another tab.
     let failures: SaveFailureHost
     let logger: Logger
     /// A tick's.
@@ -81,7 +82,8 @@ struct BlockEditing {
     /// Plans a todo on a day (see `Todo.plan`), which saves itself; a nil
     /// start plans an anytime block. Returns the new block's id, or nil when
     /// none was created: a failed save is logged and leaves nothing behind,
-    /// so the todo stays in the backlog.
+    /// so the todo stays in the backlog. No alert: it says the app keeps
+    /// trying, and there's no change left to save.
     @discardableResult
     func plan(_ todo: Todo, on day: CalendarDay, startMinute: Int?, minutes: Int, today: CalendarDay) -> UUID? {
         do {
@@ -97,9 +99,8 @@ struct BlockEditing {
     }
 
     /// Takes an open block off the plan (see `Block.removeFromPlan`), which
-    /// saves itself. `.unchanged` when it couldn't be removed; a failed save
-    /// is logged and the removal stays pending (`.unsaved`), like the other
-    /// edits here.
+    /// saves itself. `.unchanged` when it couldn't be removed; after a failed
+    /// save the removal stays pending (`.unsaved`), like the other edits here.
     @discardableResult
     func remove(_ block: Block, today: CalendarDay, now: Date) -> EditResult {
         guard !block.isGone else { return .unchanged }
@@ -112,11 +113,13 @@ struct BlockEditing {
             }
             guard removed else { return .unchanged }
             register(undo)
+            failures.succeeded()
             return .saved
         } catch {
             // Removed all the same, only not saved yet.
             register(undo)
             logFailure("removal", description, error)
+            failures.report()
             return .unsaved
         }
     }
@@ -140,9 +143,11 @@ struct BlockEditing {
         register(undo)
         do {
             try context.save()
+            failures.succeeded()
             return .saved
         } catch {
             logFailure(name, Self.describe(block), error)
+            failures.report()
             return .unsaved
         }
     }
