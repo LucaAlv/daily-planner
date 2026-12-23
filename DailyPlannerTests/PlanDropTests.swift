@@ -166,6 +166,22 @@ struct PlanDropTests {
         #expect(PlanDragSession.Drag(task: todo).lastOpenDay == store.day(-1))
     }
 
+    // Value: protects=an Anytime row's drag carries its block's own day, planned length and task, which every window judges it by; fails_when=it takes the task's estimate, drops the day or names the block as the task; why_new=every other row test builds the drag by hand; seam=none; no_claim=how the ghost draws
+    @Test func aRowsDragCarriesItsBlocksDayLengthAndTask() throws {
+        let store = try Store()
+        let todo = store.todo()
+        todo.estimateMinutes = 120
+        let block = store.block(todo, day: 1, startMinute: nil)
+        block.plannedMinutes = 45
+        let drag = try #require(PlanDragSession.Drag(row: block))
+        #expect(drag.kind == .anytimeBlock)
+        #expect(drag.day == store.day(1))
+        #expect(drag.minutes == 45)
+        #expect(drag.todoID == todo.id)
+        block.todo = nil
+        #expect(PlanDragSession.Drag(row: block) == nil)
+    }
+
     // Value: protects=an Anytime row on its own day still gets a time on the grid and is refused by its own strip, in a second window too; fails_when=the row's own block counts as a second plan, or the strip takes it back; why_new=rows cross windows (#129); seam=PlanDrop; no_claim=the forbidden cursor
     @Test func aRowOnItsOwnDayGoesOnTheGridOnly() {
         // Its own block is the open one on that day.
