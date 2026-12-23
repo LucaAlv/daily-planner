@@ -383,9 +383,9 @@ struct SaveFailureTests {
         #expect(alert.isPresented)
     }
 
-    /// The Timeline's block edits and the task opened from it save without
-    /// going through its alert, so it listens for good saves instead.
-    // Value: protects=a good save made elsewhere re-arms the alert, and a failed one or another store's doesn't; fails_when=goodSaves(of:) publishes failed saves, or every context's, or none; why_new=the other tests re-arm through the alert's own calls; seam=none; no_claim=that TimelineTab listens (a view)
+    /// Quick entry and New Goal save without going through the window's
+    /// alert, so it listens for good saves instead.
+    // Value: protects=a good save made elsewhere re-arms the alert, and a failed one or another store's doesn't; fails_when=goodSaves(of:) publishes failed saves, or every context's, or none; why_new=the other tests re-arm through the alert's own calls; seam=none; no_claim=that SaveFailureHosting listens (a view)
     @Test func onlyAGoodSaveOfTheContextRearmsTheAlert() throws {
         final class Screen { var alert = SaveFailureAlert() }
         let store = try Store()

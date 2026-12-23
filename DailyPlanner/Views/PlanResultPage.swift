@@ -21,8 +21,8 @@ struct PlanResultPage: View {
     @Environment(CalendarEventStore.self) private var calendarEvents: CalendarEventStore?
     @Environment(\.modelContext) private var modelContext
     @Environment(\.undoManager) private var undoManager
-    /// The window's alert, for an undo that fails to save.
-    @Environment(\.saveFailures) private var windowFailures
+    /// The window's alert, for a block edit or an undo that fails to save.
+    @Environment(\.saveFailures) private var failures
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(TimelineHours.startKey) private var startHour = TimelineHours.defaultStart
     @AppStorage(WorkingHours.startKey) private var workStartHour = WorkingHours.defaultStart
@@ -120,7 +120,7 @@ struct PlanResultPage: View {
         let blocks = Block.timeline(on: day, from: dayBlocks)
         let anytime = Block.anytime(on: day, from: dayBlocks, openFirst: true)
         let editing = BlockEditing(
-            context: modelContext, undoManager: undoManager, undoFailures: windowFailures, reduceMotion: reduceMotion,
+            context: modelContext, undoManager: undoManager, failures: failures, reduceMotion: reduceMotion,
             logger: Self.logger
         )
         return VStack(spacing: 0) {

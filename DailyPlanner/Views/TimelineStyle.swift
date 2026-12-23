@@ -1,3 +1,5 @@
+import os
+import SwiftData
 import SwiftUI
 
 /// The day timeline's component values: blocks, events, the Anytime strip,
@@ -246,4 +248,19 @@ enum TimelineStyle {
     static let resizeHandleSide: CGFloat = 44
     /// The outline that marks the selected block.
     static let selectionStrokeWidth: CGFloat = 1.5
+}
+
+extension BlockEditing {
+    /// With the timeline's animations, a plain cross-fade under Reduce Motion.
+    /// A move or resize retires the move-and-resize tip.
+    init(
+        context: ModelContext, undoManager: UndoManager?, failures: SaveFailureHost, reduceMotion: Bool, logger: Logger
+    ) {
+        self.init(
+            context: context, undoManager: undoManager, failures: failures, logger: logger,
+            tickAnimation: reduceMotion ? TimelineStyle.reducedTickAnimation : TimelineStyle.tickAnimation,
+            dropAnimation: reduceMotion ? TimelineStyle.reducedTickAnimation : TimelineStyle.dropAnimation,
+            onReschedule: BlockMoveTip.blockRescheduled
+        )
+    }
 }

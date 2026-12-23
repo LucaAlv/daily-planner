@@ -76,8 +76,8 @@ struct DayPage: View {
     @Environment(CalendarEventStore.self) private var calendarEvents: CalendarEventStore?
     @Environment(\.modelContext) private var modelContext
     @Environment(\.undoManager) private var undoManager
-    /// The window's alert, for an undo that fails to save.
-    @Environment(\.saveFailures) private var windowFailures
+    /// The window's alert, for a block edit or an undo that fails to save.
+    @Environment(\.saveFailures) private var failures
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
@@ -181,7 +181,7 @@ struct DayPage: View {
 
     private var editing: BlockEditing {
         BlockEditing(
-            context: modelContext, undoManager: undoManager, undoFailures: windowFailures, reduceMotion: reduceMotion,
+            context: modelContext, undoManager: undoManager, failures: failures, reduceMotion: reduceMotion,
             logger: Self.logger
         )
     }

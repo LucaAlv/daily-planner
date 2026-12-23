@@ -338,14 +338,15 @@ extension Todo {
     /// estimate is stored as none; larger ones aren't clamped, since the
     /// stepper's range is only a UI limit. If the save fails, the todo is
     /// removed from the context again and the error is rethrown, so the caller
-    /// can keep the typed text. `goal`, when given, is the goal it was
+    /// can keep the typed text; with `keepsUnsaved` it stays, pending, for a
+    /// caller whose field is going away. `goal`, when given, is the goal it was
     /// captured into; one deleted meanwhile is left out, as its other tasks
     /// stay without a goal, so nothing typed is lost. `notes`, trimmed of
     /// outer whitespace, go in the same save, so a failed save undoes both.
     @discardableResult
     static func capture(
         title rawTitle: String, estimateMinutes: Int? = nil, notes: String = "", goal: Goal? = nil,
-        in context: ModelContext
+        keepsUnsaved: Bool = false, in context: ModelContext
     ) throws -> Todo? {
         let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return nil }
@@ -363,7 +364,13 @@ extension Todo {
         do {
             try context.save()
         } catch {
-            context.delete(todo)
+            if !keepsUnsaved {
+                // Out of the goal too: an unsaved insert deleted from the
+                // context can otherwise stay in its `todos`, and show there
+                // beside the typed text.
+                todo.goal?.todos?.removeAll { $0 === todo }
+                context.delete(todo)
+            }
             throw error
         }
         return todo
