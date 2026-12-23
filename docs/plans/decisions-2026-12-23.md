@@ -86,7 +86,7 @@ Skip already covers most of the need. All to Backlog adds two things: it clears 
 
 ### 10. A change that can never be saved (#217)
 
-**Recommendation: close it until it's seen once.** No such change is known, and every failure so far came from the store itself. With #219 every failed save now shows an alert, so you'd notice.
+**Recommendation: close it until it's seen once.** No such change is known, and every failure so far came from the store itself. With #219 nearly every failed save now says so on screen, so you'd notice. Only planning a task and tapping a suggested goal don't, and both visibly take the change back.
 
 ## Smaller ones
 
