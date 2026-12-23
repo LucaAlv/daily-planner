@@ -245,6 +245,8 @@ extension Goal {
         do {
             try context.save()
         } catch {
+            // Out of the parent too, as in `Todo.capture`.
+            goal.parent?.children?.removeAll { $0 === goal }
             context.delete(goal)
             throw error
         }

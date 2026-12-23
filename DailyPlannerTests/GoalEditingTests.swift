@@ -249,3 +249,29 @@ struct GoalEditingTests {
         #expect(!store.context.hasChanges)
     }
 }
+
+/// A new goal under a parent, whose save fails, as `QuickCaptureTests` has it
+/// for a task.
+@Suite("Creating a goal that isn't saved")
+struct FailedGoalCreationTests {
+    /// The sheet keeps what's typed, and nothing half-made shows under the
+    /// parent beside it; once saves work there's one goal, not two.
+    @Test func aGoalThatWasntSavedDoesntStayUnderItsParent() throws {
+        let store = try FaultyStore { $0.insert(Goal(title: "Ship v1", horizon: .project, periodStart: nil)) }
+        defer { store.remove() }
+        let parent = try #require(try store.fetch(FetchDescriptor<Goal>()).first)
+        let week = CalendarDay(.now)
+        try store.refuseSaves()
+
+        #expect(throws: (any Error).self) {
+            try Goal.create(title: "Outline", horizon: .week, periodStart: week, parent: parent, in: store.context)
+        }
+
+        #expect(parent.sortedChildren.isEmpty)
+        try store.acceptSaves()
+        try Goal.create(title: "Outline", horizon: .week, periodStart: week, parent: parent, in: store.context)
+        #expect(parent.sortedChildren.map(\.title) == ["Outline"])
+        let saved = try ModelContext(store.container).fetch(FetchDescriptor<Goal>())
+        #expect(saved.filter { $0.parent != nil }.map(\.title) == ["Outline"])
+    }
+}
