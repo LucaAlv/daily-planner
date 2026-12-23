@@ -246,6 +246,8 @@ struct MCPServerControllerTests {
     @Test func aTakenPortIsSaidAndTriedAgainOnlyWhenAsked() async throws {
         let other = MCPListener(gate: MCPRequestGate(port: build.port, token: .random())) { _, _ in MCPHTTPResponse(status: 200) }
         try await other.start()
+        // An earlier run showed the token, so an agent may have it.
+        defaults.set(true, forKey: build.tokenWasShownKey)
         let controller = controller()
         controller.storeOpened()
         controller.setOn(true)
@@ -270,6 +272,44 @@ struct MCPServerControllerTests {
         await controller.waitUntilSettled()
     }
 
+    /// A token made just now was never copied, so no agent can have sent it.
+    @Test func aTakenPortSaysNothingAboutATokenNoAgentHas() async throws {
+        let other = MCPListener(gate: MCPRequestGate(port: build.port, token: .random())) { _, _ in MCPHTTPResponse(status: 200) }
+        try await other.start()
+        let controller = controller()
+        controller.storeOpened()
+        controller.setOn(true)
+        await controller.waitUntilSettled()
+        #expect(controller.state == .portTaken)
+        // By now there is a stored token, still one nobody has seen.
+        controller.retry()
+        await controller.waitUntilSettled()
+        #expect(controller.state == .portTaken)
+
+        await other.close()
+        await other.waitUntilClosed()
+        controller.retry()
+        await controller.waitUntilSettled()
+        #expect(controller.state == .running)
+        #expect(!controller.recommendsNewToken)
+        controller.setOn(false)
+        await controller.waitUntilSettled()
+
+        // Once it ran, an agent may have it.
+        let last = MCPListener(gate: MCPRequestGate(port: build.port, token: .random())) { _, _ in MCPHTTPResponse(status: 200) }
+        try await last.start()
+        controller.setOn(true)
+        await controller.waitUntilSettled()
+        #expect(controller.state == .portTaken)
+        await last.close()
+        await last.waitUntilClosed()
+        controller.retry()
+        await controller.waitUntilSettled()
+        #expect(controller.recommendsNewToken)
+        controller.setOn(false)
+        await controller.waitUntilSettled()
+    }
+
     // MARK: Builds
 
     /// Debug and Release share a bundle ID, and so their defaults and their
@@ -280,6 +320,7 @@ struct MCPServerControllerTests {
         #expect(debug.port == 27462)
         #expect(debug.isOnKey != release.isOnKey)
         #expect(debug.tokenReplacedKey != release.tokenReplacedKey)
+        #expect(debug.tokenWasShownKey != release.tokenWasShownKey)
         #expect(debug.portWasTakenKey != release.portWasTakenKey)
         #expect(debug.keychainService != release.keychainService)
         #expect(debug.clientName != release.clientName)

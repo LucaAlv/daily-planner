@@ -16,7 +16,10 @@ nonisolated struct MCPServerBuild: Sendable {
     /// Whether the token was ever replaced: agents then have the server under
     /// this name already.
     let tokenReplacedKey: String
-    /// Whether another program had the port since the token was made.
+    /// Whether the server ever ran, so that Settings showed the token and an
+    /// agent may have it.
+    let tokenWasShownKey: String
+    /// Whether another program had the port since an agent may have the token.
     let portWasTakenKey: String
 
     init(isDebug: Bool) {
@@ -26,6 +29,7 @@ nonisolated struct MCPServerBuild: Sendable {
         keychainService = "de.lucaveh.DailyPlanner.mcp" + suffix
         isOnKey = "mcpServerIsOn" + suffix
         tokenReplacedKey = "mcpServerTokenReplaced" + suffix
+        tokenWasShownKey = "mcpServerTokenWasShown" + suffix
         portWasTakenKey = "mcpServerPortWasTaken" + suffix
     }
 
@@ -205,6 +209,7 @@ final class MCPServerController {
         guard generation == self.generation else { return }
         Self.logger.info("Listening on port \(self.build.port, privacy: .public)")
         self.token = token
+        defaults.set(true, forKey: build.tokenWasShownKey)
         recommendsNewToken = defaults.bool(forKey: build.portWasTakenKey)
         state = .running
     }
@@ -253,7 +258,7 @@ final class MCPServerController {
     private func fail(_ failure: MCPListener.Failure) {
         switch failure {
         case .portTaken:
-            defaults.set(true, forKey: build.portWasTakenKey)
+            if defaults.bool(forKey: build.tokenWasShownKey) { defaults.set(true, forKey: build.portWasTakenKey) }
             state = .portTaken
         case .failed(let code):
             state = .failed(code)

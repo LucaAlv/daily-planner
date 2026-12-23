@@ -98,11 +98,14 @@ Good to know:
 - While the app is closed, another account on this Mac could listen on the port
   and be sent the token by Claude Code. If the port was taken, Settings says so
   and recommends a new token.
+- Use `127.0.0.1` in the address, not `localhost`, which a client may try as
+  `::1` first: another account could listen there and be sent the token.
 - The Mac waits for iCloud only at launch, and doesn't ask for changes while
   hidden. An agent can then see tasks as they were before your other devices
   changed them (#171).
 - A client that disconnects just as a task is saved gets no answer. If it tries
-  again, it can add the task twice.
+  again, it can add the task twice. Closing only the sending side of the
+  connection counts as disconnecting.
 - A Debug build has its own data, token and port, 27462, and is added as
   `daily-planner-debug`. A build that isn't signed can't keep a token, so its
   server doesn't start.

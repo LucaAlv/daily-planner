@@ -75,9 +75,9 @@ struct MCPTools: Sendable {
         case .planTask:
             let id = try arguments.required("task_id", arguments.id)
             let (day, startMinute) = try placement(day: arguments.day("day"), start: arguments.start("start"))
-            let item = try await actions.planTask(
-                id: id, on: day, startMinute: startMinute, minutes: arguments.integer("minutes", in: Int.min...Int.max)
-            )
+            // A number outside the limits is the action's to refuse.
+            let minutes = try arguments.integer("minutes", in: Self.minuteLimits, refusingOthers: false)
+            let item = try await actions.planTask(id: id, on: day, startMinute: startMinute, minutes: minutes)
             return ["plan_item": MCPToolResults.planItem(item)]
         case .completeTask:
             let completed = try await actions.completeTask(id: arguments.required("task_id", arguments.id))
@@ -334,9 +334,10 @@ nonisolated struct MCPArguments {
         try read(name, "must be a string", \.stringValue)
     }
 
-    func integer(_ name: String, in range: ClosedRange<Int>) throws(MCPToolError) -> Int? {
+    /// With `refusingOthers` false, `range` is only what a wrong type is told.
+    func integer(_ name: String, in range: ClosedRange<Int>, refusingOthers: Bool = true) throws(MCPToolError) -> Int? {
         try read(name, "must be a whole number from \(range.lowerBound) to \(range.upperBound)") {
-            $0.intValue.flatMap { range.contains($0) ? $0 : nil }
+            $0.intValue.flatMap { !refusingOthers || range.contains($0) ? $0 : nil }
         }
     }
 

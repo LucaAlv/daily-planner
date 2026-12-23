@@ -171,6 +171,14 @@ struct MCPWriteToolsTests {
         #expect(todo.blocks?.isEmpty != false)
     }
 
+    @Test(arguments: ["30", 2.5] as [Value])
+    func badMinutesNameTheirLimits(minutes: Value) async throws {
+        let todo = try savedTodo()
+        let refusal = try await read.refusal("plan_task", ["task_id": .string(todo.id.uuidString), "minutes": minutes])
+        #expect(refusal.code == "invalid_argument")
+        #expect(refusal.message == "“minutes” must be a whole number from 1 to 1440.")
+    }
+
     @Test func planRefusalsComeThroughWithTheirCodes() async throws {
         let todo = try savedTodo()
         let id = Value.string(todo.id.uuidString)
