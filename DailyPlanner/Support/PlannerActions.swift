@@ -436,6 +436,20 @@ struct PlannerCalendar {
     static let unavailable = PlannerCalendar(access: { .notDetermined }, events: { _, _ in [] })
 }
 
+/// The parts of a goal read that cost the most, each done once per call
+/// however many goals or tasks it returns. The app uses these defaults;
+/// tests count them.
+struct GoalReads {
+    /// Walks the goal's sub-goals and all their tasks.
+    var progress: (Goal) -> GoalProgress = { $0.progress }
+    /// Every goal that isn't gone, in one fetch: `isGone` for a whole list.
+    /// Unlike a fetch of the goals themselves, it leaves out one whose
+    /// insert was undone after a failed save.
+    var present: (ModelContext) throws -> Set<PersistentIdentifier> = {
+        Set(try $0.fetchIdentifiers(FetchDescriptor<Goal>()))
+    }
+}
+
 /// What an action refuses with, worded for Siri to say. Associated values
 /// rather than text, so callers compare them whatever the device's language.
 nonisolated enum PlannerError: Error, Equatable, CustomLocalizedStringResourceConvertible {
@@ -555,6 +569,7 @@ final class PlannerActions {
     private let sleep: (Duration) async throws -> Void
     private let settings: () -> PlannerSettings
     private let calendar: PlannerCalendar
+    private let goalReads: GoalReads
     /// The tasks whose completion is pending in memory after a failed save,
     /// with the day a block was ticked off on (nil: from the backlog).
     private var unsavedCompletions: [UUID: CalendarDay?] = [:]
@@ -575,11 +590,13 @@ final class PlannerActions {
 
     /// `context` is read on every call, so the one instance registered at
     /// launch works once a retry opens the store. `isImportHolding` is
-    /// `LaunchImportWatch.shared.isHolding` in the app; `sleep` is for tests.
+    /// `LaunchImportWatch.shared.isHolding` in the app; `sleep` and
+    /// `goalReads` are for tests.
     init(
         context: @autoclosure @escaping () -> ModelContext?, clock: DayClock, isImportHolding: @escaping () -> Bool,
         sleep: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-        settings: @escaping () -> PlannerSettings = { .stored() }, calendar: PlannerCalendar = .unavailable
+        settings: @escaping () -> PlannerSettings = { .stored() }, calendar: PlannerCalendar = .unavailable,
+        goalReads: GoalReads = GoalReads()
     ) {
         openContext = context
         self.clock = clock
@@ -587,6 +604,7 @@ final class PlannerActions {
         self.sleep = sleep
         self.settings = settings
         self.calendar = calendar
+        self.goalReads = goalReads
     }
 
     // MARK: Writes
@@ -1266,10 +1284,12 @@ final class PlannerActions {
     /// `persistentModelID`. That is the copy `SyncRepair.mergeDuplicateGoals`
     /// keeps, so every device names the same one.
     private func canonicalGoals(_ goals: [Goal]) throws -> [Goal] {
-        let unsaved = try context.hasChanges
+        let context = try self.context
+        // As in `canonical(_:)`, but one fetch for all of them.
+        let present = context.hasChanges ? try goalReads.present(context) : nil
         var kept: [UUID: Goal] = [:]
         var order: [UUID] = []
-        for goal in goals where !goal.isDeleted && !(unsaved && goal.isGone) {
+        for goal in goals where !goal.isDeleted && present?.contains(goal.persistentModelID) != false {
             if let current = kept[goal.id] {
                 if (goal.createdAt, goal.persistentModelID) < (current.createdAt, current.persistentModelID) {
                     kept[goal.id] = goal
@@ -1286,7 +1306,8 @@ final class PlannerActions {
     /// the answer to a write (`GoalInfoBuilder.afterSave`).
     private func goalInfoBuilder(afterSave: Bool = false) throws -> GoalInfoBuilder {
         GoalInfoBuilder(
-            context: try context, today: clock.today, planningDay: settings().planningDay, afterSave: afterSave
+            context: try context, today: clock.today, planningDay: settings().planningDay, reads: goalReads,
+            afterSave: afterSave
         )
     }
 
@@ -1351,7 +1372,8 @@ final class PlannerActions {
             id: todo.id, title: todo.title, notes: todo.notes, estimateMinutes: todo.estimateMinutes,
             status: status, markedFor: todo.activePreferredDay(today: today),
             goal: try todo.goal.flatMap { goal in
-                try goal.isDeleted || (context.hasChanges && goal.isGone) ? nil : (goals ?? goalInfoBuilder(afterSave: true)).info(goal)
+                let goals = try goals ?? goalInfoBuilder(afterSave: true)
+                return try goals.isGone(goal) ? nil : goals.info(goal)
             }
         )
     }
@@ -1367,9 +1389,10 @@ final class PlannerActions {
     }
 }
 
-/// Makes `GoalInfo`s for one call: fetches which goals are continued once,
-/// when first needed, and builds each goal's info once, so tasks sharing a
-/// goal walk its sub-goals once.
+/// Makes `GoalInfo`s for one call: fetches which goals are continued, and
+/// with unsaved changes which are still there, once, when first needed. It
+/// builds each goal's info and its progress once, so tasks sharing a goal,
+/// and goals sharing a parent, walk its sub-goals once.
 @MainActor
 private final class GoalInfoBuilder {
     /// How far up the parent chain goes: a week, its month, their project.
@@ -1378,18 +1401,34 @@ private final class GoalInfoBuilder {
     private let context: ModelContext
     private let today: CalendarDay
     private let planningDay: PlanningDay
+    private let reads: GoalReads
     /// What it describes is saved already: a status that can't be read is
     /// then unknown, since an error would say the write failed. In a read it
     /// throws.
     private let afterSave: Bool
     private var continuedIDs: Set<UUID>?
+    private var present: Set<PersistentIdentifier>?
     private var built: [PersistentIdentifier: GoalInfo] = [:]
+    /// Apart from `built`, which a parent isn't in: how far up its own chain
+    /// goes depends on the goal it's shown over.
+    private var progress: [PersistentIdentifier: GoalProgress] = [:]
 
-    init(context: ModelContext, today: CalendarDay, planningDay: PlanningDay, afterSave: Bool) {
+    init(context: ModelContext, today: CalendarDay, planningDay: PlanningDay, reads: GoalReads, afterSave: Bool) {
         self.context = context
         self.today = today
         self.planningDay = planningDay
+        self.reads = reads
         self.afterSave = afterSave
+    }
+
+    /// Whether a task's goal was deleted. As in `canonical(_:)`, one can look
+    /// as if it were there only while the context has unsaved changes.
+    func isGone(_ goal: Goal) throws -> Bool {
+        if goal.isDeleted { return true }
+        guard context.hasChanges else { return false }
+        let present = try self.present ?? reads.present(context)
+        self.present = present
+        return !present.contains(goal.persistentModelID)
     }
 
     func info(_ goal: Goal) throws -> GoalInfo {
@@ -1410,10 +1449,17 @@ private final class GoalInfoBuilder {
         let period = goal.period(planningDay: planningDay)
         return GoalInfo(
             id: goal.id, title: goal.title, notes: goal.notes, horizon: goal.horizon,
-            periodStart: period?.lowerBound, periodEnd: period?.upperBound.previous, progress: goal.progress,
+            periodStart: period?.lowerBound, periodEnd: period?.upperBound.previous, progress: progress(goal),
             status: try status(goal), timing: goal.timing(today: today, planningDay: planningDay).map(GoalTiming.init),
             parent: parent
         )
+    }
+
+    private func progress(_ goal: Goal) -> GoalProgress {
+        if let progress = progress[goal.persistentModelID] { return progress }
+        let progress = reads.progress(goal)
+        self.progress[goal.persistentModelID] = progress
+        return progress
     }
 
     /// Without knowing which goals were continued, a closed goal's stored

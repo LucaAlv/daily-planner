@@ -10,6 +10,25 @@ struct GoalActionsTests {
     typealias FakeNow = PlannerActionsTests.FakeNow
     typealias SaveCounter = PlannerActionsTests.SaveCounter
 
+    /// Counts what `GoalReads` does.
+    final class GoalReadCounter {
+        /// How often each goal's progress was built, by title.
+        private(set) var progress: [String: Int] = [:]
+        /// How often the goals still there were fetched.
+        private(set) var presentFetches = 0
+
+        var seam: GoalReads {
+            let real = GoalReads()
+            return GoalReads(progress: { [unowned self] goal in
+                progress[goal.title, default: 0] += 1
+                return real.progress(goal)
+            }, present: { [unowned self] context in
+                presentFetches += 1
+                return try real.present(context)
+            })
+        }
+    }
+
     let store: Store
     let fakeNow: FakeNow
     let clock: DayClock
@@ -24,11 +43,12 @@ struct GoalActionsTests {
 
     func actions(
         isImportHolding: @escaping () -> Bool = { false },
-        settings: @escaping () -> PlannerSettings = { PlannerActionsTests.settings }
+        settings: @escaping () -> PlannerSettings = { PlannerActionsTests.settings },
+        goalReads: GoalReads = GoalReads()
     ) -> PlannerActions {
         PlannerActions(
             context: store.context, clock: clock, isImportHolding: isImportHolding, sleep: { _ in },
-            settings: settings
+            settings: settings, goalReads: goalReads
         )
     }
 
@@ -135,6 +155,49 @@ struct GoalActionsTests {
         #expect(goals.first?.parent?.parent == nil)
         #expect(tasks.first?.goal?.parent?.title == "Month")
         #expect(tasks.first?.goal?.parent?.parent == nil)
+    }
+
+    /// A parent shown over several goals, and listed itself, walks its
+    /// sub-goals once.
+    @Test func aReadBuildsEachGoalsProgressOnceParentsIncluded() throws {
+        let launch = try goal("Launch", .project)
+        let march = try goal("March", .month, parent: launch)
+        for title in ["Ship v1", "Write docs"] {
+            todo("Task", in: try goal(title, parent: march), done: true)
+        }
+        try context.save()
+        let counter = GoalReadCounter()
+
+        let goals = try actions(goalReads: counter.seam).suggestedGoals()
+
+        #expect(goals.map(\.title) == ["Ship v1", "Write docs", "March", "Launch"])
+        #expect(goals.map(\.progress.total) == [1, 1, 2, 2])
+        #expect(goals.first?.parent?.parent?.progress == GoalProgress(done: 2, total: 2))
+        #expect(counter.progress == ["Ship v1": 1, "Write docs": 1, "March": 1, "Launch": 1])
+    }
+
+    /// With changes not saved yet, a deleted goal can look as if it were
+    /// there: which ones are is asked once, not once per goal.
+    @Test func aReadWithUnsavedChangesFetchesTheGoalsStillThereOnce() throws {
+        let goals = try (1...3).map { try goal("Goal \($0)") }
+        let tasks = goals.map { todo("Task", in: $0) }
+        let blocks = tasks.map { store.block($0, day: 0) }
+        try context.save()
+        let reads: [(PlannerActions) throws -> [String?]] = [
+            { try $0.suggestedGoals().map(\.title) },
+            { try $0.goals(ids: goals.map(\.id)).map(\.title) },
+            { try $0.tasks(ids: tasks.map(\.id)).map(\.goal?.title) },
+            { try $0.planItems(ids: blocks.map(\.id)).map(\.task.goal?.title) },
+        ]
+        func presentFetches(_ read: (PlannerActions) throws -> [String?]) throws -> Int {
+            let counter = GoalReadCounter()
+            #expect(try read(actions(goalReads: counter.seam)) == ["Goal 1", "Goal 2", "Goal 3"])
+            return counter.presentFetches
+        }
+        #expect(try reads.map(presentFetches) == [0, 0, 0, 0])
+
+        goals[0].notes = "Not saved yet"
+        #expect(try reads.map(presentFetches) == [1, 1, 1, 1])
     }
 
     // MARK: Add Task and Get Backlog with a goal
@@ -587,7 +650,7 @@ struct GoalActionsTests {
 
     /// Who deleted the goal before Siri acts: this context, not saved yet,
     /// or another one on the store, as an import from iCloud does.
-    enum GoalDeleter: CaseIterable { case hereUnsaved, elsewhere }
+    enum GoalDeleter: CaseIterable { case hereUnsaved, elsewhere, elsewhereWithUnsavedChangesHere }
 
     // Value: protects=a goal deleted before Siri acts is left out of reads and refused by Add Task, not attached or resurrected; fails_when=isDeleted/isGone checks in info or canonicalGoals are dropped; why_new=existing tests use only an unknown UUID; seam=none; no_claim=the import's merge timing
     @Test(arguments: GoalDeleter.allCases) func aGoalDeletedBeforeSiriActsIsLeftOutAndRefused(
@@ -599,10 +662,11 @@ struct GoalActionsTests {
         switch deleter {
         case .hereUnsaved:
             context.delete(week)
-        case .elsewhere:
+        case .elsewhere, .elsewhereWithUnsavedChangesHere:
             let other = ModelContext(store.container)
             other.delete(try #require(other.model(for: week.persistentModelID) as? Goal))
             try other.save()
+            if deleter == .elsewhereWithUnsavedChangesHere { task.notes = "Not saved yet" }
         }
         let actions = actions()
 
@@ -612,7 +676,7 @@ struct GoalActionsTests {
         await #expect(throws: PlannerError.goalNotFound) {
             try await actions.addTask(title: "Fix the build", estimateMinutes: nil, notes: nil, goalID: week.id)
         }
-        #expect(try ModelContext(store.container).fetchCount(FetchDescriptor<Goal>()) == (deleter == .elsewhere ? 0 : 1))
+        #expect(try ModelContext(store.container).fetchCount(FetchDescriptor<Goal>()) == (deleter == .hereUnsaved ? 1 : 0))
     }
 
     // MARK: Get Unreviewed Days
