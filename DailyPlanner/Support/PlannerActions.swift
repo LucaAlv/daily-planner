@@ -59,7 +59,7 @@ nonisolated enum PlanItemOutcome: String, CaseIterable, Sendable {
     /// An outcome a newer build wrote that this one doesn't know.
     case unknown
 
-    init(_ block: Block) {
+    init(_ block: some DayBlock) {
         self = if block.isOpen {
             .open
         } else {
@@ -644,8 +644,11 @@ final class PlannerActions {
         if todo.completedAt != nil { throw PlannerError.taskClosed(todo.title, done: true) }
         let timelineToday = clock.timelineToday
         let open = try canonicalBlocks(ids: (todo.blocks ?? []).map(\.id)).filter { $0.isOpen && $0.todo?.id == id }
-        if let block = (Block.timeline(on: timelineToday, from: open) + Block.anytime(on: timelineToday, from: open)).first {
-            block.markDone(at: clock.currentDate)
+        if let merged = (MergedBlock.timeline(on: timelineToday, from: open) + MergedBlock.anytime(on: timelineToday, from: open)).first {
+            // Ticked where it was read: on the day and at the time the copies
+            // merge to, which the copy that stays may not hold yet.
+            merged.apply()
+            merged.block.markDone(at: clock.currentDate)
             do {
                 try context.save()
             } catch {
@@ -993,7 +996,7 @@ final class PlannerActions {
         let onDay = try context.fetch(FetchDescriptor<Block>(predicate: #Predicate { $0.dayNumber == dayNumber }))
         let blocks = try canonicalBlocks(ids: onDay.map(\.id)).filter { $0.day == day }
         let goals = try goalInfoBuilder()
-        let items = try (Block.timeline(on: day, from: blocks) + Block.anytime(on: day, from: blocks))
+        let items = try (MergedBlock.timeline(on: day, from: blocks) + MergedBlock.anytime(on: day, from: blocks))
             .compactMap { try planItem($0, goals: goals) }
         let isPast = day < today
         let eventsCounted = calendar.access() == .granted
@@ -1004,7 +1007,7 @@ final class PlannerActions {
         } else {
             let busy = eventsCounted
                 ? DayEvents(events: calendar.events(day, settings.timeline), on: day, hours: settings.timeline).busy : []
-            capacity = Block.capacity(
+            capacity = MergedBlock.capacity(
                 on: day, from: blocks, today: today, now: clock.currentDate, timeline: settings.timeline,
                 working: settings.working, busy: busy
             )
@@ -1022,20 +1025,16 @@ final class PlannerActions {
         return try ids.compactMap { byID[$0] }.compactMap { try planItem($0, goals: goals) }
     }
 
-    /// One block per id among every copy of `ids` on any day: the one with
-    /// the smallest `copyID`, which `SyncRepair` keeps, so a block sync
-    /// copied onto two days is on one only. Deleted ones dropped first, as
-    /// `canonical(_:)` does for tasks.
-    private func canonicalBlocks(ids: [UUID]) throws -> [Block] {
+    /// One block per id, merged from every copy of it on any day as
+    /// `SyncRepair` will merge them (`MergedBlock`), so a block sync copied
+    /// onto two days is on one only, with the outcome and the time it keeps.
+    /// Deleted ones dropped first, as `canonical(_:)` does for tasks.
+    private func canonicalBlocks(ids: [UUID]) throws -> [MergedBlock] {
         let context = try self.context
         let copies = try context.fetch(FetchDescriptor<Block>(predicate: #Predicate { ids.contains($0.id) }))
         let unsaved = context.hasChanges
-        var kept: [UUID: Block] = [:]
-        for block in copies where !block.isDeleted && !(unsaved && block.isGone) {
-            if let current = kept[block.id], current.copyID.uuidString <= block.copyID.uuidString { continue }
-            kept[block.id] = block
-        }
-        return Array(kept.values)
+        let present = copies.filter { !$0.isDeleted && !(unsaved && $0.isGone) }
+        return Dictionary(grouping: present, by: \.id).values.compactMap { MergedBlock(copies: $0) }
     }
 
     /// The backlog as planning lists it: the tasks marked for a day first, by
@@ -1091,7 +1090,7 @@ final class PlannerActions {
         let blocks = try canonicalBlocks(ids: ahead.map(\.id)).filter {
             $0.isOpen && $0.day >= timelineToday && $0.todo.map { byID[$0.id] != nil } == true
         }
-        let planned = (Block.timeline(on: timelineToday, from: blocks) + Block.anytime(on: timelineToday, from: blocks))
+        let planned = (MergedBlock.timeline(on: timelineToday, from: blocks) + MergedBlock.anytime(on: timelineToday, from: blocks))
             .compactMap { $0.todo.flatMap { byID[$0.id] } }
         var earliest: [UUID: CalendarDay] = [:]
         for block in blocks where block.day > timelineToday {
@@ -1309,7 +1308,7 @@ final class PlannerActions {
     // MARK: Helpers
 
     /// Nil for a block whose task hasn't arrived yet. `today` as in `info`.
-    private func planItem(_ block: Block, goals: GoalInfoBuilder? = nil, today: CalendarDay? = nil) throws -> PlanItemInfo? {
+    private func planItem(_ block: some DayBlock, goals: GoalInfoBuilder? = nil, today: CalendarDay? = nil) throws -> PlanItemInfo? {
         guard let todo = block.todo else { return nil }
         return PlanItemInfo(
             id: block.id, task: try info(todo, goals: goals, today: today), day: block.day, startMinute: block.startMinute,

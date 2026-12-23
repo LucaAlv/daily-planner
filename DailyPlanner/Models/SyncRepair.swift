@@ -10,11 +10,12 @@ import SwiftData
 /// - One block per `id`. Review's Tomorrow on two devices adds the same
 ///   block (`Block.carryID(from:)`) on each, and duplicate ids would share a
 ///   review choice and a row. The copy with the smallest `copyID` stays,
-///   taking the strongest decision any copy holds (done first: `mergeRank`)
-///   and a confirmed time or effort from a copy closed the same way (done,
-///   moved or backlog), else, all still open, what the
-///   others changed since the carry (`takeEdits`), and the others are
-///   deleted. `copyID` never changes, so every device keeps the same copy.
+///   taking the strongest decision any copy holds (done first) and a
+///   confirmed time or effort from a copy closed the same way (done,
+///   moved or backlog), else, all still open, what the others changed since
+///   the carry, and the others are deleted. `copyID` never changes, so every
+///   device keeps the same copy. `MergedBlock` works the merge out, for Siri,
+///   Shortcuts and the MCP server to read before it's written here.
 /// - One plan per open task and day. Two devices that plan a task before
 ///   either hears from the other each add a block with its own `id` (issue
 ///   #150). Planning (`Todo.plan`) gives a fresh `id` and refuses a task
@@ -152,32 +153,14 @@ nonisolated enum SyncRepair {
         let byID = Dictionary(grouping: try context.fetch(light), by: \.id).filter { $0.value.count > 1 }
         var merged = 0
         for copies in byID.values {
-            let sorted = copies.sorted { $0.copyID.uuidString < $1.copyID.uuidString }
-            let keeper = sorted[0]
+            let sorted = MergedBlock.mergeOrder(copies)
             // Two copies with one `copyID` (rows from before it existed, or a
             // block Undo put back beside the original, whose deletion is still
             // on its way) give no order every device agrees on, and deleting
             // by a local order could delete both. Never made by a carry, so
             // they stay.
-            guard sorted[1].copyID != keeper.copyID else { continue }
-            let others = Array(sorted.dropFirst())
-            // The strongest decision any copy holds (`mergeRank`), the first
-            // in `copyID` order on a tie, so every device picks the same one.
-            let topRank = sorted.map(\.mergeRank).max() ?? 0
-            let decided = topRank > 0 ? sorted.first { $0.mergeRank == topRank } : nil
-            if let decided, decided !== keeper {
-                keeper.take(decided)
-            } else if keeper.isOpen,
-                      let source = keeper.todo?.blocks?.first(where: { Block.carryID(from: $0.id) == keeper.id }) {
-                keeper.takeEdits(from: others, carriedFrom: source)
-            }
-            // Done, moved or sent to the backlog without a time: another copy
-            // with the same outcome keeps its confirmed time or effort. A
-            // moved copy and a backlog copy don't rescue each other.
-            if [.done, .moved, .backlog].contains(keeper.outcome), keeper.actualMinutes == nil,
-               let timed = others.first(where: { $0.outcomeRaw == keeper.outcomeRaw && $0.actualMinutes != nil }) {
-                keeper.actualMinutes = timed.actualMinutes
-            }
+            guard sorted[1].copyID != sorted[0].copyID else { continue }
+            MergedBlock(copies: sorted)?.apply()
             for copy in sorted.dropFirst() {
                 if let todo = copy.todo {
                     todo.blocks?.removeAll { $0 === copy }
@@ -314,7 +297,7 @@ nonisolated extension SyncRepair {
 }
 
 private extension Goal {
-    /// How strongly a copy's state wins a merge, as `Block.mergeRank`: any
+    /// How strongly a copy's state wins a merge, as `MergedBlock`'s: any
     /// decision beats open, achieved beats sent back, which beats dropped.
     /// Continued beats them all, since the goal that took over is there and
     /// holds the work: any other outcome would leave it open behind a goal
@@ -368,55 +351,6 @@ private extension Goal {
         if parent?.id == source.parent?.id,
            let moved = others.first(where: { $0.parent != nil && $0.parent?.id != source.parent?.id }) {
             parent = moved.parent
-        }
-    }
-}
-
-private extension Block {
-    /// How strongly a copy's state wins a merge: a tick beats a carry or a
-    /// return to the backlog, which beat a Drop, and any decision beats open.
-    /// Done wins so a confirmed tick and its time aren't lost to a copy
-    /// that happens to sort first. An outcome from a newer build beats all
-    /// of them: this build can't judge it, so it's kept, never overwritten.
-    var mergeRank: Int {
-        guard let outcomeRaw else { return 0 }
-        return switch Outcome(rawValue: outcomeRaw) {
-        case .dropped: 1
-        case .moved, .backlog: 2
-        case .done: 3
-        case nil: 4
-        }
-    }
-
-    /// A copy's review decision, for a merge into a copy without it.
-    func take(_ other: Block) {
-        day = other.day
-        startMinute = other.startMinute
-        plannedMinutes = other.plannedMinutes
-        outcomeRaw = other.outcomeRaw
-        actualMinutes = other.actualMinutes
-        completedAt = other.completedAt
-        movedTo = other.movedTo
-    }
-
-    /// For a merge of open copies: what another copy changed since the
-    /// carry, so a reschedule made on the copy that goes isn't lost. A field
-    /// this copy still has as carried (from `source`) takes the first other
-    /// copy's changed value. The day follows the source's `movedTo`, which
-    /// its Review row names: two devices may have carried to different days
-    /// (one before the evening start, one after), and the last to sync set
-    /// the label.
-    func takeEdits(from others: [Block], carriedFrom source: Block) {
-        if startMinute == source.startMinute,
-           let edited = others.first(where: { $0.startMinute != source.startMinute }) {
-            startMinute = edited.startMinute
-        }
-        if plannedMinutes == source.plannedMinutes,
-           let edited = others.first(where: { $0.plannedMinutes != source.plannedMinutes }) {
-            plannedMinutes = edited.plannedMinutes
-        }
-        if let label = source.movedTo, day != label, others.contains(where: { $0.day == label }) {
-            day = label
         }
     }
 }

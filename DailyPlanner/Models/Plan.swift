@@ -150,19 +150,21 @@ extension Todo {
     }
 }
 
-extension Block {
+nonisolated extension DayBlock {
     /// The blocks that count as committed work on `day`: those with a todo that
     /// are open or done, timed and anytime alike. Moved, backlog and dropped
     /// blocks (the task lives elsewhere now), unknown outcomes and blocks
     /// without a todo (CloudKit can deliver a block before its todo) don't.
     /// An open block of a completed todo counts: Review's Tomorrow plans one
     /// on purpose for a task done once that needs more work.
-    static func committed(on day: CalendarDay, from blocks: [Block]) -> [Block] {
+    static func committed(on day: CalendarDay, from blocks: [Self]) -> [Self] {
         blocks
             .filter { $0.todo != nil && ($0.isOpen || $0.outcome == .done) && $0.day == day }
             .sorted { ($0.startMinute ?? 0, $0.id.uuidString) < ($1.startMinute ?? 0, $1.id.uuidString) }
     }
+}
 
+extension Block {
     /// Takes an open block off the plan by deleting it: it never happened, so
     /// there's no outcome to record, and an open todo returns to the backlog
     /// by derivation. A completed todo stays completed and so in no list: the
@@ -219,7 +221,9 @@ extension Block {
         guard let startMinute else { return true }
         return startMinute >= nowMinute
     }
+}
 
+nonisolated extension DayBlock {
     /// The capacity of `day`'s plan, as Plan's bar and the "Your plan"
     /// summary show it, so the two agree. Free time is the working hours
     /// within `timeline` (the Settings range, unwidened) minus `busy`.
@@ -231,7 +235,7 @@ extension Block {
     /// (`committed(on:from:)`). With `today` stale after midnight, today is
     /// counted as another day.
     static func capacity(
-        on day: CalendarDay, from blocks: [Block], today: CalendarDay, now: Date, timeline: TimelineHours,
+        on day: CalendarDay, from blocks: [Self], today: CalendarDay, now: Date, timeline: TimelineHours,
         working: WorkingHours, busy: [Range<Int>], calendar: Calendar = .current
     ) -> DayCapacity {
         let nowMinute = day == today && CalendarDay(now, calendar: calendar) == today

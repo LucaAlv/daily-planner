@@ -59,7 +59,7 @@ Each operation passes the model the day it expects. Getting this wrong was the r
 
 ## Entities
 
-Every query looks objects up by id. When CloudKit has left two copies with the same id, it takes the one `SyncRepair` would keep; for tasks, which `SyncRepair` doesn't merge, that's the earliest created, ties broken by `persistentModelID`, the same copy in every query. It skips deleted objects (`isGone`).
+Every query looks objects up by id. When CloudKit has left two copies with the same id, it takes the one `SyncRepair` would keep; for blocks, with the outcome, day and time the repair will merge into it (`MergedBlock`, the one merge both use), so a plan reads the same before the repair and after it; for tasks, which `SyncRepair` doesn't merge, that's the earliest created, ties broken by `persistentModelID`, the same copy in every query. It skips deleted objects (`isGone`).
 
 ### `TodoEntity` (a task)
 
