@@ -124,8 +124,10 @@ nonisolated struct MergedBlock: DayBlock {
         (block.outcomeRaw ?? "", block.actualMinutes ?? -1, block.completedAt ?? .distantPast, block.movedToNumber ?? -1)
     }
 
-    /// Writes the merged values to the copy that stays, those that differ.
-    func apply() {
+    /// Writes the merged values to `copy`, or to the copy that stays: those
+    /// that differ.
+    func apply(to copy: Block? = nil) {
+        let block = copy ?? block
         if block.day != day { block.day = day }
         if block.startMinute != startMinute { block.startMinute = startMinute }
         if block.plannedMinutes != plannedMinutes { block.plannedMinutes = plannedMinutes }

@@ -616,6 +616,7 @@ final class PlannerActions {
     /// task is completed through `Todo.complete`, which leaves a missed
     /// block on an earlier day open for its review. A task planned on a
     /// later day is refused, naming the day: later days have no checkbox.
+    /// Its blocks are those on any copy of it (`taskBlocks`).
     ///
     /// A failed save leaves the completion pending in memory, where the task
     /// now reads as done; a retry for that task, while it still reads as done,
@@ -643,12 +644,15 @@ final class PlannerActions {
         if todo.cancelledAt != nil { throw PlannerError.taskClosed(todo.title, done: false) }
         if todo.completedAt != nil { throw PlannerError.taskClosed(todo.title, done: true) }
         let timelineToday = clock.timelineToday
-        let open = try canonicalBlocks(ids: (todo.blocks ?? []).map(\.id)).filter { $0.isOpen && $0.todo?.id == id }
+        let open = try taskBlocks([id])[id, default: []].filter(\.isOpen)
         if let merged = (MergedBlock.timeline(on: timelineToday, from: open) + MergedBlock.anytime(on: timelineToday, from: open)).first {
             // Ticked where it was read: on the day and at the time the copies
             // merge to, which the copy that stays may not hold yet.
             merged.apply()
             merged.block.markDone(at: clock.currentDate)
+            // `markDone` completes the copy of the task the block hangs on,
+            // which may be another.
+            if todo.completedAt == nil { todo.completedAt = clock.currentDate }
             do {
                 try context.save()
             } catch {
@@ -661,6 +665,7 @@ final class PlannerActions {
         if let later = open.map(\.day).filter({ $0 > timelineToday }).min() {
             throw PlannerError.plannedLater(todo.title, on: later)
         }
+        let putBack = try settleCopies(of: todo, today: clock.today)
         let completed: Bool
         do {
             completed = try todo.complete(today: clock.today, now: clock.currentDate, in: context)
@@ -669,7 +674,10 @@ final class PlannerActions {
             unsavedCompletions.updateValue(nil, forKey: id)
             throw PlannerError.notSaved
         }
-        guard completed else { throw PlannerError.notCompleted }
+        guard completed else {
+            putBack()
+            throw PlannerError.notCompleted
+        }
         return CompletedTask(task: try info(todo), tickedOn: nil)
     }
 
@@ -893,14 +901,17 @@ final class PlannerActions {
         // Read again: the evening start syncs, and can arrive in the import.
         let settings = settings()
         let (todo, day, length, today) = try checked(id: id, on: requested, startMinute: startMinute, minutes: minutes, settings: settings)
+        let putBack = try settleCopies(of: todo, today: today)
         let block: Block?
         do {
             block = try todo.plan(on: day, startMinute: startMinute, minutes: length, today: today, in: context)
         } catch {
+            putBack()
             logFailure("plan task", error)
             throw PlannerError.notSaved
         }
-        guard let block, let item = try planItem(block, today: today) else {
+        if block == nil { putBack() }
+        guard let block, let item = try planItems([block], today: today).first else {
             // Says why, if a check can; the state may have moved meanwhile.
             _ = try checked(id: id, on: requested, startMinute: startMinute, minutes: minutes, settings: settings)
             throw PlannerError.notPlanned
@@ -945,7 +956,7 @@ final class PlannerActions {
         guard let todo = try canonical(fetched.filter { !$0.isGone }).first else { throw PlannerError.taskNotFound }
         if todo.cancelledAt != nil { throw PlannerError.taskClosed(todo.title, done: false) }
         if todo.completedAt != nil { throw PlannerError.taskClosed(todo.title, done: true) }
-        if let planned = plannedDay(of: todo, today: today) {
+        if let planned = plannedDay(try taskBlocks([id])[id, default: []], today: today) {
             throw PlannerError.alreadyPlanned(todo.title, on: planned)
         }
         guard let length = minutes ?? todo.estimateMinutes else { throw PlannerError.needsMinutes }
@@ -963,21 +974,41 @@ final class PlannerActions {
         return (todo, day, length, today)
     }
 
-    /// The earliest day an open block holds the open `todo` on; nil when it's
-    /// in the backlog. Goes beyond `Todo.isPlannable`: between midnight and
-    /// the day start, a timed block on the evening's day holds its task until
-    /// it ends, or a second plan for the new date would leave two open blocks.
-    /// A missed one, or one for any time that day, doesn't: that day is over.
-    private func plannedDay(of todo: Todo, today: CalendarDay) -> CalendarDay? {
+    /// The earliest day an open one of an open task's `blocks` (`taskBlocks`)
+    /// holds it on; nil when it's in the backlog. Goes beyond
+    /// `Todo.isPlannable`: between midnight and the day start, a timed block
+    /// on the evening's day holds its task until it ends, or a second plan
+    /// for the new date would leave two open blocks. A missed one, or one for
+    /// any time that day, doesn't: that day is over.
+    private func plannedDay(_ blocks: [MergedBlock], today: CalendarDay) -> CalendarDay? {
         let evening = clock.timelineToday
         let nowMinute = TimelineGeometry.minute(of: clock.currentDate, on: evening)
-        return (todo.blocks ?? []).filter { block in
+        return blocks.filter { block in
             guard block.isOpen else { return false }
             if block.day >= today { return true }
             guard block.day == evening, let nowMinute, let startMinute = block.startMinute else { return false }
             // No sum with the start: a corrupt synced one can be huge.
             return startMinute > nowMinute - block.clampedPlannedMinutes
         }.map(\.day).min()
+    }
+
+    /// Before `Todo.plan` or `Todo.complete` on a task the checks found in the
+    /// backlog: gives the copies of its blocks that are still open on `today`
+    /// or later the values they merge to, as the repair will. Those two read
+    /// the copies as stored, so one the repair hasn't merged yet, or won't
+    /// (one `copyID`), would have them refuse. Saved with the write that
+    /// follows; returns how to take it back when there's none.
+    private func settleCopies(of todo: Todo, today: CalendarDay) throws -> () -> Void {
+        guard !todo.isPlannable(today: today) else { return {} }
+        var takeBack: [() -> Void] = []
+        let copies = (todo.blocks ?? []).filter { $0.isOpen && $0.day >= today }
+        let merged = Dictionary(grouping: try canonicalBlocks(ids: copies.map(\.id)), by: \.id)
+        for copy in copies {
+            let stored = MergedBlock(copies: [copy])
+            merged[copy.id]?.first?.apply(to: copy)
+            takeBack.append { stored?.apply() }
+        }
+        return { for undo in takeBack { undo() } }
     }
 
     // MARK: Reads
@@ -995,9 +1026,7 @@ final class PlannerActions {
         let dayNumber = day.number
         let onDay = try context.fetch(FetchDescriptor<Block>(predicate: #Predicate { $0.dayNumber == dayNumber }))
         let blocks = try canonicalBlocks(ids: onDay.map(\.id)).filter { $0.day == day }
-        let goals = try goalInfoBuilder()
-        let items = try (MergedBlock.timeline(on: day, from: blocks) + MergedBlock.anytime(on: day, from: blocks))
-            .compactMap { try planItem($0, goals: goals) }
+        let items = try planItems(MergedBlock.timeline(on: day, from: blocks) + MergedBlock.anytime(on: day, from: blocks))
         let isPast = day < today
         let eventsCounted = calendar.access() == .granted
         let capacity: DayCapacity
@@ -1021,8 +1050,7 @@ final class PlannerActions {
     func planItems(ids: [UUID]) throws -> [PlanItemInfo] {
         clock.refresh()
         let byID = Dictionary(try canonicalBlocks(ids: ids).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let goals = try goalInfoBuilder()
-        return try ids.compactMap { byID[$0] }.compactMap { try planItem($0, goals: goals) }
+        return try planItems(ids.compactMap { byID[$0] })
     }
 
     /// One block per id, merged from every copy of it on any day as
@@ -1037,15 +1065,41 @@ final class PlannerActions {
         return Dictionary(grouping: present, by: \.id).values.compactMap { MergedBlock(copies: $0) }
     }
 
+    /// The blocks of the tasks with these ids, by the task's id, each merged
+    /// from its copies (`canonicalBlocks`).
+    ///
+    /// **Whose a block is, when a task has copies too:** it belongs to the
+    /// task whose id its own task has, so to the copy of that task
+    /// `canonical(_:)` keeps, whichever copy it hangs on. By id and not by
+    /// the relationship, since devices can keep different copies: Undo
+    /// restores a task with its old creation date too, and that tie goes by
+    /// `persistentModelID`, which each device makes its own.
+    ///
+    /// Complete Task, Plan Task, what Siri suggests, the backlog and a task's
+    /// status all read a task's blocks here, never `Todo.blocks`, so they
+    /// can't disagree on whether it's planned.
+    private func taskBlocks(_ ids: [UUID]) throws -> [UUID: [MergedBlock]] {
+        let copies = try context.fetch(FetchDescriptor<Todo>(predicate: #Predicate { ids.contains($0.id) }))
+        let blockIDs = copies.filter { !$0.isDeleted }.flatMap { ($0.blocks ?? []).map(\.id) }
+        var owned: [UUID: [MergedBlock]] = [:]
+        for block in try canonicalBlocks(ids: blockIDs) {
+            guard let id = block.todo?.id else { continue }
+            owned[id, default: []].append(block)
+        }
+        return owned
+    }
+
     /// The backlog as planning lists it: the tasks marked for a day first, by
     /// that day, then the rest in backlog order. `limit` keeps the first ones
     /// (nil: all). With `goalID`, only that open goal's own tasks, as its
     /// Goal screen lists them (not its sub-goals').
     func backlog(limit: Int?, goalID: UUID? = nil) throws -> BacklogPage {
         let goal = try goalID.map(openGoal)
-        var ordered = suggested(from: try openTodos())
+        let open = try openTodos()
+        let blocks = try taskBlocks(open.map(\.id))
+        var ordered = suggested(from: open, blocks: blocks)
         if let goal { ordered = ordered.filter { $0.goal?.id == goal.id } }
-        let tasks = try infos(ordered.prefix(max(0, limit ?? ordered.count)))
+        let tasks = try infos(ordered.prefix(max(0, limit ?? ordered.count)), blocks: blocks)
         return BacklogPage(tasks: tasks, total: ordered.count)
     }
 
@@ -1059,7 +1113,7 @@ final class PlannerActions {
         let byID = Dictionary(
             try canonical(fetched.filter { !$0.isGone }).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }
         )
-        return try infos(ids.compactMap { byID[$0] })
+        return try infos(ids.compactMap { byID[$0] }, blocks: try taskBlocks(ids))
     }
 
     /// Open tasks whose title contains `text`, case and diacritics aside:
@@ -1067,10 +1121,11 @@ final class PlannerActions {
     /// backlog order.
     func tasks(matching text: String) throws -> [TaskInfo] {
         let open = try openTodos()
-        let first = suggested(from: open)
+        let blocks = try taskBlocks(open.map(\.id))
+        let first = suggested(from: open, blocks: blocks)
         let firstIDs = Set(first.map(\.id))
         let others = open.filter { !firstIDs.contains($0.id) }.sorted(by: Todo.isInBacklogOrder)
-        return try infos((first + others).filter { $0.title.localizedStandardContains(text) })
+        return try infos((first + others).filter { $0.title.localizedStandardContains(text) }, blocks: blocks)
     }
 
     /// What Shortcuts and Siri offer to pick from, so the tasks you'd tick
@@ -1079,17 +1134,11 @@ final class PlannerActions {
     /// order), the backlog (in Get Backlog's order), and the later days' (by
     /// their earliest open block's day, then in backlog order).
     func suggestedTasks() throws -> [TaskInfo] {
-        let context = try self.context
         let open = try openTodos()
         let byID = Dictionary(open.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let timelineToday = clock.timelineToday
-        let dayNumber = timelineToday.number
-        let ahead = try context.fetch(FetchDescriptor<Block>(predicate: #Predicate {
-            $0.dayNumber >= dayNumber && $0.outcomeRaw == nil
-        }))
-        let blocks = try canonicalBlocks(ids: ahead.map(\.id)).filter {
-            $0.isOpen && $0.day >= timelineToday && $0.todo.map { byID[$0.id] != nil } == true
-        }
+        let owned = try taskBlocks(open.map(\.id))
+        let blocks = owned.values.joined().filter { $0.isOpen && $0.day >= timelineToday }
         let planned = (MergedBlock.timeline(on: timelineToday, from: blocks) + MergedBlock.anytime(on: timelineToday, from: blocks))
             .compactMap { $0.todo.flatMap { byID[$0.id] } }
         var earliest: [UUID: CalendarDay] = [:]
@@ -1102,15 +1151,20 @@ final class PlannerActions {
             return left != right ? left < right : Todo.isInBacklogOrder(lhs, rhs)
         }
         var listed = Set<UUID>()
-        return try infos((planned + suggested(from: open) + later).filter { listed.insert($0.id).inserted })
+        let tasks = (planned + suggested(from: open, blocks: owned) + later).filter { listed.insert($0.id).inserted }
+        return try infos(tasks, blocks: owned)
     }
 
-    /// The backlog among `open`, marked tasks first (`Todo.preferredSplit`).
-    /// Read the date first: `openTodos()` does.
-    private func suggested(from open: [Todo]) -> [Todo] {
+    /// The backlog among `open`, marked tasks first (`Todo.preferredSplit`),
+    /// going by their `blocks` (`taskBlocks`). Read the date first:
+    /// `openTodos()` does.
+    private func suggested(from open: [Todo], blocks: [UUID: [MergedBlock]]) -> [Todo] {
         let today = clock.today
-        let backlog = Todo.backlog(from: open, today: today).filter { plannedDay(of: $0, today: today) == nil }
-        let split = Todo.preferredSplit(backlog, today: today)
+        let backlog = open.filter { plannedDay(blocks[$0.id, default: []], today: today) == nil }
+            .sorted(by: Todo.isInBacklogOrder)
+        let split = Todo.preferredSplit(backlog) {
+            $0.activePreferredDay(today: today, blocks: blocks[$0.id, default: []])
+        }
         return split.marked + split.rest
     }
 
@@ -1307,38 +1361,53 @@ final class PlannerActions {
 
     // MARK: Helpers
 
-    /// Nil for a block whose task hasn't arrived yet. `today` as in `info`.
-    private func planItem(_ block: some DayBlock, goals: GoalInfoBuilder? = nil, today: CalendarDay? = nil) throws -> PlanItemInfo? {
-        guard let todo = block.todo else { return nil }
-        return PlanItemInfo(
-            id: block.id, task: try info(todo, goals: goals, today: today), day: block.day, startMinute: block.startMinute,
-            start: block.startMinute.map { TimelineGeometry.instant(minute: $0, on: block.day) },
-            minutes: block.clampedPlannedMinutes, outcome: PlanItemOutcome(block)
-        )
+    /// In their order, each with the task it belongs to (`taskBlocks`), read
+    /// once for the list; one whose task hasn't arrived yet is left out.
+    /// `today` as in `info`.
+    private func planItems(_ blocks: [some DayBlock], today: CalendarDay? = nil) throws -> [PlanItemInfo] {
+        let ids = blocks.compactMap { $0.todo?.id }
+        let copies = try context.fetch(FetchDescriptor<Todo>(predicate: #Predicate { ids.contains($0.id) }))
+        let tasks = Dictionary(try canonical(copies).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let owned = try taskBlocks(ids)
+        let goals = try goalInfoBuilder()
+        return try blocks.compactMap { block in
+            guard let hanging = block.todo else { return nil }
+            let task = try info(tasks[hanging.id] ?? hanging, goals: goals, today: today, blocks: owned)
+            return PlanItemInfo(
+                id: block.id, task: task, day: block.day, startMinute: block.startMinute,
+                start: block.startMinute.map { TimelineGeometry.instant(minute: $0, on: block.day) },
+                minutes: block.clampedPlannedMinutes, outcome: PlanItemOutcome(block)
+            )
+        }
     }
 
     /// One builder for the list, so tasks sharing a goal build it once.
-    private func infos(_ todos: some Sequence<Todo>) throws -> [TaskInfo] {
+    /// `blocks` are the tasks' own (`taskBlocks`).
+    private func infos(_ todos: some Sequence<Todo>, blocks: [UUID: [MergedBlock]]) throws -> [TaskInfo] {
         let goals = try goalInfoBuilder()
-        return try todos.map { try info($0, goals: goals) }
+        return try todos.map { try info($0, goals: goals, blocks: blocks) }
     }
 
-    /// `goals` is the call's builder; a single task makes its own. `today`
-    /// decides the status, the calendar date when nil.
-    private func info(_ todo: Todo, goals: GoalInfoBuilder? = nil, today: CalendarDay? = nil) throws -> TaskInfo {
+    /// `goals` is the call's builder and `blocks` its tasks' own
+    /// (`taskBlocks`); a single task reads its own. `today` decides the
+    /// status, the calendar date when nil.
+    private func info(
+        _ todo: Todo, goals: GoalInfoBuilder? = nil, today: CalendarDay? = nil, blocks: [UUID: [MergedBlock]]? = nil
+    ) throws -> TaskInfo {
         let today = today ?? clock.today
+        let blocks = try (blocks ?? taskBlocks([todo.id]))[todo.id, default: []]
         let status: TaskStatus = if todo.cancelledAt != nil {
             .cancelled
         } else if todo.completedAt != nil {
             .done
-        } else if plannedDay(of: todo, today: today) == nil {
+        } else if plannedDay(blocks, today: today) == nil {
             .backlog
         } else {
             .planned
         }
         return TaskInfo(
             id: todo.id, title: todo.title, notes: todo.notes, estimateMinutes: todo.estimateMinutes,
-            status: status, markedFor: todo.activePreferredDay(today: today),
+            status: status, markedFor: todo.activePreferredDay(today: today, blocks: blocks),
             goal: try todo.goal.flatMap { goal in
                 try goal.isDeleted || (context.hasChanges && goal.isGone) ? nil : (goals ?? goalInfoBuilder()).info(goal)
             }

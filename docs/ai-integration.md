@@ -61,6 +61,8 @@ Each operation passes the model the day it expects. Getting this wrong was the r
 
 Every query looks objects up by id. When CloudKit has left two copies with the same id, it takes the one `SyncRepair` would keep; for blocks, with the outcome, day and time the repair will merge into it (`MergedBlock`, the one merge both use), so a plan reads the same before the repair and after it; for tasks, which `SyncRepair` doesn't merge, that's the earliest created, ties broken by `persistentModelID`, the same copy in every query. It skips deleted objects (`isGone`).
 
+**Whose a block is, when a task has two copies:** the task's with its own task's id, so the copy lookups keep, whichever copy the block hangs on. Complete Task, Plan Task, the suggestions, Get Backlog, Get Day Plan and a task's status all read a task's blocks that way (`PlannerActions.taskBlocks`), never through `Todo.blocks`, so they agree on whether it's planned (#192).
+
 ### `TodoEntity` (a task)
 
 | Property | From |
@@ -177,6 +179,8 @@ Test-first, per CLAUDE.md. Most tests target `PlannerActions` in `Support/`, aga
 - Plan Task never makes up an estimate: with no `minutes` and no estimate it asks, and given `minutes` for an unestimated task, `Todo.plan` keeps them as the estimate, as a drag does;
 - writes wait while the import watch holds, including after a wake from suspension;
 - ✓ a duplicate id resolves to SyncRepair's copy (tasks and goals);
+- ✓ a block's copies read the same before SyncRepair merges them and after it;
+- ✓ Complete Task, Plan Task and the suggestions agree when a task has copies, whichever copy its blocks hang on;
 - ✓ Close Goal refusing Continue on a project and Back to Parent without a parent, and Continue making the successor where the Goal screen would;
 - Get Day Plan with calendar access granted and not granted;
 - ✓ Create Goal while the weekly session is due leaves the session due.
