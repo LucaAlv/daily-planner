@@ -2,27 +2,60 @@
 import Darwin
 import Foundation
 import Network
+import Synchronization
 import Testing
 
 /// What the MCP tests share: a free port, a client that sends bytes as given,
 /// and a flag to wait for.
 nonisolated enum MCPTestSupport {
+    /// The next port to try. Each test gets another, below those the system
+    /// gives to clients (49152 up): one of those could be taken by a parallel
+    /// test's client before the listener has it. Starts anywhere, so two runs
+    /// side by side seldom meet.
+    private static let nextPort = Mutex(UInt16.random(in: 30_000..<45_000))
+
     /// A port nothing listens on now.
     static func freePort() throws -> UInt16 {
+        for _ in 0..<100 {
+            let port = nextPort.withLock { next in
+                defer { next += 1 }
+                return next
+            }
+            if isFree(port) { return port }
+        }
+        throw POSIXError(.EADDRINUSE)
+    }
+
+    private static func isFree(_ port: UInt16) -> Bool {
         let descriptor = socket(AF_INET, SOCK_STREAM, 0)
         defer { close(descriptor) }
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian
         address.sin_addr.s_addr = inet_addr("127.0.0.1")
-        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
-        let status = withUnsafeMutablePointer(to: &address) {
+        return withUnsafePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                bind(descriptor, $0, length) == 0 ? getsockname(descriptor, $0, &length) : -1
+                bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0
             }
         }
-        try #require(status == 0)
-        return UInt16(bigEndian: address.sin_port)
+    }
+
+    /// This Mac's IPv4 address on a network, not the loopback one; nil when
+    /// it's on none.
+    static var networkAddress: IPv4Address? {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0 else { return nil }
+        defer { freeifaddrs(list) }
+        for interface in sequence(first: list, next: { $0?.pointee.ifa_next }) {
+            guard let interface = interface?.pointee, let address = interface.ifa_addr,
+                  address.pointee.sa_family == sa_family_t(AF_INET),
+                  interface.ifa_flags & UInt32(IFF_UP) != 0, interface.ifa_flags & UInt32(IFF_LOOPBACK | IFF_POINTOPOINT) == 0
+            else { continue }
+            let bytes = address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+            return withUnsafeBytes(of: bytes) { IPv4Address(Data($0)) }
+        }
+        return nil
     }
 }
 
@@ -42,7 +75,7 @@ actor MCPSignal {
     }
 }
 
-/// One TCP connection to 127.0.0.1 that sends exactly what it's given:
+/// One TCP connection, to 127.0.0.1 unless told, that sends exactly what it's given:
 /// `URLSession` would write its own `Host`.
 nonisolated struct MCPTestClient: Sendable {
     struct Answer: Equatable {
@@ -55,8 +88,8 @@ nonisolated struct MCPTestClient: Sendable {
 
     private let connection: NWConnection
 
-    init(port: UInt16) {
-        connection = NWConnection(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
+    init(port: UInt16, host: IPv4Address = .loopback) {
+        connection = NWConnection(host: .ipv4(host), port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
         // Waiting is a refused connection: nothing listens, so give up.
         connection.stateUpdateHandler = { [connection] state in
             if case .waiting = state { connection.cancel() }
@@ -66,8 +99,8 @@ nonisolated struct MCPTestClient: Sendable {
 
     /// Sends one request and closes once it's answered. Nil if the server
     /// closed without an answer.
-    static func answer(to request: String, port: UInt16) async -> Answer? {
-        let client = MCPTestClient(port: port)
+    static func answer(to request: String, port: UInt16, host: IPv4Address = .loopback) async -> Answer? {
+        let client = MCPTestClient(port: port, host: host)
         defer { client.close() }
         await client.send(request)
         return await client.answer()

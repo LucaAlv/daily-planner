@@ -176,6 +176,31 @@ struct MCPListenerTests {
         await stop(listener)
     }
 
+    /// Its slot would be gone for good.
+    @Test func dropsAClientThatStaysAfterItsAnswer() async throws {
+        let listener = listener(limits: .init(connections: 1, closeTime: .milliseconds(100)))
+        try await listener.start()
+        let first = MCPTestClient(port: port)
+        await first.send(request())
+        #expect(await first.answer()?.status == 200)
+        // The end of input: the server hung up.
+        #expect(await first.receive() == nil)
+        #expect(await MCPTestClient.answer(to: request(), port: port)?.status == 200)
+        first.close()
+        await stop(listener)
+    }
+
+    /// Nobody else on the network gets as far as the token check.
+    @Test(.enabled(if: MCPTestSupport.networkAddress != nil, "This Mac has no network address"))
+    func answersOnlyOnThisMac() async throws {
+        let address = try #require(MCPTestSupport.networkAddress)
+        let listener = listener()
+        try await listener.start()
+        #expect(await MCPTestClient.answer(to: request(), port: port, host: address) == nil)
+        #expect(await MCPTestClient.answer(to: request(), port: port)?.status == 200)
+        await stop(listener)
+    }
+
     @Test func dropsConnectionsOverItsLimit() async throws {
         let started = MCPSignal()
         let listener = listener(limits: .init(connections: 1)) { _, _ in
