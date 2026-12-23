@@ -99,6 +99,57 @@ struct BlockCopyReadsTests {
         #expect(try reads(kept.id, in: store) == before)
     }
 
+    /// A block carried on two devices, on `task` and `otherTask` (or one
+    /// task), whose source has copies too: moved to tomorrow on one device,
+    /// ticked on the other. The tick wins, so once the source is merged no
+    /// label is left for the carried block's day to follow.
+    func carriedTwiceFromACopiedSource(on task: Todo, _ otherTask: Todo) -> UUID {
+        let moved = store.block(task, day: -1, startMinute: 9 * 60, outcome: .moved)
+        moved.movedTo = store.day(1)
+        moved.copyID = copyID(1)
+        let ticked = store.block(otherTask, day: -1, startMinute: 9 * 60, outcome: .done)
+        ticked.copyID = copyID(2)
+        ticked.id = moved.id
+        let id = Block.carryID(from: moved.id)
+        for (index, day) in [(3, 0), (4, 1)] {
+            let block = store.block(task, day: day, startMinute: 9 * 60)
+            block.copyID = copyID(index)
+            block.id = id
+        }
+        return id
+    }
+
+    // Value: protects=a carried block reads the same before and after the repair when its source has copies as well; fails_when=the merge compares it with one stored copy of the source instead of the source as merged; why_new=every other source here is a single block; seam=none; no_claim=which day is the better one
+    @Test func aBlockCarriedFromACopiedSourceReadsTheSameAfterTheRepair() throws {
+        let ids = (0..<12).map { _ in
+            let task = store.todo()
+            return carriedTwiceFromACopiedSource(on: task, task)
+        }
+        try store.context.save()
+
+        let before = try ids.map { try reads($0, in: store).found.map(\.day) }
+
+        #expect(Set(before) == [[store.day(0)]])
+        #expect(try SyncRepair.run(in: store.context).merged == 24)
+        #expect(try ids.map { try reads($0, in: store).found.map(\.day) } == before)
+    }
+
+    // Value: protects=every device puts a carried block on the same day, whatever order the repair comes to the copies in (dictionary order, random in each process); fails_when=the carried block can be merged before its source; why_new=the source's copies hang on two copies of the task, so only the order decides; seam=twelve alike, as one would pass half the time; no_claim=what a read says before the repair here
+    @Test func theRepairMergesASourceBeforeTheBlockCarriedFromIt() throws {
+        let ids = (0..<12).map { _ in
+            let task = store.todo()
+            let copy = store.todo()
+            copy.id = task.id
+            return carriedTwiceFromACopiedSource(on: task, copy)
+        }
+        try store.context.save()
+
+        try SyncRepair.run(in: store.context)
+
+        let blocks = try store.fetch(FetchDescriptor<Block>())
+        #expect(ids.map { id in blocks.filter { $0.id == id }.map(\.day) } == ids.map { _ in [store.day(0)] })
+    }
+
     // Value: protects=a block still open on a task another device dropped isn't listed, as once the repair closes it; fails_when=a read takes the stored outcome of an open block without its task's; why_new=closesABlockDeliveredAfterADrop checks the repair, not a read; seam=none; no_claim=Get Backlog, which leaves out dropped tasks anyway
     @Test func anOpenBlockOfADroppedTaskReadsAsDropped() throws {
         let todo = store.todo()

@@ -151,8 +151,9 @@ nonisolated enum SyncRepair {
         var light = FetchDescriptor<Block>()
         light.propertiesToFetch = [\.id, \.copyID]
         let byID = Dictionary(grouping: try context.fetch(light), by: \.id).filter { $0.value.count > 1 }
+        let sources = Dictionary(uniqueKeysWithValues: byID.keys.map { (Block.carryID(from: $0), $0) })
         var merged = 0
-        for copies in byID.values {
+        for copies in earliestInChainFirst(byID, source: { sources[$0[0].id] }) {
             let sorted = MergedBlock.mergeOrder(copies)
             // Two copies with one `copyID` (rows from before it existed, or a
             // block Undo put back beside the original, whose deletion is still
@@ -214,17 +215,20 @@ nonisolated enum SyncRepair {
     /// checklist templates that close go by id (`ChecklistTemplate.mergeOrder`).
     static let minimumCopyGap: TimeInterval = 1
 
-    /// The groups of copies, each after the group of the goal it continues:
-    /// `takeEdits` compares with that goal, which must be down to one copy
-    /// by then or any of them might be the one compared with.
-    private static func earliestInChainFirst(_ byID: [UUID: [Goal]]) -> [[Goal]] {
+    /// The groups of copies, each after the group of its `source`: the goal
+    /// it continues, or the block it was carried from. `takeEdits` compares
+    /// with that one, which must be down to one copy by then, or any of them
+    /// might be the one compared with.
+    private static func earliestInChainFirst<Model>(
+        _ byID: [UUID: [Model]], source: ([Model]) -> UUID?
+    ) -> [[Model]] {
         var left = byID
-        var ordered: [[Goal]] = []
+        var ordered: [[Model]] = []
         // Taken out before its source is looked up, so a loop in synced data
         // ends.
         func add(_ id: UUID) {
             guard let copies = left.removeValue(forKey: id) else { return }
-            if let source = copies.lazy.compactMap(\.continuesID).first { add(source) }
+            if let source = source(copies) { add(source) }
             ordered.append(copies)
         }
         for id in byID.keys { add(id) }
@@ -236,7 +240,7 @@ nonisolated enum SyncRepair {
         light.propertiesToFetch = [\.id, \.createdAt]
         let byID = Dictionary(grouping: try context.fetch(light), by: \.id).filter { $0.value.count > 1 }
         var merged = 0
-        for copies in earliestInChainFirst(byID) {
+        for copies in earliestInChainFirst(byID, source: { $0.lazy.compactMap(\.continuesID).first }) {
             let sorted = copies.sorted { $0.createdAt < $1.createdAt }
             let keeper = sorted[0]
             let others = Array(sorted.dropFirst())

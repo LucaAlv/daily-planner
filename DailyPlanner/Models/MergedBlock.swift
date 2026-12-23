@@ -52,7 +52,9 @@ nonisolated struct MergedBlock: DayBlock {
     ///
     /// The first in `mergeOrder` stays. It takes the strongest decision any
     /// copy holds (`mergeRank`), else, all still open, what the others
-    /// changed since the carry (`takeEdits`).
+    /// changed since the carry (`takeEdits`): since the block it was carried
+    /// from, whose own copies count as merged too, as the repair has merged
+    /// them by then. Ends, since each source is a step back in the chain.
     init?(copies: [Block]) {
         let sorted = Self.mergeOrder(copies).map(Self.init(stored:))
         guard let keeper = sorted.first else { return nil }
@@ -64,9 +66,9 @@ nonisolated struct MergedBlock: DayBlock {
         if topRank > 0, let decided = sorted.first(where: { $0.mergeRank == topRank }) {
             take(decided)
         } else if !others.isEmpty,
-                  let source = Self.mergeOrder(
-                      (keeper.todo?.blocks ?? []).filter { Block.carryID(from: $0.id) == keeper.id }
-                  ).first {
+                  let source = Self(
+                      copies: (keeper.todo?.blocks ?? []).filter { Block.carryID(from: $0.id) == keeper.id }
+                  ) {
             takeEdits(from: others, carriedFrom: source)
         }
         // Done, moved or sent to the backlog without a time: another copy
@@ -170,7 +172,7 @@ nonisolated struct MergedBlock: DayBlock {
     /// its Review row names: two devices may have carried to different days
     /// (one before the evening start, one after), and the last to sync set
     /// the label.
-    private mutating func takeEdits(from others: [MergedBlock], carriedFrom source: Block) {
+    private mutating func takeEdits(from others: [MergedBlock], carriedFrom source: MergedBlock) {
         if startMinute == source.startMinute,
            let edited = others.first(where: { $0.startMinute != source.startMinute }) {
             startMinute = edited.startMinute
