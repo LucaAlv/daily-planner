@@ -70,9 +70,10 @@ around one habit: **review today and plan tomorrow, every evening.**
   past day (except, between midnight and the day start, for a time still
   ahead tonight, which goes on the evening's day), a time outside the day's
   24 hours or already past today, a block running past the day's end, a task
-  that's done or cancelled, and one already planned (naming the day). Like
-  Add Task, it waits first for the store's first iCloud import after launch,
-  10 seconds at most, and decides the standard day after that wait, since the
+  that's done or cancelled, and one already planned (naming the day), which
+  after midnight includes one whose block tonight hasn't ended. Like Add
+  Task, it waits first for the store's first iCloud import after launch, 10
+  seconds at most, and decides the standard day after that wait, since the
   evening start syncs too.
   Both need the device unlocked on iPhone and iPad.
 - **Complete Task** in Shortcuts and Siri ("Complete *task* in Daily

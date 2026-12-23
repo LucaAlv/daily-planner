@@ -633,6 +633,48 @@ struct PlannerActionsTests {
         #expect(try blocks().count == 2)
     }
 
+    /// At 00:30 a block still ahead tonight holds its task, as one later today
+    /// does by day: a second plan for the new date would leave two open blocks.
+    @Test(arguments: [9 * 60, nil] as [Int?])
+    func atNightATaskPlannedForLaterTonightIsNotPlannedAgain(startMinute: Int?) async throws {
+        let todo = estimated("Night owl")
+        store.block(todo, day: 0, startMinute: 1500)
+        try store.context.save()
+        fakeNow.date = at(1, 0, 30)
+
+        await #expect(throws: PlannerError.alreadyPlanned("Night owl", on: store.day(0))) {
+            try await actions().planTask(id: todo.id, on: store.day(1), startMinute: startMinute, minutes: nil)
+        }
+        #expect(try blocks().count == 1)
+    }
+
+    /// A block that started before 00:30 and still runs holds its task too.
+    @Test func atNightATaskInProgressIsNotPlannedAgain() async throws {
+        let todo = estimated("Night owl")
+        store.block(todo, day: 0, startMinute: 1455, plannedMinutes: 45)
+        try store.context.save()
+        fakeNow.date = at(1, 0, 30)
+
+        await #expect(throws: PlannerError.alreadyPlanned("Night owl", on: store.day(0))) {
+            try await actions().planTask(id: todo.id, on: store.day(1), startMinute: nil, minutes: nil)
+        }
+    }
+
+    /// What can't be planned again isn't offered either: the backlog and the
+    /// status agree with the refusal. A block that has ended, or one for any
+    /// time on the evening's day, leaves its task in the backlog.
+    @Test(arguments: [(1500, false), (1455, false), (23 * 60, true), (nil, true)] as [(Int?, Bool)])
+    func atNightTheBacklogLeavesOutWhatTonightStillHolds(startMinute: Int?, isInBacklog: Bool) throws {
+        let todo = estimated("Night owl")
+        store.block(todo, day: 0, startMinute: startMinute)
+        try store.context.save()
+        fakeNow.date = at(1, 0, 30)
+        let actions = actions()
+
+        #expect(try actions.backlog(limit: nil).tasks.map(\.id) == (isInBacklog ? [todo.id] : []))
+        #expect(try actions.tasks(ids: [todo.id]).map(\.status) == [isInBacklog ? .backlog : .planned])
+    }
+
     /// The day can turn at the day start while a write waits for the import:
     /// the evening's day is over then, whatever it was before the wait.
     @Test func aNightThatEndsWhileTheImportHoldsIsOver() async throws {
@@ -724,6 +766,8 @@ struct PlannerActionsTests {
         #expect(said(.alreadyPlanned("Write report", on: store.day(2))) == "“Write report” is already planned on \(tuesday).")
         #expect(said(.dayMismatch(store.day(1), startDay: store.day(2))) == "That time is on \(tuesday), not \(monday).")
         #expect(said(.dayOver(store.day(-1))) == "\(saturday) is over. Plan on today or a later day.")
+        // Not "today": at 00:30 the evening's 22:00 has passed, today's hasn't.
+        #expect(said(.startPassed(minute: 22 * 60)) == "\(TimelineHours.label(forMinute: 22 * 60)) has already passed.")
     }
 
     /// A task (or its estimate) can arrive in the import a write waits for.

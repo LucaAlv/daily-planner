@@ -509,7 +509,7 @@ nonisolated enum PlannerError: Error, Equatable, CustomLocalizedStringResourceCo
             """
         case .runsPastDayEnd(let day, let hours):
             "That would run past the end of \(SpokenDay.name(day)) at \(TimelineHours.label(forHour: hours.end))."
-        case .startPassed(let minute): "\(TimelineHours.label(forMinute: minute)) has already passed today."
+        case .startPassed(let minute): "\(TimelineHours.label(forMinute: minute)) has already passed."
         case .invalidMinutes: "A block lasts from 1 minute to 24 hours."
         case .needsMinutes: "How many minutes will it take?"
         case .notPlanned: "Daily Planner couldn't plan the task."
@@ -942,7 +942,7 @@ final class PlannerActions {
         guard let todo = try canonical(fetched.filter { !$0.isGone }).first else { throw PlannerError.taskNotFound }
         if todo.cancelledAt != nil { throw PlannerError.taskClosed(todo.title, done: false) }
         if todo.completedAt != nil { throw PlannerError.taskClosed(todo.title, done: true) }
-        if let planned = (todo.blocks ?? []).filter({ $0.isOpen && $0.day >= today }).map(\.day).min() {
+        if let planned = plannedDay(of: todo, today: today) {
             throw PlannerError.alreadyPlanned(todo.title, on: planned)
         }
         guard let length = minutes ?? todo.estimateMinutes else { throw PlannerError.needsMinutes }
@@ -958,6 +958,23 @@ final class PlannerActions {
             }
         }
         return (todo, day, length, today)
+    }
+
+    /// The earliest day an open block holds the open `todo` on; nil when it's
+    /// in the backlog. Goes beyond `Todo.isPlannable`: between midnight and
+    /// the day start, a timed block on the evening's day holds its task until
+    /// it ends, or a second plan for the new date would leave two open blocks.
+    /// A missed one, or one for any time that day, doesn't: that day is over.
+    private func plannedDay(of todo: Todo, today: CalendarDay) -> CalendarDay? {
+        let evening = clock.timelineToday
+        let nowMinute = TimelineGeometry.minute(of: clock.currentDate, on: evening)
+        return (todo.blocks ?? []).filter { block in
+            guard block.isOpen else { return false }
+            if block.day >= today { return true }
+            guard block.day == evening, let nowMinute, let startMinute = block.startMinute else { return false }
+            // No sum with the start: a corrupt synced one can be huge.
+            return startMinute > nowMinute - block.clampedPlannedMinutes
+        }.map(\.day).min()
     }
 
     // MARK: Reads
@@ -1093,7 +1110,8 @@ final class PlannerActions {
     /// Read the date first: `openTodos()` does.
     private func suggested(from open: [Todo]) -> [Todo] {
         let today = clock.today
-        let split = Todo.preferredSplit(Todo.backlog(from: open, today: today), today: today)
+        let backlog = Todo.backlog(from: open, today: today).filter { plannedDay(of: $0, today: today) == nil }
+        let split = Todo.preferredSplit(backlog, today: today)
         return split.marked + split.rest
     }
 
@@ -1314,7 +1332,7 @@ final class PlannerActions {
             .cancelled
         } else if todo.completedAt != nil {
             .done
-        } else if todo.isPlannable(today: today) {
+        } else if plannedDay(of: todo, today: today) == nil {
             .backlog
         } else {
             .planned
