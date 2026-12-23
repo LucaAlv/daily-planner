@@ -50,6 +50,14 @@ struct BlockEditing {
         commit("move to timeline", block, animation: TimelineStyle.dropAnimation) { block.makeTimed(atStartMinute: start) }
     }
 
+    /// Moves an open anytime block to another day, at `start` or still
+    /// anytime when nil (see `Block.moveAnytime`).
+    func moveAnytime(_ block: Block, to day: CalendarDay, at start: Int?, today: CalendarDay, now: Date) -> EditResult {
+        commit("move to another day", block, animation: TimelineStyle.dropAnimation) {
+            block.moveAnytime(to: day, startMinute: start, today: today, now: now)
+        }
+    }
+
     /// Plans a todo on a day (see `Todo.plan`), which saves itself; a nil
     /// start plans an anytime block. Returns the new block's id, or nil when
     /// none was created: a failed save is logged and leaves nothing behind,

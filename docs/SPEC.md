@@ -135,7 +135,10 @@ around one habit: **review today and plan tomorrow, every evening.**
   empty Anytime strip appears to drop on, and the grid takes it at a time, as
   on Plan (with the estimate prompt for a task without one). Tap outside or
   the button to close it. Rows keep Add to … and Add to … (Anytime) for
-  VoiceOver and the Mac's menu. Drops land on today and later days.
+  VoiceOver and the Mac's menu. Drops land on today and later days. On the
+  Mac a task can be dropped in another window too, on that window's day: every
+  window whose day can take it shows its strip until the drag ends, and an
+  open bubble there closes.
 - **Anytime strip** above the timeline, for tasks committed to today without a
   specific time. Move to Timeline gives a block a time, and Move to Anytime
   takes it away. Drags do both: drag an open row onto the grid to give it a
@@ -147,7 +150,12 @@ around one habit: **review today and plan tomorrow, every evening.**
   while a lift that went down into the grid can come back up onto it. A row
   dropped above the
   now-line on today lands on the first grid line at or after now; one that can't
-  fit before the day ends is refused and stays anytime. Past its capped rows
+  fit before the day ends is refused and stays anytime. On the Mac a row can
+  also be dropped in another window that shows another day: on its grid the
+  block moves to that day at that time, on its strip to that day, still
+  anytime. It keeps its length. It's refused on a past day, on a day the task
+  already has an open block, and once its own day has passed (the review has
+  it then). Past its capped rows
   (three and a half; two and a half on a compact width or at the largest text
   sizes) a chevron under the
   "Anytime" label expands the strip to show every row, up to 3/5 of the
@@ -241,8 +249,9 @@ button, opens it the same way too.
    monthly goal, a project or another week's goal stays in Everything Else,
    with the goal's name under its title. Drag a task
    onto the timeline or the strip (an estimate is asked for when it has
-   none), hold on empty space to make a new one, and tap a block to open its
-   task, whose detail can remove it from the plan.
+   none; on the Mac, another window's day takes it too, as from the
+   Timeline's bubble), hold on empty space to make a new one, and tap a block
+   to open its task, whose detail can remove it from the plan.
    - Free time is the working hours set in Settings (09:00–18:00 by
      default), as far as the timeline's hours show them, minus calendar
      events: timed events count unless shown as Free, all-day events don't,

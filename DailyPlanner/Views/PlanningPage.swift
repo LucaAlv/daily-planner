@@ -27,10 +27,9 @@ struct PlanningPage: View {
     // Every open todo: the backlog is all of them, whatever their age.
     @Query(Todo.openDescriptor) private var openTodos: [Todo]
 
-    /// The backlog task being dragged, for the day's timeline and strip.
-    @State private var dragged: TimelineDrop.Ghost?
-    /// Which drag `dragged` belongs to, so a drag's delayed end only clears its own.
-    @State private var dragID = UUID()
+    /// The drag begun in this window, out of the backlog or the strip. What
+    /// the day takes is the session's, which every window shares.
+    @State private var windowDrag = WindowDrag()
     /// A row's Add to … action, for the day to carry out.
     @State private var addRequest: BacklogAdd?
     /// The block that last landed in the strip.
@@ -57,6 +56,10 @@ struct PlanningPage: View {
             backlog, for: day, today: clock.today, planningDay: planningDay
         )
         layout(sections: sections, count: sections.count)
+            // This window's drag was dropped in another, or one began there.
+            .onChange(of: windowDrag.session.current?.id) { if windowDrag.lost() { restoreDrawer() } }
+            // The backlog or strip its drag came from goes with the page.
+            .onDisappear { letGo() }
     }
 
     @ViewBuilder
@@ -105,8 +108,9 @@ struct PlanningPage: View {
     private func dayPage(backlogIsEmpty: Bool) -> some View {
         DayPage(
             day: day, isShown: true, landing: landingID, onLand: { landingID = $0 },
-            onOpen: { if !blockLifted { onOpen($0) } }, onBlockLift: blockLiftChanged, onRowDrag: rowDragChanged,
-            dragged: dragged, addRequest: addRequest, onPlanned: endDrag,
+            onOpen: { if !blockLifted { onOpen($0) } }, onBlockLift: blockLiftChanged,
+            onRowDragBegin: beginRowDrag, onRowDragEnd: endRowDrag,
+            dragged: windowDrag.session.current, addRequest: addRequest, onPlanned: planned,
             onPromptChange: promptChanged,
             planning: DayPage.Planning(backlogIsEmpty: backlogIsEmpty)
         )
@@ -117,8 +121,8 @@ struct PlanningPage: View {
             sections: sections, markedTitle: markedTitle, dayName: dayName,
             capturesHere: capturesHere, inDrawer: !capturesHere,
             onDragStart: beginDrag,
-            onAdd: { addRequest = BacklogAdd(todoID: $0.id, anytime: false) },
-            onAddAnytime: { addRequest = BacklogAdd(todoID: $0.id, anytime: true) }
+            onAdd: { add($0, anytime: false) },
+            onAddAnytime: { add($0, anytime: true) }
         )
         .modifier(DragEndReader(onEnd: endDragAfterCancel))
     }
@@ -127,24 +131,58 @@ struct PlanningPage: View {
 
     /// Idempotent but for its id: iPad reports a drag twice, both before it ends.
     private func beginDrag(_ todo: Todo) {
-        dragID = UUID()
-        dragged = TimelineDrop.Ghost(title: todo.title, minutes: todo.estimateMinutes, kind: .task)
+        windowDrag.begin(PlanDragSession.Drag(task: todo))
         lowerDrawer()
     }
 
-    /// A drop or an add was handled: the drawer comes back.
-    private func endDrag() {
-        dragged = nil
-        addRequest = nil
+    /// A strip row dragged towards the grid would be under the drawer too.
+    /// Before iOS 27 an undropped drag's end goes unreported, and the drawer
+    /// stays down until it's pulled up, or a drop or a lift ends.
+    private func beginRowDrag(_ block: Block) {
+        guard let drag = PlanDragSession.Drag(row: block) else { return }
+        windowDrag.begin(drag)
+        lowerDrawer()
+    }
+
+    /// The drawer comes back at once. The row stays the shared drag a moment,
+    /// so the empty strip it may have been dropped on in another window
+    /// doesn't go and come back as the row lands.
+    private func endRowDrag() {
         restoreDrawer()
+        let session = windowDrag.session, ended = windowDrag.release()
+        Task { @MainActor in
+            try? await Task.sleep(for: PlanDragSession.endDelay)
+            session.end(ended)
+        }
+    }
+
+    /// A row's Add to … action, which lets go of a drag left over first.
+    private func add(_ todo: Todo, anytime: Bool) {
+        letGo()
+        addRequest = BacklogAdd(todoID: todo.id, anytime: anytime)
+    }
+
+    /// A drop (its drag's id) or an add (nil) was handled: the drawer comes
+    /// back after this window's own drag.
+    private func planned(_ dragID: UUID?) {
+        if windowDrag.handled(dragID) { restoreDrawer() }
+        addRequest = nil
+    }
+
+    /// This window's drag, if any, is a leftover or has nowhere to go back
+    /// to. Another window's stays.
+    private func letGo() {
+        windowDrag.letGo()
+        restoreDrawer()
+        addRequest = nil
     }
 
     /// A drag ended, dropped or not; a drop's own handler runs a moment later.
     private func endDragAfterCancel() {
-        let ended = dragID
+        let ended = windowDrag.id
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(400))
-            if dragged != nil, dragID == ended { endDrag() }
+            try? await Task.sleep(for: PlanDragSession.endDelay)
+            if windowDrag.ended(ended) { restoreDrawer() }
         }
     }
 
@@ -153,19 +191,6 @@ struct PlanningPage: View {
     private func blockLiftChanged(_ lifted: Bool) {
         blockLifted = lifted
         if lifted { lowerDrawer() } else { restoreDrawer() }
-    }
-
-    /// A strip row dragged towards the grid would be under the drawer too.
-    /// Before iOS 27 an undropped drag's end goes unreported, and the drawer
-    /// stays down until it's pulled up, or a drop or a lift ends.
-    /// A backlog drag left over from before lets go (`DayPage.onRowDrag`).
-    private func rowDragChanged(_ dragging: Bool) {
-        if dragging {
-            dragged = nil
-            lowerDrawer()
-        } else {
-            restoreDrawer()
-        }
     }
 
     private func lowerDrawer() {

@@ -13,11 +13,12 @@ struct PlanDropTests {
     let blockID = UUID()
 
     func route(
-        _ landing: Landing, backlog: Set<UUID>? = nil, anytime: Set<UUID>? = nil,
+        _ landing: Landing, backlog: Set<UUID>? = nil, anytime: Set<UUID>? = nil, movable: UUID? = nil,
         accepts: Set<PlanDragKind> = [.task, .anytimeBlock]
     ) -> PlanDrop.Route {
         PlanDrop.route(
-            landing, shown: shown, backlogIDs: backlog ?? [todoID], anytimeIDs: anytime ?? [blockID], accepts: accepts
+            landing, shown: shown, backlogIDs: backlog ?? [todoID], anytimeIDs: anytime ?? [blockID], movableID: movable,
+            accepts: accepts
         )
     }
 
@@ -50,6 +51,17 @@ struct PlanDropTests {
         // A block's id is never taken for a backlog todo's, nor the reverse.
         #expect(route(landing(item: item), backlog: [blockID], anytime: []) == .ignore(.staleID))
         #expect(route(landing(item: PlanDragItem(todoID: blockID)), backlog: [], anytime: [blockID]) == .ignore(.staleID))
+    }
+
+    // Value: protects=a row dropped on another day's grid or strip moves its block there, and one that is gone, closed or refused there does nothing; fails_when=the route knows only the shown day's blocks, or trusts the payload's id; why_new=rows never left their day by drag (#129); seam=PlanDrop; no_claim=which block the page calls movable
+    @Test func aRowFromAnotherDayIsMovedHere() {
+        let item = PlanDragItem(source: .anytimeBlock(blockID))
+        #expect(route(landing(item: item, minute: 600), anytime: [], movable: blockID) == .moveHere(blockID))
+        #expect(route(landing(item: item), anytime: [], movable: blockID) == .moveHere(blockID))
+        // Gone, closed or refused since the drag began.
+        #expect(route(landing(item: item, minute: 600), anytime: [], movable: nil) == .ignore(.staleID))
+        #expect(route(landing(item: item, minute: 600), anytime: [], movable: UUID()) == .ignore(.staleID))
+        #expect(route(landing(item: item, day: shown.next), anytime: [], movable: blockID) == .ignore(.otherDay))
     }
 
     let hours = TimelineHours.day(startingAt: 6)
@@ -110,5 +122,49 @@ struct PlanDropTests {
         #expect(PlanDrop.earliestStart(
             on: shown.next.next, today: shown, liveToday: shown.next, now: justAfterMidnight, calendar: calendar
         ) == nil)
+    }
+
+    // MARK: takes
+
+    func drag(_ kind: PlanDragKind, day: CalendarDay? = nil) -> PlanDragSession.Drag {
+        PlanDragSession.Drag(title: "Task", minutes: 30, kind: kind, day: day, todoID: todoID)
+    }
+
+    func takes(
+        _ drag: PlanDragSession.Drag?, on target: PlanDrop.Target, day: CalendarDay? = nil, today: CalendarDay? = nil,
+        taskIsOpenHere: Bool = false
+    ) -> Bool {
+        PlanDrop.takes(drag, on: target, day: day ?? shown, today: today ?? shown, taskIsOpenHere: taskIsOpenHere)
+    }
+
+    // Value: protects=no target lights up with nothing dragged, and a backlog task goes on the grid and the strip alike; fails_when=a nil drag passes or a task is held to a row's rules; why_new=the page asked only whether a drag was set; seam=PlanDrop; no_claim=drawing
+    @Test(arguments: [PlanDrop.Target.grid, .strip])
+    func aBacklogTaskIsTakenAndNoDragIsNot(target: PlanDrop.Target) {
+        #expect(!takes(nil, on: target))
+        #expect(takes(drag(.task), on: target))
+        #expect(takes(drag(.task), on: target, day: shown.next))
+    }
+
+    // Value: protects=an Anytime row on its own day still gets a time on the grid and is refused by its own strip, in a second window too; fails_when=the row's own block counts as a second plan, or the strip takes it back; why_new=rows cross windows (#129); seam=PlanDrop; no_claim=the forbidden cursor
+    @Test func aRowOnItsOwnDayGoesOnTheGridOnly() {
+        // Its own block is the open one on that day.
+        #expect(takes(drag(.anytimeBlock, day: shown), on: .grid, taskIsOpenHere: true))
+        #expect(!takes(drag(.anytimeBlock, day: shown), on: .strip, taskIsOpenHere: true))
+    }
+
+    // Value: protects=an Anytime row goes to another day's grid or strip, but not beside another open block of its task, which sync repair would merge away; fails_when=the strip refuses every row, or a second open plan is allowed; why_new=rows never left their day by drag; seam=PlanDrop; no_claim=the move itself (Block.moveAnytime)
+    @Test(arguments: [PlanDrop.Target.grid, .strip])
+    func aRowGoesToAnotherDayUnlessItsTaskIsOpenThere(target: PlanDrop.Target) {
+        #expect(takes(drag(.anytimeBlock, day: shown), on: target, day: shown.next))
+        #expect(takes(drag(.anytimeBlock, day: shown.next), on: target, day: shown))
+        #expect(!takes(drag(.anytimeBlock, day: shown), on: target, day: shown.next, taskIsOpenHere: true))
+    }
+
+    // Value: protects=a row whose day has passed goes through the review, not onto a new day; at 00:30 the evening's row, still today on the Timeline, is last night's on Plan; fails_when=the row's own day isn't checked against the target page's today; why_new=a second window can show either page; seam=PlanDrop; no_claim=how each page works out today
+    @Test(arguments: [PlanDrop.Target.grid, .strip])
+    func aRowWhoseDayHasPassedIsRefused(target: PlanDrop.Target) {
+        let evening = drag(.anytimeBlock, day: shown)
+        #expect(!takes(evening, on: target, day: shown.next, today: shown.next))
+        #expect(takes(evening, on: target, day: shown.next, today: shown))
     }
 }

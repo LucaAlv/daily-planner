@@ -242,3 +242,39 @@ extension Block {
         return DayCapacity(planned: planned, counting: working.counted(within: timeline), busy: busy, from: nowMinute)
     }
 }
+
+extension Block {
+    /// Moves an open anytime block to `target`: at `startMinute`, or still
+    /// anytime when nil. The block, its id and its length stay, so it's the
+    /// same plan on another day, as Review's Tomorrow moves a later one.
+    /// Clears the task's `preferredDay` when `target` is on or after it, as
+    /// `Todo.plan` does.
+    ///
+    /// `today` is the later of the page's and the clock's own, so a row from
+    /// last night goes through the review even while the page's date lags
+    /// just after midnight.
+    ///
+    /// Returns false and changes nothing when the block isn't open, anytime
+    /// and ahead (`isAhead`), `target` is its own day or before `today`, the
+    /// task has another open block on `target` (`SyncRepair.mergeSameDayPlans`
+    /// would delete one of the two), or it wouldn't fit between `startMinute`
+    /// and `TimelineHours.latestMinute`. The start isn't checked against now:
+    /// the caller places it (`PlanDrop.start`).
+    @discardableResult
+    func moveAnytime(
+        to target: CalendarDay, startMinute: Int?, today: CalendarDay, now: Date, calendar: Calendar = .current
+    ) -> Bool {
+        guard isAnytime, isAhead(today: today, now: now, calendar: calendar), target != day, target >= today,
+              !(todo?.blocks ?? []).contains(where: { $0 !== self && $0.isOpen && $0.day == target })
+        else { return false }
+        if let startMinute {
+            guard startMinute >= 0,
+                  BlockLength.end(start: startMinute, minutes: plannedMinutes) <= TimelineHours.latestMinute
+            else { return false }
+        }
+        day = target
+        self.startMinute = startMinute
+        if let preferred = todo?.preferredDay, target >= preferred { todo?.preferredDay = nil }
+        return true
+    }
+}

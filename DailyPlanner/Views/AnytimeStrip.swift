@@ -37,7 +37,7 @@ struct AnytimeStrip: View {
         /// every platform. On iOS that's a long-press menu, which timeline
         /// blocks can't have (their long press lifts them).
         var removal: BlockRemoval?
-        /// Takes backlog tasks dragged onto the strip.
+        /// Takes backlog tasks, and other days' rows, dragged onto the strip.
         var drop: AnytimeDrop?
         /// "Move to Timeline" on open rows, in the same menu and as a
         /// VoiceOver action; both tabs pass one.
@@ -74,7 +74,7 @@ struct MoveToTimeline {
 }
 
 /// A strip row's system drag onto the timeline, which gives its block a time
-/// (anytime-blocks D3). The row isn't dimmed meanwhile: a cancelled system
+/// (anytime-blocks D3), or in another window onto another day. The row isn't dimmed meanwhile: a cancelled system
 /// drag isn't always reported, so a dim could stick.
 struct RowDrag {
     /// The row's drag began: the page lights its targets for this block.
@@ -87,7 +87,7 @@ struct RowDrag {
 /// How the strip takes tasks dragged onto it. A system drag and drop, like
 /// `TimelineDrop`, which it mirrors without a minute.
 struct AnytimeDrop {
-    /// The task being dragged; nil refuses the drag (see `TimelineDrop.hover`).
+    /// What's being dragged; nil refuses the drag (see `TimelineDrop.hover`).
     var hover: TimelineDrop.Ghost?
     /// A drop waiting on its estimate prompt: the strip stays lit.
     var pending: TimelineDrop.Ghost?
@@ -97,7 +97,8 @@ struct AnytimeDrop {
     /// Whether the rows take clicks: not while a popover drop waits
     /// (`EstimatePromptStyle.dayTakesClicks`).
     var takesClicks = true
-    /// What the strip takes: backlog tasks.
+    /// What the strip takes now, as for `TimelineDrop.accepts`: never its own
+    /// day's rows.
     var accepts: Set<PlanDragKind> = [.task]
     /// The day shown, captured when a drop is performed.
     let day: CalendarDay
