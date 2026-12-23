@@ -716,9 +716,9 @@ struct GoalActionsTests {
         let actions = actions()
 
         fakeNow.date = at(0, 17, 59)
-        #expect(try actions.unreviewedDays() == [store.day(-2)])
+        #expect(try actions.unreviewedDays().days == [store.day(-2)])
         fakeNow.date = at(0, 18)
-        #expect(try actions.unreviewedDays() == [store.day(-2), store.today])
+        #expect(try actions.unreviewedDays().days == [store.day(-2), store.today])
     }
 
     // MARK: What Siri says
@@ -975,6 +975,30 @@ struct RecoveringGoalActionsTests {
         #expect(try stored() == (isContinued ? .continued : .dropped, isContinued, isContinued ? 2 : 1))
         #expect(!store.context.hasChanges)
         #expect(throws: PlannerError.goalClosed("Ship v1")) { try actions.closePreview(goalID: id, outcome: outcome) }
+    }
+
+    /// Any later save, such as an edit's in the app, stores the close too:
+    /// from then on the goal is closed like any other, and closing it again
+    /// is refused, not answered as a retry (#193).
+    @Test func aFailedCloseStoredByALaterSaveIsAlreadyClosed() async throws {
+        let store = try FaultyStore {
+            $0.insert(Goal(title: "Ship v1", horizon: .project, periodStart: nil))
+            $0.insert(Todo(title: "Write docs", backlogSortIndex: 0))
+        }
+        defer { store.remove() }
+        let actions = actions(store)
+        let id = try #require(try store.fetch(FetchDescriptor<Goal>()).first?.id)
+        let task = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
+        let preview = try actions.closePreview(goalID: id, outcome: .dropped)
+        try store.refuseSaves()
+        await #expect(throws: PlannerError.goalNotSaved) { try await actions.closeGoal(preview) }
+
+        try store.acceptSaves()
+        task.notes = "Edited in the app"
+        try store.context.save()
+
+        #expect(throws: PlannerError.goalClosed("Ship v1")) { try actions.closePreview(goalID: id, outcome: .dropped) }
+        await #expect(throws: PlannerError.goalClosed("Ship v1")) { try await actions.closeGoal(preview) }
     }
 
     @Test func aSetTaskGoalRetriedOnceSavesWorkIsSaved() async throws {

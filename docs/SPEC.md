@@ -678,9 +678,10 @@ Derived state:
   is in front it asks for changes itself every 20 seconds, and every minute
   while a Mac window is visible behind another app; a Mac with nothing on screen
   (every window closed or minimized, or none showing) doesn't check, even with
-  the app in front (`StoreSyncRefresh`). There is no refresh button. Settings
-  shows whether sync works (`SyncStatus`): no iCloud account, iCloud
-  restricted, an account that couldn't be read, iCloud storage full, a
+  the app in front (`StoreSyncRefresh`), except when Siri, a shortcut or an
+  agent reads or changes something (`FreshImport`). There is no refresh
+  button. Settings shows whether sync works (`SyncStatus`): no iCloud account,
+  iCloud restricted, an account that couldn't be read, iCloud storage full, a
   sign-in to confirm, a failed setup, import or export with its error code,
   offline, iCloud busy, and On once an event has succeeded; a quota violation
   of iCloud's key-value store adds an Evening & Weekly row. Signing out of

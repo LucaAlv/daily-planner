@@ -366,6 +366,64 @@ struct SyncRepairTests {
         #expect(!store.context.hasChanges)
     }
 
+    // Value: protects=the user's next edit after a failed repair stores that edit alone, not the half-done goal and block merges with it (#218); fails_when=the moved task, a deleted copy or a merged value is still pending or in memory when the edit saves; why_new=the failed-merge tests above run on a store that takes no save; seam=none (a file-backed store that refuses saves, then takes them); no_claim=a real disk-full
+    @Test func theNextEditAfterAFailedRepairSavesOnlyThatEdit() throws {
+        let copyIDs = copyIDs(ordered: 2)
+        let store = try FaultyStore { context in
+            let goalID = UUID()
+            let goals = ["First", "Second"].enumerated().map { index, title in
+                let goal = Goal(title: title, horizon: .project, periodStart: nil)
+                context.insert(goal)
+                goal.id = goalID
+                goal.createdAt = Date(timeIntervalSinceReferenceDate: Double(index) * 60)
+                return goal
+            }
+            goals[1].outcome = .achieved
+            goals[1].closedAt = Date(timeIntervalSinceReferenceDate: 120)
+            let todo = Todo(title: "Task", backlogSortIndex: 0)
+            context.insert(todo)
+            todo.goal = goals[1]
+            let blockID = UUID()
+            for (index, copyID) in copyIDs.enumerated() {
+                let copy = Block(todo: todo, day: .today(), startMinute: 600 + index, plannedMinutes: 30)
+                context.insert(copy)
+                copy.id = blockID
+                copy.copyID = copyID
+                if index == 1 { copy.outcome = .backlog }
+            }
+        }
+        defer { store.remove() }
+        /// Every row in the store, not in `store.context`.
+        func stored() throws -> [String] {
+            let fresh = ModelContext(store.container)
+            let goals = try fresh.fetch(FetchDescriptor<Goal>()).map {
+                "goal \($0.title) \($0.outcomeRaw ?? "open") \(($0.todos ?? []).count)"
+            }
+            let todos = try fresh.fetch(FetchDescriptor<Todo>()).map {
+                "task \($0.title) “\($0.notes)” \($0.goal?.title ?? "none") \($0.isOpen)"
+            }
+            let blocks = try fresh.fetch(FetchDescriptor<Block>()).map {
+                "block \($0.copyID) \($0.outcomeRaw ?? "open") \($0.startMinute ?? -1) \($0.todo?.title ?? "none")"
+            }
+            return (goals + todos + blocks).sorted()
+        }
+        let before = try stored()
+        #expect(before.count == 5)
+        #expect(before.contains("task Task “” Second true"))
+        let todo = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
+        try store.refuseSaves()
+        #expect(throws: (any Error).self) { try SyncRepair.run(in: store.context) }
+
+        try store.acceptSaves()
+        todo.notes = "Edited"
+        try store.context.save()
+
+        #expect(try stored() == before.map { $0 == "task Task “” Second true" ? "task Task “Edited” Second true" : $0 }.sorted())
+        // The repair itself then works, on what the store holds.
+        let result = try SyncRepair.run(in: store.context)
+        #expect(result.merged == 1 && result.mergedGoals == 1)
+    }
+
     /// Finish's Tomorrow uses the derived id, so the copies are mergeable.
     /// Only a leftover's Tomorrow adds a block (a completed task's session),
     /// so the source is one.
