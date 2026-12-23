@@ -2,10 +2,11 @@ import Foundation
 import SwiftData
 import Testing
 
-/// Siri, a shortcut or an agent writing to a store that may be hours behind:
-/// the write asks iCloud for changes and waits for them (`FreshImport`,
-/// `StoreSyncRefresher`), but not when that would be for nothing (#171).
-@Suite("A write waits for fresh data")
+/// Siri, a shortcut or an agent on a store that may be hours behind: a write
+/// asks iCloud for changes and waits for them (`FreshImport`,
+/// `StoreSyncRefresher`), but not when that would be for nothing (#171); a
+/// read says that its data may be old (#172).
+@Suite("Fresh data for Siri and agents")
 struct FreshImportTests {
     let planner: PlannerActionsTests
     let fake: PlannerActionsTests.FakeMoment
@@ -299,5 +300,129 @@ struct FreshImportTests {
 
         #expect(try await write() == .seconds(1))
         #expect(icloud.asked.count == 1)
+    }
+
+    // MARK: Reads
+
+    static let note = " Your other devices' latest changes may not be here yet."
+
+    /// What each read says, and whether its value says the data may be old.
+    enum Read: CaseIterable {
+        case backlog, dayPlan, goals, weeklyGoals, unreviewedDays
+
+        func callAsFunction(_ actions: PlannerActions) throws -> (says: String, mayBeOutdated: Bool) {
+            switch self {
+            case .backlog:
+                let page = try actions.backlog(limit: nil)
+                return (String(localized: page.spokenSummary), page.mayBeOutdated)
+            case .dayPlan:
+                let plan = try actions.dayPlan(on: nil)
+                return (String(localized: plan.spokenSummary), plan.mayBeOutdated)
+            case .goals:
+                let page = try actions.goals(horizon: nil, includeClosed: true)
+                return (String(localized: page.spokenSummary), page.mayBeOutdated)
+            case .weeklyGoals:
+                let page = try actions.goals(horizon: .week, includeClosed: false)
+                return (String(localized: page.spokenSummary), page.mayBeOutdated)
+            case .unreviewedDays:
+                let days = try actions.unreviewedDays()
+                return (String(localized: days.spokenSummary), days.mayBeOutdated)
+            }
+        }
+    }
+
+    /// Something for every read to name.
+    func fill() throws {
+        let goal = Goal(title: "Ship v1", horizon: .week, periodStart: planner.store.today)
+        planner.store.context.insert(goal)
+        planner.store.todo("Inbox")
+        planner.store.block(planner.store.todo("Missed"), day: -1)
+        planner.store.block(planner.store.todo("Planned"), day: 0)
+        try planner.store.context.save()
+    }
+
+    /// Launched for Siri: the store is read before the first import, and
+    /// again after it.
+    @Test(arguments: Read.allCases)
+    func aReadBeforeTheFirstImportSaysSo(read: Read) throws {
+        try fill()
+        let launched = StoreSyncRefresher(account: { .available }, now: { fake.moment }, ask: {})
+        let actions = planner.actions(sync: PlannerSync(launched))
+        let fresh = try read(planner.actions())
+        #expect(!fresh.mayBeOutdated)
+
+        let early = try read(actions)
+        #expect(early.mayBeOutdated)
+        #expect(early.says == fresh.says + Self.note)
+
+        launched.importEnded(startedAt: fake.moment.date, endedAt: fake.moment.date, succeeded: true)
+        let after = try read(actions)
+        #expect(!after.mayBeOutdated)
+        #expect(after.says == fresh.says)
+    }
+
+    /// Hours in the background: a read answers at once and says the data may
+    /// be old. It has asked iCloud, so asked again a moment later it isn't.
+    @Test(arguments: Read.allCases)
+    func aReadAfterHoursInTheBackgroundSaysSoAndAsks(read: Read) throws {
+        try fill()
+        let actions = actions(whileWaiting: { Issue.record("Waited") })
+        pass(.seconds(59))
+        #expect(try !read(actions).mayBeOutdated)
+        #expect(icloud.asked.isEmpty)
+
+        pass(.seconds(3 * 3600))
+        let stale = try read(actions)
+        #expect(stale.mayBeOutdated)
+        #expect(stale.says.hasSuffix(Self.note))
+        #expect(try read(actions).mayBeOutdated)
+        #expect(icloud.asked.count == 1)
+
+        pass(.seconds(2))
+        #expect(try !read(actions).mayBeOutdated)
+        #expect(icloud.asked.count == 1)
+    }
+
+    /// An import that failed brought nothing.
+    @Test func aReadAfterAFailedImportStillSaysSo() throws {
+        icloud.answer = .fails
+        pass(.seconds(3 * 3600))
+        let actions = actions()
+        #expect(try Read.backlog(actions).mayBeOutdated)
+        pass(.seconds(2))
+        #expect(try Read.backlog(actions).mayBeOutdated)
+    }
+
+    /// Nothing is missing where nothing can come.
+    @Test(arguments: Read.allCases)
+    func withoutSyncOrAnAccountAReadNeverSaysSo(read: Read) throws {
+        try fill()
+        pass(.seconds(3 * 3600))
+        #expect(try !read(planner.actions(sync: PlannerSync(nil))).mayBeOutdated)
+
+        icloud.account = .noAccount
+        let actions = actions()
+        let answer = try read(actions)
+        #expect(!answer.mayBeOutdated)
+        #expect(!answer.says.contains("other devices"))
+        #expect(icloud.asked.isEmpty)
+    }
+
+    /// The lists Siri and Shortcuts offer to pick from are read often and
+    /// say nothing, so they don't ask either.
+    @Test func thePickersAskForNothing() throws {
+        try fill()
+        pass(.seconds(3 * 3600))
+        let actions = actions()
+
+        let tasks = try actions.suggestedTasks()
+        _ = try actions.tasks(matching: "I")
+        _ = try actions.tasks(ids: tasks.map(\.id))
+        let goals = try actions.suggestedGoals()
+        _ = try actions.goals(matching: "Ship")
+        _ = try actions.goals(ids: goals.map(\.id))
+
+        #expect(!tasks.isEmpty && !goals.isEmpty)
+        #expect(icloud.asked.isEmpty)
     }
 }

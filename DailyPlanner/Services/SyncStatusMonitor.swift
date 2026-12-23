@@ -92,6 +92,7 @@ final class SyncStatusMonitor {
         Task { [weak self] in
             do {
                 let status = SyncAccount(try await container.accountStatus())
+                status.remember(in: .standard)
                 // Tells a switch to another account from the same one back.
                 // Unread (offline, say) is taken to be the last user.
                 let user = status == .available ? try? await container.userRecordID().recordName : nil

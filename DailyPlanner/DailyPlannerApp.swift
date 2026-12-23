@@ -205,8 +205,9 @@ struct DailyPlannerApp: App {
         // registered once, whether or not the store is open: a missing
         // dependency would trap, and these throw until a retry opens it.
         AppDependencyManager.shared.add(dependency: clock)
-        let syncRefresher = StoreSync.syncs
-            ? StoreSyncRefresher(account: { [weak syncMonitor] in syncMonitor?.state.account ?? .checking }) : nil
+        let syncRefresher = StoreSync.syncs ? StoreSyncRefresher(account: { [weak syncMonitor] in
+            (syncMonitor?.state.account ?? .checking).orRemembered(in: .standard)
+        }) : nil
         self.syncRefresher = syncRefresher
         // Calendar access is read live on each call (`refresh()`), so a grant
         // made while the app was in the background counts; it never asks.

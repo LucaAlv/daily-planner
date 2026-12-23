@@ -22,12 +22,14 @@ nonisolated struct BacklogPage: Sendable, Equatable {
     var tasks: [TaskInfo]
     /// Every task in the backlog, however many `tasks` keeps.
     var total: Int
+    /// Other devices' latest changes may not be here yet (`PlannerSync`).
+    var mayBeOutdated = false
 
     /// What Siri says: the whole backlog's count, and five names at most.
     var spokenSummary: LocalizedStringResource {
         let named = tasks.prefix(5).map(\.title)
         let list = ListFormatter.localizedString(byJoining: named)
-        return switch (total, named.count) {
+        let summary: LocalizedStringResource = switch (total, named.count) {
         case (0, _): "Your backlog is empty."
         case (1, 0): "1 task in your backlog."
         case (_, 0): "\(total) tasks in your backlog."
@@ -35,6 +37,7 @@ nonisolated struct BacklogPage: Sendable, Equatable {
         case (named.count, _): "\(total) tasks in your backlog: \(list)."
         default: "\(total) tasks in your backlog, starting with \(list)."
         }
+        return summary.saying(mayBeOutdated: mayBeOutdated)
     }
 }
 
@@ -205,6 +208,8 @@ nonisolated struct GoalsPage: Sendable, Equatable {
     var sections: [Section]
     /// The horizon asked for; nil for all.
     var horizon: Horizon?
+    /// Other devices' latest changes may not be here yet (`PlannerSync`).
+    var mayBeOutdated = false
 
     var goals: [GoalInfo] { sections.flatMap(\.goals) }
 
@@ -237,7 +242,7 @@ nonisolated struct GoalsPage: Sendable, Equatable {
             "\(parts.joined(separator: " "))"
         }
         resource.locale = locale
-        return resource
+        return resource.saying(mayBeOutdated: mayBeOutdated)
     }
 }
 
@@ -351,6 +356,8 @@ nonisolated struct DayPlan: Sendable, Equatable {
     var eventsCounted: Bool
     /// Before the calendar's today: its working hours are over.
     var isPast: Bool
+    /// Other devices' latest changes may not be here yet (`PlannerSync`).
+    var mayBeOutdated = false
 
     /// What Siri says, in the device's language.
     var spokenSummary: LocalizedStringResource { spokenSummary() }
@@ -383,6 +390,36 @@ nonisolated struct DayPlan: Sendable, Equatable {
             ? " Calendar events aren't counted: Daily Planner can't read your calendar." : ""
         let tail = capacityWords.isEmpty ? note : " " + capacityWords + note
         var resource: LocalizedStringResource = "\(dayName): \(list).\(tail)"
+        resource.locale = locale
+        return resource.saying(mayBeOutdated: mayBeOutdated)
+    }
+}
+
+/// The days the evening review still has to see, oldest first.
+nonisolated struct UnreviewedDays: Sendable, Equatable {
+    var days: [CalendarDay]
+    /// Other devices' latest changes may not be here yet (`PlannerSync`).
+    var mayBeOutdated = false
+
+    /// What Siri says: "2 days to review: Monday 7 December and Tuesday 8
+    /// December."
+    var spokenSummary: LocalizedStringResource {
+        let names = ListFormatter.localizedString(byJoining: days.map { SpokenDay.name($0) })
+        let summary: LocalizedStringResource = switch days.count {
+        case 0: "Every day is reviewed."
+        case 1: "1 day to review: \(names)."
+        default: "\(days.count) days to review: \(names)."
+        }
+        return summary.saying(mayBeOutdated: mayBeOutdated)
+    }
+}
+
+nonisolated private extension LocalizedStringResource {
+    /// With a last sentence for data that may be old: a read never waits for
+    /// iCloud, as a write does.
+    func saying(mayBeOutdated: Bool) -> LocalizedStringResource {
+        guard mayBeOutdated else { return self }
+        var resource: LocalizedStringResource = "\(self) Your other devices' latest changes may not be here yet."
         resource.locale = locale
         return resource
     }
@@ -457,7 +494,9 @@ struct PlannerSync {
     var refresh: () -> Void
     /// Whether other devices' latest changes may not be here yet.
     var isBehind: () -> Bool
+}
 
+extension PlannerSync {
     /// With no refresher, in a build that doesn't sync, there are no other
     /// devices to hear from.
     init(_ refresher: StoreSyncRefresher?) {
@@ -1094,12 +1133,21 @@ final class PlannerActions {
 
     // MARK: Reads
 
+    /// For a read whose result Siri says or an agent gets, not one that fills
+    /// a picker: whether to say that the data may be old. It doesn't wait,
+    /// but asks as a write does, so the next read or write has the changes.
+    private func mayBeOutdated() -> Bool {
+        sync.refresh()
+        return sync.isBehind()
+    }
+
     /// `day`'s plan, the Timeline's today when nil, with Plan's capacity on
     /// the calendar's `today`: a timeline day before it (the evening's day at
     /// 00:30) is over, with no free time. Calendar events take free time
     /// only with full access; without it they aren't read at all.
     func dayPlan(on requested: CalendarDay?) throws -> DayPlan {
         let context = try self.context
+        let mayBeOutdated = mayBeOutdated()
         clock.refresh()
         let settings = settings()
         let day = requested ?? clock.timelineToday
@@ -1122,7 +1170,10 @@ final class PlannerActions {
                 working: settings.working, busy: busy
             )
         }
-        return DayPlan(day: day, items: items, capacity: capacity, eventsCounted: eventsCounted, isPast: isPast)
+        return DayPlan(
+            day: day, items: items, capacity: capacity, eventsCounted: eventsCounted, isPast: isPast,
+            mayBeOutdated: mayBeOutdated
+        )
     }
 
     /// The blocks with these ids, in the order of `ids`, whatever their
@@ -1175,13 +1226,15 @@ final class PlannerActions {
     /// (nil: all). With `goalID`, only that open goal's own tasks, as its
     /// Goal screen lists them (not its sub-goals').
     func backlog(limit: Int?, goalID: UUID? = nil) throws -> BacklogPage {
+        _ = try context
+        let mayBeOutdated = mayBeOutdated()
         let goal = try goalID.map(openGoal)
         let open = try openTodos()
         let blocks = try taskBlocks(open.map(\.id))
         var ordered = suggested(from: open, blocks: blocks)
         if let goal { ordered = ordered.filter { $0.goal?.id == goal.id } }
         let tasks = try infos(ordered.prefix(max(0, limit ?? ordered.count)), blocks: blocks)
-        return BacklogPage(tasks: tasks, total: ordered.count)
+        return BacklogPage(tasks: tasks, total: ordered.count, mayBeOutdated: mayBeOutdated)
     }
 
     /// The tasks with these ids, in the order of `ids`; unknown and deleted
@@ -1301,7 +1354,11 @@ final class PlannerActions {
     /// of `horizon` only when given. With `includeClosed`, closed goals
     /// follow, the latest closed first.
     func goals(horizon: Horizon?, includeClosed: Bool) throws -> GoalsPage {
-        try goals(horizon: horizon, includeClosed: includeClosed, titleContaining: nil)
+        _ = try context
+        let mayBeOutdated = mayBeOutdated()
+        var page = try goals(horizon: horizon, includeClosed: includeClosed, titleContaining: nil)
+        page.mayBeOutdated = mayBeOutdated
+        return page
     }
 
     /// `goals(horizon:includeClosed:)`, of the goals whose title contains
@@ -1336,21 +1393,25 @@ final class PlannerActions {
     /// past day with a block left unreviewed, and today from the evening
     /// start, as the evening session lists them (`PlanStep`, whose rule for
     /// planning today has no day to apply to here).
-    func unreviewedDays() throws -> [CalendarDay] {
+    func unreviewedDays() throws -> UnreviewedDays {
         let context = try self.context
+        let mayBeOutdated = mayBeOutdated()
         clock.refresh()
         let today = clock.today
         let includingToday = PlanDay.standard(now: clock.currentDate, evening: settings().evening) > today
         let reviews = try context.fetch(FetchDescriptor<DayReview>())
         let blocks = try Block.reviewCandidates(before: includingToday ? today.next : today, reviews: reviews)
             .flatMap { try context.fetch(FetchDescriptor(predicate: $0)) }
-        return DayReview.unreviewedDays(blocks: blocks, reviews: reviews, today: today, includingToday: includingToday)
+        return UnreviewedDays(
+            days: DayReview.unreviewedDays(blocks: blocks, reviews: reviews, today: today, includingToday: includingToday),
+            mayBeOutdated: mayBeOutdated
+        )
     }
 
     /// What Shortcuts offers to pick from: every open goal, in Get Goals'
     /// order.
     func suggestedGoals() throws -> [GoalInfo] {
-        try goals(horizon: nil, includeClosed: false).goals
+        try goals(horizon: nil, includeClosed: false, titleContaining: nil).goals
     }
 
     /// Goals whose title contains `text`, case and diacritics aside: open

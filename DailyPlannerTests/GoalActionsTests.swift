@@ -716,9 +716,9 @@ struct GoalActionsTests {
         let actions = actions()
 
         fakeNow.date = at(0, 17, 59)
-        #expect(try actions.unreviewedDays() == [store.day(-2)])
+        #expect(try actions.unreviewedDays().days == [store.day(-2)])
         fakeNow.date = at(0, 18)
-        #expect(try actions.unreviewedDays() == [store.day(-2), store.today])
+        #expect(try actions.unreviewedDays().days == [store.day(-2), store.today])
     }
 
     // MARK: What Siri says

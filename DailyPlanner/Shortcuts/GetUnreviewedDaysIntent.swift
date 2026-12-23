@@ -24,13 +24,9 @@ struct GetUnreviewedDaysIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<[Date]> & ProvidesDialog {
-        let days = try actions.unreviewedDays()
-        let names = ListFormatter.localizedString(byJoining: days.map { SpokenDay.name($0) })
-        let dialog: IntentDialog = switch days.count {
-        case 0: "Every day is reviewed."
-        case 1: "1 day to review: \(names)."
-        default: "\(days.count) days to review: \(names)."
-        }
-        return .result(value: days.map { $0.start(in: .current) }, dialog: dialog)
+        let unreviewed = try actions.unreviewedDays()
+        return .result(
+            value: unreviewed.days.map { $0.start(in: .current) }, dialog: IntentDialog(unreviewed.spokenSummary)
+        )
     }
 }
