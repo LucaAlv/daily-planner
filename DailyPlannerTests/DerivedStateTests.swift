@@ -214,6 +214,12 @@ struct FaultyStore {
         try InsertRefusingStore.execute("ALTER TABLE ZGOAL RENAME COLUMN ZHIDDEN TO ZCONTINUESID", at: url)
     }
 
+    /// As `refuseGoalFetches()`, for tasks and their blocks, for good.
+    func refuseTaskFetches() throws {
+        try InsertRefusingStore.execute("ALTER TABLE ZTODO RENAME COLUMN ZNOTES TO ZHIDDEN", at: url)
+        try InsertRefusingStore.execute("ALTER TABLE ZBLOCK RENAME COLUMN ZCOPYID TO ZHIDDEN", at: url)
+    }
+
     func remove() {
         try? FileManager.default.removeItem(at: directory)
     }

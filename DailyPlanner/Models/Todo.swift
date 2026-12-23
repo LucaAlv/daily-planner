@@ -95,8 +95,14 @@ extension Todo {
     /// even one since reviewed, answered the wish). Nil otherwise, so a task
     /// never stays pinned to the top of the backlog.
     func activePreferredDay(today: CalendarDay) -> CalendarDay? {
+        activePreferredDay(today: today, blocks: blocks ?? [])
+    }
+
+    /// `activePreferredDay(today:)` with `blocks` as the task's, for
+    /// `PlannerActions`, which counts those on its other copies too.
+    func activePreferredDay(today: CalendarDay, blocks: [some DayBlock]) -> CalendarDay? {
         guard let preferredDay, preferredDay >= today else { return nil }
-        let answered = (blocks ?? []).contains { $0.day >= preferredDay }
+        let answered = blocks.contains { $0.day >= preferredDay }
         return answered ? nil : preferredDay
     }
 
@@ -104,7 +110,14 @@ extension Todo {
     /// and the rest in backlog order. `backlog` is in backlog order
     /// (`backlog(from:today:)`).
     static func preferredSplit(_ backlog: [Todo], today: CalendarDay) -> (marked: [Todo], rest: [Todo]) {
-        let marked = backlog.compactMap { todo in todo.activePreferredDay(today: today).map { (todo, $0) } }
+        preferredSplit(backlog) { $0.activePreferredDay(today: today) }
+    }
+
+    /// `preferredSplit(_:today:)` with each task's day from `preferredDay`.
+    static func preferredSplit(
+        _ backlog: [Todo], preferredDay: (Todo) -> CalendarDay?
+    ) -> (marked: [Todo], rest: [Todo]) {
+        let marked = backlog.compactMap { todo in preferredDay(todo).map { (todo, $0) } }
         let ids = Set(marked.map(\.0.id))
         // A stable sort by day keeps backlog order within a day.
         let first = marked.enumerated()

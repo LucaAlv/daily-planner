@@ -289,6 +289,83 @@ struct SyncRepairTests {
         #expect(block.isOpen)
     }
 
+    // Value: protects=a goal merge whose save fails leaves the task, the sub-goal, both copies' lists and the kept copy's own values as stored, before the app fetches anything again; fails_when=the rollback is left to put the moved goal and parents back, or nothing is refetched after it: it does neither; why_new=aFailedSaveRollsTheRepairBack fails a block close only, and refetches before it reads; seam=none (read-only store); no_claim=what an edit made then would save (this store takes no save)
+    @Test func aFailedGoalMergeLeavesTheTaskAndBothGoalsAsStored() throws {
+        let store = try ReadOnlyStore { context in
+            let id = UUID()
+            let project = Goal(title: "Project", horizon: .project, periodStart: nil)
+            context.insert(project)
+            let copies = ["First", "Second"].enumerated().map { index, title in
+                let copy = Goal(title: title, horizon: .month, periodStart: .today())
+                context.insert(copy)
+                copy.id = id
+                copy.createdAt = Date(timeIntervalSinceReferenceDate: Double(index) * 60)
+                return copy
+            }
+            copies[1].parent = project
+            copies[1].outcome = .achieved
+            copies[1].closedAt = .now
+            let child = Goal(title: "Child", horizon: .week, periodStart: .today())
+            context.insert(child)
+            child.parent = copies[1]
+            let todo = Todo(title: "Task", backlogSortIndex: 0)
+            context.insert(todo)
+            todo.goal = copies[1]
+        }
+        defer { store.remove() }
+        let goals = try store.fetch(FetchDescriptor<Goal>())
+        func goal(_ title: String) throws -> Goal { try #require(goals.first { $0.title == title }) }
+        let (first, second) = (try goal("First"), try goal("Second"))
+        let (child, project) = (try goal("Child"), try goal("Project"))
+        let todo = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
+
+        #expect(throws: (any Error).self) { try SyncRepair.run(in: store.context) }
+
+        #expect(todo.goal === second)
+        #expect(second.todos?.map(\.title) == ["Task"])
+        #expect(first.todos?.isEmpty == true)
+        #expect(child.parent === second)
+        #expect(second.children?.map(\.title) == ["Child"])
+        #expect(first.children?.isEmpty == true)
+        #expect(second.parent === project)
+        #expect(project.children?.map(\.title) == ["Second"])
+        #expect(!second.isDeleted)
+        #expect(first.isOpen && first.title == "First" && first.parent == nil)
+        #expect(!store.context.hasChanges)
+    }
+
+    // Value: protects=block merges whose save fails leave each task's blocks and the kept copy's outcome and start as stored, before the app fetches anything again; fails_when=the deleted copies aren't put back on their task before the rollback, or nothing is refetched after it; why_new=aFailedGoalMergeLeavesTheTaskAndBothGoalsAsStored merges goals only; seam=none (read-only store); no_claim=what an edit made then would save (this store takes no save)
+    @Test func aFailedBlockMergeLeavesTheTasksBlocksAsStored() throws {
+        let copyIDs = copyIDs(ordered: 2)
+        let store = try ReadOnlyStore { context in
+            let copied = Todo(title: "Copied", backlogSortIndex: 0)
+            let planned = Todo(title: "Planned twice", backlogSortIndex: 1)
+            context.insert(copied)
+            context.insert(planned)
+            let id = UUID()
+            for (index, copyID) in copyIDs.enumerated() {
+                let copy = Block(todo: copied, day: .today(), startMinute: 600 + index, plannedMinutes: 30)
+                context.insert(copy)
+                copy.id = id
+                copy.copyID = copyID
+                if index == 1 { copy.markDone(at: .now) }
+                context.insert(Block(todo: planned, day: .today(), startMinute: 700 + index, plannedMinutes: 30))
+            }
+        }
+        defer { store.remove() }
+        let todos = try store.fetch(FetchDescriptor<Todo>())
+        let copied = try #require(todos.first { $0.title == "Copied" })
+        let planned = try #require(todos.first { $0.title == "Planned twice" })
+        let keeper = try #require(copied.blocks?.first { $0.copyID == copyIDs[0] })
+
+        #expect(throws: (any Error).self) { try SyncRepair.run(in: store.context) }
+
+        #expect(Set((copied.blocks ?? []).map(\.copyID)) == Set(copyIDs))
+        #expect((planned.blocks ?? []).compactMap(\.startMinute).sorted() == [700, 701])
+        #expect(keeper.isOpen && keeper.startMinute == 600 && keeper.todo === copied)
+        #expect(!store.context.hasChanges)
+    }
+
     /// Finish's Tomorrow uses the derived id, so the copies are mergeable.
     /// Only a leftover's Tomorrow adds a block (a completed task's session),
     /// so the source is one.
