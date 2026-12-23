@@ -52,6 +52,12 @@ nonisolated enum EstimatePromptStyle: Equatable, Sendable {
     /// by its own dismissal, which announces an add.
     var endsWithItsPage: Bool { self == .popover }
 
+    /// Whether a prompt in this style makes its window the Mac's key one. A
+    /// popover answers a drop, which another window's drag can make: that
+    /// window keeps the keyboard, and Esc would never reach this one. A sheet
+    /// opens in the window that asked for it, which has the keyboard.
+    var takesKeyboard: Bool { self == .popover }
+
     /// Whether a new prompt can open at once over the drop waiting in this
     /// style (Add to … while a popover drop waits). Not over a popover: it's
     /// cancelled first and the new prompt opens a moment later, once it has

@@ -90,15 +90,16 @@ final class NewTaskTrigger {
 
 /// The window a view sits in, held weakly. Unlike `HostWindowReader` it
 /// doesn't count its window as a main window for File > New Task's routing.
-private final class WindowBox {
-    weak var view: PlatformViewBox?
+@MainActor
+final class WindowBox {
+    fileprivate weak var view: PlatformViewBox?
     var window: PlatformWindow? { view?.window }
 }
 
 #if os(macOS)
-private final class PlatformViewBox: NSView {}
+final class PlatformViewBox: NSView {}
 
-private struct WindowBoxReader: NSViewRepresentable {
+struct WindowBoxReader: NSViewRepresentable {
     let box: WindowBox
 
     func makeNSView(context: Context) -> PlatformViewBox {
@@ -112,9 +113,9 @@ private struct WindowBoxReader: NSViewRepresentable {
     }
 }
 #else
-private final class PlatformViewBox: UIView {}
+final class PlatformViewBox: UIView {}
 
-private struct WindowBoxReader: UIViewRepresentable {
+struct WindowBoxReader: UIViewRepresentable {
     let box: WindowBox
 
     func makeUIView(context: Context) -> PlatformViewBox {

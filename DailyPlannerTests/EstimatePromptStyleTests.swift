@@ -60,6 +60,14 @@ struct EstimatePromptStyleTests {
         #expect(style.endsWithItsPage == expected)
     }
 
+    /// A drop can come from another Mac window, which keeps the keyboard, so
+    /// Esc would never reach a popover opened here (#234). An add's sheet
+    /// opens in the window it was asked from, which has the keyboard already.
+    @Test(arguments: [(EstimatePromptStyle.sheet, false), (.popover, true)])
+    func onlyAPopoverTakesTheKeyboardForItsWindow(style: EstimatePromptStyle, expected: Bool) {
+        #expect(style.takesKeyboard == expected)
+    }
+
     /// A new prompt (Add to … while a popover drop waits) never takes a
     /// popover's place at once: the popover closes first, and the new one
     /// opens a moment later, so Plan never hears "closed" after "opened"

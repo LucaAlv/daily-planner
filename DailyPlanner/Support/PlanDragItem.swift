@@ -15,9 +15,9 @@ extension UTType {
 /// UTF-8 bytes under a private type that only this process sees: the bare
 /// UUID string for a task, `block:` and the UUID for an anytime block. It
 /// used to be plain text, which a text field dropped in as the raw UUID
-/// (plan-tomorrow R13). A drop resolves the id against the backlog or the
-/// day's open anytime blocks; bytes that don't parse throw, and an id that
-/// names neither is ignored.
+/// (plan-tomorrow R13). A drop resolves the id against the backlog, the
+/// day's open anytime blocks or one of another day; bytes that don't parse
+/// throw, and an id that names none is ignored.
 nonisolated struct PlanDragItem: Transferable, Equatable, Sendable {
     /// What was dragged.
     enum Source: Equatable, Sendable {

@@ -922,6 +922,13 @@ confidence: confirm each against the code before acting on it.
   - Status (2026-11-13): fixed by a private exported type,
     `UTType.planDragItem`, so the payload is no longer text and the timeline
     takes only that type. See `docs/plans/quick-entry-keyboard.md` (D8).
+  - Status (2026-12-23): a second Mac window takes the drag too (#129), so
+    the 2026-11-05 note above no longer holds. What's being dragged is shared
+    (`PlanDragSession`), every end names its drag, and each window tidies up
+    only after the one it began (`WindowDrag`). An Anytime row dropped on
+    another window's day moves its block there (`Block.moveAnytime`). A drag
+    cancelled on macOS 15 to 25, which the system doesn't report, is cleared
+    by the next click on any window's Timeline or by the next drag.
 
 ## PR breakdown
 

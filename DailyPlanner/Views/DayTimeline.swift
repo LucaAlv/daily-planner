@@ -137,9 +137,9 @@ struct TimelineDrop {
         var drawingMinutes: Int { minutes ?? PlanStyle.unknownEstimateGhostMinutes }
     }
 
-    /// The task being dragged. Nil refuses the drag: only a drag this view
-    /// began sets one, so a row from another window is turned down. Drags that
-    /// aren't a `PlanDragItem` are refused by type before this is asked.
+    /// What's being dragged, from this window or another
+    /// (`PlanDragSession`). Nil refuses the drag. Drags that aren't a
+    /// `PlanDragItem` are refused by type before this is asked.
     var hover: Ghost?
     /// The slot a drop is waiting on while its estimate prompt is open.
     var pending: (ghost: Ghost, start: Int)?
@@ -149,8 +149,8 @@ struct TimelineDrop {
     /// Whether the blocks and events take clicks: not while a popover drop
     /// waits (`EstimatePromptStyle.dayTakesClicks`).
     var takesClicks = true
-    /// What the grid takes: backlog tasks, and anytime blocks dragged
-    /// from the strip.
+    /// What the grid takes now: the page gives the dragged kind when the
+    /// grid takes this drag (`PlanDrop.takes`), else nothing.
     var accepts: Set<PlanDragKind> = [.task]
     /// On today, the first grid line at or after now: an anytime block
     /// dropped above it lands there, and one that can't fit after it is
@@ -166,6 +166,12 @@ struct TimelineDrop {
     /// Main-actor isolated, which makes it Sendable, so the payload's
     /// completion handler can carry it back to the main actor.
     var perform: @MainActor (Landing) -> Void
+}
+
+extension TimelineDrop.Ghost {
+    init(_ drag: PlanDragSession.Drag) {
+        self.init(title: drag.title, minutes: drag.minutes, kind: drag.kind)
+    }
 }
 
 /// The estimate prompt as a popover at the drop slot (plan-tomorrow D14),

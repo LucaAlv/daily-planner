@@ -29,6 +29,8 @@ nonisolated enum PlanDrop {
         case plan(UUID)
         /// Give this open anytime block a time.
         case makeTimed(UUID)
+        /// Move this open anytime block here from another day.
+        case moveHere(UUID)
         case ignore(Reason)
     }
 
@@ -45,13 +47,41 @@ nonisolated enum PlanDrop {
         case staleID
     }
 
+    /// Where on a day a drag is.
+    nonisolated enum Target: Sendable {
+        case grid, strip
+    }
+
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Plan")
 
+    /// Whether `target` on `day` takes `drag`: the one rule the hover, the
+    /// empty strip and the drop itself ask, in every window. A backlog task,
+    /// unless that page's `today` says it's still planned: between midnight
+    /// and the day start Plan lists last night's tasks again, but the
+    /// Timeline doesn't. An Anytime row goes on its own day's grid, for a
+    /// time, not back on its strip; and on another day's grid or strip, which
+    /// moves it there, unless its own day has passed by that page's `today`
+    /// (the review has it then) or its task is open on `day` already
+    /// (`taskIsOpenHere`): `SyncRepair.mergeSameDayPlans` would delete one
+    /// of the two. `Block.moveAnytime` checks the block itself again.
+    static func takes(
+        _ drag: PlanDragSession.Drag?, on target: Target, day: CalendarDay, today: CalendarDay, taskIsOpenHere: Bool
+    ) -> Bool {
+        guard let drag else { return false }
+        switch drag.kind {
+        case .task: return drag.lastOpenDay.map { $0 < today } ?? true
+        case .anytimeBlock:
+            guard let own = drag.day else { return false }
+            return own == day ? target == .grid : own >= today && !taskIsOpenHere
+        }
+    }
+
     /// What a drop should do: plan a backlog task, or give one of the shown
-    /// day's open anytime blocks (`anytimeIDs`) a time.
+    /// day's open anytime blocks (`anytimeIDs`) a time, or move one here from
+    /// another day (`movableID`, the dragged block if the target takes it).
     static func route(
         _ landing: Landing, shown: CalendarDay, backlogIDs: Set<UUID>, anytimeIDs: Set<UUID> = [],
-        accepts: Set<PlanDragKind>
+        movableID: UUID? = nil, accepts: Set<PlanDragKind>
     ) -> Route {
         guard let item = landing.item else { return .ignore(.undecodable) }
         guard landing.day == shown else {
@@ -62,7 +92,8 @@ nonisolated enum PlanDrop {
         case .task(let id):
             return backlogIDs.contains(id) ? .plan(id) : .ignore(.staleID)
         case .anytimeBlock(let id):
-            return anytimeIDs.contains(id) ? .makeTimed(id) : .ignore(.staleID)
+            if anytimeIDs.contains(id) { return .makeTimed(id) }
+            return id == movableID ? .moveHere(id) : .ignore(.staleID)
         }
     }
 

@@ -48,13 +48,11 @@ struct TimelineTab: View {
     @Query(Todo.openDescriptor) private var openTodos: [Todo]
     @AppStorage(PlanningDay.key) private var planningWeekday = PlanningDay.default.weekday
     @State private var bubble = BubbleState.closed
-    /// The backlog task dragged out of the bubble, for the front page.
-    @State private var dragged: TimelineDrop.Ghost?
+    /// The drag begun in this window, out of the bubble or a strip. What the
+    /// front page takes is the session's, which every window shares.
+    @State private var windowDrag = WindowDrag()
     /// A bubble row's Add to … action, for the front page.
     @State private var addRequest: BacklogAdd?
-    /// Which drag `dragged` belongs to: a drag's delayed end only clears
-    /// its own drag, never one begun since.
-    @State private var dragID = UUID()
     /// The page a flow turned to, and how, so it starts at the end the pull
     /// came through. Gone once another page is in front.
     @State private var flowLanding: FlowLanding?
@@ -159,11 +157,10 @@ struct TimelineTab: View {
                     DayPage(
                         day: day(page), isShown: page == offset, landing: landingID,
                         onLand: { landingID = $0 }, onOpen: open, onBlockLift: { blockLifted = $0 },
-                        // A row's drag lets go of a backlog drag left over.
-                        onRowDrag: { if $0 { endDrag() } },
-                        dragged: page == offset ? dragged : nil,
+                        onRowDragBegin: beginRowDrag, onRowDragEnd: endRowDrag,
+                        dragged: page == offset ? windowDrag.session.current : nil,
                         addRequest: page == offset ? addRequest : nil,
-                        onPlanned: endDrag,
+                        onPlanned: planned,
                         onPopoverChange: { popoverIsOpen = $0 },
                         onDelete: delete,
                         flow: flow(for: page)
@@ -187,15 +184,19 @@ struct TimelineTab: View {
             if let page { offset = page }
         }
         // Before iOS 27 and macOS 26 a cancelled drag never says it ended
-        // (`DragEndReader`), so the next tap lets go of one left over.
-        .simultaneousGesture(TapGesture().onEnded { endDrag() }, isEnabled: dragged != nil)
+        // (`DragEndReader`), so the next tap lets go of one left over, from
+        // whichever window.
+        .simultaneousGesture(TapGesture().onEnded { clearLeftover() }, isEnabled: windowDrag.session.leftover() != nil)
+        .onChange(of: windowDrag.session.current?.id) { _, id in dragChanged(to: id) }
+        // The bubble or strip this window's drag came from goes with the view.
+        .onDisappear { letGo() }
         // A page that went while a block was lifted can't say it was let go,
         // and a drag cancelled outside the timeline never says it ended.
         .onChange(of: offset) {
             if let flowLanding, flowLanding.page != offset { self.flowLanding = nil }
             blockLifted = false
             popoverIsOpen = false
-            endDrag()
+            letGo()
             if !plansShownDay, bubble == .open { withAnimation(bubbleAnimation) { bubble = .closed } }
         }
         // Midnight can make the shown day a past one under an open bubble.
@@ -229,7 +230,7 @@ struct TimelineTab: View {
 
     private var backlogButton: some View {
         Button("Backlog", systemImage: bubble == .open ? "tray.fill" : "tray") {
-            endDrag()
+            clearLeftover()
             withAnimation(bubbleAnimation) { bubble = bubble == .open ? .closed : .open }
         }
         .accessibilityValue(bubble == .open ? "Open" : "")
@@ -260,6 +261,7 @@ struct TimelineTab: View {
                         sections: backlog, dayName: dayTitle.title,
                         onDragStart: beginDrag,
                         onAdd: { todo, anytime in
+                            letGo()
                             addRequest = BacklogAdd(todoID: todo.id, anytime: anytime)
                             withAnimation(bubbleAnimation) { bubble = .closed }
                         }
@@ -287,26 +289,72 @@ struct TimelineTab: View {
     /// the grid under it can take the drop. Idempotent but for its id: iPad
     /// reports a drag twice, both before it ends.
     private func beginDrag(_ todo: Todo) {
-        dragID = UUID()
-        dragged = TimelineDrop.Ghost(title: todo.title, minutes: todo.estimateMinutes, kind: .task)
+        windowDrag.begin(PlanDragSession.Drag(task: todo))
         withAnimation(bubbleAnimation) { bubble = .hiddenForDrag }
     }
 
-    /// A drop or an add was handled: let go of the drag and drop the hidden bubble.
-    private func endDrag() {
-        dragged = nil
+    /// A strip row's drag began, which lets go of a bubble a leftover drag
+    /// kept hidden.
+    private func beginRowDrag(_ block: Block) {
+        guard let drag = PlanDragSession.Drag(row: block) else { return }
+        windowDrag.begin(drag)
+        tidyUp()
+    }
+
+    /// A strip row's drag ended, dropped or not. It stays the shared drag a
+    /// moment, so the empty strip it may have been dropped on in another
+    /// window doesn't go and come back as the row lands.
+    private func endRowDrag() {
+        let session = windowDrag.session, ended = windowDrag.release()
+        Task { @MainActor in
+            try? await Task.sleep(for: PlanDragSession.endDelay)
+            session.end(ended)
+        }
+    }
+
+    /// A drop (its drag's id) or an add (nil) was handled.
+    private func planned(_ dragID: UUID?) {
+        if windowDrag.handled(dragID) { tidyUp() }
         addRequest = nil
+    }
+
+    /// This window's drag, if any, is a leftover or has nowhere to go back
+    /// to. Another window's stays.
+    private func letGo() {
+        windowDrag.letGo()
+        tidyUp()
+        addRequest = nil
+    }
+
+    /// A click lets go of a drag left over (`PlanDragSession.leftover`).
+    private func clearLeftover() {
+        windowDrag.clicked()
+        tidyUp()
+        addRequest = nil
+    }
+
+    /// Drops the bubble a drag out of it kept hidden.
+    private func tidyUp() {
         if bubble == .hiddenForDrag { bubble = .closed }
+    }
+
+    /// The shared drag changed: this window's was dropped in another, or
+    /// another window began one, whose drop an open bubble here would cover.
+    private func dragChanged(to id: UUID?) {
+        if windowDrag.lost() { tidyUp() }
+        #if os(macOS)
+        if id != nil, id != windowDrag.id, bubble == .open { withAnimation(bubbleAnimation) { bubble = .closed } }
+        #endif
     }
 
     /// A drag ended, dropped or not. A drop's own handler runs after its
     /// payload decodes, so this waits a moment and only clears the drag that
     /// ended if it's still there, not one begun meanwhile.
     private func endDragAfterCancel() {
-        let ended = dragID
+        let ended = windowDrag.id
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(400))
-            if dragged != nil, dragID == ended { endDrag() }
+            try? await Task.sleep(for: PlanDragSession.endDelay)
+            if windowDrag.ended(ended) { tidyUp() }
         }
     }
 
@@ -453,8 +501,9 @@ struct TimelineTab: View {
 }
 
 /// Reports the end of a drag that began inside, where the system tells
-/// (iOS 27, macOS 26). Before that a cancelled drag clears at the next tap,
-/// page change or bubble tap. Plan's planning page uses it too.
+/// (iOS 27, macOS 26). Before that a cancelled drag clears at the next tap or
+/// bubble tap in any window's Timeline, or as its own window's page changes.
+/// Plan's planning page uses it too.
 struct DragEndReader: ViewModifier {
     let onEnd: () -> Void
 

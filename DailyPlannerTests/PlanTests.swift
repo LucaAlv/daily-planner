@@ -547,4 +547,87 @@ struct PlanTests {
         #expect(capacity.plannedMinutes == 20)
         #expect(!capacity.isOver)
     }
+
+    // MARK: moveAnytime
+
+    /// An open anytime block of 45 minutes on `day`, days from today.
+    func anytime(day: Int = 0, _ todo: Todo? = nil) -> Block {
+        let block = store.block(todo ?? store.todo(), day: day, startMinute: nil)
+        block.plannedMinutes = 45
+        return block
+    }
+
+    /// Whether the move was refused with the day, start and length kept.
+    func refuses(_ block: Block, to target: CalendarDay, start: Int? = nil, today: CalendarDay, now: Date) -> Bool {
+        let before = (block.day, block.startMinute, block.plannedMinutes)
+        let moved = block.moveAnytime(to: target, startMinute: start, today: today, now: now, calendar: .localGregorian)
+        return !moved && before == (block.day, block.startMinute, block.plannedMinutes)
+    }
+
+    // Value: protects=an anytime row dropped on another day moves its own block there, timed or still anytime, forward or back, keeping its id and length; fails_when=the move copies the block, resets its length or drops the start; why_new=no drag moved a block to another day (#129); seam=Block; no_claim=where on the grid the drop puts it
+    @Test(arguments: [(0, 1, 600), (0, 1, nil), (3, 0, nil), (2, 1, 1470)] as [(Int, Int, Int?)])
+    func anAnytimeBlockMovesToAnotherDay(from: Int, to: Int, start: Int?) throws {
+        let block = anytime(day: from)
+        let id = block.id
+        #expect(block.moveAnytime(
+            to: store.day(to), startMinute: start, today: today, now: store.now, calendar: .localGregorian
+        ))
+        #expect(block.day == store.day(to))
+        #expect(block.startMinute == start)
+        #expect(block.plannedMinutes == 45)
+        #expect(block.isOpen)
+        #expect(block.id == id)
+        #expect(try store.fetch(FetchDescriptor<Block>()).count == 1)
+    }
+
+    // Value: protects=a row that was closed, timed or passed since the drag began stays as it is, and no row goes to a day gone by, to its own day, or past the day's latest minute; fails_when=the drop trusts what the drag began with; why_new=the drop decodes later, and another window or device can act meanwhile; seam=Block; no_claim=the target's hover
+    @Test func aMoveIsRefusedWhereTheRowCantGo() {
+        let now = store.now
+        #expect(refuses(anytime(), to: store.day(-1), today: today, now: now))
+        #expect(refuses(anytime(), to: today, today: today, now: now))
+        #expect(refuses(anytime(day: -1), to: tomorrow, today: today, now: now))
+        #expect(refuses(anytime(), to: tomorrow, start: TimelineHours.latestMinute - 30, today: today, now: now))
+        #expect(refuses(anytime(), to: tomorrow, start: -15, today: today, now: now))
+        let timed = store.block(store.todo(), day: 0, startMinute: 15 * 60)
+        #expect(refuses(timed, to: tomorrow, start: 600, today: today, now: now))
+        for outcome in [Block.Outcome.done, .moved, .backlog, .dropped] {
+            let closed = store.block(store.todo(), day: 0, startMinute: nil, outcome: outcome)
+            #expect(refuses(closed, to: tomorrow, today: today, now: now))
+        }
+    }
+
+    // Value: protects=a task never gets a second open block on one day, which sync repair would delete; a closed one there is no plan; fails_when=only the hover checks, or a closed block counts; why_new=a move can meet a plan already there; seam=Block; no_claim=the merge itself
+    @Test func aMoveIsRefusedOntoADayTheTaskIsOpenOn() {
+        let todo = store.todo()
+        let row = anytime(day: 0, todo)
+        let there = store.block(todo, day: 1)
+        #expect(refuses(row, to: tomorrow, today: today, now: store.now))
+        #expect(refuses(row, to: tomorrow, start: 600, today: today, now: store.now))
+        there.outcome = .moved
+        #expect(row.moveAnytime(to: tomorrow, startMinute: nil, today: today, now: store.now, calendar: .localGregorian))
+    }
+
+    // Value: protects=at 00:30 the evening's row still moves on the Timeline, whose day runs on, but on Plan, which turned at midnight, it goes through the review; so too while Plan's date still lags; fails_when=the move reads one fixed midnight, or the page's stale date; why_new=windows on both pages can take one row; seam=Block; no_claim=how the page finds the later today
+    @Test func afterMidnightARowMovesOnlyWhileItsDayIsStillToday() {
+        let halfPastMidnight = Calendar.localGregorian.date(byAdding: .minute, value: 30, to: tomorrow.start(in: .localGregorian))!
+        // Plan, and a Plan page that lags: its caller passes the clock's day.
+        #expect(refuses(anytime(), to: tomorrow, today: tomorrow, now: halfPastMidnight))
+        #expect(refuses(anytime(day: 2), to: today, today: tomorrow, now: halfPastMidnight))
+        // The Timeline.
+        #expect(anytime().moveAnytime(
+            to: tomorrow, startMinute: nil, today: today, now: halfPastMidnight, calendar: .localGregorian
+        ))
+    }
+
+    // Value: protects=a move answers the day the review marked the task for, as planning it does, and a move to an earlier day leaves the mark; fails_when=the mark outlives the move, or any move clears it; why_new=plan() cleared it, moves didn't exist; seam=Block; no_claim=what the mark shows
+    @Test(arguments: [(1, true), (2, true), (3, false)])
+    func aMoveOnOrAfterThePreferredDayClearsIt(preferred: Int, clears: Bool) {
+        let todo = store.todo()
+        todo.preferredDay = store.day(preferred)
+        let row = anytime(day: 0, todo)
+        #expect(row.moveAnytime(
+            to: store.day(2), startMinute: nil, today: today, now: store.now, calendar: .localGregorian
+        ))
+        #expect(todo.preferredDay == (clears ? nil : store.day(preferred)))
+    }
 }
