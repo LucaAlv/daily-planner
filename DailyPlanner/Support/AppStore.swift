@@ -73,6 +73,8 @@ final class AppStore {
     @ObservationIgnored private let center: NotificationCenter
     @ObservationIgnored private var activationObserver: NSObjectProtocol?
     @ObservationIgnored private var waiting: [(ModelContainer) -> Void] = []
+    /// From the moment the store is open.
+    @ObservationIgnored private var saveRetries: SaveRetryGuard?
     /// Whether there was a store file before or after a failed try, so a
     /// retry that finds none knows it was moved away, even during the try.
     /// In memory only: a launch that finds no file starts afresh, as a first
@@ -98,6 +100,7 @@ final class AppStore {
         self.open = open
         let hadFileBefore = FileManager.default.fileExists(atPath: storeURL.path(percentEncoded: false))
         state = Self.attempt(open)
+        saveRetries = container.map { SaveRetryGuard($0.mainContext) }
         guard let failure, failure.canRetry else { return }
         hadStoreFile = hadFileBefore || storeFileExists
         // One for the app, so several windows don't each try.
@@ -130,6 +133,7 @@ final class AppStore {
         switch next {
         case .open(let container):
             state = next
+            saveRetries = SaveRetryGuard(container.mainContext)
             activationObserver.map(center.removeObserver)
             activationObserver = nil
             let bodies = waiting

@@ -977,6 +977,30 @@ struct RecoveringGoalActionsTests {
         #expect(throws: PlannerError.goalClosed("Ship v1")) { try actions.closePreview(goalID: id, outcome: outcome) }
     }
 
+    /// Until then the new goal is only in memory. Siri and agents already
+    /// speak of it, and of its task as under it, as the app shows them.
+    @Test func aGoalWhoseContinueIsntSavedYetIsRead() async throws {
+        let store = try FaultyStore {
+            let goal = Goal(title: "Ship v1", horizon: .week, periodStart: CalendarDay(.now))
+            $0.insert(goal)
+            let todo = Todo(title: "Write docs", backlogSortIndex: 0)
+            $0.insert(todo)
+            todo.goal = goal
+        }
+        defer { store.remove() }
+        let actions = actions(store)
+        let id = try #require(try store.fetch(FetchDescriptor<Goal>()).first?.id)
+        let task = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
+        try store.refuseSaves()
+        let preview = try actions.closePreview(goalID: id, outcome: .continued)
+        await #expect(throws: PlannerError.goalNotSaved) { try await actions.closeGoal(preview) }
+        let next = try #require(task.goal)
+        #expect(next.continuesID == id)
+
+        #expect(Set(try actions.goals(horizon: nil, includeClosed: true).goals.map(\.id)) == [id, next.id])
+        #expect(try actions.tasks(ids: [task.id]).map(\.goal?.id) == [next.id])
+    }
+
     /// Any later save, such as an edit's in the app, stores the close too:
     /// from then on the goal is closed like any other, and closing it again
     /// is refused, not answered as a retry (#193).

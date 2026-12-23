@@ -160,10 +160,12 @@ extension ReviewRefusingStore {
 /// with no seam in production code: the test changes the SQLite file under
 /// SwiftData. For a save that fails and then succeeds on a retry, call
 /// `refuseSaves()` before the first and `acceptSaves()` before the second.
-/// Works until told otherwise. Call `remove()` at the end of each test.
+/// Works until told otherwise. Opened by `AppStore`, so a retry meets what it
+/// meets in the app (`SaveRetryGuard`). Call `remove()` at the end of each test.
 struct FaultyStore {
     let container: ModelContainer
     let context: ModelContext
+    private let store: AppStore
     private let directory: URL
     private var url: URL { directory.appendingPathComponent("test.store") }
 
@@ -174,7 +176,10 @@ struct FaultyStore {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent("test.store")
         try ReadOnlyStore.seedStore(at: url, seed)
-        container = try ModelContainer(for: AppSchema.schema, configurations: ModelConfiguration(url: url))
+        store = AppStore(storeURL: url) {
+            try ModelContainer(for: AppSchema.schema, configurations: ModelConfiguration(url: url))
+        }
+        container = try #require(store.container)
         context = container.mainContext
     }
 
