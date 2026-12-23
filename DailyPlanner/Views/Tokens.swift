@@ -162,7 +162,7 @@ enum TypeScale {
     static let subhead = Font.subheadline
     /// Hints, notes and errors under a control.
     static let footnote = Font.footnote
-    /// Small labels: "All-day", "Anytime", Review's hints, the backlog marker.
+    /// Small labels: "All-day", "Anytime", the backlog marker.
     static let label = Font.caption
     /// A labelled control's text, such as a chip.
     static let control = Font.subheadline.weight(.medium).monospacedDigit()

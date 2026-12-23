@@ -201,7 +201,7 @@ nonisolated struct ReviewDraft: Sendable {
         let ticksOne = blocks.contains {
             $0.todo === todo && $0.day == day && $0.isOpen && countsAsDone($0)
         }
-        return ticksOne && stillDoneDay(of: todo, excluding: nil, on: day, from: blocks) == nil
+        return ticksOne && stillDoneDay(of: todo, on: day, from: blocks) == nil
     }
 
     /// What Tomorrow on `block` does at Finish (D7, D8), for
@@ -233,18 +233,17 @@ nonisolated struct ReviewDraft: Sendable {
         return .carry(to: target)
     }
 
-    /// The earliest day of a block of `todo`, other than `excluded`, that is
-    /// done and stays done after Finish: on `day`, a done block that still
-    /// counts as done in this draft; on any other day, a done block.
+    /// The earliest day of a block of `todo` that is done and stays done after
+    /// Finish: on `day`, a done block that still counts as done in this draft;
+    /// on any other day, a done block.
     private func stillDoneDay(
-        of todo: Todo, excluding excluded: Block?, on day: CalendarDay, from blocks: [Block]
+        of todo: Todo, on day: CalendarDay, from blocks: [Block]
     ) -> CalendarDay? {
         let onDay = blocks.filter {
-            $0.todo === todo && $0 !== excluded && $0.day == day
-                && $0.outcome == .done && countsAsDone($0)
+            $0.todo === todo && $0.day == day && $0.outcome == .done && countsAsDone($0)
         }
         let elsewhere = (todo.blocks ?? []).filter {
-            $0 !== excluded && $0.day != day && $0.outcome == .done
+            $0.day != day && $0.outcome == .done
         }
         return (onDay + elsewhere).map(\.day).min()
     }
