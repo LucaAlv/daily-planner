@@ -16,6 +16,9 @@ Branch: `claude/anytime-blocks-999d3e` · Base: `main` @ 9d97e15
   strip: it drops there only while the strip is lit.
 - Leaving sideways (#213): `DragPhase` carries the whole point, and the
   tracker keeps the timeline's width, as planned.
+- The `.selection` tap on entering (#212). Which change gives which tap moved
+  out of the view into `LiftFeedback`. While the strip is lit, step ticks and
+  the bound's rigid tap are off, so only entering taps.
 
 **Status (2026-12-14): PR 3's drags built** on
 `claude/anytime-drags-and-expand`, asked for after daily use: strip rows

@@ -1051,7 +1051,9 @@ private struct TimelineContent: View {
         }
         .pointerStyle(preview.map { $0.kind == .move ? .grabActive : .frameResize(position: .bottom) })
         #endif
-        .dragFeedback(preview: preview, drops: drops, isAutoScrolling: isAutoScrolling)
+        .dragFeedback(
+            LiftFeedback(preview: preview, isAutoScrolling: isAutoScrolling, isOverStrip: isOverAnytime), drops: drops
+        )
         .frame(
             maxWidth: .infinity,
             minHeight: geometry.contentHeight, maxHeight: geometry.contentHeight,
@@ -2341,25 +2343,22 @@ private extension View {
         }
     }
 
-    /// iOS haptics for a drag: a firm tap on lift, a tick per 15-minute step,
-    /// a rigid tap on reaching a bound, and a light tap when a drop saves.
-    /// Nothing on a cancel or an in-place drop, and no step ticks while the
-    /// grid auto-scrolls, where they would run into a buzz.
+    /// iOS haptics for a drag: a firm tap on lift, a tick per 15-minute step
+    /// and on entering the Anytime strip, a rigid tap on reaching a bound
+    /// (`LiftFeedback`), and a light tap when a drop saves. Nothing on a
+    /// cancel, an in-place drop or leaving the strip.
     @ViewBuilder
-    func dragFeedback(preview: BlockLift<ObjectIdentifier>.Preview?, drops: Int, isAutoScrolling: Bool) -> some View {
+    func dragFeedback(_ feedback: LiftFeedback<ObjectIdentifier>, drops: Int) -> some View {
         #if os(iOS)
-        let liftedID: ObjectIdentifier? = preview?.id
-        let step: [Int]? = isAutoScrolling ? nil : preview.map { [$0.startMinute, $0.minutes] }
-        let isAtLimit: Bool = preview?.isAtLimit ?? false
         self
-            .sensoryFeedback(.impact(weight: .medium), trigger: liftedID) { (old: ObjectIdentifier?, new: ObjectIdentifier?) in
-                old == nil && new != nil
+            .sensoryFeedback(.impact(weight: .medium), trigger: feedback) { old, new in
+                new.taps(from: old).contains(.lift)
             }
-            .sensoryFeedback(.selection, trigger: step) { (old: [Int]?, new: [Int]?) in
-                old != nil && new != nil && old != new
+            .sensoryFeedback(.selection, trigger: feedback) { old, new in
+                !new.taps(from: old).isDisjoint(with: [.step, .strip])
             }
-            .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.5), trigger: isAtLimit) { (old: Bool, new: Bool) in
-                !old && new
+            .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.5), trigger: feedback) { old, new in
+                new.taps(from: old).contains(.limit)
             }
             .sensoryFeedback(.impact(weight: .light), trigger: drops)
         #else
