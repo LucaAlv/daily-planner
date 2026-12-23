@@ -179,11 +179,12 @@ private struct PeriodGoalSection: View {
 
     @Environment(DayClock.self) private var clock
     @Environment(\.modelContext) private var modelContext
-    /// The window's: Next takes the page away.
+    /// The window's: Back and Next take the page away.
     @Environment(\.saveFailures) private var failures
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var newTaskDraft = ""
+    /// Add Task's title, and whether its last save failed, as in quick entry.
+    @State private var newTask = QuickEntryState()
     @FocusState private var newTaskFocused: Bool
     @State private var addingFromBacklog = false
 
@@ -204,45 +205,51 @@ private struct PeriodGoalSection: View {
                     .accessibilityAction(named: "Remove from Goal") { editing.remove(todo) }
             }
             if goal.isOpen {
-                TextField("Add Task", text: $newTaskDraft)
-                    .focused($newTaskFocused)
-                    .submitLabel(.done)
-                    .onSubmit(addTask)
-                    // A title typed but not returned is a task too: Next
-                    // takes the page away without a submit.
-                    .onChange(of: newTaskFocused) { _, focused in
-                        if !focused { saveDraft() }
-                    }
-                    .onDisappear(perform: saveDraft)
+                VStack(alignment: .leading, spacing: GoalStyle.captionSpacing) {
+                    TextField("Add Task", text: $newTask.title)
+                        .focused($newTaskFocused)
+                        .submitLabel(.done)
+                        .onSubmit(addTask)
+                        // A title typed but not returned is a task too: Next
+                        // takes the page away without a submit.
+                        .onChange(of: newTaskFocused) { _, focused in
+                            if !focused { saveDraft() }
+                        }
+                        .onDisappear(perform: fieldLeft)
+                    if newTask.saveFailed { SaveFailedLine() }
+                }
                 Button("Add from Backlog", systemImage: "tray") { addingFromBacklog = true }
                     .goalBacklogPicker(for: goal, isPresented: $addingFromBacklog)
             }
         }
     }
 
-    /// Keeps the field focused for the next task; return on a blank field
-    /// ends adding.
+    /// Keeps the field focused for the next task, or to try again after a
+    /// failed save, as quick entry does; return on a blank field ends adding.
     private func addTask() {
-        do {
-            let captured = try Todo.capture(title: newTaskDraft, goal: goal, in: modelContext)
-            newTaskDraft = ""
-            if captured != nil { newTaskFocused = true }
-        } catch {
-            // The typed title stays in the field.
-            Self.logger.error("Capturing a goal's task failed: \(error.localizedDescription, privacy: .public)")
-        }
+        if submit(announcesFailure: true) { newTaskFocused = true }
     }
 
-    /// Adds what's typed when the field loses focus or leaves the screen,
-    /// without taking the focus back. A blank field adds nothing.
+    /// Adds what's typed when the field loses focus, without taking the focus
+    /// back. A blank field adds nothing. A return that failed can take the
+    /// focus too, and has already said so.
     private func saveDraft() {
-        do {
-            _ = try Todo.capture(title: newTaskDraft, goal: goal, in: modelContext)
-            newTaskDraft = ""
-        } catch {
-            // The typed title stays in the field.
-            Self.logger.error("Capturing a goal's task failed: \(error.localizedDescription, privacy: .public)")
-        }
+        _ = submit(announcesFailure: !newTask.saveFailed)
+    }
+
+    /// Whether the field keeps the focus.
+    private func submit(announcesFailure: Bool) -> Bool {
+        QuickCapture.submit(
+            &newTask, goal: goal, announcesFailure: announcesFailure, in: modelContext,
+            animation: GoalStyle.animation(reduceMotion: reduceMotion), logger: Self.logger
+        ).keepsFocus
+    }
+
+    /// Adds what's typed as the field leaves the screen (Back, Next, another
+    /// tab), where its line would go unseen: see `GoalEditing.addTask`.
+    private func fieldLeft() {
+        editing.addTask(titled: newTask.title, to: goal)
+        newTask = QuickEntryState()
     }
 
     private var editing: GoalEditing {

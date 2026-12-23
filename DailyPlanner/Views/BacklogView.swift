@@ -231,7 +231,10 @@ struct BacklogView: View {
     /// Captures the draft. Returns true to keep the field focused for the next
     /// task, false to end editing.
     private func submitDraft() -> Bool {
-        let result = QuickCapture.submit(&entry, in: modelContext, reduceMotion: reduceMotion, logger: Self.logger)
+        let result = QuickCapture.submit(
+            &entry, in: modelContext, animation: BacklogStyle.choiceAnimation(reduceMotion: reduceMotion),
+            logger: Self.logger
+        )
         if let todo = result.captured {
             scrollTarget = todo.id
             highlighted = todo.id
@@ -256,44 +259,6 @@ struct BacklogView: View {
     /// On failure the new order stays in memory and the alert says so.
     private func save(_ what: String) {
         failures.save(modelContext, logger: Self.logger, what)
-    }
-
-}
-
-/// What a return in quick entry does, shared by the Backlog and Plan's backlog
-/// pane: captures the draft into the backlog, or keeps it on a failed save.
-enum QuickCapture {
-    /// Returns the captured todo, if any, and whether the field keeps focus.
-    static func submit(
-        _ entry: inout QuickEntryState, in context: ModelContext, reduceMotion: Bool, logger: Logger
-    ) -> (captured: Todo?, keepsFocus: Bool) {
-        let outcome: QuickEntryState.Outcome
-        let animation = BacklogStyle.choiceAnimation(reduceMotion: reduceMotion)
-        var captured: Todo?
-        do {
-            // Animated, so the new row lands in place instead of popping in.
-            captured = try withAnimation(animation) {
-                try Todo.capture(title: entry.title, estimateMinutes: entry.choice.minutes, in: context)
-            }
-            outcome = captured == nil ? .blank : .captured
-        } catch {
-            // `finish` keeps the draft and the estimate so nothing typed is lost.
-            logger.error("Saving captured todo failed: \(error.localizedDescription, privacy: .public)")
-            announceSaveFailure()
-            outcome = .failed
-        }
-        // Doesn't touch focus: only picker actions do (see `QuickEntryField`).
-        let keepsFocus = withAnimation(animation) { entry.finish(outcome) }
-        return (captured, keepsFocus)
-    }
-
-    /// Posted here rather than from an `onChange` of `saveFailed`: a second
-    /// failure in a row doesn't change the flag, so nothing would fire. High
-    /// priority, so the focus changes around a return don't cut it off.
-    private static func announceSaveFailure() {
-        var message = AttributedString(QuickEntryState.saveFailedMessage)
-        message.accessibilitySpeechAnnouncementPriority = .high
-        AccessibilityNotification.Announcement(message).post()
     }
 }
 
@@ -442,6 +407,23 @@ extension View {
     }
 }
 
+/// Under a field whose task wasn't saved, while its title is still in it:
+/// quick entry's and Add Task's on a goal. A plain stack, since a `Label` in a
+/// list row opens a wide icon column.
+struct SaveFailedLine: View {
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: BacklogStyle.saveErrorSpacing) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .accessibilityHidden(true)
+            Text(QuickEntryState.saveFailedMessage)
+        }
+        .font(BacklogStyle.saveErrorFont)
+        .foregroundStyle(Palette.error)
+        .fixedSize(horizontal: false, vertical: true)
+        .transition(.opacity)
+    }
+}
+
 /// Always-visible quick entry, pinned below the backlog (and Plan's backlog
 /// pane): the estimate chips above the field. On iOS the two share one glass
 /// card that floats over the list, like Messages' field; the Mac, which has
@@ -462,13 +444,7 @@ struct QuickEntryField: View {
         VStack(alignment: .leading, spacing: BacklogStyle.entrySpacing) {
             EstimatePicker(choice: choice, onChange: handlePicker)
             field
-            if saveFailed {
-                Label(QuickEntryState.saveFailedMessage, systemImage: "exclamationmark.triangle.fill")
-                    .font(BacklogStyle.saveErrorFont)
-                    .foregroundStyle(Palette.error)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .transition(.opacity)
-            }
+            if saveFailed { SaveFailedLine() }
         }
         #if os(iOS)
         .padding(.horizontal, BacklogStyle.entryCardPadding)

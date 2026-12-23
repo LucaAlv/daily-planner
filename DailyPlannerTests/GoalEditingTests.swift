@@ -199,4 +199,53 @@ struct GoalEditingTests {
         #expect(goal.sortedTodos.open.count == 2)
         #expect(!store.context.hasChanges)
     }
+
+    // MARK: Add Task, as its field leaves the screen
+
+    /// Back takes Plan's goals page and its field away, with the line that
+    /// would say so: the typed task is kept and the window says it.
+    @Test func aTypedTaskThatFailsToSaveAsItsPageClosesStaysAndShowsTheAlert() throws {
+        let store = try backlogStore()
+        defer { store.remove() }
+        let goal = try goal(in: store)
+        try store.refuseSaves()
+
+        editing(store.context).addTask(titled: " Glossary ", to: goal)
+
+        #expect(host.isPresented)
+        #expect(goal.sortedTodos.open.map(\.title) == ["Glossary"])
+        try store.acceptSaves()
+        try store.context.save()
+        let saved = try ModelContext(store.container).fetch(FetchDescriptor<Todo>())
+        #expect(saved.filter { $0.goal != nil }.map(\.title) == ["Glossary"])
+    }
+
+    @Test func aTypedTaskIsAddedAsItsPageCloses() throws {
+        let store = try backlogStore()
+        defer { store.remove() }
+        let goal = try goal(in: store)
+
+        editing(store.context).addTask(titled: "Glossary", to: goal)
+
+        #expect(!host.isPresented)
+        #expect(goal.sortedTodos.open.map(\.title) == ["Glossary"])
+        #expect(!store.context.hasChanges)
+    }
+
+    /// Nothing typed: nothing added or saved, so nothing said.
+    @Test func aBlankFieldAddsNothingAsItsPageCloses() throws {
+        let store = try backlogStore()
+        defer { store.remove() }
+        let goal = try goal(in: store)
+        try store.refuseSaves()
+        host.report()
+        host.isPresented = false
+
+        editing(store.context).addTask(titled: "  ", to: goal)
+        host.report()
+
+        #expect(!host.isPresented)
+        #expect(goal.sortedTodos.open.isEmpty)
+        #expect(!store.context.hasChanges)
+    }
 }

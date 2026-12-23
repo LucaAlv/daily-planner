@@ -84,6 +84,7 @@ enum BacklogStyle {
     static let sendOutset = Spacing.s
     /// The save-failure message under the field.
     static let saveErrorFont = TypeScale.footnote
+    static let saveErrorSpacing = Spacing.s
 
     // MARK: Motion
 

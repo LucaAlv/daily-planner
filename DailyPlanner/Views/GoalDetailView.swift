@@ -27,7 +27,8 @@ struct GoalDetailView: View {
     /// going inactive, as in the task's detail.
     @State private var titleDraft: String
     @State private var notesDraft: String
-    @State private var newTaskDraft = ""
+    /// Add Task's title, and whether its last save failed, as in quick entry.
+    @State private var newTask = QuickEntryState()
     @FocusState private var focus: Field?
     @State private var addingFromBacklog = false
     @State private var addingGoal = false
@@ -88,10 +89,13 @@ struct GoalDetailView: View {
                             .accessibilityAction(named: "Remove from Goal") { editing.remove(todo) }
                     }
                     if goal.isOpen {
-                        TextField("Add Task", text: $newTaskDraft)
-                            .focused($focus, equals: .newTask)
-                            .submitLabel(.done)
-                            .onSubmit(addTask)
+                        VStack(alignment: .leading, spacing: GoalStyle.captionSpacing) {
+                            TextField("Add Task", text: $newTask.title)
+                                .focused($focus, equals: .newTask)
+                                .submitLabel(.done)
+                                .onSubmit(addTask)
+                            if newTask.saveFailed { SaveFailedLine() }
+                        }
                         Button("Add from Backlog", systemImage: "tray") { addingFromBacklog = true }
                     }
                 }
@@ -326,17 +330,14 @@ struct GoalDetailView: View {
         editing.delete(goal, now: clock.currentDate)
     }
 
-    /// Keeps the field focused for the next task; return on a blank field
-    /// ends adding.
+    /// Keeps the field focused for the next task, or to try again after a
+    /// failed save, as quick entry does; return on a blank field ends adding.
     private func addTask() {
-        do {
-            let captured = try Todo.capture(title: newTaskDraft, goal: goal, in: modelContext)
-            newTaskDraft = ""
-            if captured != nil { focus = .newTask }
-        } catch {
-            // The typed title stays in the field.
-            Self.logger.error("Capturing a goal's task failed: \(error.localizedDescription, privacy: .public)")
-        }
+        let result = QuickCapture.submit(
+            &newTask, goal: goal, in: modelContext, animation: GoalStyle.animation(reduceMotion: reduceMotion),
+            logger: Self.logger
+        )
+        if result.keepsFocus { focus = .newTask }
     }
 
     /// Neither draft is written to a goal deleted meanwhile: this runs as the

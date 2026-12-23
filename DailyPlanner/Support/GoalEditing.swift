@@ -69,6 +69,16 @@ struct GoalEditing {
         save("tasks added to a goal")
     }
 
+    /// Plan's Add Task, for a title still typed as its field leaves the screen.
+    /// Quick entry's line under the field would go unseen, so a failed save
+    /// keeps the task, as any other edit here, under the window's alert. A
+    /// blank title adds nothing.
+    func addTask(titled title: String, to goal: Goal) {
+        act("Adding a goal's typed task") {
+            try Todo.capture(title: title, goal: goal, keepsUnsaved: true, in: context) != nil
+        }
+    }
+
     private func save(_ what: String) {
         failures.save(context, logger: logger, what)
     }
