@@ -20,7 +20,8 @@ nonisolated struct FreshImport: Equatable, Sendable {
     /// wait once.
     static let limit = StoreSyncRefresh.visibleInterval
 
-    /// When the last import ended, whatever started it, failed or not.
+    /// When the last import that ran no longer than the limit ended, whatever
+    /// started it, failed or not.
     private(set) var lastImport: Date?
     /// When the last one that worked started: what it brought is that old.
     private(set) var lastSuccess: Date?
@@ -51,9 +52,12 @@ nonisolated struct FreshImport: Equatable, Sendable {
     /// Failed or not, it ends the hold: another try wouldn't come sooner.
     /// Unless it started longer before the hold than the limit, as one that
     /// was running when the iPhone suspended the app: it may have fetched
-    /// before the other device's change.
+    /// before the other device's change. For the same reason one that took
+    /// longer than the limit doesn't count as heard from iCloud, or a write
+    /// just after the app wakes would neither ask nor wait. One that really
+    /// ran that long costs an extra request.
     mutating func importEnded(startedAt start: Date, endedAt end: Date, succeeded: Bool) {
-        lastImport = end
+        if end.timeIntervalSince(start) < Self.limit { lastImport = end }
         if succeeded { lastSuccess = start }
         if let held = heldFrom?.date, held.timeIntervalSince(start) < Self.limit { heldFrom = nil }
     }

@@ -185,12 +185,12 @@ final class StoreSyncRefresher {
 
     /// Whether other devices' latest changes may not be here yet. Never
     /// without an account, when there are none to come.
-    var isBehind: Bool { account() != .noAccount && imports.isBehind(at: now().date) }
+    var isBehind: Bool { !account().isMissing && imports.isBehind(at: now().date) }
 
     /// An old "no account" counts, unlike in `LaunchImport.account(from:)`:
     /// nothing checks the account again on a wake, so every write would wait
     /// for the cap. A sign-in posts `CKAccountChanged`, which clears it.
-    private var canImport: Bool { !isOffline && account() != .noAccount }
+    private var canImport: Bool { !isOffline && !account().isMissing }
 
     private func request(for reason: String) {
         imports.asked(at: now())

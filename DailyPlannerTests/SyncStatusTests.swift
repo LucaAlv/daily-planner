@@ -259,14 +259,15 @@ struct SyncStatusTests {
     /// Siri can read the plan before a launch's first answer has come. Then
     /// the last launch's "no account" counts, so it never speaks of other
     /// devices where there are none; an answer that names no account state
-    /// changes nothing.
-    @Test func whileCheckingTheLastLaunchsNoAccountCounts() throws {
+    /// changes nothing. So does an account the app may not use.
+    @Test(arguments: [SyncAccount.noAccount, .restricted])
+    func whileCheckingTheLastLaunchsNoAccountCounts(account: SyncAccount) throws {
         let suite = "SyncStatusTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         #expect(SyncAccount.checking.orRemembered(in: defaults) == .checking)
 
-        SyncAccount.noAccount.remember(in: defaults)
+        account.remember(in: defaults)
         SyncAccount.couldNotDetermine.remember(in: defaults)
         #expect(SyncAccount.checking.orRemembered(in: defaults) == .noAccount)
         #expect(SyncAccount.available.orRemembered(in: defaults) == .available)

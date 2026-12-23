@@ -200,10 +200,12 @@ struct FreshImportTests {
         #expect(try await write("Call the bank", actions) == .seconds(1))
     }
 
-    /// Without an iCloud account no import comes. A sign-in brings a new
-    /// answer, and then it asks.
-    @Test func withoutAnAccountNoWriteWaits() async throws {
-        icloud.account = .noAccount
+    /// Without an iCloud account, or with one Screen Time or a profile keeps
+    /// from the app, no import comes. A sign-in brings a new answer, and then
+    /// it asks.
+    @Test(arguments: [SyncAccount.noAccount, .restricted])
+    func withoutAnAccountNoWriteWaits(account: SyncAccount) async throws {
+        icloud.account = account
         for _ in 1...3 {
             pass(.seconds(3600))
             #expect(try await write() == .zero)
@@ -250,6 +252,18 @@ struct FreshImportTests {
         })
 
         #expect(try await write("Call the bank", actions) == .seconds(2))
+    }
+
+    /// The same one, ending as the app wakes, before the write: it doesn't
+    /// make the data fresh, so the write still asks and waits.
+    @Test(arguments: [true, false])
+    func anImportFromBeforeTheSuspensionDoesNotMakeTheDataFresh(succeeded: Bool) async throws {
+        let started = fake.moment.date
+        pass(.seconds(3 * 3600))
+        importEnds(startedAt: started, succeeded: succeeded)
+
+        #expect(try await write() == .seconds(2))
+        #expect(icloud.asked.count == 1)
     }
 
     // MARK: The app on screen
@@ -400,11 +414,12 @@ struct FreshImportTests {
         pass(.seconds(3 * 3600))
         #expect(try !read(planner.actions(sync: PlannerSync(nil))).mayBeOutdated)
 
-        icloud.account = .noAccount
-        let actions = actions()
-        let answer = try read(actions)
-        #expect(!answer.mayBeOutdated)
-        #expect(!answer.says.contains("other devices"))
+        for account in [SyncAccount.noAccount, .restricted] {
+            icloud.account = account
+            let answer = try read(actions())
+            #expect(!answer.mayBeOutdated, "\(account)")
+            #expect(!answer.says.contains("other devices"), "\(account)")
+        }
         #expect(icloud.asked.isEmpty)
     }
 

@@ -19,14 +19,18 @@ nonisolated enum SyncAccount: Equatable, Sendable {
 }
 
 nonisolated extension SyncAccount {
-    /// Whether the last answer was "no account".
+    /// Whether nothing syncs until the account changes: there's none, or
+    /// Screen Time or a profile keeps the app from it.
+    var isMissing: Bool { self == .noAccount || self == .restricted }
+
+    /// Whether the last answer was one of those.
     static let noAccountKey = "iCloudNoAccount"
 
     /// Keeps an answer for the next launch's `orRemembered`, unless it names
     /// no account state.
     func remember(in defaults: UserDefaults) {
         switch self {
-        case .available, .noAccount, .restricted: defaults.set(self == .noAccount, forKey: Self.noAccountKey)
+        case .available, .noAccount, .restricted: defaults.set(isMissing, forKey: Self.noAccountKey)
         case .checking, .temporarilyUnavailable, .couldNotDetermine: break
         }
     }
