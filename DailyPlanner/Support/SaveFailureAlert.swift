@@ -57,7 +57,7 @@ struct SaveFailureAlert: Equatable {
     }
 
     /// Runs a model call that saves itself (`BacklogUndo.perform`);
-    /// nil when it threw. `what` reads as "Reopening a todo".
+    /// nil when it threw. `what` reads as "Undoing a Complete".
     @discardableResult
     mutating func attempt<T>(logger: Logger, _ what: String, _ body: () throws -> T) -> T? {
         do {
