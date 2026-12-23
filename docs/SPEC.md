@@ -147,7 +147,11 @@ around one habit: **review today and plan tomorrow, every evening.**
   strip appears to drop on, and the grid holds still under it; it takes the
   block only after the finger moves up onto it from the lowest point it
   reached, so a strip that slides in under a still finger takes nothing,
-  while a lift that went down into the grid can come back up onto it. A row
+  while a lift that went down into the grid can come back up onto it. The
+  strip lights while it has the block, and letting go drops it there exactly
+  then. It keeps the block until the finger is 8 pt back inside the timeline,
+  so a finger resting at the edge doesn't flicker between the two, and the
+  grid doesn't scroll meanwhile. A row
   dropped above the
   now-line on today lands on the first grid line at or after now; one that can't
   fit before the day ends is refused and stays anytime. On the Mac a row can

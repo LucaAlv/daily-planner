@@ -732,9 +732,10 @@ private struct TimelineContent: View {
     @State private var droppedID: ObjectIdentifier?
     /// Counts saved drops, for the drop haptic.
     @State private var drops = 0
-    /// The lifted block's pointer is above the timeline's top edge, over the
-    /// Anytime strip: its ghost and pill hide (the strip shows it instead),
-    /// and a drop there makes it an anytime block.
+    /// The Anytime strip is lit for the lifted block, whose pointer is over
+    /// it (`LiftPointer.isOverStrip`, which this follows for drawing): its
+    /// ghost and pill hide (the strip shows it instead), and a drop there
+    /// makes it an anytime block.
     @State private var isOverAnytime = false
     /// Where a task dragged over the grid would land.
     @State private var hoverStart: Int?
@@ -980,6 +981,11 @@ private struct TimelineContent: View {
         }
         .onChange(of: carriesToAnytime) { _, carries in
             anytimeMove?.onCarry?(carries)
+        }
+        // The strip sliding in moves the timeline's top without a drag event:
+        // a still pointer already up where the strip now is lights it.
+        .onChange(of: viewport.visibleHeight) {
+            if lift.liftedID != nil, !lift.isStepping { followHeldTop() }
         }
         .onChange(of: preview != nil) { _, dragging in
             isDragging = dragging
@@ -1535,13 +1541,15 @@ private struct TimelineContent: View {
             guard lift.liftedID == id, let travel = travel(to: y, for: id) else { break }
             changeLift { $0.update(id: id, translation: travel, geometry: placementGeometry) }
             tracker.pointer?.move(to: contentY(y), offset: scrollOffset.y, visibleHeight: viewport.visibleHeight)
-            hoverAnytime(isOverStrip(y, lifting: block) ? block : nil)
+            tracker.pointer?.hover(stripReach: stripReach(lifting: block))
+            lightStrip()
             followEdge()
         case .ended(let y):
             followHeldTop()
-            // Dropped on the strip: no move on the timeline, the block
+            // Dropped on the lit strip: no move on the timeline, the block
             // becomes an anytime one.
-            if lift.liftedID == id, isOverStrip(y, lifting: block), let anytimeMove {
+            if lift.liftedID == id, let anytimeMove, let pointer = tracker.pointer, pointer.id == id,
+               pointer.dropsOnStrip(at: contentY(y), offset: scrollOffset.y) {
                 changeLift(animation: TimelineStyle.cancelAnimation) { $0.cancel(id: id) }
                 if anytimeMove.perform(block).changed { drops += 1 }
                 break
@@ -1598,9 +1606,11 @@ private struct TimelineContent: View {
     /// Tells the lifted block's pointer how far the strip sliding in has
     /// moved the visible top (`ScrollOffset.held`), so a still pointer the
     /// top moved past neither scrolls the grid nor moves the block
-    /// (`LiftPointer.topHeld(_:)`).
+    /// (`LiftPointer.topHeld(_:)`). Lights the strip when that put it under a
+    /// pointer already up there.
     private func followHeldTop() {
         tracker.pointer?.topHeld(scrollOffset.held)
+        lightStrip()
     }
 
     /// The preview's span in scroll-content y once it can't follow the
@@ -1611,16 +1621,14 @@ private struct TimelineContent: View {
         return contentY(geometry.y(forMinute: preview.startMinute))...contentY(geometry.y(forMinute: preview.endMinute))
     }
 
-    /// Whether the pointer of the lifted `block`, at `y` in the "timeline"
-    /// space, is over the Anytime strip: moved up past the visible top by
-    /// `anytimeDropReach` (`LiftToAnytime`), while moving (not resizing) a
-    /// block the strip takes.
-    private func isOverStrip(_ y: CGFloat, lifting block: Block) -> Bool {
+    /// How far above the visible top the lifted `block`'s pointer is over the
+    /// Anytime strip (`LiftToAnytime`). Nil unless it's moving (not resizing)
+    /// a block the strip takes.
+    private func stripReach(lifting block: Block) -> CGFloat? {
         guard let anytimeMove, anytimeMove.onHover != nil, let preview, preview.id == ObjectIdentifier(block),
-              preview.kind == .move, !lift.isStepping, anytimeMove.allows(block),
-              let pointer = tracker.pointer, pointer.id == ObjectIdentifier(block)
-        else { return false }
-        return pointer.isOverStrip(at: contentY(y), offset: scrollOffset.y, reach: TimelineStyle.anytimeDropReach)
+              preview.kind == .move, !lift.isStepping, anytimeMove.allows(block)
+        else { return nil }
+        return TimelineStyle.anytimeDropReach
     }
 
     /// Whether the lift has started moving a block the strip would take, so
@@ -1631,6 +1639,16 @@ private struct TimelineContent: View {
               let block = blocks.first(where: { ObjectIdentifier($0) == preview.id })
         else { return false }
         return anytimeMove.allows(block)
+    }
+
+    /// Lights the strip while the lifted block's pointer is over it, by the
+    /// pointer's own word (`LiftPointer.isOverStrip`), which its release
+    /// drops by too. The pointer outlives its lift, so one from an earlier
+    /// lift, or while keys move the block, doesn't count.
+    private func lightStrip() {
+        guard let pointer = tracker.pointer, pointer.isOverStrip, pointer.id == lift.liftedID, !lift.isStepping
+        else { return hoverAnytime(nil) }
+        hoverAnytime(blocks.first { ObjectIdentifier($0) == pointer.id })
     }
 
     /// Tells the strip which block hovers over it, or nil for none, once per change.
@@ -1663,12 +1681,12 @@ private struct TimelineContent: View {
     }
 
     /// Starts or stops edge auto-scroll for where the pointer is now: the
-    /// lifted block's, or else a backlog drag's. Not over the strip: a lifted
-    /// block's pointer is past the top zone there, on its way to drop, and the
-    /// grid would run away under it.
+    /// lifted block's, or else a backlog drag's. Never over the lit strip: a
+    /// lifted block is on its way to drop there, and the grid would run away
+    /// under it (`EdgeAutoScroll.isPaused`).
     private func followEdge() {
         let canScroll = if let id = lift.liftedID {
-            !isOverAnytime && tracker.pointer?.id == id
+            tracker.pointer?.id == id
                 && (tracker.pointer?.edge.canScroll(from: scrollOffset.y, maxOffset: viewport.maxY, stuck: stuckSpan) ?? false)
         } else if holdGhost?.isRanged == true, let edge = tracker.create {
             edge.canScroll(from: scrollOffset.y, maxOffset: viewport.maxY)
@@ -1809,11 +1827,9 @@ private struct TimelineContent: View {
                 // released, by this drag's own pointer when it's the one
                 // tracked, in the frame its preview last had (`LiftPointer`).
                 let kind = kind(at: value.startLocation, in: placement)
-                let takesStrip = kind == .move && anytimeMove.map { $0.onHover != nil && $0.allows(block) } == true
                 let release = tracker.pointer.flatMap { pointer in
                     pointer.id == id ? pointer.release(
-                        began: contentY(value.startLocation.y), at: contentY(value.location.y),
-                        stripReach: takesStrip ? TimelineStyle.anytimeDropReach : nil
+                        began: contentY(value.startLocation.y), at: contentY(value.location.y)
                     ) : nil
                 }
                 let translation: CGFloat
