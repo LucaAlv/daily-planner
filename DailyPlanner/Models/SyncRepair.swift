@@ -91,25 +91,46 @@ nonisolated enum SyncRepair {
             result.skipped = true
             return result
         }
+        // How to undo each task, block and parent a merge moves. `rollback()`
+        // leaves those as moved in memory.
+        var takeBack: [() -> Void] = []
         // A fetch that fails partway rolls back too, so no half-done repair
         // is left pending for the user's next save to carry along.
         do {
             result.closed = try closeOpenBlocksOfDroppedTasks(in: context)
-            result.merged = try mergeDuplicateBlocks(in: context)
+            result.merged = try mergeDuplicateBlocks(in: context, takeBack: &takeBack)
             // After the same-id merge, so copies of one plan count once.
-            result.mergedSameDayBlocks = try mergeSameDayPlans(in: context)
-            result.mergedGoals = try mergeDuplicateGoals(in: context)
+            result.mergedSameDayBlocks = try mergeSameDayPlans(in: context, takeBack: &takeBack)
+            result.mergedGoals = try mergeDuplicateGoals(in: context, takeBack: &takeBack)
             result.mergedTemplates = try mergeSameNamedTemplates(in: context)
             // After the merge: a copy of a closed goal can bring open work.
             result.movedOffClosedGoals = try moveOpenWorkOffClosedGoals(in: context)
             guard result.changed else { return result }
             try context.save()
         } catch {
+            // Before it, so putting them back isn't left pending either.
+            for undo in takeBack.reversed() { undo() }
             context.rollback()
+            refresh(context)
             throw error
         }
         logger.info("Closed \(result.closed, privacy: .public) blocks of dropped tasks, merged \(result.merged, privacy: .public) duplicate blocks, \(result.mergedSameDayBlocks, privacy: .public) same-day plans, \(result.mergedGoals, privacy: .public) duplicate goals and \(result.mergedTemplates, privacy: .public) same-named templates, moved \(result.movedOffClosedGoals, privacy: .public) off closed goals")
         return result
+    }
+
+    /// After a rollback, makes everything the repair touches read its stored
+    /// values at once, as `DayReview.refresh` does for a failed Finish.
+    /// `rollback()` alone isn't enough: it clears `hasChanges`, but until a
+    /// fetch the outcomes, times and items still read as merged, and the
+    /// user's next save stores the failed repair with it, deletions included.
+    /// Each fetch is `try?`, so a failing one can't replace the save error.
+    private static func refresh(_ context: ModelContext) {
+        _ = try? context.fetch(FetchDescriptor<Block>())
+        context.processPendingChanges()
+        _ = try? context.fetch(FetchDescriptor<Block>())
+        _ = try? context.fetch(FetchDescriptor<Todo>())
+        _ = try? context.fetch(FetchDescriptor<Goal>())
+        _ = try? context.fetch(FetchDescriptor<ChecklistTemplate>())
     }
 
     /// Open blocks are few (today, the days ahead, unreviewed days), so
@@ -125,7 +146,7 @@ nonisolated enum SyncRepair {
         return closed
     }
 
-    private static func mergeDuplicateBlocks(in context: ModelContext) throws -> Int {
+    private static func mergeDuplicateBlocks(in context: ModelContext, takeBack: inout [() -> Void]) throws -> Int {
         var light = FetchDescriptor<Block>()
         light.propertiesToFetch = [\.id, \.copyID]
         let byID = Dictionary(grouping: try context.fetch(light), by: \.id).filter { $0.value.count > 1 }
@@ -158,7 +179,10 @@ nonisolated enum SyncRepair {
                 keeper.actualMinutes = timed.actualMinutes
             }
             for copy in sorted.dropFirst() {
-                copy.todo?.blocks?.removeAll { $0 === copy }
+                if let todo = copy.todo {
+                    todo.blocks?.removeAll { $0 === copy }
+                    takeBack.append { copy.todo = todo }
+                }
                 context.delete(copy)
                 merged += 1
             }
@@ -169,7 +193,7 @@ nonisolated enum SyncRepair {
     /// An open task's plans, grouped by day (see the header). Re-checked in
     /// memory: the fetch may still return a block the passes before closed
     /// or deleted.
-    private static func mergeSameDayPlans(in context: ModelContext) throws -> Int {
+    private static func mergeSameDayPlans(in context: ModelContext, takeBack: inout [() -> Void]) throws -> Int {
         struct TaskDay: Hashable {
             let todo: ObjectIdentifier
             let dayNumber: Int
@@ -189,7 +213,10 @@ nonisolated enum SyncRepair {
             // As in `mergeDuplicateBlocks`: no order every device agrees on.
             guard sorted[1].copyID != sorted[0].copyID else { continue }
             for plan in sorted.dropFirst() {
-                plan.todo?.blocks?.removeAll { $0 === plan }
+                if let todo = plan.todo {
+                    todo.blocks?.removeAll { $0 === plan }
+                    takeBack.append { plan.todo = todo }
+                }
                 context.delete(plan)
                 merged += 1
             }
@@ -221,7 +248,7 @@ nonisolated enum SyncRepair {
         return ordered
     }
 
-    private static func mergeDuplicateGoals(in context: ModelContext) throws -> Int {
+    private static func mergeDuplicateGoals(in context: ModelContext, takeBack: inout [() -> Void]) throws -> Int {
         var light = FetchDescriptor<Goal>()
         light.propertiesToFetch = [\.id, \.createdAt]
         let byID = Dictionary(grouping: try context.fetch(light), by: \.id).filter { $0.value.count > 1 }
@@ -235,15 +262,26 @@ nonisolated enum SyncRepair {
             // first made on a tie.
             let topRank = sorted.map(\.mergeRank).max() ?? 0
             let decided = topRank > 0 ? sorted.first { $0.mergeRank == topRank } : nil
+            let ownParent = keeper.parent
+            takeBack.append { if keeper.parent !== ownParent { keeper.parent = ownParent } }
             if let decided {
                 if decided !== keeper { keeper.take(decided) }
             } else {
                 keeper.takeEdits(from: others, continuing: keeper.predecessor)
             }
             for copy in others {
-                for todo in copy.todos ?? [] { todo.goal = keeper }
-                for child in copy.children ?? [] { child.parent = keeper }
-                copy.parent = nil
+                for todo in copy.todos ?? [] {
+                    todo.goal = keeper
+                    takeBack.append { todo.goal = copy }
+                }
+                for child in copy.children ?? [] {
+                    child.parent = keeper
+                    takeBack.append { child.parent = copy }
+                }
+                if let parent = copy.parent {
+                    copy.parent = nil
+                    takeBack.append { copy.parent = parent }
+                }
                 context.delete(copy)
                 merged += 1
             }
