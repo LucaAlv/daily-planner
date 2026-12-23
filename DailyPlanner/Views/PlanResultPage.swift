@@ -120,7 +120,7 @@ struct PlanResultPage: View {
         let blocks = Block.timeline(on: day, from: dayBlocks)
         let anytime = Block.anytime(on: day, from: dayBlocks, openFirst: true)
         let editing = BlockEditing(
-            context: modelContext, undoManager: undoManager, undoFailures: windowFailures, reduceMotion: reduceMotion,
+            context: modelContext, undoManager: undoManager, failures: windowFailures, reduceMotion: reduceMotion,
             logger: Self.logger
         )
         return VStack(spacing: 0) {

@@ -596,7 +596,7 @@ struct PlanView: View {
     private func detailActions(for block: Block) -> [TodoDetailView.BlockAction] {
         guard block.isOpen else { return [] }
         let editing = BlockEditing(
-            context: modelContext, undoManager: undoManager, undoFailures: windowFailures, reduceMotion: reduceMotion,
+            context: modelContext, undoManager: undoManager, failures: windowFailures, reduceMotion: reduceMotion,
             logger: Self.logger
         )
         let name = block.todo?.title ?? ""

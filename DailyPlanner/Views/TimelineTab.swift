@@ -94,7 +94,7 @@ struct TimelineTab: View {
 
     private var editing: BlockEditing {
         BlockEditing(
-            context: modelContext, undoManager: undoManager, undoFailures: windowFailures, reduceMotion: reduceMotion,
+            context: modelContext, undoManager: undoManager, failures: windowFailures, reduceMotion: reduceMotion,
             logger: Self.logger
         )
     }
