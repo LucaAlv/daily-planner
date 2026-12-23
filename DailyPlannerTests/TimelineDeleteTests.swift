@@ -325,7 +325,7 @@ struct TimelineDeleteTests {
 
         #expect(todo.isDeleted)
         #expect(block.isDeleted)
-        guard case .delete(let snapshot) = failed.undo else {
+        guard case .delete(let snapshot, _) = failed.undo else {
             Issue.record("Expected a delete undo")
             return
         }

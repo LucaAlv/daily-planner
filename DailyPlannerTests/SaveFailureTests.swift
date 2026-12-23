@@ -272,7 +272,7 @@ struct SaveFailureTests {
             try todo.completeUndoably(today: today, now: .now, in: store.context)
         }
 
-        guard case .complete(let undone) = try #require(undo) else {
+        guard case .complete(let undone, _) = try #require(undo) else {
             Issue.record("Expected a complete undo")
             return
         }
@@ -290,7 +290,7 @@ struct SaveFailureTests {
         let failed = try #require(throws: BacklogUndo.SaveFailed.self) {
             try todo.completeUndoably(today: today, now: .now, in: store.context)
         }
-        guard case .complete(let undone) = failed.undo else {
+        guard case .complete(let undone, _) = failed.undo else {
             Issue.record("Expected a complete undo")
             return
         }
@@ -308,7 +308,7 @@ struct SaveFailureTests {
             try todo.deleteUndoably(today: today, now: .now, in: store.context)
         }
 
-        guard case .delete(let snapshot) = try #require(undo) else {
+        guard case .delete(let snapshot, _) = try #require(undo) else {
             Issue.record("Expected a delete undo")
             return
         }
@@ -331,7 +331,7 @@ struct SaveFailureTests {
             try todo.deleteUndoably(today: today, now: .now, in: store.context)
         }
 
-        guard case .cancel(let cancelled, let reopened, _) = try #require(undo) else {
+        guard case .cancel(let cancelled, let reopened, _, _) = try #require(undo) else {
             Issue.record("Expected a cancel undo")
             return
         }
@@ -550,7 +550,7 @@ struct SaveFailureTests {
             manager.groupsByEvent = false
             released = manager
             manager.beginUndoGrouping()
-            BacklogUndo.complete(todo).register(
+            BacklogUndo.complete(todo, BacklogUndo.Occasion(today: today, now: .now)).register(
                 on: manager, in: store.context, animation: nil, failures: host.binding, logger: logger
             )
             manager.endUndoGrouping()

@@ -90,8 +90,7 @@ nonisolated struct TodoEdit {
         }
         // Stays completed while another of its blocks is done, as after an
         // untick (`Block.reopen`).
-        let hasDoneBlock = (todo.blocks ?? []).contains { $0.outcome == .done }
-        if todo.completedAt == after.completedAt, before.completedAt != nil || !hasDoneBlock {
+        if todo.completedAt == after.completedAt, before.completedAt != nil || !todo.hasDoneBlock {
             todo.completedAt = before.completedAt
         }
         todo.leaveClosedGoal()
