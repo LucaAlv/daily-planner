@@ -221,8 +221,9 @@ enum TimelineStyle {
     static let liftStroke = Color.white.opacity(0.12)
     static let liftStrokeWidth: CGFloat = 0.5
     /// How far above the timeline's top edge a lifted block's pointer must
-    /// be to count as over the Anytime strip: past a finger's overshoot
-    /// while it holds the top edge to scroll earlier.
+    /// be to enter the Anytime strip: past a finger's overshoot while it
+    /// holds the top edge to scroll earlier. It leaves only
+    /// `EdgeAutoScroll.leaveInset` back inside the timeline.
     static let anytimeDropReach: CGFloat = 16
     /// How long after a lift the grid stays held in place on screen, past
     /// the update that hides the strip the lift showed.

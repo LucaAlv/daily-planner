@@ -28,6 +28,8 @@ import Foundation
 ///   held pointer start again from where the pointer then is, as for a drag
 ///   starting in a zone: a still pointer neither scrolls nor moves what it
 ///   drags, even past the new top.
+/// - Nothing scrolls while a lifted block's pointer is over the Anytime strip
+///   above the timeline (`isPaused`).
 /// - Scrolling stops at the content's ends, and once what's dragged can't
 ///   follow (`canScroll(from:maxOffset:stuck:)`).
 ///
@@ -54,6 +56,9 @@ nonisolated struct EdgeAutoScroll: Equatable {
     /// settles on whole pixels, so its offset can stop a fraction short of a
     /// fractional end.
     static let endTolerance: CGFloat = 0.5
+    /// How far back inside the timeline a lifted block's pointer leaves the
+    /// Anytime strip above it (`LiftToAnytime`).
+    static let leaveInset: CGFloat = 8
     /// A gap between the offset asked for and the real one wider than this
     /// means something else moved the view: half the longest frame's travel.
     static var resyncDistance: CGFloat { maxSpeed * CGFloat(maxElapsed) / 2 }
@@ -71,6 +76,10 @@ nonisolated struct EdgeAutoScroll: Equatable {
     private var topFloor: CGFloat = 0
     /// Off for a backlog drag, whose bottom edge the system scrolls.
     private var scrollsDown = true
+    /// Set while the pointer is over the Anytime strip, which reaches a little
+    /// into the top zone (`leaveInset`): the grid would race under a block on
+    /// its way off it. The zones still follow the pointer.
+    var isPaused = false
 
     /// Starts tracking a drag at `pointerY`.
     init(pointerY: CGFloat, visibleHeight: CGFloat) {
@@ -111,10 +120,10 @@ nonisolated struct EdgeAutoScroll: Equatable {
     }
 
     /// Points per second: negative scrolls up, toward the content's start;
-    /// positive scrolls down; 0 outside both zones.
+    /// positive scrolls down; 0 outside both zones and while paused.
     var velocity: CGFloat {
         let zone = zone
-        guard zone > 0 else { return 0 }
+        guard zone > 0, !isPaused else { return 0 }
         let fromTop = pointerY
         let fromBottom = visibleHeight - pointerY
         if fromTop < topReach {
