@@ -248,8 +248,9 @@ struct GoalEditingTests {
         #expect(goal.sortedTodos.open.map(\.title) == ["Glossary"])
         try store.acceptSaves()
         try store.context.save()
+        // Every one, not only the goal's: an extra copy can lack its goal.
         let saved = try ModelContext(store.container).fetch(FetchDescriptor<Todo>())
-        #expect(saved.filter { $0.goal != nil }.map(\.title) == ["Glossary"])
+        #expect(saved.filter { $0.title == "Glossary" }.map(\.goal?.id) == [goal.id])
     }
 
     @Test func aTypedTaskIsAddedAsItsPageCloses() throws {

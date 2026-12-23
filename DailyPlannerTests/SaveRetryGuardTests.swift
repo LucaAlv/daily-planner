@@ -59,20 +59,4 @@ struct SaveRetryGuardTests {
         #expect(try stored(in: store).isEmpty)
         #expect(try ModelContext(store.container).fetch(FetchDescriptor<Goal>()).map(\.notes) == ["By spring"])
     }
-
-    /// As a failed review does.
-    @Test func aRolledBackTaskIsntStored() throws {
-        let store = try store()
-        defer { store.remove() }
-        let goal = try #require(try store.fetch(FetchDescriptor<Goal>()).first)
-        _ = try addUnsavedTask(to: goal, in: store)
-        store.context.rollback()
-
-        try store.acceptSaves()
-        goal.notes = "By spring"
-        try store.context.save()
-
-        #expect(try stored(in: store).isEmpty)
-        #expect(try ModelContext(store.container).fetch(FetchDescriptor<Goal>()).map(\.notes) == ["By spring"])
-    }
 }

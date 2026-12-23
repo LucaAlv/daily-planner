@@ -9,10 +9,10 @@ import SwiftData
 /// the app counts on that (`SaveFailureHost`). But SwiftData's store also
 /// keeps the failed save's inserts, and writes those too, as further rows with
 /// the same `id`: two after one failure, three after two, and still one after
-/// the model was deleted or rolled back. iOS 27.2 does all of this, macOS 26.7
-/// at least the one for a deleted model. A fetch, of anything, clears them.
-/// Lists on screen usually fetch in between; Siri, an agent and autosave may
-/// not.
+/// the model was deleted or rolled back. Seen on iOS 27.2 and macOS 26.7,
+/// where the further ones lack their relationships. A fetch, of anything,
+/// clears them. Lists on screen usually fetch in between; Siri, an agent and
+/// autosave may not.
 ///
 /// So this fetches when a save starts and the one before it never finished.
 /// It watches the context, not the callers, since autosave has none.
