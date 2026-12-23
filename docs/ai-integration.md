@@ -83,7 +83,7 @@ Query: `EntityStringQuery` matches on title. `suggestedEntities` returns every o
 | `periodStart`, `periodEnd: Date?` (nil for a project) | `period(planningDay:)`; the end is `upperBound` − 1 day |
 | `progress`: "2 of 5 tasks done" | `GoalProgress` (sub-goals included); `spoken` already exists |
 | `parent: GoalEntity?` | `Goal.parent` |
-| `status`: open · achieved · continued · returned · dropped · unknown | `effectiveOutcome`; unknown covers an outcome written by a newer build |
+| `status`: open · achieved · continued · returned · dropped · unknown | `effectiveOutcome`; unknown covers an outcome written by a newer build. When the fetch that finds the continued goals fails, a read fails rather than give the stored outcome; the answer to a write that is already saved says unknown |
 | `timing`: current · upcoming · past | `timing(today:planningDay:)` |
 
 Query: match on title (open goals in the suggested order, then closed ones, latest closed first). `suggestedEntities` returns every open goal, in `GoalList`'s groups: this week's, this month's, projects, upcoming, then overdue, each in its list's order. Upcoming goals are valid targets for Set Task Goal and Add Task, and overdue ones are what Close Goal is most often for, so the picker shows them too; no App Shortcut phrase takes a goal, so Siri has no names to match. Progress walks the goal's sub-goals, so it's built only for the goals returned, once per goal per call. The parent chain stops two levels up, and at a goal already in it (a loop in synced data).

@@ -134,7 +134,7 @@ struct InsertRefusingStore {
     }
 
     /// Fails the test if SQLite refuses `sql`, such as for a table that isn't there.
-    private static func execute(_ sql: String, at url: URL) throws {
+    fileprivate static func execute(_ sql: String, at url: URL) throws {
         var database: OpaquePointer?
         defer { sqlite3_close(database) }
         try #require(sqlite3_open(url.path, &database) == SQLITE_OK)
@@ -154,6 +154,47 @@ extension ReviewRefusingStore {
     }
 
     func acceptReviews() throws { try acceptInserts() }
+}
+
+/// A writable file-backed store that a test makes fail and then work again,
+/// with no seam in production code: the test changes the SQLite file under
+/// SwiftData. Works until told otherwise. Call `remove()` at the end of each
+/// test.
+struct FaultyStore {
+    let container: ModelContainer
+    let context: ModelContext
+    private let directory: URL
+    private var url: URL { directory.appendingPathComponent("test.store") }
+
+    /// `seed` is saved before the store opens.
+    init(seed: (ModelContext) throws -> Void = { _ in }) throws {
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FaultyStore-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("test.store")
+        try ReadOnlyStore.seedStore(at: url, seed)
+        container = try ModelContainer(for: AppSchema.schema, configurations: ModelConfiguration(url: url))
+        context = container.mainContext
+    }
+
+    /// Every fetch of goals throws until `acceptGoalFetches()`: a column each
+    /// one reads goes by another name. A goal already read stays readable, so
+    /// read what the test needs first.
+    func refuseGoalFetches() throws {
+        try InsertRefusingStore.execute("ALTER TABLE ZGOAL RENAME COLUMN ZCONTINUESID TO ZHIDDEN", at: url)
+    }
+
+    func acceptGoalFetches() throws {
+        try InsertRefusingStore.execute("ALTER TABLE ZGOAL RENAME COLUMN ZHIDDEN TO ZCONTINUESID", at: url)
+    }
+
+    func remove() {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    func fetch<T: PersistentModel>(_ descriptor: FetchDescriptor<T> = FetchDescriptor<T>()) throws -> [T] {
+        try context.fetch(descriptor)
+    }
 }
 
 @Suite("Backlog")

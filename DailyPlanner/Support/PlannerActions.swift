@@ -126,7 +126,8 @@ nonisolated enum GoalStatus: String, CaseIterable, Sendable {
     case continued
     case returned
     case dropped
-    /// An outcome a newer build wrote that this one doesn't know.
+    /// An outcome a newer build wrote that this one doesn't know. Or, in the
+    /// answer to a write, one that couldn't be read once it was saved.
     case unknown
 }
 
@@ -738,7 +739,7 @@ final class PlannerActions {
             throw PlannerError.goalNotSaved
         }
         guard let goal else { throw PlannerError.blankGoalTitle }
-        return try goalInfoBuilder().info(goal)
+        return try goalInfoBuilder(afterSave: true).info(goal)
     }
 
     /// The week or month of `horizon` holding `day`, or the standard day,
@@ -788,7 +789,7 @@ final class PlannerActions {
                 throw PlannerError.goalNotSaved
             }
             unsavedCloses.removeValue(forKey: goal.id)
-            return try goalInfoBuilder().info(goal)
+            return try goalInfoBuilder(afterSave: true).info(goal)
         }
         let planningDay = settings().planningDay
         let preview = try closePreview(goal, outcome: confirmed.outcome, planningDay: planningDay)
@@ -806,7 +807,7 @@ final class PlannerActions {
             throw PlannerError.goalNotSaved
         }
         guard closing != .refused else { throw PlannerError.goalNotClosed }
-        return try goalInfoBuilder().info(goal)
+        return try goalInfoBuilder(afterSave: true).info(goal)
     }
 
     /// The close of `goal` with `outcome` whose save failed, while the goal
@@ -1189,11 +1190,11 @@ final class PlannerActions {
             groups.append((.closed, closed))
         }
         let builder = try goalInfoBuilder()
-        let sections = groups.compactMap { group, goals -> GoalsPage.Section? in
+        let sections = try groups.compactMap { group, goals -> GoalsPage.Section? in
             let kept = goals.filter {
                 (horizon == nil || $0.horizon == horizon) && text.map($0.title.localizedStandardContains) != false
             }
-            return kept.isEmpty ? nil : GoalsPage.Section(group: group, goals: kept.map(builder.info))
+            return kept.isEmpty ? nil : GoalsPage.Section(group: group, goals: try kept.map(builder.info))
         }
         return GoalsPage(sections: sections, horizon: horizon)
     }
@@ -1234,7 +1235,7 @@ final class PlannerActions {
             try canonicalGoals(ids: ids).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }
         )
         let builder = try goalInfoBuilder()
-        return ids.compactMap { byID[$0] }.map(builder.info)
+        return try ids.compactMap { byID[$0] }.map(builder.info)
     }
 
     /// The goal with `id`, which must be there and open.
@@ -1275,9 +1276,12 @@ final class PlannerActions {
         return order.compactMap { kept[$0] }
     }
 
-    /// For one call: reads the date and planning day once.
-    private func goalInfoBuilder() throws -> GoalInfoBuilder {
-        GoalInfoBuilder(context: try context, today: clock.today, planningDay: settings().planningDay)
+    /// For one call: reads the date and planning day once. `afterSave` for
+    /// the answer to a write (`GoalInfoBuilder.afterSave`).
+    private func goalInfoBuilder(afterSave: Bool = false) throws -> GoalInfoBuilder {
+        GoalInfoBuilder(
+            context: try context, today: clock.today, planningDay: settings().planningDay, afterSave: afterSave
+        )
     }
 
     // MARK: Write gate
@@ -1324,8 +1328,8 @@ final class PlannerActions {
         return try todos.map { try info($0, goals: goals) }
     }
 
-    /// `goals` is the call's builder; a single task makes its own. `today`
-    /// decides the status, the calendar date when nil.
+    /// `goals` is the call's builder; a single task, the answer to a write,
+    /// makes its own. `today` decides the status, the calendar date when nil.
     private func info(_ todo: Todo, goals: GoalInfoBuilder? = nil, today: CalendarDay? = nil) throws -> TaskInfo {
         let today = today ?? clock.today
         let status: TaskStatus = if todo.cancelledAt != nil {
@@ -1341,7 +1345,7 @@ final class PlannerActions {
             id: todo.id, title: todo.title, notes: todo.notes, estimateMinutes: todo.estimateMinutes,
             status: status, markedFor: todo.activePreferredDay(today: today),
             goal: try todo.goal.flatMap { goal in
-                try goal.isDeleted || (context.hasChanges && goal.isGone) ? nil : (goals ?? goalInfoBuilder()).info(goal)
+                try goal.isDeleted || (context.hasChanges && goal.isGone) ? nil : (goals ?? goalInfoBuilder(afterSave: true)).info(goal)
             }
         )
     }
@@ -1368,42 +1372,55 @@ private final class GoalInfoBuilder {
     private let context: ModelContext
     private let today: CalendarDay
     private let planningDay: PlanningDay
+    /// What it describes is saved already: a status that can't be read is
+    /// then unknown, since an error would say the write failed. In a read it
+    /// throws.
+    private let afterSave: Bool
     private var continuedIDs: Set<UUID>?
     private var built: [PersistentIdentifier: GoalInfo] = [:]
 
-    init(context: ModelContext, today: CalendarDay, planningDay: PlanningDay) {
+    init(context: ModelContext, today: CalendarDay, planningDay: PlanningDay, afterSave: Bool) {
         self.context = context
         self.today = today
         self.planningDay = planningDay
+        self.afterSave = afterSave
     }
 
-    func info(_ goal: Goal) -> GoalInfo {
+    func info(_ goal: Goal) throws -> GoalInfo {
         if let info = built[goal.persistentModelID] { return info }
-        let info = make(goal, below: [], levels: Self.parentLevels)
+        let info = try make(goal, below: [], levels: Self.parentLevels)
         built[goal.persistentModelID] = info
         return info
     }
 
     /// `below` holds the goals already in the chain, so a loop in synced
     /// data ends rather than recursing for ever.
-    private func make(_ goal: Goal, below: Set<UUID>, levels: Int) -> GoalInfo {
+    private func make(_ goal: Goal, below: Set<UUID>, levels: Int) throws -> GoalInfo {
         let chain = below.union([goal.id])
         var parent: GoalInfo?
         if levels > 0, let up = goal.parent, !chain.contains(up.id), !up.isDeleted {
-            parent = make(up, below: chain, levels: levels - 1)
+            parent = try make(up, below: chain, levels: levels - 1)
         }
         let period = goal.period(planningDay: planningDay)
         return GoalInfo(
             id: goal.id, title: goal.title, notes: goal.notes, horizon: goal.horizon,
             periodStart: period?.lowerBound, periodEnd: period?.upperBound.previous, progress: goal.progress,
-            status: status(goal), timing: goal.timing(today: today, planningDay: planningDay).map(GoalTiming.init),
+            status: try status(goal), timing: goal.timing(today: today, planningDay: planningDay).map(GoalTiming.init),
             parent: parent
         )
     }
 
-    private func status(_ goal: Goal) -> GoalStatus {
+    /// Without knowing which goals were continued, a closed goal's stored
+    /// outcome can be the wrong one (`Goal.effectiveOutcome`), so it's never
+    /// given then.
+    private func status(_ goal: Goal) throws -> GoalStatus {
         if goal.isOpen { return .open }
-        let continued = continuedIDs ?? Goal.continuedIDs(among: (try? context.fetch(FetchDescriptor<Goal>())) ?? [])
+        let continued: Set<UUID>
+        do {
+            continued = try continuedIDs ?? Goal.continuedIDs(among: context.fetch(FetchDescriptor<Goal>()))
+        } catch where afterSave {
+            return .unknown
+        }
         continuedIDs = continued
         return goal.effectiveOutcome(continuedIDs: continued).flatMap { GoalStatus(rawValue: $0.rawValue) } ?? .unknown
     }

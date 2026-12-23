@@ -760,3 +760,92 @@ extension FailedGoalActionsTests {
         #expect(try actions.goals(matching: "Ship").isEmpty)
     }
 }
+
+/// Goal reads and writes on a store that fails and then works again.
+@Suite("Planner actions, goals, the store recovers")
+struct RecoveringGoalActionsTests {
+    func actions(_ store: FaultyStore) -> PlannerActions {
+        PlannerActions(
+            context: store.context, clock: DayClock(notificationCenter: NotificationCenter()), isImportHolding: { false }
+        )
+    }
+
+    /// A goal achieved on one device and continued on another, so only the
+    /// goal that continues it says so, with a finished and an open task.
+    func continuedGoalStore() throws -> FaultyStore {
+        try FaultyStore {
+            let earlier = Goal(title: "Ship v1", horizon: .project, periodStart: nil)
+            earlier.outcome = .achieved
+            earlier.closedAt = .now
+            $0.insert(earlier)
+            let next = Goal(title: "Ship v1", horizon: .project, periodStart: nil)
+            next.continuesID = earlier.id
+            $0.insert(next)
+            for title in ["Done", "Open"] {
+                let todo = Todo(title: title, backlogSortIndex: 0)
+                if title == "Done" { todo.completedAt = .now }
+                $0.insert(todo)
+                todo.goal = earlier
+            }
+        }
+    }
+
+    func refuseGoalFetchesAfterASave(in store: FaultyStore) -> any NSObjectProtocol {
+        NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: store.context, queue: nil) { _ in
+            MainActor.assumeIsolated { #expect(throws: Never.self) { try store.refuseGoalFetches() } }
+        }
+    }
+
+    @Test func aFailedGoalFetchFailsTheReadRatherThanGiveTheStoredOutcome() throws {
+        let store = try continuedGoalStore()
+        defer { store.remove() }
+        let actions = actions(store)
+        let ids = try store.fetch(FetchDescriptor<Todo>()).map(\.id)
+        // Read before the fetches fail, and held: only the one that finds
+        // which goals were continued is left to fail.
+        let goals = try store.fetch(FetchDescriptor<Goal>())
+        #expect(try actions.tasks(ids: ids).map(\.goal?.status) == [.continued, .continued])
+
+        try store.refuseGoalFetches()
+        #expect(throws: (any Error).self) { try actions.tasks(ids: ids) }
+
+        try store.acceptGoalFetches()
+        #expect(try actions.tasks(ids: ids).map(\.goal?.status) == [.continued, .continued])
+        #expect(goals.count == 2)
+    }
+
+    /// The task is saved as done by the time its goal can't be read: an error
+    /// would say it wasn't.
+    @Test func aGoalFetchThatFailsAfterAWriteGivesAnUnknownStatusNotAnError() async throws {
+        let store = try continuedGoalStore()
+        defer { store.remove() }
+        let actions = actions(store)
+        let open = try #require(try store.fetch(FetchDescriptor<Todo>()).first(where: \.isOpen))
+        let goals = try store.fetch(FetchDescriptor<Goal>())
+        #expect(try actions.tasks(ids: [open.id]).first?.goal?.status == .continued)
+        let observer = refuseGoalFetchesAfterASave(in: store)
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        let completed = try await actions.completeTask(id: open.id)
+
+        #expect(completed.task.status == .done)
+        #expect(completed.task.goal?.status == .unknown)
+        #expect(goals.count == 2)
+    }
+
+    @Test func aGoalFetchThatFailsAfterAGoalClosesGivesAnUnknownStatusNotAnError() async throws {
+        let store = try continuedGoalStore()
+        defer { store.remove() }
+        let actions = actions(store)
+        let goal = try #require(try store.fetch(FetchDescriptor<Goal>()).first(where: \.isOpen))
+        let preview = try actions.closePreview(goalID: goal.id, outcome: .achieved)
+        let observer = refuseGoalFetchesAfterASave(in: store)
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        let closed = try await actions.closeGoal(preview)
+
+        #expect(closed.status == .unknown)
+        try store.acceptGoalFetches()
+        #expect(try actions.goals(ids: [goal.id]).map(\.status) == [.achieved])
+    }
+}
