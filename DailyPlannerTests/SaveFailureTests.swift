@@ -488,18 +488,21 @@ struct SaveFailureTests {
     /// The same for a cancelled task's later block, which Delete removed.
     // Value: protects=undoing a failed Cancel after a rollback inserts no second block with that id; fails_when=perform(in:) restores a removed block without checking the original came back; why_new=the rollback test above has no blocks, and its check is on the task; seam=none; no_claim=which screen rolls back (context.rollback() stands in for Review's Finish and SyncRepair)
     @Test func undoingAFailedCancelAfterARollbackDoesNotDuplicateItsLaterBlock() throws {
+        // Read once: a run that crosses midnight between two reads would take
+        // the later block for today's (#226).
+        let now = Date.now, today = CalendarDay(now)
         let store = try ReadOnlyStore {
             let todo = Todo(title: "Planned twice", backlogSortIndex: 0)
             $0.insert(todo)
             for offset in [-1, 1] {
-                $0.insert(Block(todo: todo, day: CalendarDay(.now).adding(days: offset), startMinute: 600, plannedMinutes: 30))
+                $0.insert(Block(todo: todo, day: today.adding(days: offset), startMinute: 600, plannedMinutes: 30))
             }
         }
         defer { store.remove() }
         let todo = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
         let later = try #require(try store.fetch(FetchDescriptor<Block>()).first { $0.day > today })
         let failed = try #require(throws: BacklogUndo.SaveFailed.self) {
-            try todo.deleteUndoably(includingPlanned: true, today: today, now: .now, in: store.context)
+            try todo.deleteUndoably(includingPlanned: true, today: today, now: now, in: store.context)
         }
         #expect(later.isDeleted)
         store.context.rollback()
