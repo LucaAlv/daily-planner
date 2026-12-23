@@ -30,6 +30,8 @@ struct BlockEditing {
 
     /// Ticks a block done, or reopens it.
     func toggle(_ block: Block, at date: Date) {
+        // Before the first read: a deleted block's values can trap.
+        guard !block.isGone else { return }
         let action: BlockEdit.Action = block.outcome == .done ? .markNotDone : .markDone
         commit("tick", action, block, animation: tickAnimation) {
             if block.outcome == .done {

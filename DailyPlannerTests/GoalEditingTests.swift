@@ -153,6 +153,38 @@ struct GoalEditingTests {
         #expect(!store.context.hasChanges)
     }
 
+    /// Leaving the goal's page commits its notes, edited or not. Another
+    /// screen's change that can't be saved isn't this page's to report.
+    @Test func leavingWithUntouchedNotesDoesntReportAnotherChange() throws {
+        let store = try store()
+        defer { store.remove() }
+        let project = try goal(.project, in: store)
+        let goal = try goal(in: store)
+        try store.refuseSaves()
+        project.rename(to: "Ship v2")
+
+        editing(store.context).setNotes(goal.notes, of: goal)
+
+        #expect(!host.isPresented)
+        #expect(project.title == "Ship v2")
+    }
+
+    /// Back after a failed Add Task: the task was taken back, so there is
+    /// nothing the app keeps trying to save.
+    @Test func leavingAfterAFailedAddTaskReportsNothing() throws {
+        let store = try store()
+        defer { store.remove() }
+        let goal = try goal(in: store)
+        var entry = QuickEntryState(title: "Screenshots")
+        try store.refuseSaves()
+        _ = QuickCapture.submit(&entry, goal: goal, in: store.context, animation: nil, logger: logger)
+
+        editing(store.context).setNotes(goal.notes, of: goal)
+
+        #expect(entry.saveFailed)
+        #expect(!host.isPresented)
+    }
+
     // MARK: Add from Backlog
 
     /// A store with a goal for this week and two tasks in the backlog.

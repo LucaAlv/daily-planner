@@ -21,9 +21,11 @@ struct GoalEditing {
         save("a goal's title")
     }
 
+    /// Untouched notes save nothing: the page commits them as it closes, and
+    /// would report another screen's change that already failed to save.
     func setNotes(_ notes: String, of goal: Goal) {
-        guard !goal.isGone else { return }
-        if goal.notes != notes { goal.notes = notes }
+        guard !goal.isGone, notes != goal.notes else { return }
+        goal.notes = notes
         save("a goal's notes")
     }
 
