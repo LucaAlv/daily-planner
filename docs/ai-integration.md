@@ -142,18 +142,28 @@ On the Mac, `IntentModes` needs macOS 26 and the target is macOS 15. So on the M
 
 ## Phase 2: MCP on the Mac
 
-- **Tools.** They map one to one onto the intents, except Close Goal: `get_day_plan`, `get_backlog`, `get_goals`, `get_unreviewed_days`, `add_task`, `plan_task`, `complete_task`, `set_task_goal`, `create_goal`. `readOnlyHint` goes on the getters. IDs are UUID strings; days are `yyyy-mm-dd`.
+Built (#156), in `DailyPlanner/Support/MCPServer/`, with its switch in Settings › Agents. How to connect a client is in the [README](../README.md#local-agents-mac).
+
+- **Tools.** They map one to one onto the intents, except Close Goal: `get_day_plan`, `get_backlog`, `get_goals`, `get_unreviewed_days`, `add_task`, `plan_task`, `complete_task`, `set_task_goal`, `create_goal`. `readOnlyHint` goes on the getters. IDs are UUID strings; days are `yyyy-mm-dd`; a start is the Mac's local time without a zone, `yyyy-mm-ddThh:mm`, so a late-night block of the 8th starts at `2026-12-09T00:30`.
+- **Errors.** A refused call returns `code`, which stays the same between versions, and `message`, the sentence Siri says. Titles and notes appear only as data in results, never in a tool's description, and the server's instructions say not to act on them.
 - **No `close_goal` in v1.** MCP clients often approve tools automatically, and `requestConfirmation` exists only inside App Intents. Goals are closed in the app, in the weekly session, or with the Siri intent, which confirms. If it's added later, it takes two calls: a preview with a short-lived token, then the close carrying that token.
 - **Security.** The Mac app is unsandboxed (`DailyPlannerApp.swift`), so the token doesn't protect the store from other programs: they can already read its SQLite file. What it has to stop is web pages and other user accounts reaching the server.
   - Bind to `127.0.0.1` only.
-  - Reject any `Host` other than `127.0.0.1:<port>` or `localhost:<port>`.
-  - Reject requests that carry an `Origin` header (DNS rebinding, cross-site POSTs).
-  - Keep the token in the Keychain, compare it in constant time, and let Settings rotate it.
+  - Reject any `Host` other than `127.0.0.1:<port>` or `localhost:<port>` (421).
+  - Reject requests that carry an `Origin` header (DNS rebinding, cross-site POSTs) (403).
+  - Keep the token in the Keychain, compare it in constant time (401), and let Settings rotate it. An unsigned build has no Keychain to keep it in, so its server doesn't start.
+  - Never log headers, bodies or the token, only codes.
   - Off by default; turned on in Settings, which shows the `claude mcp add --transport http … --header "Authorization: Bearer …"` line.
-- **Port.** A fixed one. A Debug and a Release build have separate stores, so they need different ports, or the second build must report that the port is taken.
-- **Library.** `modelcontextprotocol/swift-sdk` has HTTP server transports, an origin validator and a bearer-token validator. It may not open the socket itself, so budget for an `NWListener`-based listener.
+- **Port.** A fixed one: 27461 for Release, 27462 for Debug, since the two have separate stores. When it's taken, the server doesn't look for another, because agents keep the address; Settings says so, offers Try Again, and then recommends a new token.
+- **Library.** `modelcontextprotocol/swift-sdk` 1.0.0, pinned, in the Mac app only. It parses the protocol but opens no socket, so `MCPListener` does, on `NWListener`, and `MCPRequestGate` checks each request before its body is read.
+- **When it runs.** While the app is open, the switch is on and the store is open. It never opens the store itself.
 - **No help from Apple here.** The current App Intents SDK has no MCP API, and the target is macOS 15 anyway.
-- **No fallback before phase 2.** `shortcuts run` runs only shortcuts the user built, can't pass a task, and returns no structured output. Until phase 2, agents have no useful way in.
+- **No other way in.** `shortcuts run` runs only shortcuts the user built, can't pass a task, and returns no structured output. So without the server, agents have no useful way in.
+- **Known limits.**
+  - The Mac waits for iCloud only at launch, and a hidden app never asks for an import, so an agent can act on an old store until #171 lands.
+  - A client that disconnects just before or after the save gets no answer, so its retry can add a second task.
+  - While the app is closed, another account on this Mac could listen on the port and be sent the token by Claude Code.
+  - The `claude mcp add` command leaves the token in the shell history and in Claude Code's config.
 
 ## Testing
 
