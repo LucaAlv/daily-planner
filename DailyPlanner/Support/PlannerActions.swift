@@ -107,9 +107,17 @@ nonisolated struct CompletedTask: Sendable, Equatable {
     var tickedOn: CalendarDay?
 
     /// What Siri says once Complete Task has done it: "Ticked off “Write
-    /// report” on Tuesday 8 December." or "Completed “Write report”."
-    func spokenConfirmation(locale: Locale = .current, calendar: Calendar = .current) -> LocalizedStringResource {
-        var resource: LocalizedStringResource = if let tickedOn {
+    /// report” on Tuesday 8 December." or "Completed “Write report”." After
+    /// midnight, "… in Tuesday's plan.": the tick is made now, on the
+    /// evening's day, not dated back to it. `today` is the calendar date now
+    /// when nil.
+    func spokenConfirmation(
+        today: CalendarDay? = nil, locale: Locale = .current, calendar: Calendar = .current
+    ) -> LocalizedStringResource {
+        let today = today ?? CalendarDay(.now, calendar: calendar)
+        var resource: LocalizedStringResource = if let tickedOn, tickedOn < today {
+            "Ticked off “\(task.title)” in \(SpokenDay.weekday(tickedOn, locale: locale, calendar: calendar))'s plan."
+        } else if let tickedOn {
             "Ticked off “\(task.title)” on \(SpokenDay.name(tickedOn, locale: locale, calendar: calendar))."
         } else {
             "Completed “\(task.title)”."
@@ -395,10 +403,15 @@ nonisolated enum SpokenDay {
     static func at(_ minute: Int, on day: CalendarDay, locale: Locale = .current, calendar: Calendar = .current) -> String {
         let time = TimelineHours.label(forMinute: minute, locale: locale)
         guard minute >= 24 * 60 else { return "at \(time)" }
-        var weekday = Date.FormatStyle.dateTime.weekday(.wide).locale(locale)
-        weekday.calendar = calendar
-        weekday.timeZone = calendar.timeZone
-        return "at \(time) on \(day.adding(days: minute / (24 * 60)).start(in: calendar).formatted(weekday))"
+        return "at \(time) on \(weekday(day.adding(days: minute / (24 * 60)), locale: locale, calendar: calendar))"
+    }
+
+    /// "Tuesday".
+    static func weekday(_ day: CalendarDay, locale: Locale = .current, calendar: Calendar = .current) -> String {
+        var style = Date.FormatStyle.dateTime.weekday(.wide).locale(locale)
+        style.calendar = calendar
+        style.timeZone = calendar.timeZone
+        return day.start(in: calendar).formatted(style)
     }
 }
 
@@ -530,7 +543,8 @@ nonisolated enum PlannerError: Error, Equatable, CustomLocalizedStringResourceCo
         case .invalidMinutes: "A block lasts from 1 minute to 24 hours."
         case .needsMinutes: "How many minutes will it take?"
         case .notPlanned: "Daily Planner couldn't plan the task."
-        case .plannedLater(let title, let day): "“\(title)” is planned for \(SpokenDay.name(day)), so it can't be ticked off yet."
+        case .plannedLater(let title, let day):
+            "“\(title)” is planned for \(SpokenDay.name(day)), so it can't be ticked off yet. You can tick it off that day."
         case .notCompleted: "Daily Planner couldn't complete the task."
         case .goalNotFound: "That goal isn't in Daily Planner any more."
         case .goalClosed(let title): "“\(title)” is already closed."
