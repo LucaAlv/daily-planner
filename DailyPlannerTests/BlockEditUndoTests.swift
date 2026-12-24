@@ -159,6 +159,43 @@ struct BlockEditUndoTests {
         #expect(todo.completedAt == store.now)
     }
 
+    /// As an untick does, once the other block that kept the task done was
+    /// opened too, in another window or on another device.
+    @Test func undoingATickOpensTheTaskWhoseOtherBlockWasOpenedSince() throws {
+        let todo = store.todo()
+        let other = store.block(todo, day: -1)
+        other.markDone(at: store.instant(-1))
+        let block = store.block(todo, day: 0)
+        let step = try tick(block)
+        other.reopen()
+        #expect(todo.completedAt == store.instant(-1))
+
+        try step.perform(in: context)
+
+        #expect(block.isOpen)
+        #expect(todo.isOpen)
+    }
+
+    /// Open again that way, the task belongs with what took over from a goal
+    /// closed meanwhile, as after an untick.
+    @Test func aTaskOpenedByUndoWithItsOtherBlockLeavesAClosedGoal() throws {
+        let goal = Goal(title: "Fly the drone", horizon: .week, periodStart: today)
+        context.insert(goal)
+        let todo = store.todo()
+        todo.goal = goal
+        let other = store.block(todo, day: -1)
+        other.markDone(at: store.instant(-1))
+        let step = try tick(store.block(todo, day: 0))
+        try goal.close(.achieved, now: store.now, in: context)
+        other.reopen()
+        #expect(todo.goal === goal)
+
+        try step.perform(in: context)
+
+        #expect(todo.isOpen)
+        #expect(todo.goal == nil)
+    }
+
     /// The task was completed before the tick, which didn't change it.
     @Test func undoingALeftoversTickLeavesItsTaskDone() throws {
         let todo = store.todo()
@@ -168,6 +205,26 @@ struct BlockEditUndoTests {
         try tick(block).perform(in: context)
 
         #expect(block.isLeftover)
+        #expect(todo.completedAt == store.instant(-1))
+    }
+
+    /// iCloud can leave a second copy of a block. Ticked too, it's the same
+    /// block, not another one that keeps the task done.
+    @Test func undoingATickedLeftoverWithACopyLeavesItsTaskDone() throws {
+        let todo = store.todo()
+        todo.completedAt = store.instant(-1)
+        let block = store.block(todo, day: 0)
+        let copy = store.block(todo, day: 0)
+        copy.id = block.id
+        copy.copyID = try #require(UUID(uuidString: "FFFFFFFF-FFFF-4FFF-BFFF-FFFFFFFFFFFF"))
+        copy.markDone(at: store.now)
+        let step = try tick(block)
+        _ = try SyncRepair.run(in: context)
+        #expect(copy.isGone)
+
+        try step.perform(in: context)
+
+        #expect(block.isOpen)
         #expect(todo.completedAt == store.instant(-1))
     }
 
@@ -337,6 +394,22 @@ struct BlockEditUndoTests {
 
         #expect(try step.perform(in: context) == nil)
         #expect(block.outcome == .done)
+    }
+
+    /// Reopen Task, which can't be undone itself, is the newer change: ticked
+    /// again, the block would be done in an open task.
+    @Test func undoTicksNoBlockOfATaskReopenedSince() throws {
+        let todo = store.todo()
+        store.block(todo, day: -1).markDone(at: store.instant(-1))
+        let block = store.block(todo, day: 0)
+        block.markDone(at: store.now)
+        let step = try untick(block)
+        try todo.reopen(today: today, in: context)
+
+        #expect(try step.perform(in: context) == nil)
+
+        #expect(block.isOpen)
+        #expect(todo.isOpen)
     }
 
     /// A dropped task never keeps an open block.

@@ -115,6 +115,9 @@ nonisolated struct BlockEdit: UndoStep {
     let before: Block.State
     let after: Block.State
     let todo: TodoEdit?
+    /// Whether another of the task's blocks was done, which keeps the task
+    /// done whatever this block is. A copy of this one (iCloud) isn't another.
+    let hadOtherDoneBlock: Bool
     let reviews: DayReview.Stamp
 
     var actionName: String { action.rawValue }
@@ -122,16 +125,27 @@ nonisolated struct BlockEdit: UndoStep {
     /// Nothing happens unless the block is just as the edit left it: moved
     /// again, ticked or reviewed since, on this device or another, it stays.
     /// Nor when the block's day was reviewed since, its task was dropped, or
-    /// the task has another open block on the day this one would open on.
+    /// the task has another open block on the day this one would open on. A
+    /// task opened again since keeps that too: ticked, the block would be done
+    /// in an open task.
     func revert(in context: ModelContext) -> (any UndoStep)? {
         guard let block = block.find(in: context), block.state == after, reviews.isCurrent(in: context),
               let todo = block.todo, todo.cancelledAt == nil
         else { return nil }
         let opensOnDay = before.isOpen && (!after.isOpen || before.day != after.day)
         guard !opensOnDay || !todo.hasOpenBlock(on: before.day, besides: self.block) else { return nil }
+        let reopenedSince = todo.completedAt == nil && self.todo?.after.completedAt != nil
+        guard before.outcomeRaw != Block.Outcome.done.rawValue || !reopenedSince else { return nil }
         return block.undoably(action, in: context) {
             block.state = before
             self.todo?.revert(on: todo)
+            // The other done block may have been opened since, which leaves
+            // this untick to open the task, as in `Block.reopen`. One completed
+            // with no done block (a leftover's) stays completed.
+            if before.isOpen, !after.isOpen, hadOtherDoneBlock, !todo.hasDoneBlock {
+                todo.completedAt = nil
+                todo.leaveClosedGoal()
+            }
             return true
         }
     }
@@ -150,6 +164,7 @@ extension Block {
             todo: todo.flatMap { todo in
                 todoBefore.map { TodoEdit(before: $0, after: TodoEdit.State(todo)) }
             },
+            hadOtherDoneBlock: (todo?.blocks ?? []).contains { $0.id != id && $0.outcome == .done },
             reviews: DayReview.Stamp(of: [before.day, after.day], in: context)
         )
     }
