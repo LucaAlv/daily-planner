@@ -140,8 +140,10 @@ nonisolated struct BlockEdit: UndoStep {
             block.state = before
             self.todo?.revert(on: todo)
             // The other done block may have been opened since, which leaves
-            // this untick to open the task, as in `Block.reopen`. One completed
-            // with no done block (a leftover's) stays completed.
+            // this untick to open the task, as in `Block.reopen`: even one
+            // completed with Mark as Complete, or completed again since, which
+            // `TodoEdit` alone would keep. If no other block was done at the
+            // edit, a task completed that way (a leftover's) stays completed.
             if before.isOpen, !after.isOpen, hadOtherDoneBlock, !todo.hasDoneBlock {
                 todo.completedAt = nil
                 todo.leaveClosedGoal()
