@@ -19,6 +19,25 @@ closing, on a scratch-bundle build driven through accessibility (the red
 button and File ▸ Close, which ⌘W runs, both apply the start). Not checked by
 hand: typing into the Mac Starts field (D2's clamping), iPad, iPhone SE width.
 
+**Follow-up (2026-12-24): calls off the main thread.** On an iOS 27.2
+simulator whose notification service never started, opening Plan froze the
+app for good: removing the pending snooze waits for the service's answer, and
+it was done on the main thread. By the framework's code in 27.2 it holds the
+framework's own queue meanwhile, and an add, removing delivered reminders and
+setting the categories (at launch) wait for that queue; reading the settings,
+reading what's pending and asking for permission don't. All that can wait, and
+the read of what's pending, now go through `NotificationLine` (Support, tested
+with an in-memory service): one serial queue, so they reach the service in the
+order the app made them, and a removal still waiting when a snooze is set runs
+before its add. A cancel decided on older news (`afterAdd` for an earlier
+snooze, a reconcile's list) leaves a snooze set since then alone.
+
+Checked 2026-12-24 on an iPhone 18 Pro simulator (iOS 27.2) in that state:
+the build before this froze on the tap on Plan; with it Plan opens, the
+session starts, and leaving the app and coming back works, while the removal
+still waits. **Not checked by hand:** a snooze with a service that answers
+(the simulator's never did), and the Mac app.
+
 **Follow-up (2026-11-28): Snooze.** Every reminder (the weekday ones, the
 DEBUG test one and the snooze itself) offers one action, "Remind Me in 30
 Minutes" (`clock` icon, a background action: no `.foreground`). Choosing it
