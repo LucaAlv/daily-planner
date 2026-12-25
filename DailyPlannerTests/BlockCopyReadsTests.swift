@@ -150,6 +150,43 @@ struct BlockCopyReadsTests {
         #expect(ids.map { id in blocks.filter { $0.id == id }.map(\.day) } == ids.map { _ in [store.day(0)] })
     }
 
+    // Value: protects=with two copies of a task, a carried block reads on the day the repair keeps it on, so Complete Task ticks it off today rather than refuse it as planned later; fails_when=the read looks for the source's copies on one copy of the task only; why_new=aBlockCarriedFromACopiedSourceReadsTheSameAfterTheRepair has one task, theRepairMergesASourceBeforeTheBlockCarriedFromIt no read; seam=none; no_claim=which day is the better one
+    @Test func aSourceCopiedOntoAnotherCopyOfTheTaskReadsTheSameAfterTheRepair() async throws {
+        let task = store.todo()
+        let copy = store.todo()
+        copy.id = task.id
+        let id = carriedTwiceFromACopiedSource(on: task, copy)
+        try store.context.save()
+
+        let before = try reads(id, in: store)
+
+        #expect(before.found.map(\.day) == [store.day(0)])
+        try SyncRepair.run(in: store.context)
+        #expect(try reads(id, in: store) == before)
+        #expect(try await actions(store).completeTask(id: task.id).tickedOn == store.day(0))
+    }
+
+    // Value: protects=a new time set on the copy that goes is kept, by a read and by the repair, when the block was carried from one on the task's other copy; fails_when=either looks for the source on the kept copy's own task only; why_new=anEditOnTheOtherCopyIsRead has one task; seam=none; no_claim=a source that has copies too
+    @Test func anEditIsKeptWhenTheSourceIsOnAnotherCopyOfTheTask() throws {
+        let task = store.todo()
+        let copy = store.todo()
+        copy.id = task.id
+        let source = store.block(copy, day: -1, startMinute: 9 * 60, outcome: .moved)
+        source.movedTo = store.day(0)
+        let kept = store.block(task, day: 0, startMinute: 9 * 60)
+        kept.copyID = copyID(1)
+        let edited = store.block(task, day: 0, startMinute: 15 * 60)
+        edited.copyID = copyID(2)
+        for block in [kept, edited] { block.id = Block.carryID(from: source.id) }
+        try store.context.save()
+
+        let before = try reads(kept.id, in: store)
+
+        #expect(before.found.map(\.startMinute) == [15 * 60])
+        #expect(try SyncRepair.run(in: store.context).merged == 1)
+        #expect(try reads(kept.id, in: store) == before)
+    }
+
     // Value: protects=a block still open on a task another device dropped isn't listed, as once the repair closes it; fails_when=a read takes the stored outcome of an open block without its task's; why_new=closesABlockDeliveredAfterADrop checks the repair, not a read; seam=none; no_claim=Get Backlog, which leaves out dropped tasks anyway
     @Test func anOpenBlockOfADroppedTaskReadsAsDropped() throws {
         let todo = store.todo()
