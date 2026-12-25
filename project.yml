@@ -55,6 +55,15 @@ targets:
             UTTypeDescription: Daily Planner task
             UTTypeConformsTo: [public.data]
         UIBackgroundModes: [remote-notification]
+    # What the version label in Settings shows. On every build, since a commit
+    # or a branch switch changes no source file. A file of its own, not a key
+    # in Info.plist, so Xcode knows the output and signs the app after it.
+    postBuildScripts:
+      - name: Stamp build
+        script: '"$SRCROOT/scripts/stamp-build" "$SCRIPT_OUTPUT_FILE_0"'
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/BuildStamp.plist
+        basedOnDependencyAnalysis: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.lucaveh.DailyPlanner

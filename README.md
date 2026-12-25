@@ -58,7 +58,9 @@ The test bundle is hostless: it compiles only `DailyPlanner/Models` and
 `DailyPlanner/Support`.
 
 After changing `scripts/install-mac-app`, run
-`scripts/tests/install-mac-app.test.sh`; CI doesn't.
+`scripts/tests/install-mac-app.test.sh`; CI doesn't. The same goes for
+`scripts/stamp-build`, which records the commit for the version label in
+Settings, and `scripts/tests/stamp-build.test.sh`.
 
 ## Where the data lives
 
