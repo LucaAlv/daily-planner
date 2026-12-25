@@ -15,8 +15,10 @@ struct MCPReadToolsTests {
         planner = try PlannerActionsTests()
     }
 
-    func tools(settings: PlannerSettings = PlannerActionsTests.settings) -> MCPTools {
-        MCPTools(actions: planner.actions(settings: { settings }), clock: planner.clock, settings: { settings })
+    func tools(
+        settings: PlannerSettings = PlannerActionsTests.settings, sync: PlannerSync = PlannerSync(nil)
+    ) -> MCPTools {
+        MCPTools(actions: planner.actions(settings: { settings }, sync: sync), clock: planner.clock, settings: { settings })
     }
 
     /// The result's object, after checking that its text block says the same.
@@ -105,6 +107,33 @@ struct MCPReadToolsTests {
         #expect(plan["day"] == .string(store.today.description))
         #expect(try await call("get_backlog", ["limit": .null, "goal_id": .null])["total"] == 0)
         #expect(try await call("get_goals", ["horizon": .null, "include_closed": .null])["goals"] == [])
+    }
+
+    // MARK: Data that may be old
+
+    /// Every read tool says whether other devices' latest changes may be
+    /// missing, beside what it says otherwise, and its description says what
+    /// to do then.
+    @Test(arguments: ["get_day_plan", "get_backlog", "get_goals", "get_unreviewed_days"])
+    func aReadToolSaysWhetherItsDataMayBeOld(name: String) async throws {
+        var isBehind = true
+        let tools = tools(sync: PlannerSync(refresh: {}, isBehind: { isBehind }))
+        var old = try object(await tools.call(name, [:]))
+        isBehind = false
+        var fresh = try object(await tools.call(name, [:]))
+
+        #expect(old.removeValue(forKey: "may_be_outdated") == true)
+        #expect(fresh.removeValue(forKey: "may_be_outdated") == false)
+        #expect(old == fresh)
+        let definition = try #require(MCPTools.definitions.first { $0.name == name })
+        #expect(definition.annotations.readOnlyHint == true)
+        #expect(definition.description?.contains("may_be_outdated") == true)
+    }
+
+    /// The write tools wait instead, so they say nothing of it.
+    @Test func onlyTheReadToolsTellOfOldData() {
+        let telling = MCPTools.definitions.filter { $0.description?.contains("may_be_outdated") == true }
+        #expect(telling.map(\.name) == ["get_day_plan", "get_backlog", "get_goals", "get_unreviewed_days"])
     }
 
     // MARK: Get day plan
@@ -265,7 +294,7 @@ struct MCPReadToolsTests {
         store.block(store.todo("Missed"), day: -2)
         store.block(store.todo("Missed too"), day: -1)
         try store.context.save()
-        #expect(try await call("get_unreviewed_days") == ["days": ["2026-03-27", "2026-03-28"]])
+        #expect(try await call("get_unreviewed_days")["days"] == ["2026-03-27", "2026-03-28"])
     }
 
     // MARK: Errors

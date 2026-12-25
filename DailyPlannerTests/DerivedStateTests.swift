@@ -134,7 +134,7 @@ struct InsertRefusingStore {
     }
 
     /// Fails the test if SQLite refuses `sql`, such as for a table that isn't there.
-    private static func execute(_ sql: String, at url: URL) throws {
+    fileprivate static func execute(_ sql: String, at url: URL) throws {
         var database: OpaquePointer?
         defer { sqlite3_close(database) }
         try #require(sqlite3_open(url.path, &database) == SQLITE_OK)
@@ -154,6 +154,84 @@ extension ReviewRefusingStore {
     }
 
     func acceptReviews() throws { try acceptInserts() }
+}
+
+/// A writable file-backed store that a test makes fail and then work again,
+/// with no seam in production code: the test changes the SQLite file under
+/// SwiftData. For a save that fails and then succeeds on a retry, call
+/// `refuseSaves()` before the first and `acceptSaves()` before the second.
+/// Works until told otherwise. Opened by `AppStore`, so a retry meets what it
+/// meets in the app (`SaveRetryGuard`). Call `remove()` at the end of each test.
+struct FaultyStore {
+    let container: ModelContainer
+    let context: ModelContext
+    private let store: AppStore
+    private let directory: URL
+    private var url: URL { directory.appendingPathComponent("test.store") }
+
+    /// `seed` is saved before the store opens.
+    init(seed: (ModelContext) throws -> Void = { _ in }) throws {
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FaultyStore-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("test.store")
+        try ReadOnlyStore.seedStore(at: url, seed)
+        store = AppStore(storeURL: url) {
+            try ModelContainer(for: AppSchema.schema, configurations: ModelConfiguration(url: url))
+        }
+        container = try #require(store.container)
+        context = container.mainContext
+    }
+
+    /// Every save that writes a model throws until `acceptSaves()`, and
+    /// leaves its changes pending in the context, as a full disk does.
+    func refuseSaves() throws {
+        for trigger in Self.triggers {
+            // Overflows, as in `InsertRefusingStore`.
+            try InsertRefusingStore.execute("""
+                CREATE TRIGGER \(trigger.name) BEFORE \(trigger.event) ON \(trigger.table) \
+                BEGIN SELECT abs(-9223372036854775807 - 1); END
+                """, at: url)
+        }
+    }
+
+    func acceptSaves() throws {
+        for trigger in Self.triggers { try InsertRefusingStore.execute("DROP TRIGGER \(trigger.name)", at: url) }
+    }
+
+    /// One per kind of write to each model's table, by Core Data's names.
+    private static var triggers: [(name: String, event: String, table: String)] {
+        AppSchema.schema.entities.flatMap { entity in
+            ["INSERT", "UPDATE", "DELETE"].map { event in
+                ("refuse_\(event)_\(entity.name)", event, "Z\(entity.name.uppercased())")
+            }
+        }
+    }
+
+    /// Every fetch of goals throws until `acceptGoalFetches()`: a column each
+    /// one reads goes by another name. A goal already read stays readable, so
+    /// read what the test needs first.
+    func refuseGoalFetches() throws {
+        try InsertRefusingStore.execute("ALTER TABLE ZGOAL RENAME COLUMN ZCONTINUESID TO ZHIDDEN", at: url)
+    }
+
+    func acceptGoalFetches() throws {
+        try InsertRefusingStore.execute("ALTER TABLE ZGOAL RENAME COLUMN ZHIDDEN TO ZCONTINUESID", at: url)
+    }
+
+    /// As `refuseGoalFetches()`, for tasks and their blocks, for good.
+    func refuseTaskFetches() throws {
+        try InsertRefusingStore.execute("ALTER TABLE ZTODO RENAME COLUMN ZNOTES TO ZHIDDEN", at: url)
+        try InsertRefusingStore.execute("ALTER TABLE ZBLOCK RENAME COLUMN ZCOPYID TO ZHIDDEN", at: url)
+    }
+
+    func remove() {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    func fetch<T: PersistentModel>(_ descriptor: FetchDescriptor<T> = FetchDescriptor<T>()) throws -> [T] {
+        try context.fetch(descriptor)
+    }
 }
 
 @Suite("Backlog")

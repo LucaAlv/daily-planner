@@ -307,6 +307,39 @@ struct MCPServerControllerTests {
         await controller.waitUntilSettled()
     }
 
+    /// A listener that dies while it runs: Settings must not go on saying it's
+    /// on, and the port must be free for Try Again.
+    @Test func aListenerThatStopsByItselfIsSaidAndTriedAgain() async throws {
+        let controller = controller()
+        controller.storeOpened()
+        controller.setOn(true)
+        await controller.waitUntilSettled()
+        #expect(controller.state == .running)
+
+        await controller.failForTests(.ENETDOWN)
+        // It hears of it a moment later. Five seconds at most, or a controller
+        // that never does would hang the run.
+        for _ in 0..<500 where controller.state == .running { try await Task.sleep(for: .milliseconds(10)) }
+        guard case .failed(let code) = controller.state else {
+            Issue.record("\(controller.state)")
+            return
+        }
+        #expect(code.hasSuffix(" \(POSIXErrorCode.ENETDOWN.rawValue)"))
+        #expect(controller.lineIsError)
+        #expect(controller.canRetry)
+        #expect(controller.isOn)
+        #expect(controller.token == nil)
+        await controller.waitUntilSettled()
+        #expect(await ping(token: tokens.token) == nil)
+
+        controller.retry()
+        await controller.waitUntilSettled()
+        #expect(controller.state == .running)
+        #expect(await ping(token: tokens.token) == 200)
+        controller.setOn(false)
+        await controller.waitUntilSettled()
+    }
+
     /// Turning it off during a retry wins, and leaves nothing of the retry.
     @Test func turningOffDuringARetryEndsIt() async throws {
         tokens.readError = .failed(-25308)

@@ -232,14 +232,16 @@ extension Block {
         startMinute = start
         return true
     }
+}
 
+nonisolated extension DayBlock {
     /// The blocks the Today timeline draws, by start time: timed blocks on
     /// `day` that are open or done. Reviewed outcomes (moved, backlog,
     /// dropped, or unknown to this build) are hidden because the task lives
     /// elsewhere now; anytime blocks go in the strip (`anytime(on:from:)`).
     /// Blocks without a todo are skipped, since CloudKit can deliver a block
     /// before its todo.
-    static func timeline(on day: CalendarDay, from blocks: [Block]) -> [Block] {
+    static func timeline(on day: CalendarDay, from blocks: [Self]) -> [Self] {
         shownToday(on: day, from: blocks, anytime: false)
             .sorted { ($0.startMinute ?? 0, $0.id.uuidString) < ($1.startMinute ?? 0, $1.id.uuidString) }
     }
@@ -250,7 +252,7 @@ extension Block {
     /// never ticks and can't act on done rows), open rows come before done
     /// ones, each group in backlog order. Together with `timeline(on:from:)`,
     /// covers each of the day's open or done blocks exactly once.
-    static func anytime(on day: CalendarDay, from blocks: [Block], openFirst: Bool = false) -> [Block] {
+    static func anytime(on day: CalendarDay, from blocks: [Self], openFirst: Bool = false) -> [Self] {
         let ordered = shownToday(on: day, from: blocks, anytime: true).sorted { lhs, rhs in
             guard let left = lhs.todo, let right = rhs.todo, left !== right else {
                 return lhs.id.uuidString < rhs.id.uuidString
@@ -262,7 +264,7 @@ extension Block {
     }
 
     /// What Today shows of `day`, on the timeline or in the strip.
-    private static func shownToday(on day: CalendarDay, from blocks: [Block], anytime: Bool) -> [Block] {
+    private static func shownToday(on day: CalendarDay, from blocks: [Self], anytime: Bool) -> [Self] {
         blocks.filter {
             $0.todo != nil && $0.isAnytime == anytime && ($0.isOpen || $0.outcome == .done) && $0.day == day
         }

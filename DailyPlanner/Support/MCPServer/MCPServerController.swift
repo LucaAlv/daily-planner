@@ -299,6 +299,12 @@ final class MCPServerController {
         }
     }
 
+    /// Makes the running listener stop by itself. For tests.
+    func failForTests(_ code: POSIXErrorCode) async {
+        await waitUntilSettled()
+        await run?.failForTests(code)
+    }
+
     /// Ends the run as quitting the app does, leaving it turned on. For tests.
     func stopForTests() async {
         await waitUntilSettled()

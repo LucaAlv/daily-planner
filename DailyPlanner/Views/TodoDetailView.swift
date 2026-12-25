@@ -33,6 +33,7 @@ struct TodoDetailView: View {
 
     @Environment(DayClock.self) private var clock
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.undoManager) private var undoManager
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -294,12 +295,10 @@ struct TodoDetailView: View {
 
     // MARK: Writes
 
-    /// See `Todo.complete`. Drafts are written first, so a renamed title is
-    /// kept. Goes back to the Backlog unless the task left it meanwhile and
-    /// nothing changed; a failed save leaves the change pending, as the
-    /// Backlog's swipe does, and the window's alert says so.
+    /// See `Todo.complete`. Goes back to the Backlog unless the task left it
+    /// meanwhile and nothing changed; a failed save leaves the change pending,
+    /// as the Backlog's swipe does, and the window's alert says so.
     private func complete() {
-        commitDrafts()
         guard closing.complete(todo, today: clock.today, now: clock.currentDate, in: modelContext) else { return }
         dismiss()
     }
@@ -330,8 +329,14 @@ struct TodoDetailView: View {
         if !todo.isGone { dismiss() }
     }
 
-    /// Runs Complete and Delete, which close this view as they save.
-    private var closing: ClosingSave { ClosingSave(failures: failures, logger: Self.logger) }
+    /// Runs Complete and Delete, which close this view as they save. Drafts are
+    /// written first, so Undo brings back a title or notes just typed.
+    private var closing: ClosingSave {
+        ClosingSave(
+            failures: failures, logger: Self.logger, undoManager: undoManager,
+            animation: Motion.standard(reduceMotion: reduceMotion), commitDrafts: commitDrafts
+        )
+    }
 
     /// Neither draft is written to a todo deleted meanwhile: this runs as the
     /// view closes, also when that's why it closes.

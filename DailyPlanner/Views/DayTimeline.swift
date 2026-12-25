@@ -698,6 +698,9 @@ private struct TimelineContent: View {
         var scrollY: CGFloat = 0
         /// When the last auto-scroll frame ran.
         var lastFrame: Date?
+        /// The scroll content's width, which the strip above shares: a
+        /// pointer beside it isn't over the strip (`LiftToAnytime`).
+        var width: CGFloat = 0
     }
 
     /// The lifted block and where it would land, fed by both platforms'
@@ -732,9 +735,10 @@ private struct TimelineContent: View {
     @State private var droppedID: ObjectIdentifier?
     /// Counts saved drops, for the drop haptic.
     @State private var drops = 0
-    /// The lifted block's pointer is above the timeline's top edge, over the
-    /// Anytime strip: its ghost and pill hide (the strip shows it instead),
-    /// and a drop there makes it an anytime block.
+    /// The Anytime strip is lit for the lifted block, whose pointer is over
+    /// it (`LiftPointer.isOverStrip`, which this follows for drawing): its
+    /// ghost and pill hide (the strip shows it instead), and a drop there
+    /// makes it an anytime block.
     @State private var isOverAnytime = false
     /// Where a task dragged over the grid would land.
     @State private var hoverStart: Int?
@@ -981,6 +985,11 @@ private struct TimelineContent: View {
         .onChange(of: carriesToAnytime) { _, carries in
             anytimeMove?.onCarry?(carries)
         }
+        // The strip sliding in moves the timeline's top without a drag event:
+        // a still pointer already up where the strip now is lights it.
+        .onChange(of: viewport.visibleHeight) {
+            if lift.liftedID != nil, !lift.isStepping { followHeldTop() }
+        }
         .onChange(of: preview != nil) { _, dragging in
             isDragging = dragging
             if !dragging {
@@ -1042,7 +1051,9 @@ private struct TimelineContent: View {
         }
         .pointerStyle(preview.map { $0.kind == .move ? .grabActive : .frameResize(position: .bottom) })
         #endif
-        .dragFeedback(preview: preview, drops: drops, isAutoScrolling: isAutoScrolling)
+        .dragFeedback(
+            LiftFeedback(preview: preview, isAutoScrolling: isAutoScrolling, isOverStrip: isOverAnytime), drops: drops
+        )
         .frame(
             maxWidth: .infinity,
             minHeight: geometry.contentHeight, maxHeight: geometry.contentHeight,
@@ -1053,6 +1064,7 @@ private struct TimelineContent: View {
         .coordinateSpace(.named("timeline"))
         .padding(.vertical, verticalInset)
         .padding(.leading, TimelineStyle.leadingInset)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tracker.width = $0 }
         // A drop below the last line maps past the range's end, and placement
         // clamps it to the last slot.
         .frame(minHeight: drop == nil ? nil : viewport.visibleHeight, alignment: .top)
@@ -1235,11 +1247,13 @@ private struct TimelineContent: View {
             holdStarts += 1
             isDragging = true
             return true
-        case .changed(let y):
+        case .changed(let location):
+            let y = location.y
             guard let ghost = holdGhost, sizes(ghost, toY: y) else { return true }
             holdGhost = sized(ghost, toY: y)
             followCreate(toY: y)
-        case .ended(let y):
+        case .ended(let location):
+            let y = location.y
             followCreate(toY: nil)
             if let ghost = holdGhost {
                 if sizes(ghost, toY: y) {
@@ -1530,18 +1544,22 @@ private struct TimelineContent: View {
                 selectedID = id
                 #endif
             }
-        case .changed(let y):
+        case .changed(let location):
+            let y = location.y
             followHeldTop()
             guard lift.liftedID == id, let travel = travel(to: y, for: id) else { break }
             changeLift { $0.update(id: id, translation: travel, geometry: placementGeometry) }
             tracker.pointer?.move(to: contentY(y), offset: scrollOffset.y, visibleHeight: viewport.visibleHeight)
-            hoverAnytime(isOverStrip(y, lifting: block) ? block : nil)
+            tracker.pointer?.hover(x: contentPoint(location).x, strip: strip(lifting: block))
+            lightStrip()
             followEdge()
-        case .ended(let y):
+        case .ended(let location):
+            let y = location.y
             followHeldTop()
-            // Dropped on the strip: no move on the timeline, the block
+            // Dropped on the lit strip: no move on the timeline, the block
             // becomes an anytime one.
-            if lift.liftedID == id, isOverStrip(y, lifting: block), let anytimeMove {
+            if lift.liftedID == id, let anytimeMove, let pointer = tracker.pointer, pointer.id == id,
+               pointer.dropsOnStrip(at: contentPoint(location), offset: scrollOffset.y) {
                 changeLift(animation: TimelineStyle.cancelAnimation) { $0.cancel(id: id) }
                 if anytimeMove.perform(block).changed { drops += 1 }
                 break
@@ -1587,6 +1605,12 @@ private struct TimelineContent: View {
         y + verticalInset
     }
 
+    /// A location in the "timeline" space in the scroll content's: that space
+    /// starts `leadingInset` in from the edge, too.
+    private func contentPoint(_ location: CGPoint) -> CGPoint {
+        CGPoint(x: location.x + TimelineStyle.leadingInset, y: contentY(location.y))
+    }
+
     /// The pointer's travel since `id`'s drag began, to `y` in the "timeline"
     /// space, held inside the visible area (`LiftPointer`), as the preview
     /// has it. Nil when the last drag that began was another block's.
@@ -1598,9 +1622,11 @@ private struct TimelineContent: View {
     /// Tells the lifted block's pointer how far the strip sliding in has
     /// moved the visible top (`ScrollOffset.held`), so a still pointer the
     /// top moved past neither scrolls the grid nor moves the block
-    /// (`LiftPointer.topHeld(_:)`).
+    /// (`LiftPointer.topHeld(_:)`). Lights the strip when that put it under a
+    /// pointer already up there.
     private func followHeldTop() {
         tracker.pointer?.topHeld(scrollOffset.held)
+        lightStrip()
     }
 
     /// The preview's span in scroll-content y once it can't follow the
@@ -1611,16 +1637,13 @@ private struct TimelineContent: View {
         return contentY(geometry.y(forMinute: preview.startMinute))...contentY(geometry.y(forMinute: preview.endMinute))
     }
 
-    /// Whether the pointer of the lifted `block`, at `y` in the "timeline"
-    /// space, is over the Anytime strip: moved up past the visible top by
-    /// `anytimeDropReach` (`LiftToAnytime`), while moving (not resizing) a
-    /// block the strip takes.
-    private func isOverStrip(_ y: CGFloat, lifting block: Block) -> Bool {
+    /// The Anytime strip as the lifted `block`'s pointer meets it. Nil unless
+    /// it's moving (not resizing) a block the strip takes.
+    private func strip(lifting block: Block) -> LiftToAnytime? {
         guard let anytimeMove, anytimeMove.onHover != nil, let preview, preview.id == ObjectIdentifier(block),
-              preview.kind == .move, !lift.isStepping, anytimeMove.allows(block),
-              let pointer = tracker.pointer, pointer.id == ObjectIdentifier(block)
-        else { return false }
-        return pointer.isOverStrip(at: contentY(y), offset: scrollOffset.y, reach: TimelineStyle.anytimeDropReach)
+              preview.kind == .move, !lift.isStepping, anytimeMove.allows(block)
+        else { return nil }
+        return LiftToAnytime(reach: TimelineStyle.anytimeDropReach, width: tracker.width)
     }
 
     /// Whether the lift has started moving a block the strip would take, so
@@ -1631,6 +1654,16 @@ private struct TimelineContent: View {
               let block = blocks.first(where: { ObjectIdentifier($0) == preview.id })
         else { return false }
         return anytimeMove.allows(block)
+    }
+
+    /// Lights the strip while the lifted block's pointer is over it, by the
+    /// pointer's own word (`LiftPointer.isOverStrip`), which its release
+    /// drops by too. The pointer outlives its lift, so one from an earlier
+    /// lift, or while keys move the block, doesn't count.
+    private func lightStrip() {
+        guard let pointer = tracker.pointer, pointer.isOverStrip, pointer.id == lift.liftedID, !lift.isStepping
+        else { return hoverAnytime(nil) }
+        hoverAnytime(blocks.first { ObjectIdentifier($0) == pointer.id })
     }
 
     /// Tells the strip which block hovers over it, or nil for none, once per change.
@@ -1663,12 +1696,12 @@ private struct TimelineContent: View {
     }
 
     /// Starts or stops edge auto-scroll for where the pointer is now: the
-    /// lifted block's, or else a backlog drag's. Not over the strip: a lifted
-    /// block's pointer is past the top zone there, on its way to drop, and the
-    /// grid would run away under it.
+    /// lifted block's, or else a backlog drag's. Never over the lit strip: a
+    /// lifted block is on its way to drop there, and the grid would run away
+    /// under it (`EdgeAutoScroll.isPaused`).
     private func followEdge() {
         let canScroll = if let id = lift.liftedID {
-            !isOverAnytime && tracker.pointer?.id == id
+            tracker.pointer?.id == id
                 && (tracker.pointer?.edge.canScroll(from: scrollOffset.y, maxOffset: viewport.maxY, stuck: stuckSpan) ?? false)
         } else if holdGhost?.isRanged == true, let edge = tracker.create {
             edge.canScroll(from: scrollOffset.y, maxOffset: viewport.maxY)
@@ -1796,24 +1829,22 @@ private struct TimelineContent: View {
             .updating($isMacDragging) { _, dragging, _ in dragging = true }
             .onChanged { value in
                 if lift.liftedID == nil { handle(.began(value.startLocation), for: placement) }
-                handle(.changed(value.location.y), for: placement)
+                handle(.changed(value.location), for: placement)
             }
             .onEnded { value in
                 let block = placement.block
                 let id = ObjectIdentifier(block)
                 if lift.liftedID == id {
-                    handle(.ended(value.location.y), for: placement)
+                    handle(.ended(value.location), for: placement)
                     return
                 }
                 // The cancel path cleared the lift first: it lands where it's
                 // released, by this drag's own pointer when it's the one
                 // tracked, in the frame its preview last had (`LiftPointer`).
                 let kind = kind(at: value.startLocation, in: placement)
-                let takesStrip = kind == .move && anytimeMove.map { $0.onHover != nil && $0.allows(block) } == true
                 let release = tracker.pointer.flatMap { pointer in
                     pointer.id == id ? pointer.release(
-                        began: contentY(value.startLocation.y), at: contentY(value.location.y),
-                        stripReach: takesStrip ? TimelineStyle.anytimeDropReach : nil
+                        began: contentY(value.startLocation.y), at: contentPoint(value.location)
                     ) : nil
                 }
                 let translation: CGFloat
@@ -2024,10 +2055,9 @@ private enum DropEvent {
 /// `.began`, which includes the grid auto-scrolling under it.
 private enum DragPhase {
     case began(CGPoint)
-    /// The pointer's y.
-    case changed(CGFloat)
-    /// The pointer's y on release.
-    case ended(CGFloat)
+    case changed(CGPoint)
+    /// Where the pointer was released.
+    case ended(CGPoint)
     case cancelled
 }
 
@@ -2108,9 +2138,9 @@ private struct BlockHoldDrag: UIGestureRecognizerRepresentable {
                 coordinator.pressStart = nil
                 coordinator.isLifting = onPhase(.began(start))
             }
-            if coordinator.isLifting { _ = onPhase(.changed(location.y)) }
+            if coordinator.isLifting { _ = onPhase(.changed(location)) }
         case .ended:
-            if coordinator.isLifting { _ = onPhase(.ended(location.y)) }
+            if coordinator.isLifting { _ = onPhase(.ended(location)) }
             coordinator.isLifting = false
             coordinator.pressStart = nil
         default:
@@ -2313,25 +2343,22 @@ private extension View {
         }
     }
 
-    /// iOS haptics for a drag: a firm tap on lift, a tick per 15-minute step,
-    /// a rigid tap on reaching a bound, and a light tap when a drop saves.
-    /// Nothing on a cancel or an in-place drop, and no step ticks while the
-    /// grid auto-scrolls, where they would run into a buzz.
+    /// iOS haptics for a drag: a firm tap on lift, a tick per 15-minute step
+    /// and on entering the Anytime strip, a rigid tap on reaching a bound
+    /// (`LiftFeedback`), and a light tap when a drop saves. Nothing on a
+    /// cancel, an in-place drop or leaving the strip.
     @ViewBuilder
-    func dragFeedback(preview: BlockLift<ObjectIdentifier>.Preview?, drops: Int, isAutoScrolling: Bool) -> some View {
+    func dragFeedback(_ feedback: LiftFeedback<ObjectIdentifier>, drops: Int) -> some View {
         #if os(iOS)
-        let liftedID: ObjectIdentifier? = preview?.id
-        let step: [Int]? = isAutoScrolling ? nil : preview.map { [$0.startMinute, $0.minutes] }
-        let isAtLimit: Bool = preview?.isAtLimit ?? false
         self
-            .sensoryFeedback(.impact(weight: .medium), trigger: liftedID) { (old: ObjectIdentifier?, new: ObjectIdentifier?) in
-                old == nil && new != nil
+            .sensoryFeedback(.impact(weight: .medium), trigger: feedback) { old, new in
+                new.taps(from: old).contains(.lift)
             }
-            .sensoryFeedback(.selection, trigger: step) { (old: [Int]?, new: [Int]?) in
-                old != nil && new != nil && old != new
+            .sensoryFeedback(.selection, trigger: feedback) { old, new in
+                !new.taps(from: old).isDisjoint(with: [.step, .strip])
             }
-            .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.5), trigger: isAtLimit) { (old: Bool, new: Bool) in
-                !old && new
+            .sensoryFeedback(.impact(flexibility: .rigid, intensity: 0.5), trigger: feedback) { old, new in
+                new.taps(from: old).contains(.limit)
             }
             .sensoryFeedback(.impact(weight: .light), trigger: drops)
         #else

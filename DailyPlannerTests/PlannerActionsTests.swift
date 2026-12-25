@@ -63,11 +63,11 @@ struct PlannerActionsTests {
     func actions(
         isImportHolding: @escaping () -> Bool = { false },
         sleep: @escaping (Duration) async throws -> Void = { _ in },
-        settings: @escaping () -> PlannerSettings = { Self.settings }
+        settings: @escaping () -> PlannerSettings = { Self.settings }, sync: PlannerSync = PlannerSync(nil)
     ) -> PlannerActions {
         PlannerActions(
             context: store.context, clock: clock, isImportHolding: isImportHolding, sleep: sleep,
-            settings: settings, calendar: calendar.seam
+            settings: settings, calendar: calendar.seam, sync: sync
         )
     }
 
@@ -1075,9 +1075,11 @@ struct PlannerActionsTests {
         let both = store.todo("Today and later", sortIndex: 2)
         store.block(both, day: 2)
         store.block(both, day: 0)
+        // Between the groups, so a task in the wrong one is out of order.
+        store.todo("Inbox", sortIndex: 3)
         try store.context.save()
 
-        #expect(try actions().suggestedTasks().map(\.title) == ["Today and later", "Spread", "Third"])
+        #expect(try actions().suggestedTasks().map(\.title) == ["Today and later", "Inbox", "Spread", "Third"])
     }
 
     // MARK: Complete Task
@@ -1244,7 +1246,9 @@ struct PlannerActionsTests {
         try store.context.save()
         let actions = actions()
         func said(_ completed: CompletedTask) -> String {
-            String(localized: completed.spokenConfirmation(locale: Self.english, calendar: .localGregorian))
+            String(localized: completed.spokenConfirmation(
+                today: clock.today, locale: Self.english, calendar: .localGregorian
+            ))
         }
 
         let ticked = try await actions.completeTask(id: planned.id)
@@ -1254,7 +1258,22 @@ struct PlannerActionsTests {
         #expect(said(completed) == "Completed “Call the bank”.")
         let tuesday = SpokenDay.name(store.day(2))
         #expect(String(localized: PlannerError.plannedLater("Write report", on: store.day(2)).localizedStringResource)
-            == "“Write report” is planned for \(tuesday), so it can't be ticked off yet.")
+            == "“Write report” is planned for \(tuesday), so it can't be ticked off yet. You can tick it off that day.")
+    }
+
+    /// At 00:30 the block ticked off is the evening's: "on Sunday 29 March"
+    /// would sound like a tick dated back to yesterday.
+    @Test func afterMidnightCompleteTaskSaysWhosePlanTheTaskWasIn() async throws {
+        let todo = store.todo("Write report")
+        store.block(todo, day: 0, startMinute: 21 * 60)
+        try store.context.save()
+        fakeNow.date = at(1, 0, 30)
+
+        let ticked = try await actions().completeTask(id: todo.id)
+
+        #expect(ticked.tickedOn == store.day(0))
+        let said = ticked.spokenConfirmation(today: clock.today, locale: Self.english, calendar: .localGregorian)
+        #expect(String(localized: said) == "Ticked off “Write report” in Sunday's plan.")
     }
 }
 
@@ -1367,5 +1386,65 @@ struct FailedPlannerActionsTests {
         await #expect(throws: PlannerError.taskClosed("Seed", done: false)) {
             try await actions.completeTask(id: seed.id)
         }
+    }
+
+    // Value: protects=once any later save has stored a completion whose own save failed, "Complete X" says it's already done; fails_when=the pending completion outlives that save, so Siri confirms again and names the old day (#193); why_new=the retry tests above never save; seam=none (a pending insert the store refuses fails every save); no_claim=a retry whose own save succeeds
+    @Test(arguments: [false, true]) func aFailedCompletionStoredByALaterSaveIsAlreadyDone(planned: Bool) async throws {
+        let clock = DayClock(notificationCenter: NotificationCenter())
+        let today = clock.timelineToday
+        let store = try InsertRefusingStore(refusing: "ZCHECKLISTTEMPLATE") {
+            let todo = Todo(title: "Seed", backlogSortIndex: 0)
+            $0.insert(todo)
+            if planned { $0.insert(Block(todo: todo, day: today, startMinute: nil, plannedMinutes: 30)) }
+        }
+        defer { store.remove() }
+        let actions = PlannerActions(context: store.context, clock: clock, isImportHolding: { false })
+        let seed = try #require(try store.context.fetch(FetchDescriptor<Todo>()).first)
+        store.context.insert(ChecklistTemplate(name: "Refused"))
+        await #expect(throws: PlannerError.notSaved) {
+            try await actions.completeTask(id: seed.id)
+        }
+
+        try store.acceptInserts()
+        try store.context.save()
+
+        await #expect(throws: PlannerError.taskClosed("Seed", done: true)) {
+            try await actions.completeTask(id: seed.id)
+        }
+    }
+
+    /// A retry whose save then works says what the first try did: a tick
+    /// belongs to the day it was made on, even when the retry comes the next
+    /// morning; a backlog task was in no day's plan.
+    // Value: protects=a retried Complete Task answers with the day of the original tick and stores that tick; fails_when=the retry reports the Timeline's day now, or ticks again; why_new=the retry tests above never save (#193); seam=none (a file-backed store that refuses saves, then takes them); no_claim=a real disk-full
+    @Test(arguments: [false, true]) func aRetriedCompletionThatSavesSaysTheDayItWasTickedOn(planned: Bool) async throws {
+        let evening = Calendar.localGregorian.date(from: DateComponents(year: 2026, month: 3, day: 29, hour: 21))!
+        let fakeNow = PlannerActionsTests.FakeNow(evening)
+        let clock = DayClock(now: { fakeNow.date }, dayStartHour: { 6 }, notificationCenter: NotificationCenter())
+        let day = clock.timelineToday
+        let store = try FaultyStore {
+            let todo = Todo(title: "Seed", backlogSortIndex: 0)
+            $0.insert(todo)
+            if planned { $0.insert(Block(todo: todo, day: day, startMinute: nil, plannedMinutes: 30)) }
+        }
+        defer { store.remove() }
+        let actions = PlannerActions(
+            context: store.context, clock: clock, isImportHolding: { false }, settings: { PlannerActionsTests.settings }
+        )
+        let id = try #require(try store.fetch(FetchDescriptor<Todo>()).first?.id)
+        try store.refuseSaves()
+        await #expect(throws: PlannerError.notSaved) { try await actions.completeTask(id: id) }
+
+        try store.acceptSaves()
+        fakeNow.date = evening.addingTimeInterval(12 * 3600)
+        let completed = try await actions.completeTask(id: id)
+
+        #expect(clock.timelineToday == day.next)
+        #expect(completed.tickedOn == (planned ? day : nil))
+        #expect(completed.task.status == .done)
+        let fresh = ModelContext(store.container)
+        #expect(try fresh.fetch(FetchDescriptor<Todo>()).map(\.completedAt) == [evening])
+        #expect(try fresh.fetch(FetchDescriptor<Block>()).map(\.outcome) == (planned ? [.done] : []))
+        await #expect(throws: PlannerError.taskClosed("Seed", done: true)) { try await actions.completeTask(id: id) }
     }
 }

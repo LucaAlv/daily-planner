@@ -39,10 +39,8 @@ struct TimelineTab: View {
     @State private var popoverIsOpen = false
     /// The block whose task is open, pushed on the tab's stack.
     @State private var openedBlock: Block?
-    /// Shown when deleting a task here fails to save.
-    @State private var failures = SaveFailureAlert()
-    /// The window's, for the delete's undo: ⌘Z also works from another tab.
-    @Environment(\.saveFailures) private var windowFailures
+    /// The window's alert, for every change here that fails to save.
+    @Environment(\.saveFailures) private var failures
     /// The block Move to Anytime last sent to a strip.
     @State private var landingID: UUID?
     @Query(Todo.openDescriptor) private var openTodos: [Todo]
@@ -93,7 +91,10 @@ struct TimelineTab: View {
     private var plansShownDay: Bool { day(offset) >= clock.timelineToday }
 
     private var editing: BlockEditing {
-        BlockEditing(context: modelContext, reduceMotion: reduceMotion, logger: Self.logger)
+        BlockEditing(
+            context: modelContext, undoManager: undoManager, failures: failures, reduceMotion: reduceMotion,
+            logger: Self.logger
+        )
     }
 
     var body: some View {
@@ -112,7 +113,6 @@ struct TimelineTab: View {
                 block: block, actions: detailActions(for:), deletesPlannedTask: true, close: { openedBlock = nil }
             )
         }
-        .saveFailureAlert($failures, rearmedBySavesOf: modelContext)
         .navigationTitle(dayTitle.title)
         #if os(iOS)
         // Inline on iPhone, with the date under it and a chevron either side:
@@ -473,7 +473,7 @@ struct TimelineTab: View {
         guard let undo else { return .unchanged }
         if let undoManager {
             undo.register(
-                on: undoManager, in: modelContext, animation: animation, failures: windowFailures.binding,
+                on: undoManager, in: modelContext, animation: animation, failures: failures.binding,
                 logger: Self.logger
             )
         }

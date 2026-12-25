@@ -317,11 +317,15 @@ System styles throughout. Prominent buttons (Next, Done, Start, Add) are `.borde
 
 ### Failed saves
 A failed save keeps the change and shows a system alert, "Couldn't Save the Change" / "It isn't saved yet. The app keeps trying.", with OK. That alert then stays quiet until a save succeeds.
-- **Backlog and Timeline:** each shows its own, the Backlog for changes made in its list (Complete, Delete, the order, a task's goal) and the Timeline for Delete Task on a block or an Anytime row.
-- **A task's detail, checklist templates and Undo:** the window shows it, one alert for all of them, so it's seen when the screen closes as its save fails or another tab is in front. On the Mac, Settings is a window of its own.
+- **The window shows it,** one alert for all its screens and for Undo: the Backlog, block edits on the Timeline and on Plan, goals, a task's detail and checklist templates. So it's seen when the screen closes as its save fails, or another tab is in front by then (a Backlog tick completes a moment after the tap), and a store that fails every save raises one alert, not one per screen. On the Mac, Settings is a window of its own.
 - **Recently Completed:** the sheet shows its own, and hands it to the window if it closes first with the change still unsaved. A sheet added later that opens a task must do the same.
+- **Add from Backlog:** the sheet closes as it saves, so the window shows the alert once the sheet has closed.
+- **VoiceOver:** some block edits also end in ", not saved yet". It says which edit the alert is about, and is all there is to hear while the alert stays quiet.
 
-Quick entry keeps its Footnote line under the field, and Review's Finish its own alert. A goal's own edits and block edits show no alert for now: a failed save is logged, and after some block edits VoiceOver hears ", not saved yet".
+Quick entry keeps its Footnote line under the field. Add Task on a goal's page and on Plan's goals page shows the same line over its field, since the keyboard covers what's under a field in a list. In both the title stays in the field and return tries again. A title still typed as Plan's page goes away is kept as a task, under the alert. Review's Finish and the weekly pages' Next have their own alert. Planning a task and a tap on a suggested goal show none for now: a failed save there takes the change back, so "The app keeps trying" wouldn't be true.
+
+### Undo
+Shake on iOS, ⌘Z and the Edit menu on the Mac (⇧⌘Z for Redo); no undo button or toast. The menu names the action in the words of its own button where it has one: "Undo Complete", "Undo Delete", "Undo Remove", "Undo Move to Anytime", "Undo Move to Timeline", "Undo Log Work Done", and otherwise plainly: "Undo Mark Done", "Undo Mark Not Done", "Undo Move", "Undo Change Length", "Undo Move to Another Day", "Undo Plan Task", "Undo New Task". The change animates back as a drop does. An undo that no longer fits, because the task or block has changed since, does nothing and says nothing.
 
 ### Lists and quick entry
 The Backlog is a system list drawn as task cards (decided 2026-11-20, when the stock grouped list read as primitive). On iOS each row is its own rounded card, 8 pt apart, through the list's row spacing, so swipes and drag-reorder stay the system's; there are no dividers and no chevrons. The card's fill is rounded itself, so a swiped row stays a card beside its action instead of ending in a straight edge. The Mac keeps its plain list rows. Under the title, a secondary line gives the count and the estimated total ("9 tasks · 5h 15m estimated").

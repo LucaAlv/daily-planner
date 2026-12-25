@@ -163,7 +163,14 @@ private struct PlanQuickEntry: View {
             text: $entry.title, choice: $entry.choice, saveFailed: entry.saveFailed,
             // ⌘N goes to the Backlog tab's field.
             focusRequested: .constant(false),
-            onReturn: { QuickCapture.submit(&entry, in: modelContext, reduceMotion: reduceMotion, logger: Self.logger).keepsFocus }
+            onReturn: submit
         )
+    }
+
+    private func submit() -> Bool {
+        QuickCapture.submit(
+            &entry, in: modelContext, animation: BacklogStyle.choiceAnimation(reduceMotion: reduceMotion),
+            logger: Self.logger
+        ).keepsFocus
     }
 }

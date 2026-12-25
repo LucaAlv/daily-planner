@@ -53,6 +53,9 @@ extension NotificationDelivery {
     }
 }
 
+/// It has every call under the protocol's names already.
+extension UNUserNotificationCenter: NotificationService {}
+
 /// What the Mac's safety net found when the evening session was opened with
 /// nobody to take it.
 enum MainWindowOutcome {
@@ -113,7 +116,10 @@ final class EveningReminder {
     var pendingEveningSession: Bool { session.isPending }
 
     @ObservationIgnored private var machine: EveningReminderMachine
+    /// Only for the delegate, reading the settings and asking for permission,
+    /// which never hold the main thread. Every other call goes through `line`.
     @ObservationIgnored private let center: UNUserNotificationCenter?
+    @ObservationIgnored private let line: NotificationLine?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var nextReadID = 0
     /// The `RootView`s where Plan is selected and the window is frontmost,
@@ -150,6 +156,7 @@ final class EveningReminder {
         notificationCenter: NotificationCenter = .default
     ) {
         self.center = center
+        line = NotificationLine(service: center)
         self.defaults = defaults
         machine = EveningReminderMachine()
         forwarder = EveningReminderDelegate(service: self)
@@ -191,6 +198,7 @@ final class EveningReminder {
         schedule: EveningReminderMachine.ScheduleState = .ok, delivery: NotificationDelivery = .normal
     ) {
         center = nil
+        line = nil
         defaults = UserDefaults(suiteName: "EveningReminderPreview")!
         machine = EveningReminderMachine(access: fixedAccess, request: request, schedule: schedule, delivery: delivery)
         access = fixedAccess
@@ -206,7 +214,7 @@ final class EveningReminder {
     /// delivered.
     func installAsDelegate() {
         center?.delegate = forwarder
-        center?.setNotificationCategories([Self.category])
+        line?.setCategories([Self.category])
     }
 
     /// The reminders' category: one background action (no `.foreground`), so
@@ -310,7 +318,7 @@ final class EveningReminder {
     /// runs, so a rerun sees what changed meanwhile. What to remove, add and
     /// keep is `EveningReminderPlan`'s call.
     private func reconcileOnce() async {
-        guard let center else {
+        guard let line else {
             send(.reconcileFinished(error: nil))
             return
         }
@@ -324,14 +332,16 @@ final class EveningReminder {
         let wanted = EveningReminderRequest.wanted(
             isOn: isOn, access: access, evening: evening, weekdays: weekdays
         )
-        let pending = await center.pendingNotificationRequests().map(PendingEveningReminder.init)
+        let read = line.now
+        let pending = await line.pending()
         let plan = EveningReminderPlan(
             wanted: wanted, pending: pending,
             keepsSnooze: EveningReminderRequest.keepsSnooze(isOn: isOn, access: access)
         )
 
         if !plan.remove.isEmpty {
-            center.removePendingNotificationRequests(withIdentifiers: plan.remove)
+            // By what was pending at the read: a snooze set since then stays.
+            line.removePending(plan.remove, decidedAt: read)
             Self.logger.notice("reminder.reconcile removed \(plan.remove.joined(separator: ","), privacy: .public)")
         }
         if !plan.kept.isEmpty {
@@ -342,7 +352,7 @@ final class EveningReminder {
         var firstError: NSError?
         for request in plan.add {
             do {
-                try await center.add(request.notificationRequest)
+                try await line.add(request.notificationRequest)
             } catch {
                 let nsError = error as NSError
                 failed.insert(request.identifier)
@@ -358,7 +368,7 @@ final class EveningReminder {
         if !outcome.remove.isEmpty {
             // A failed day's old request may still be pending: remove it, so
             // the state is known (none that day).
-            center.removePendingNotificationRequests(withIdentifiers: outcome.remove)
+            line.removePending(outcome.remove)
         }
         send(.reconcileFinished(error: firstError.map { .init(domain: $0.domain, code: $0.code) }))
     }
@@ -390,12 +400,12 @@ final class EveningReminder {
         if cancelsSnooze {
             // Idempotent, and it runs on every Plan entry, snooze or not, so
             // it isn't logged.
-            center?.removePendingNotificationRequests(withIdentifiers: [EveningReminderRequest.snoozeIdentifier])
+            line?.removePending([EveningReminderRequest.snoozeIdentifier])
         }
     }
 
     func removeDelivered() {
-        center?.removeDeliveredNotifications(withIdentifiers: EveningReminderRequest.allIdentifiers)
+        line?.removeDelivered(EveningReminderRequest.allIdentifiers)
     }
 
     // MARK: Delegate
@@ -455,7 +465,7 @@ final class EveningReminder {
     /// makes the snooze N seconds for manual checks. N must be > 0. The
     /// action still says 30 Minutes.
     private func snooze() async {
-        guard let center else { return }
+        guard let line else { return }
         guard defaults.bool(forKey: EveningReminderRequest.isOnKey) else {
             Self.logger.notice("reminder.snooze skipped off")
             return
@@ -465,8 +475,9 @@ final class EveningReminder {
         let request = EveningReminderRequest.oneOffRequest(
             identifier: EveningReminderRequest.snoozeIdentifier, seconds: seconds
         )
+        let added: NotificationLine.Moment
         do {
-            try await center.add(request)
+            added = try await line.add(request)
         } catch {
             let nsError = error as NSError
             Self.logger.error("reminder.snooze failed domain=\(nsError.domain, privacy: .public) code=\(nsError.code, privacy: .public)")
@@ -474,15 +485,18 @@ final class EveningReminder {
         }
         Self.logger.notice("reminder.snooze scheduled in \(Int(seconds), privacy: .public) s")
         // Plan came to the front, or the reminder went off, while the add was
-        // in flight: the cancel rule applies to this one too.
+        // in flight: the cancel rule applies to this one too, but not to a
+        // snooze set after it. Each cancel is through before this returns.
         switch presence.afterAdd(mark, isOn: defaults.bool(forKey: EveningReminderRequest.isOnKey)) {
         case .keep:
             break
         case .cancelPlanUp:
-            center.removePendingNotificationRequests(withIdentifiers: [EveningReminderRequest.snoozeIdentifier])
+            line.removePending([EveningReminderRequest.snoozeIdentifier], decidedAt: added)
+            await line.finished()
             Self.logger.notice("reminder.snooze cancelled plan up")
         case .cancelOff:
-            center.removePendingNotificationRequests(withIdentifiers: [EveningReminderRequest.snoozeIdentifier])
+            line.removePending([EveningReminderRequest.snoozeIdentifier], decidedAt: added)
+            await line.finished()
             Self.logger.notice("reminder.snooze cancelled off")
         }
     }
@@ -580,19 +594,20 @@ final class EveningReminder {
             Self.logger.notice("reminder.test skipped: N=\(seconds, privacy: .public) must be > 0")
             return
         }
-        guard access == .granted, let center else {
+        guard access == .granted, let line else {
             Self.logger.notice("reminder.test skipped: notifications \(String(describing: self.access), privacy: .public); turn on Evening reminder first")
             return
         }
         let request = EveningReminderRequest.oneOffRequest(
             identifier: EveningReminderRequest.testIdentifier, seconds: TimeInterval(seconds)
         )
-        center.add(request) { error in
-            if let error {
+        Task {
+            do {
+                try await line.add(request)
+                Self.logger.notice("reminder.test scheduled in \(seconds, privacy: .public) s")
+            } catch {
                 let nsError = error as NSError
                 Self.logger.error("reminder.test failed domain=\(nsError.domain, privacy: .public) code=\(nsError.code, privacy: .public)")
-            } else {
-                Self.logger.notice("reminder.test scheduled in \(seconds, privacy: .public) s")
             }
         }
     }
@@ -601,8 +616,8 @@ final class EveningReminder {
     /// every identifier, since reinstalling doesn't reset a Mac.
     func removeAllRequests() {
         let identifiers = EveningReminderRequest.allIdentifiers
-        center?.removePendingNotificationRequests(withIdentifiers: identifiers)
-        center?.removeDeliveredNotifications(withIdentifiers: identifiers)
+        line?.removePending(identifiers)
+        line?.removeDelivered(identifiers)
         Self.logger.notice("reminder.reset removed pending and delivered requests")
     }
     #endif

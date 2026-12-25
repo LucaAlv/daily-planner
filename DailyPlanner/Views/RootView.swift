@@ -44,8 +44,8 @@ struct RootView: View {
     @State private var evening = EveningStatus()
     /// The Backlog and Evening Session controls ask for a screen here.
     private let screenRequest = ScreenRequest.shared
-    /// The window's alert for a failed save in a task's detail, a checklist
-    /// template or an undo.
+    /// The window's alert for a failed save on any of its screens, or of an
+    /// undo.
     @State private var saveFailures = SaveFailureHost()
 
     /// Timeline, or in Debug builds the tab `-openTab backlog|goals|timeline|plan|settings`

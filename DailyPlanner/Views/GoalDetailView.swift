@@ -16,6 +16,9 @@ struct GoalDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    /// The window's: Delete, and going back with an unsaved title or notes,
+    /// close this screen as they save.
+    @Environment(\.saveFailures) private var failures
     /// For the Part of menu.
     @Query private var goals: [Goal]
     @AppStorage(PlanningDay.key) private var planningWeekday = PlanningDay.default.weekday
@@ -24,7 +27,8 @@ struct GoalDetailView: View {
     /// going inactive, as in the task's detail.
     @State private var titleDraft: String
     @State private var notesDraft: String
-    @State private var newTaskDraft = ""
+    /// Add Task's title, and whether its last save failed, as in quick entry.
+    @State private var newTask = QuickEntryState()
     @FocusState private var focus: Field?
     @State private var addingFromBacklog = false
     @State private var addingGoal = false
@@ -76,19 +80,20 @@ struct GoalDetailView: View {
                         NavigationLink(value: todo) { GoalTaskRow(todo: todo, today: clock.today) }
                             .stackLinkRow()
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button("Remove", systemImage: "minus.circle") { remove(todo) }
+                                Button("Remove", systemImage: "minus.circle") { editing.remove(todo) }
                             }
                             // The Mac has no swipe.
                             .contextMenu {
-                                Button("Remove from Goal", systemImage: "minus.circle") { remove(todo) }
+                                Button("Remove from Goal", systemImage: "minus.circle") { editing.remove(todo) }
                             }
-                            .accessibilityAction(named: "Remove from Goal") { remove(todo) }
+                            .accessibilityAction(named: "Remove from Goal") { editing.remove(todo) }
                     }
                     if goal.isOpen {
-                        TextField("Add Task", text: $newTaskDraft)
+                        TextField("Add Task", text: $newTask.title)
                             .focused($focus, equals: .newTask)
                             .submitLabel(.done)
                             .onSubmit(addTask)
+                            .saveFailedLine(shows: newTask.saveFailed)
                         Button("Add from Backlog", systemImage: "tray") { addingFromBacklog = true }
                     }
                 }
@@ -141,7 +146,7 @@ struct GoalDetailView: View {
         } message: {
             Text("Its tasks stay, without a goal.")
         }
-        .sheet(isPresented: $addingFromBacklog) { GoalBacklogPicker(goal: goal) }
+        .goalBacklogPicker(for: goal, isPresented: $addingFromBacklog)
         .sheet(isPresented: $addingGoal) { GoalEditor(under: goal) }
         .onChange(of: focus) { old, _ in
             switch old {
@@ -249,8 +254,7 @@ struct GoalDetailView: View {
             goal.parent?.id
         } set: { id in
             guard !goal.isGone, id != goal.parent?.id else { return }
-            goal.setParent(goals.first { $0.id == id })
-            save("parent")
+            editing.setParent(goals.first { $0.id == id }, of: goal)
         }
     }
 
@@ -302,53 +306,36 @@ struct GoalDetailView: View {
 
     // MARK: Writes
 
+    private var editing: GoalEditing {
+        GoalEditing(
+            context: modelContext, failures: failures, logger: Self.logger,
+            animation: GoalStyle.animation(reduceMotion: reduceMotion)
+        )
+    }
+
     private func close(_ outcome: Goal.Outcome) {
         commitDrafts()
         let nextStart = goal.continuationStart(today: clock.today, planningDay: planningDay)
-        do {
-            try withAnimation(GoalStyle.animation(reduceMotion: reduceMotion)) {
-                _ = try goal.close(outcome, continuingAt: nextStart, now: clock.currentDate, in: modelContext)
-            }
-        } catch {
-            Self.logger.error("Closing a goal failed: \(error.localizedDescription, privacy: .public)")
-        }
+        editing.close(goal, outcome, continuingAt: nextStart, now: clock.currentDate)
     }
 
     private func reopen() {
-        do {
-            try withAnimation(GoalStyle.animation(reduceMotion: reduceMotion)) {
-                _ = try goal.reopen(in: modelContext)
-            }
-        } catch {
-            Self.logger.error("Reopening a goal failed: \(error.localizedDescription, privacy: .public)")
-        }
+        editing.reopen(goal)
     }
 
     /// `WhileStored` closes this view once the goal is gone.
     private func delete() {
-        do {
-            _ = try goal.delete(now: clock.currentDate, in: modelContext)
-        } catch {
-            Self.logger.error("Deleting a goal failed: \(error.localizedDescription, privacy: .public)")
-        }
+        editing.delete(goal, now: clock.currentDate)
     }
 
-    /// Keeps the field focused for the next task; return on a blank field
-    /// ends adding.
+    /// Keeps the field focused for the next task, or to try again after a
+    /// failed save, as quick entry does; return on a blank field ends adding.
     private func addTask() {
-        do {
-            let captured = try Todo.capture(title: newTaskDraft, goal: goal, in: modelContext)
-            newTaskDraft = ""
-            if captured != nil { focus = .newTask }
-        } catch {
-            // The typed title stays in the field.
-            Self.logger.error("Capturing a goal's task failed: \(error.localizedDescription, privacy: .public)")
-        }
-    }
-
-    private func remove(_ todo: Todo) {
-        withAnimation(GoalStyle.animation(reduceMotion: reduceMotion)) { _ = todo.setGoal(nil) }
-        save("task removal")
+        let result = QuickCapture.submit(
+            &newTask, goal: goal, in: modelContext, animation: GoalStyle.animation(reduceMotion: reduceMotion),
+            logger: Self.logger
+        )
+        if result.keepsFocus { focus = .newTask }
     }
 
     /// Neither draft is written to a goal deleted meanwhile: this runs as the
@@ -360,24 +347,13 @@ struct GoalDetailView: View {
 
     private func commitTitle() {
         guard !goal.isGone, titleDraft != goal.title else { return }
-        goal.rename(to: titleDraft)
+        editing.rename(goal, to: titleDraft)
+        // Trimmed, or the old one after a blank draft.
         titleDraft = goal.title
-        save("title")
     }
 
     private func commitNotes() {
-        guard !goal.isGone else { return }
-        if goal.notes != notesDraft { goal.notes = notesDraft }
-        save("notes")
-    }
-
-    private func save(_ what: String) {
-        guard modelContext.hasChanges else { return }
-        do {
-            try modelContext.save()
-        } catch {
-            Self.logger.error("Saving a goal's \(what, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
-        }
+        editing.setNotes(notesDraft, of: goal)
     }
 }
 
@@ -431,10 +407,12 @@ struct GoalTaskRow: View {
 /// Add from Backlog: the backlog's tasks to tick into a goal, its parent's
 /// tasks first, since a week's goal mostly takes from the month or project
 /// above it.
-struct GoalBacklogPicker: View {
+private struct GoalBacklogPicker: View {
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "Goals")
 
     let goal: Goal
+    /// The sheet's own (`GoalBacklogSheet`).
+    let failures: SaveFailureHost
 
     @Environment(DayClock.self) private var clock
     @Environment(\.modelContext) private var modelContext
@@ -494,16 +472,45 @@ struct GoalBacklogPicker: View {
         #if os(macOS)
         .frame(minWidth: GoalStyle.sheetMinWidth, minHeight: GoalStyle.sheetMinHeight)
         #endif
+        // Autosave can still save the tasks while the sheet closes.
+        .onReceive(SaveFailureAlert.goodSaves(of: modelContext)) { _ in failures.succeeded() }
     }
 
     private func add() {
-        for todo in openTodos where selected.contains(todo.id) { todo.setGoal(goal) }
-        do {
-            try modelContext.save()
-        } catch {
-            Self.logger.error("Adding tasks to a goal failed: \(error.localizedDescription, privacy: .public)")
-        }
+        GoalEditing(context: modelContext, failures: failures, logger: Self.logger)
+            .add(openTodos.filter { selected.contains($0.id) }, to: goal)
         dismiss()
+    }
+}
+
+extension View {
+    /// Add from Backlog for `goal`, over a goal's page or Plan's goals page.
+    func goalBacklogPicker(for goal: Goal, isPresented: Binding<Bool>) -> some View {
+        modifier(GoalBacklogSheet(goal: goal, isPresented: isPresented))
+    }
+}
+
+/// The sheet closes itself as it saves, and an alert raised with a sheet in
+/// the way can be dropped (`SaveFailureHosting`). So a failed save waits on a
+/// host of the sheet's own, and the window shows it once the sheet has closed.
+/// The sheet has no alert: it would only flash up in it.
+private struct GoalBacklogSheet: ViewModifier {
+    let goal: Goal
+    @Binding var isPresented: Bool
+
+    @State private var failures = SaveFailureHost()
+    @Environment(\.saveFailures) private var windowFailures
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $isPresented, onDismiss: sheetClosed) {
+            GoalBacklogPicker(goal: goal, failures: failures)
+        }
+    }
+
+    /// The next opening gets a new host: this one is the window's from now on.
+    private func sheetClosed() {
+        failures.close(handingOverTo: windowFailures)
+        failures = SaveFailureHost()
     }
 }
 

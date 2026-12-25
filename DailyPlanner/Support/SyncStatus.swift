@@ -18,6 +18,31 @@ nonisolated enum SyncAccount: Equatable, Sendable {
     }
 }
 
+nonisolated extension SyncAccount {
+    /// Whether nothing syncs until the account changes: there's none, or
+    /// Screen Time or a profile keeps the app from it.
+    var isMissing: Bool { self == .noAccount || self == .restricted }
+
+    /// Whether the last answer was one of those.
+    static let noAccountKey = "iCloudNoAccount"
+
+    /// Keeps an answer for the next launch's `orRemembered`, unless it names
+    /// no account state.
+    func remember(in defaults: UserDefaults) {
+        switch self {
+        case .available, .noAccount, .restricted: defaults.set(isMissing, forKey: Self.noAccountKey)
+        case .checking, .temporarilyUnavailable, .couldNotDetermine: break
+        }
+    }
+
+    /// While checking, an earlier "no account" still counts: Siri can read
+    /// the plan before a launch's first answer, and would speak of other
+    /// devices where there are none (`StoreSyncRefresher.isBehind`).
+    func orRemembered(in defaults: UserDefaults) -> SyncAccount {
+        self == .checking && defaults.bool(forKey: Self.noAccountKey) ? .noAccount : self
+    }
+}
+
 /// Why a sync event failed, as far as Settings tells it apart.
 nonisolated enum SyncProblem: Equatable, Sendable {
     case storageFull

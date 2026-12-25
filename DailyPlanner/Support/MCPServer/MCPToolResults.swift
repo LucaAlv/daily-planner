@@ -158,7 +158,7 @@ nonisolated enum MCPToolResults {
             "working_hours": hours,
             "planned_minutes": plan.isPast ? .null : .int(plan.capacity.plannedMinutes),
             "free_minutes": plan.isPast || hours != "open" ? .null : .int(plan.capacity.freeMinutes),
-            "events_counted": .bool(plan.eventsCounted), "clock": clock,
+            "events_counted": .bool(plan.eventsCounted), "may_be_outdated": .bool(plan.mayBeOutdated), "clock": clock,
         ]
     }
 

@@ -82,8 +82,9 @@ enum BacklogStyle {
     static let sendFont = TypeScale.glyphLarge
     /// The send button's target reaches into the card's padding.
     static let sendOutset = Spacing.s
-    /// The save-failure message under the field.
+    /// The save-failure message by the field.
     static let saveErrorFont = TypeScale.footnote
+    static let saveErrorSpacing = Spacing.s
 
     // MARK: Motion
 
