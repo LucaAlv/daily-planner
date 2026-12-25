@@ -377,6 +377,123 @@ struct EveningQuestionnaireTests {
         #expect(rest.outcome == .backlog)
     }
 
+    // MARK: All to Backlog
+
+    /// All to Backlog chooses Backlog on a day's undecided rows, in the
+    /// draft: the choices made stay, nothing is written to a block, and each
+    /// row can still change before Next.
+    @Test func allToBacklogChoosesBacklogOnTheUndecidedRowsOnly() throws {
+        let done = doneBlock(store.todo(), day: -1)
+        let unticked = doneBlock(store.todo(), day: -1)
+        let tomorrow = store.block(store.todo(), day: -1)
+        let dropped = store.block(store.todo(), day: -1)
+        let worked = store.block(store.todo(), day: -1)
+        let open = store.block(store.todo(), day: -1)
+        let moved = store.block(store.todo(), day: -1, outcome: .moved)
+        let tonight = store.block(store.todo(), day: 0)
+        let yesterday = store.day(-1)
+        let choices = EveningChoices()
+        choices.update(yesterday, for: unticked) { $0.toggleDone(unticked) }
+        choices.update(yesterday, for: tomorrow) { $0.setChoice(.tomorrow, for: tomorrow) }
+        choices.update(yesterday, for: dropped) { $0.setChoice(.drop, for: dropped) }
+        choices.update(yesterday, for: worked) { $0.toggleWorked(worked) }
+
+        choices.sendAllToBacklog(yesterday, blocks: try review(on: -1))
+        let review = choices.review(for: yesterday)
+        #expect(review.choice(for: done) == .done)
+        #expect(review.choice(for: unticked) == .backlog)
+        #expect(review.choice(for: tomorrow) == .tomorrow)
+        #expect(review.choice(for: dropped) == .drop)
+        #expect(review.choice(for: worked) == .backlog)
+        #expect(review.isWorked(worked))
+        #expect(review.choice(for: open) == .backlog)
+        #expect(review.choice(for: moved) == nil)
+        #expect(choices.review(for: today).choice(for: tonight) == nil)
+        #expect(open.isOpen)
+
+        choices.update(yesterday, for: open) { $0.setChoice(.tomorrow, for: open) }
+        #expect(choices.review(for: yesterday).choice(for: open) == .tomorrow)
+    }
+
+    /// A leftover's task is in no list to go back to, so its row has no
+    /// Backlog: All to Backlog leaves it to be decided.
+    @Test func allToBacklogLeavesALeftoverUndecided() throws {
+        let left = leftover(day: -1)
+        let open = store.block(store.todo(), day: -1)
+        let choices = EveningChoices()
+        let rows = try review(on: -1)
+        choices.sendAllToBacklog(store.day(-1), blocks: rows)
+        let review = choices.review(for: store.day(-1))
+        #expect(review.choice(for: left) == nil)
+        #expect(review.choice(for: open) == .backlog)
+        #expect(review.tally(for: rows).left == 1)
+    }
+
+    /// All to Backlog is for a catch-up: a past day with two or more rows to
+    /// decide that can go to the backlog, never tonight's review.
+    @Test func allToBacklogShowsOnlyOnAPastDayWithTwoRowsToDecide() throws {
+        doneBlock(store.todo(), day: -1)
+        store.block(store.todo(), day: -1, outcome: .moved)
+        _ = leftover(day: -1)
+        store.block(store.todo(), day: -1)
+        for _ in 0..<3 { store.block(store.todo(), day: 0) }
+        let review = QuickReview()
+        let days = [store.day(-1), today]
+        #expect(!review.offersAllToBacklog(on: store.day(-1), reviewing: days, today: today, blocks: try self.review(on: -1)))
+        #expect(!review.offersAllToBacklog(on: today, reviewing: days, today: today, blocks: try self.review(on: 0)))
+
+        store.block(store.todo(), day: -1)
+        #expect(review.offersAllToBacklog(on: store.day(-1), reviewing: days, today: today, blocks: try self.review(on: -1)))
+        // Tonight's rows, once tonight is past.
+        #expect(review.offersAllToBacklog(on: today, reviewing: days, today: store.day(1), blocks: try self.review(on: 0)))
+    }
+
+    /// With one day to review, Skip already does it: All to Backlog shows
+    /// only when another day is waiting too, tonight or a second missed one.
+    @Test func allToBacklogShowsOnlyWhenSeveralDaysWait() throws {
+        for _ in 0..<2 { store.block(store.todo(), day: -1) }
+        let yesterday = store.day(-1)
+        let rows = try review(on: -1)
+        func isShown(reviewing days: [CalendarDay]) -> Bool {
+            QuickReview().offersAllToBacklog(on: yesterday, reviewing: days, today: today, blocks: rows)
+        }
+        #expect(!isShown(reviewing: [yesterday]))
+        #expect(isShown(reviewing: [yesterday, today]))
+        #expect(isShown(reviewing: [store.day(-2), yesterday]))
+    }
+
+    /// Once shown it stays while the rows are decided, so nothing jumps.
+    @Test func allToBacklogStaysOnceItsRowsAreDecided() throws {
+        let first = store.block(store.todo(), day: -1)
+        let second = store.block(store.todo(), day: -1)
+        let rows = try review(on: -1)
+        var review = QuickReview()
+        func isShown() -> Bool {
+            review.offersAllToBacklog(on: store.day(-1), reviewing: [store.day(-1), today], today: today, blocks: rows)
+        }
+        #expect(isShown())
+        review.setChoice(.tomorrow, for: first)
+        #expect(isShown())
+        review.toggleDone(second)
+        #expect(isShown())
+        #expect(review.undecidedForBacklog(in: rows).isEmpty)
+        review.setChoice(nil, for: first)
+        #expect(isShown())
+        #expect(review.undecidedForBacklog(in: rows).map(\.id) == [first.id])
+    }
+
+    /// What Skip can't do: a past day goes to the backlog while tonight still
+    /// waits for its choices. The past day ends up as Skip would leave it.
+    @Test func allToBacklogClearsAPastDayAndKeepsTonightWaiting() throws {
+        let past = [store.block(store.todo(), day: -1), store.block(store.todo(), day: -1)]
+        let tonight = store.block(store.todo(), day: 0)
+        let choices = EveningChoices()
+        choices.sendAllToBacklog(store.day(-1), blocks: try review(on: -1))
+        #expect(try finish([-1, 0], [-1: choices.review(for: store.day(-1))]) == [store.day(-1)])
+        #expect(past.allSatisfy { $0.outcome == .backlog })
+        #expect(tonight.isOpen)
+    }
+
     // MARK: Worked on It
 
     /// Worked on It on a row sent to Tomorrow keeps the planned length as

@@ -9,8 +9,9 @@ import SwiftUI
 /// that isn't done can be marked Worked on It from the same menu, which keeps
 /// its planned length as effort. A leftover row (an open block of a completed
 /// task) reads "· Task done" and offers Tomorrow and Drop, where Drop ends
-/// only that session. The choices live in `PlanView` until Next or Skip
-/// applies them.
+/// only that session. When several days wait, a past day with several rows to
+/// decide ends with All to Backlog (#127), which chooses Backlog on those. The
+/// choices live in `PlanView` until Next or Skip applies them.
 struct EveningReviewPage: View {
     /// The unreviewed days, oldest first.
     let days: [CalendarDay]
@@ -57,10 +58,32 @@ struct EveningReviewPage: View {
                             .font(ReviewStyle.digestFont)
                             .textCase(nil)
                     }
+                } footer: {
+                    if review.offersAllToBacklog(on: day, reviewing: days, today: words.today, blocks: rows) {
+                        allToBacklog(day, rows: rows, undecided: review.undecidedForBacklog(in: rows).count)
+                    }
                 }
             }
         }
         .onChange(of: left, initial: true) { _, left in onLeftChange(left) }
+    }
+
+    /// Under the day's rows, so they've gone by before it's reached, and quiet
+    /// beside Next. Disabled, not gone, with nothing left to send.
+    private func allToBacklog(_ day: CalendarDay, rows: [Block], undecided: Int) -> some View {
+        Button("All to Backlog") {
+            choices.sendAllToBacklog(day, blocks: rows)
+            AccessibilityNotification.Announcement("Backlog chosen for \(undecided) \(undecided == 1 ? "task" : "tasks")").post()
+        }
+        .font(ReviewStyle.allToBacklogFont)
+        .buttonStyle(.borderless)
+        #if os(iOS)
+        // Its own 44 pt, not an outset over the last row's chips.
+        .frame(minHeight: ReviewStyle.allToBacklogHeight)
+        #endif
+        .disabled(undecided == 0)
+        .accessibilityLabel("All to Backlog, \(header(for: day))")
+        .accessibilityHint("Chooses Backlog for every task of this day without a choice")
     }
 
     /// "Today · 21 November", "Yesterday · 20 November", "Tuesday · 17 November".
@@ -328,3 +351,82 @@ private struct QuickReviewRow: View {
 private extension String {
     var capitalizedFirstLetter: String { prefix(1).uppercased() + dropFirst() }
 }
+
+// MARK: - Previews
+
+#if DEBUG
+/// A catch-up in the evening: two missed days, then tonight. Or the morning
+/// after two missed evenings (`isMorning`), its first day short enough to show
+/// All to Backlog at accessibility sizes.
+private struct CatchUpPreview: View {
+    /// All to Backlog already chosen on the oldest day.
+    private let clearsOldest: Bool
+    private let isMorning: Bool
+
+    @State private var choices = EveningChoices()
+    private let container: ModelContainer
+    private let days: [CalendarDay]
+
+    init(clearsOldest: Bool = false, isMorning: Bool = false) {
+        self.clearsOldest = clearsOldest
+        self.isMorning = isMorning
+        container = try! AppSchema.inMemoryContainer()
+        let today = CalendarDay.today()
+        days = [today.adding(days: -2), today.previous, today]
+        let context = container.mainContext
+        func plan(_ title: String, on day: CalendarDay, start: Int?, done: Bool = false) -> Todo {
+            let todo = Todo(title: title, estimateMinutes: 30)
+            context.insert(todo)
+            let block = Block(todo: todo, day: day, startMinute: start, plannedMinutes: 30)
+            context.insert(block)
+            if done { block.markDone(at: .now) }
+            return todo
+        }
+        let run = isMorning ? nil : plan("Morning run", on: days[0], start: 7 * 60, done: true)
+        _ = plan("Write the report", on: days[0], start: 9 * 60)
+        _ = plan("Answer email", on: days[0], start: 11 * 60)
+        if !isMorning { _ = plan("Buy stamps", on: days[0], start: nil) }
+        _ = plan("Call the bank", on: days[1], start: 10 * 60)
+        _ = plan("Draft the proposal", on: days[1], start: 14 * 60)
+        // A leftover: All to Backlog leaves it to be decided.
+        if let run { context.insert(Block(todo: run, day: days[1], startMinute: 18 * 60, plannedMinutes: 30)) }
+        _ = plan("Groceries", on: days[2], start: 17 * 60)
+        _ = plan("Read before bed", on: days[2], start: 22 * 60)
+        try! context.save()
+    }
+
+    var body: some View {
+        let today = days[2]
+        let shown = isMorning ? Array(days.dropLast()) : days
+        let words = EveningWords(reviewDays: shown, planDay: isMorning ? today : today.next, today: today)
+        NavigationStack {
+            EveningReviewPage(days: shown, choices: choices, words: words)
+                .navigationTitle(words.reviewTitle)
+        }
+        .modelContainer(container)
+        .onAppear {
+            guard clearsOldest else { return }
+            let blocks = (try? container.mainContext.fetch(FetchDescriptor(predicate: Block.onDay(days[0])))) ?? []
+            choices.sendAllToBacklog(days[0], blocks: Block.review(on: days[0], from: blocks))
+        }
+    }
+}
+
+#Preview("Catch-up") {
+    CatchUpPreview()
+}
+
+#Preview("Catch-up, dark") {
+    CatchUpPreview()
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Catch-up in the morning, accessibility2") {
+    CatchUpPreview(isMorning: true)
+        .dynamicTypeSize(.accessibility2)
+}
+
+#Preview("Catch-up, oldest day to the backlog") {
+    CatchUpPreview(clearsOldest: true)
+}
+#endif
