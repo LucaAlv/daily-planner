@@ -39,7 +39,7 @@ refresh button.
 ### Evening session (Plan)
 - Plan is a short questionnaire with Back and Next: an intro ("Let's review today and plan tomorrow"), the review, planning, and your plan for tomorrow. After a missed evening it reviews yesterday and plans today.
 - Review every unreviewed day in one list, with "5 of 7 done" per day: tick a forgotten task, send it to Tomorrow or the Backlog, or Drop it from its menu. Skip sends what's left to the backlog. No actual-time step: a done block's planned time counts.
-- All to Backlog, under each past day in a catch-up, chooses Backlog for every task of that day you haven't decided. You see the result and can still change any of it before Next, and tonight's tasks aren't touched.
+- When more than one day waits for review, All to Backlog, under each past day, chooses Backlog for every task of that day you haven't decided. You see the result and can still change any of it before Next, and tonight's tasks aren't touched.
 - A session left over from a task you already finished reads "· Task done" in the review and offers Tomorrow or Drop. Drop (and Skip) ends only that session: the task stays done and stays in Recently Completed.
 - Tomorrow sends a task back to the backlog marked for tomorrow: planning lists it first, under For Tomorrow, and so does the Timeline's backlog bubble.
 - Plan the day on the Timeline's own day view, with the capacity bar, the Anytime strip, hold to make a task, and the backlog as a drawer on iPhone and a pane on iPad and the Mac.

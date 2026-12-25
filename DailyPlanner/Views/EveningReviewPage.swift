@@ -9,9 +9,9 @@ import SwiftUI
 /// that isn't done can be marked Worked on It from the same menu, which keeps
 /// its planned length as effort. A leftover row (an open block of a completed
 /// task) reads "· Task done" and offers Tomorrow and Drop, where Drop ends
-/// only that session. A past day with several rows to decide ends with All to
-/// Backlog (#127), which chooses Backlog on those. The choices live in
-/// `PlanView` until Next or Skip applies them.
+/// only that session. When several days wait, a past day with several rows to
+/// decide ends with All to Backlog (#127), which chooses Backlog on those. The
+/// choices live in `PlanView` until Next or Skip applies them.
 struct EveningReviewPage: View {
     /// The unreviewed days, oldest first.
     let days: [CalendarDay]
@@ -59,7 +59,7 @@ struct EveningReviewPage: View {
                             .textCase(nil)
                     }
                 } footer: {
-                    if review.offersAllToBacklog(on: day, today: words.today, blocks: rows) {
+                    if review.offersAllToBacklog(on: day, reviewing: days, today: words.today, blocks: rows) {
                         allToBacklog(day, rows: rows, undecided: review.undecidedForBacklog(in: rows).count)
                     }
                 }
@@ -356,8 +356,8 @@ private extension String {
 
 #if DEBUG
 /// A catch-up in the evening: two missed days, then tonight. Or the morning
-/// after one missed evening (`isMorning`), short enough to show its end at
-/// accessibility sizes.
+/// after two missed evenings (`isMorning`), its first day short enough to show
+/// All to Backlog at accessibility sizes.
 private struct CatchUpPreview: View {
     /// All to Backlog already chosen on the oldest day.
     private let clearsOldest: Bool
@@ -382,14 +382,14 @@ private struct CatchUpPreview: View {
             if done { block.markDone(at: .now) }
             return todo
         }
-        let run = plan("Morning run", on: days[0], start: 7 * 60, done: true)
+        let run = isMorning ? nil : plan("Morning run", on: days[0], start: 7 * 60, done: true)
         _ = plan("Write the report", on: days[0], start: 9 * 60)
         _ = plan("Answer email", on: days[0], start: 11 * 60)
-        _ = plan("Buy stamps", on: days[0], start: nil)
+        if !isMorning { _ = plan("Buy stamps", on: days[0], start: nil) }
         _ = plan("Call the bank", on: days[1], start: 10 * 60)
         _ = plan("Draft the proposal", on: days[1], start: 14 * 60)
         // A leftover: All to Backlog leaves it to be decided.
-        if !isMorning { context.insert(Block(todo: run, day: days[1], startMinute: 18 * 60, plannedMinutes: 30)) }
+        if let run { context.insert(Block(todo: run, day: days[1], startMinute: 18 * 60, plannedMinutes: 30)) }
         _ = plan("Groceries", on: days[2], start: 17 * 60)
         _ = plan("Read before bed", on: days[2], start: 22 * 60)
         try! context.save()
@@ -397,7 +397,7 @@ private struct CatchUpPreview: View {
 
     var body: some View {
         let today = days[2]
-        let shown = isMorning ? [today.previous] : days
+        let shown = isMorning ? Array(days.dropLast()) : days
         let words = EveningWords(reviewDays: shown, planDay: isMorning ? today : today.next, today: today)
         NavigationStack {
             EveningReviewPage(days: shown, choices: choices, words: words)

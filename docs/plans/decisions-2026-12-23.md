@@ -48,12 +48,11 @@ Someone who ticks the morning session and sends the afternoon one to the backlog
 
 ### 3b. "All to Backlog" in a catch-up (#127)
 
-**Built, and waiting for your yes or no on `claude/catch-up-all-to-backlog-127`. Recommendation: a modest yes, but only when more than one day is waiting.**
+**Decided 2026-12-25: yes, only when more than one day is waiting.**
 
-Skip already covers most of the need. All to Backlog adds two things: it clears one old day while tonight still waits to be reviewed, and it fills in the chips first, so you can change a row before Next. On a morning with one missed day it's only Skip with a preview, so I'd hide it there. That is a small change to `QuickReview.offersAllToBacklog`, not made yet.
+Skip already covers most of the need. All to Backlog adds two things: it clears one old day while tonight still waits to be reviewed, and it fills in the chips first, so you can change a row before Next. On a morning with one missed day it's only Skip with a preview, so it's hidden there (`QuickReview.offersAllToBacklog`).
 
-- **To see it:** on that branch, open `EveningReviewPage.swift` in Xcode with an iPhone selected and run the "Catch-up" preview.
-- **To drop it:** delete the branch and close the issue. Nothing else depends on it.
+- **To see it:** open `EveningReviewPage.swift` in Xcode with an iPhone selected and run the "Catch-up" preview.
 
 ### 4. Should a missed block that was moved and then removed still count as missed? (#128)
 

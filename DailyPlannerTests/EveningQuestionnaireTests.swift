@@ -438,13 +438,28 @@ struct EveningQuestionnaireTests {
         store.block(store.todo(), day: -1)
         for _ in 0..<3 { store.block(store.todo(), day: 0) }
         let review = QuickReview()
-        #expect(!review.offersAllToBacklog(on: store.day(-1), today: today, blocks: try self.review(on: -1)))
-        #expect(!review.offersAllToBacklog(on: today, today: today, blocks: try self.review(on: 0)))
+        let days = [store.day(-1), today]
+        #expect(!review.offersAllToBacklog(on: store.day(-1), reviewing: days, today: today, blocks: try self.review(on: -1)))
+        #expect(!review.offersAllToBacklog(on: today, reviewing: days, today: today, blocks: try self.review(on: 0)))
 
         store.block(store.todo(), day: -1)
-        #expect(review.offersAllToBacklog(on: store.day(-1), today: today, blocks: try self.review(on: -1)))
+        #expect(review.offersAllToBacklog(on: store.day(-1), reviewing: days, today: today, blocks: try self.review(on: -1)))
         // Tonight's rows, once tonight is past.
-        #expect(review.offersAllToBacklog(on: today, today: store.day(1), blocks: try self.review(on: 0)))
+        #expect(review.offersAllToBacklog(on: today, reviewing: days, today: store.day(1), blocks: try self.review(on: 0)))
+    }
+
+    /// With one day to review, Skip already does it: All to Backlog shows
+    /// only when another day is waiting too, tonight or a second missed one.
+    @Test func allToBacklogShowsOnlyWhenSeveralDaysWait() throws {
+        for _ in 0..<2 { store.block(store.todo(), day: -1) }
+        let yesterday = store.day(-1)
+        let rows = try review(on: -1)
+        func isShown(reviewing days: [CalendarDay]) -> Bool {
+            QuickReview().offersAllToBacklog(on: yesterday, reviewing: days, today: today, blocks: rows)
+        }
+        #expect(!isShown(reviewing: [yesterday]))
+        #expect(isShown(reviewing: [yesterday, today]))
+        #expect(isShown(reviewing: [store.day(-2), yesterday]))
     }
 
     /// Once shown it stays while the rows are decided, so nothing jumps.
@@ -453,7 +468,9 @@ struct EveningQuestionnaireTests {
         let second = store.block(store.todo(), day: -1)
         let rows = try review(on: -1)
         var review = QuickReview()
-        func isShown() -> Bool { review.offersAllToBacklog(on: store.day(-1), today: today, blocks: rows) }
+        func isShown() -> Bool {
+            review.offersAllToBacklog(on: store.day(-1), reviewing: [store.day(-1), today], today: today, blocks: rows)
+        }
         #expect(isShown())
         review.setChoice(.tomorrow, for: first)
         #expect(isShown())

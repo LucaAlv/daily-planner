@@ -154,11 +154,15 @@ nonisolated struct QuickReview: Equatable, Sendable {
     }
 
     /// Whether `day` shows All to Backlog: a past day (never tonight's
-    /// review) with two or more rows to decide that can go to the backlog.
-    /// Rows decided here still count, so once shown it stays until Next and
-    /// the list doesn't jump as they're decided.
-    func offersAllToBacklog(on day: CalendarDay, today: CalendarDay, blocks: [Block]) -> Bool {
-        guard day < today else { return false }
+    /// review) with two or more rows to decide that can go to the backlog,
+    /// when `days`, the days under review, are more than one. With a single
+    /// day, Skip already does it. Rows decided here still count, so once
+    /// shown it stays until Next and the list doesn't jump as they're
+    /// decided.
+    func offersAllToBacklog(
+        on day: CalendarDay, reviewing days: [CalendarDay], today: CalendarDay, blocks: [Block]
+    ) -> Bool {
+        guard day < today, days.count > 1 else { return false }
         return undecidedForBacklog(in: blocks).count + blocks.count { isDecidedHere($0) && !$0.isLeftover } >= 2
     }
 
