@@ -464,7 +464,7 @@ struct GoalTests {
         let week = try goal()
         let task = todo(in: week, done: true)
         try week.close(.achieved, now: store.now, in: context)
-        try BacklogUndo.complete(task).perform(in: context)
+        try BacklogUndo.complete(task, BacklogUndo.Occasion(today: store.today, now: store.now)).perform(in: context)
         #expect(task.isOpen)
         #expect(task.goal == nil)
     }

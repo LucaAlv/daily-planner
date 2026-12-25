@@ -272,7 +272,7 @@ struct SaveFailureTests {
             try todo.completeUndoably(today: today, now: .now, in: store.context)
         }
 
-        guard case .complete(let undone) = try #require(undo) else {
+        guard case .complete(let undone, _) = try #require(undo) else {
             Issue.record("Expected a complete undo")
             return
         }
@@ -290,7 +290,7 @@ struct SaveFailureTests {
         let failed = try #require(throws: BacklogUndo.SaveFailed.self) {
             try todo.completeUndoably(today: today, now: .now, in: store.context)
         }
-        guard case .complete(let undone) = failed.undo else {
+        guard case .complete(let undone, _) = failed.undo else {
             Issue.record("Expected a complete undo")
             return
         }
@@ -308,7 +308,7 @@ struct SaveFailureTests {
             try todo.deleteUndoably(today: today, now: .now, in: store.context)
         }
 
-        guard case .delete(let snapshot) = try #require(undo) else {
+        guard case .delete(let snapshot, _) = try #require(undo) else {
             Issue.record("Expected a delete undo")
             return
         }
@@ -331,7 +331,7 @@ struct SaveFailureTests {
             try todo.deleteUndoably(today: today, now: .now, in: store.context)
         }
 
-        guard case .cancel(let cancelled, let reopened, _) = try #require(undo) else {
+        guard case .cancel(let cancelled, let reopened, _, _) = try #require(undo) else {
             Issue.record("Expected a cancel undo")
             return
         }
@@ -383,9 +383,9 @@ struct SaveFailureTests {
         #expect(alert.isPresented)
     }
 
-    /// The Timeline's block edits and the task opened from it save without
-    /// going through its alert, so it listens for good saves instead.
-    // Value: protects=a good save made elsewhere re-arms the alert, and a failed one or another store's doesn't; fails_when=goodSaves(of:) publishes failed saves, or every context's, or none; why_new=the other tests re-arm through the alert's own calls; seam=none; no_claim=that TimelineTab listens (a view)
+    /// Quick entry and New Goal save without going through the window's
+    /// alert, so it listens for good saves instead.
+    // Value: protects=a good save made elsewhere re-arms the alert, and a failed one or another store's doesn't; fails_when=goodSaves(of:) publishes failed saves, or every context's, or none; why_new=the other tests re-arm through the alert's own calls; seam=none; no_claim=that SaveFailureHosting listens (a view)
     @Test func onlyAGoodSaveOfTheContextRearmsTheAlert() throws {
         final class Screen { var alert = SaveFailureAlert() }
         let store = try Store()
@@ -488,18 +488,21 @@ struct SaveFailureTests {
     /// The same for a cancelled task's later block, which Delete removed.
     // Value: protects=undoing a failed Cancel after a rollback inserts no second block with that id; fails_when=perform(in:) restores a removed block without checking the original came back; why_new=the rollback test above has no blocks, and its check is on the task; seam=none; no_claim=which screen rolls back (context.rollback() stands in for Review's Finish and SyncRepair)
     @Test func undoingAFailedCancelAfterARollbackDoesNotDuplicateItsLaterBlock() throws {
+        // Read once: a run that crosses midnight between two reads would take
+        // the later block for today's (#226).
+        let now = Date.now, today = CalendarDay(now)
         let store = try ReadOnlyStore {
             let todo = Todo(title: "Planned twice", backlogSortIndex: 0)
             $0.insert(todo)
             for offset in [-1, 1] {
-                $0.insert(Block(todo: todo, day: CalendarDay(.now).adding(days: offset), startMinute: 600, plannedMinutes: 30))
+                $0.insert(Block(todo: todo, day: today.adding(days: offset), startMinute: 600, plannedMinutes: 30))
             }
         }
         defer { store.remove() }
         let todo = try #require(try store.fetch(FetchDescriptor<Todo>()).first)
         let later = try #require(try store.fetch(FetchDescriptor<Block>()).first { $0.day > today })
         let failed = try #require(throws: BacklogUndo.SaveFailed.self) {
-            try todo.deleteUndoably(includingPlanned: true, today: today, now: .now, in: store.context)
+            try todo.deleteUndoably(includingPlanned: true, today: today, now: now, in: store.context)
         }
         #expect(later.isDeleted)
         store.context.rollback()
@@ -550,7 +553,7 @@ struct SaveFailureTests {
             manager.groupsByEvent = false
             released = manager
             manager.beginUndoGrouping()
-            BacklogUndo.complete(todo).register(
+            BacklogUndo.complete(todo, BacklogUndo.Occasion(today: today, now: .now)).register(
                 on: manager, in: store.context, animation: nil, failures: host.binding, logger: logger
             )
             manager.endUndoGrouping()

@@ -10,6 +10,10 @@ import UIKit
 /// offer the weekly session (`PlanView`, `EveningStatusReader`) read it
 /// themselves, so an import redraws them and not the root.
 ///
+/// Writes from Siri, a shortcut or an agent wait on it too, and on a hold of
+/// their own after longer in the background (`FreshImport`), which these views
+/// never see.
+///
 /// The app starts it before the `ModelContainer`, whose first import can
 /// begin as it opens, and arms it once the container has opened, so the cap
 /// counts from launch and a store upgrade doesn't use it up

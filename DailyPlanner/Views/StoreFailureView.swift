@@ -80,7 +80,7 @@ private struct StoreFailureView: View {
             } else {
                 isRetrying = false
                 stillFailed = true
-                // High priority, as `SaveFailureAlert.announce()`.
+                // High priority, as `QuickCapture`'s failure message.
                 var announcement = AttributedString(StoreFailure.stillFailed)
                 announcement.accessibilitySpeechAnnouncementPriority = .high
                 AccessibilityNotification.Announcement(announcement).post()

@@ -5,7 +5,7 @@ import CoreGraphics
 /// strip. The view keeps it past the lift's end, so the Mac's release can
 /// rebuild a drop its cancel cleared first with the numbers the preview used.
 ///
-/// y is scroll-content y; `offset` is the visible top's.
+/// x and y are the scroll content's; `offset` is the visible top's y.
 nonisolated struct LiftPointer<ID: Hashable>: Equatable {
     let id: ID
     /// Where the pointer was when the lift began.
@@ -22,6 +22,15 @@ nonisolated struct LiftPointer<ID: Hashable>: Equatable {
     /// had it, with `edge`'s visible height: a release its cancel came before
     /// lands by these, not by the view's, which the cancel can have moved.
     private var offset: CGFloat
+    /// Whether the pointer is over the Anytime strip, so the strip is lit and
+    /// a release drops there. As last judged (`hover(x:strip:)`): where the
+    /// pointer is doesn't say it alone, since leaving takes more than entering
+    /// (`LiftToAnytime`).
+    private(set) var isOverStrip = false
+    /// The strip it was judged by, nil while none takes the block, and the
+    /// pointer's x then.
+    private var strip: LiftToAnytime?
+    private var x: CGFloat = 0
 
     init(id: ID, contentY: CGFloat, offset: CGFloat, visibleHeight: CGFloat) {
         self.id = id
@@ -35,18 +44,30 @@ nonisolated struct LiftPointer<ID: Hashable>: Equatable {
     /// told, over content held in place (the strip sliding in): a still
     /// pointer neither scrolls nor moves the block (`EdgeAutoScroll.topMoved(by:)`).
     /// The grid hold scrolls the content by as much, so the offset moves too.
+    /// The strip can come to lie under a pointer that had moved up there
+    /// before it slid in, which is then over it without another sample.
     mutating func topHeld(_ held: CGFloat) {
         let distance = held - self.held
         guard distance != 0 else { return }
         self.held = held
         edge.topMoved(by: distance)
         offset += distance
+        hover(x: x, strip: strip)
     }
 
     mutating func move(to contentY: CGFloat, offset: CGFloat, visibleHeight: CGFloat) {
         edge.move(to: contentY - offset, visibleHeight: visibleHeight)
         lowestY = max(lowestY, contentY - offset + held)
         self.offset = offset
+    }
+
+    /// Judges whether the pointer, at `x` and the y it last moved to, is over
+    /// the strip; nil when no strip takes its block.
+    mutating func hover(x: CGFloat, strip: LiftToAnytime?) {
+        self.x = x
+        self.strip = strip
+        isOverStrip = isOver(strip, at: CGPoint(x: x, y: edge.pointerY))
+        edge.isPaused = isOverStrip
     }
 
     /// Edge auto-scroll moved the visible top to `offset` under the still pointer.
@@ -62,13 +83,16 @@ nonisolated struct LiftPointer<ID: Hashable>: Equatable {
         return edge.travel(from: startY, offset: offset)
     }
 
-    /// Whether a pointer at `contentY` is over the strip above the timeline
-    /// (`LiftToAnytime`).
-    func isOverStrip(at contentY: CGFloat, offset: CGFloat, reach: CGFloat) -> Bool {
-        let pointerY = contentY - offset
-        return LiftToAnytime.isOverStrip(
-            pointerY: pointerY, lowestY: max(lowestY, pointerY + held), held: held, reach: reach
-        )
+    /// Whether a release at `point` drops on the strip: only while it's lit,
+    /// so a block never goes there unannounced, and not when the release
+    /// itself is back inside the timeline or beside it.
+    func dropsOnStrip(at point: CGPoint, offset: CGFloat) -> Bool {
+        isOverStrip && isOver(strip, at: CGPoint(x: point.x, y: point.y - offset))
+    }
+
+    /// The rule for a pointer at `visible`, from the visible top.
+    private func isOver(_ strip: LiftToAnytime?, at visible: CGPoint) -> Bool {
+        strip?.isOverStrip(visible, lowestY: lowestY, held: held, wasOver: isOverStrip) ?? false
     }
 
     /// Where a release lands: on the strip, or moved through the content.
@@ -77,17 +101,16 @@ nonisolated struct LiftPointer<ID: Hashable>: Equatable {
         case moved(by: CGFloat)
     }
 
-    /// Where a drag released at `contentY` lands once its lift was cancelled
+    /// Where a drag released at `point` lands once its lift was cancelled
     /// first (the Mac's release can find it so): by the release's own
     /// location, like a release that still finds its lift, in the frame the
     /// pointer last heard (the cancel hides an empty strip, and the grid
-    /// scrolls back). On the strip when it takes the drag (`stripReach`, nil
-    /// when it doesn't) and the pointer is over it; else moved by the travel.
-    /// Nil for a drag that began anywhere but `startY`: this pointer is an
-    /// earlier lift's.
-    func release(began startY: CGFloat, at contentY: CGFloat, stripReach: CGFloat?) -> Release? {
+    /// scrolls back). On the strip if that was lit when the lift went
+    /// (`dropsOnStrip(at:offset:)`); else moved by the travel. Nil for a drag
+    /// that began anywhere but `startY`: this pointer is an earlier lift's.
+    func release(began startY: CGFloat, at point: CGPoint) -> Release? {
         guard startY == self.startY else { return nil }
-        if let stripReach, isOverStrip(at: contentY, offset: offset, reach: stripReach) { return .anytime }
-        return .moved(by: travel(to: contentY, offset: offset, visibleHeight: edge.visibleHeight))
+        if dropsOnStrip(at: point, offset: offset) { return .anytime }
+        return .moved(by: travel(to: point.y, offset: offset, visibleHeight: edge.visibleHeight))
     }
 }

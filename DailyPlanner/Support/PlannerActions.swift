@@ -22,12 +22,14 @@ nonisolated struct BacklogPage: Sendable, Equatable {
     var tasks: [TaskInfo]
     /// Every task in the backlog, however many `tasks` keeps.
     var total: Int
+    /// Other devices' latest changes may not be here yet (`PlannerSync`).
+    var mayBeOutdated = false
 
     /// What Siri says: the whole backlog's count, and five names at most.
     var spokenSummary: LocalizedStringResource {
         let named = tasks.prefix(5).map(\.title)
         let list = ListFormatter.localizedString(byJoining: named)
-        return switch (total, named.count) {
+        let summary: LocalizedStringResource = switch (total, named.count) {
         case (0, _): "Your backlog is empty."
         case (1, 0): "1 task in your backlog."
         case (_, 0): "\(total) tasks in your backlog."
@@ -35,6 +37,7 @@ nonisolated struct BacklogPage: Sendable, Equatable {
         case (named.count, _): "\(total) tasks in your backlog: \(list)."
         default: "\(total) tasks in your backlog, starting with \(list)."
         }
+        return summary.saying(mayBeOutdated: mayBeOutdated)
     }
 }
 
@@ -59,7 +62,7 @@ nonisolated enum PlanItemOutcome: String, CaseIterable, Sendable {
     /// An outcome a newer build wrote that this one doesn't know.
     case unknown
 
-    init(_ block: Block) {
+    init(_ block: some DayBlock) {
         self = if block.isOpen {
             .open
         } else {
@@ -107,9 +110,17 @@ nonisolated struct CompletedTask: Sendable, Equatable {
     var tickedOn: CalendarDay?
 
     /// What Siri says once Complete Task has done it: "Ticked off “Write
-    /// report” on Tuesday 8 December." or "Completed “Write report”."
-    func spokenConfirmation(locale: Locale = .current, calendar: Calendar = .current) -> LocalizedStringResource {
-        var resource: LocalizedStringResource = if let tickedOn {
+    /// report” on Tuesday 8 December." or "Completed “Write report”." After
+    /// midnight, "… in Tuesday's plan.": the tick is made now, on the
+    /// evening's day, not dated back to it. `today` is the calendar date now
+    /// when nil.
+    func spokenConfirmation(
+        today: CalendarDay? = nil, locale: Locale = .current, calendar: Calendar = .current
+    ) -> LocalizedStringResource {
+        let today = today ?? CalendarDay(.now, calendar: calendar)
+        var resource: LocalizedStringResource = if let tickedOn, tickedOn < today {
+            "Ticked off “\(task.title)” in \(SpokenDay.weekday(tickedOn, locale: locale, calendar: calendar))'s plan."
+        } else if let tickedOn {
             "Ticked off “\(task.title)” on \(SpokenDay.name(tickedOn, locale: locale, calendar: calendar))."
         } else {
             "Completed “\(task.title)”."
@@ -126,7 +137,8 @@ nonisolated enum GoalStatus: String, CaseIterable, Sendable {
     case continued
     case returned
     case dropped
-    /// An outcome a newer build wrote that this one doesn't know.
+    /// An outcome a newer build wrote that this one doesn't know. Or, in the
+    /// answer to a write, one that couldn't be read once it was saved.
     case unknown
 }
 
@@ -196,6 +208,8 @@ nonisolated struct GoalsPage: Sendable, Equatable {
     var sections: [Section]
     /// The horizon asked for; nil for all.
     var horizon: Horizon?
+    /// Other devices' latest changes may not be here yet (`PlannerSync`).
+    var mayBeOutdated = false
 
     var goals: [GoalInfo] { sections.flatMap(\.goals) }
 
@@ -228,7 +242,7 @@ nonisolated struct GoalsPage: Sendable, Equatable {
             "\(parts.joined(separator: " "))"
         }
         resource.locale = locale
-        return resource
+        return resource.saying(mayBeOutdated: mayBeOutdated)
     }
 }
 
@@ -263,8 +277,10 @@ nonisolated struct ClosePreview: Sendable, Equatable {
         /// The parent's id and title (achieved, back to the parent).
         case goal(UUID, String)
         /// A new goal of the same title for the week or month from `start`:
-        /// this one when `isCurrent`, else the next.
-        case continuation(Horizon, start: CalendarDay, isCurrent: Bool)
+        /// this one when `isCurrent`, else the next. It goes under the
+        /// closed goal's parent (`parentID`), which the question doesn't
+        /// name.
+        case continuation(Horizon, start: CalendarDay, isCurrent: Bool, parentID: UUID?)
     }
 
     var goalID: UUID
@@ -288,7 +304,7 @@ nonisolated struct ClosePreview: Sendable, Equatable {
     /// "Close “Ship v1” as achieved? Its 2 open tasks move to “Q4 launch”."
     func spokenQuestion(locale: Locale = .current) -> LocalizedStringResource {
         let question: String = switch (outcome, destination) {
-        case (.continued, .continuation(let horizon, _, let isCurrent)):
+        case (.continued, .continuation(let horizon, _, let isCurrent, _)):
             "Close “\(title)” and continue it \(isCurrent ? "this" : "next") \(horizon.title.lowercased())?"
         case (.returned, .goal(_, let parent)): "Close “\(title)” and hand its work back to “\(parent)”?"
         case (.dropped, _): "Drop “\(title)”?"
@@ -302,7 +318,7 @@ nonisolated struct ClosePreview: Sendable, Equatable {
     /// What Siri says once it's done: "Closed “Ship v1” as achieved."
     func spokenResult(locale: Locale = .current) -> LocalizedStringResource {
         var resource: LocalizedStringResource = switch (outcome, destination) {
-        case (.continued, .continuation(let horizon, _, let isCurrent)):
+        case (.continued, .continuation(let horizon, _, let isCurrent, _)):
             "Continued “\(title)” into \(isCurrent ? "this" : "next") \(horizon.title.lowercased())."
         case (.returned, .goal(_, let parent)): "Handed “\(title)” back to “\(parent)”."
         case (.dropped, _): "Dropped “\(title)”."
@@ -340,6 +356,8 @@ nonisolated struct DayPlan: Sendable, Equatable {
     var eventsCounted: Bool
     /// Before the calendar's today: its working hours are over.
     var isPast: Bool
+    /// Other devices' latest changes may not be here yet (`PlannerSync`).
+    var mayBeOutdated = false
 
     /// What Siri says, in the device's language.
     var spokenSummary: LocalizedStringResource { spokenSummary() }
@@ -373,6 +391,36 @@ nonisolated struct DayPlan: Sendable, Equatable {
         let tail = capacityWords.isEmpty ? note : " " + capacityWords + note
         var resource: LocalizedStringResource = "\(dayName): \(list).\(tail)"
         resource.locale = locale
+        return resource.saying(mayBeOutdated: mayBeOutdated)
+    }
+}
+
+/// The days the evening review still has to see, oldest first.
+nonisolated struct UnreviewedDays: Sendable, Equatable {
+    var days: [CalendarDay]
+    /// Other devices' latest changes may not be here yet (`PlannerSync`).
+    var mayBeOutdated = false
+
+    /// What Siri says: "2 days to review: Monday 7 December and Tuesday 8
+    /// December."
+    var spokenSummary: LocalizedStringResource {
+        let names = ListFormatter.localizedString(byJoining: days.map { SpokenDay.name($0) })
+        let summary: LocalizedStringResource = switch days.count {
+        case 0: "Every day is reviewed."
+        case 1: "1 day to review: \(names)."
+        default: "\(days.count) days to review: \(names)."
+        }
+        return summary.saying(mayBeOutdated: mayBeOutdated)
+    }
+}
+
+nonisolated private extension LocalizedStringResource {
+    /// With a last sentence for data that may be old: a read never waits for
+    /// iCloud, as a write does.
+    func saying(mayBeOutdated: Bool) -> LocalizedStringResource {
+        guard mayBeOutdated else { return self }
+        var resource: LocalizedStringResource = "\(self) Your other devices' latest changes may not be here yet."
+        resource.locale = locale
         return resource
     }
 }
@@ -392,10 +440,15 @@ nonisolated enum SpokenDay {
     static func at(_ minute: Int, on day: CalendarDay, locale: Locale = .current, calendar: Calendar = .current) -> String {
         let time = TimelineHours.label(forMinute: minute, locale: locale)
         guard minute >= 24 * 60 else { return "at \(time)" }
-        var weekday = Date.FormatStyle.dateTime.weekday(.wide).locale(locale)
-        weekday.calendar = calendar
-        weekday.timeZone = calendar.timeZone
-        return "at \(time) on \(day.adding(days: minute / (24 * 60)).start(in: calendar).formatted(weekday))"
+        return "at \(time) on \(weekday(day.adding(days: minute / (24 * 60)), locale: locale, calendar: calendar))"
+    }
+
+    /// "Tuesday".
+    static func weekday(_ day: CalendarDay, locale: Locale = .current, calendar: Calendar = .current) -> String {
+        var style = Date.FormatStyle.dateTime.weekday(.wide).locale(locale)
+        style.calendar = calendar
+        style.timeZone = calendar.timeZone
+        return day.start(in: calendar).formatted(style)
     }
 }
 
@@ -431,6 +484,39 @@ struct PlannerCalendar {
     var events: (CalendarDay, TimelineHours) -> [CalendarEvent]
 
     static let unavailable = PlannerCalendar(access: { .notDetermined }, events: { _, _ in [] })
+}
+
+/// iCloud as the actions see it: the app's `StoreSyncRefresher`, in the builds
+/// that sync.
+struct PlannerSync {
+    /// Asks iCloud for other devices' changes, unless the store heard from it
+    /// in the last minute. A write then waits for them (`isImportHolding`).
+    var refresh: () -> Void
+    /// Whether other devices' latest changes may not be here yet.
+    var isBehind: () -> Bool
+}
+
+extension PlannerSync {
+    /// With no refresher, in a build that doesn't sync, there are no other
+    /// devices to hear from.
+    init(_ refresher: StoreSyncRefresher?) {
+        refresh = { refresher?.askIfDue() }
+        isBehind = { refresher?.isBehind ?? false }
+    }
+}
+
+/// The parts of a goal read that cost the most, each done once per call
+/// however many goals or tasks it returns. The app uses these defaults;
+/// tests count them.
+struct GoalReads {
+    /// Walks the goal's sub-goals and all their tasks.
+    var progress: (Goal) -> GoalProgress = { $0.progress }
+    /// Every goal that isn't gone, in one fetch: `isGone` for a whole list.
+    /// Unlike a fetch of the goals themselves, it leaves out one whose
+    /// insert was undone after a failed save.
+    var present: (ModelContext) throws -> Set<PersistentIdentifier> = {
+        Set(try $0.fetchIdentifiers(FetchDescriptor<Goal>()))
+    }
 }
 
 /// What an action refuses with, worded for Siri to say. Associated values
@@ -513,7 +599,8 @@ nonisolated enum PlannerError: Error, Equatable, CustomLocalizedStringResourceCo
         case .invalidMinutes: "A block lasts from 1 minute to 24 hours."
         case .needsMinutes: "How many minutes will it take?"
         case .notPlanned: "Daily Planner couldn't plan the task."
-        case .plannedLater(let title, let day): "“\(title)” is planned for \(SpokenDay.name(day)), so it can't be ticked off yet."
+        case .plannedLater(let title, let day):
+            "“\(title)” is planned for \(SpokenDay.name(day)), so it can't be ticked off yet. You can tick it off that day."
         case .notCompleted: "Daily Planner couldn't complete the task."
         case .goalNotFound: "That goal isn't in Daily Planner any more."
         case .goalClosed(let title): "“\(title)” is already closed."
@@ -552,12 +639,16 @@ final class PlannerActions {
     private let sleep: (Duration) async throws -> Void
     private let settings: () -> PlannerSettings
     private let calendar: PlannerCalendar
+    private let sync: PlannerSync
+    private let goalReads: GoalReads
     /// The tasks whose completion is pending in memory after a failed save,
-    /// with the day a block was ticked off on (nil: from the backlog).
+    /// with the day a block was ticked off on (nil: from the backlog). Empty
+    /// again once the context saves, whoever saves it (`forgetRetries`).
     private var unsavedCompletions: [UUID: CalendarDay?] = [:]
+    private var saveObserver: NSObjectProtocol?
     /// The goals whose close is pending in memory after a failed save, with
-    /// what that close was.
-    private var unsavedCloses: [UUID: ClosePreview] = [:]
+    /// what that close was and when it was made. Emptied the same way.
+    private var unsavedCloses: [UUID: (preview: ClosePreview, closedAt: Date?)] = [:]
     private static let logger = Logger(subsystem: "de.lucaveh.DailyPlanner", category: "PlannerActions")
 
     /// The store's context, or `.storeUnavailable` while it isn't open. Each
@@ -572,11 +663,13 @@ final class PlannerActions {
 
     /// `context` is read on every call, so the one instance registered at
     /// launch works once a retry opens the store. `isImportHolding` is
-    /// `LaunchImportWatch.shared.isHolding` in the app; `sleep` is for tests.
+    /// `LaunchImportWatch`'s hold or `StoreSyncRefresher`'s in the app; `sleep`
+    /// and `goalReads` are for tests.
     init(
         context: @autoclosure @escaping () -> ModelContext?, clock: DayClock, isImportHolding: @escaping () -> Bool,
         sleep: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-        settings: @escaping () -> PlannerSettings = { .stored() }, calendar: PlannerCalendar = .unavailable
+        settings: @escaping () -> PlannerSettings = { .stored() }, calendar: PlannerCalendar = .unavailable,
+        sync: PlannerSync = PlannerSync(nil), goalReads: GoalReads = GoalReads()
     ) {
         openContext = context
         self.clock = clock
@@ -584,6 +677,8 @@ final class PlannerActions {
         self.sleep = sleep
         self.settings = settings
         self.calendar = calendar
+        self.sync = sync
+        self.goalReads = goalReads
     }
 
     // MARK: Writes
@@ -607,7 +702,7 @@ final class PlannerActions {
             throw PlannerError.notSaved
         }
         guard let todo else { throw PlannerError.blankTitle }
-        return try info(todo)
+        return try info(todo, blocks: [])
     }
 
     /// Ticks a task off as the app's own checkboxes do. An open block on the
@@ -616,15 +711,18 @@ final class PlannerActions {
     /// task is completed through `Todo.complete`, which leaves a missed
     /// block on an earlier day open for its review. A task planned on a
     /// later day is refused, naming the day: later days have no checkbox.
+    /// Its blocks are those on any copy of it (`taskBlocks`).
     ///
     /// A failed save leaves the completion pending in memory, where the task
-    /// now reads as done; a retry for that task, while it still reads as done,
-    /// tries the save again rather than calling it already done.
+    /// now reads as done; a retry for that task, while it still reads as done
+    /// and nothing else has saved it, tries the save again rather than
+    /// calling it already done.
     func completeTask(id: UUID) async throws -> CompletedTask {
         let context = try self.context
         try await prepareWrite()
         let fetched = try context.fetch(FetchDescriptor<Todo>(predicate: #Predicate { $0.id == id }))
         guard let todo = try canonical(fetched.filter { !$0.isGone }).first else { throw PlannerError.taskNotFound }
+        let blocks = try taskBlocks([id])[id, default: []]
         // Retried only while the task still reads as done: a later save may
         // have stored the completion and the task been reopened or cancelled
         // since, and then this is a fresh Complete.
@@ -638,36 +736,67 @@ final class PlannerActions {
                 throw PlannerError.notSaved
             }
             unsavedCompletions.removeValue(forKey: id)
-            return CompletedTask(task: try info(todo), tickedOn: tickedOn)
+            return CompletedTask(task: try info(todo, blocks: blocks), tickedOn: tickedOn)
         }
         if todo.cancelledAt != nil { throw PlannerError.taskClosed(todo.title, done: false) }
         if todo.completedAt != nil { throw PlannerError.taskClosed(todo.title, done: true) }
         let timelineToday = clock.timelineToday
-        let open = try canonicalBlocks(ids: (todo.blocks ?? []).map(\.id)).filter { $0.isOpen && $0.todo?.id == id }
-        if let block = (Block.timeline(on: timelineToday, from: open) + Block.anytime(on: timelineToday, from: open)).first {
-            block.markDone(at: clock.currentDate)
+        let open = blocks.filter(\.isOpen)
+        if let merged = (MergedBlock.timeline(on: timelineToday, from: open) + MergedBlock.anytime(on: timelineToday, from: open)).first {
+            // Ticked where it was read: on the day and at the time the copies
+            // merge to, which the copy that stays may not hold yet.
+            merged.apply()
+            merged.block.markDone(at: clock.currentDate)
+            // `markDone` completes the copy of the task the block hangs on,
+            // which may be another.
+            if todo.completedAt == nil { todo.completedAt = clock.currentDate }
             do {
                 try context.save()
             } catch {
                 logFailure("complete task", error)
-                unsavedCompletions.updateValue(timelineToday, forKey: id)
+                keepForRetry(completionOf: id, tickedOn: timelineToday, in: context)
                 throw PlannerError.notSaved
             }
-            return CompletedTask(task: try info(todo), tickedOn: timelineToday)
+            return CompletedTask(task: try info(todo, blocks: blocks), tickedOn: timelineToday)
         }
         if let later = open.map(\.day).filter({ $0 > timelineToday }).min() {
             throw PlannerError.plannedLater(todo.title, on: later)
         }
+        let putBack = try settleCopies(of: todo, today: clock.today)
         let completed: Bool
         do {
             completed = try todo.complete(today: clock.today, now: clock.currentDate, in: context)
         } catch {
             logFailure("complete task", error)
-            unsavedCompletions.updateValue(nil, forKey: id)
+            keepForRetry(completionOf: id, tickedOn: nil, in: context)
             throw PlannerError.notSaved
         }
-        guard completed else { throw PlannerError.notCompleted }
-        return CompletedTask(task: try info(todo), tickedOn: nil)
+        guard completed else {
+            putBack()
+            throw PlannerError.notCompleted
+        }
+        return CompletedTask(task: try info(todo, blocks: blocks), tickedOn: nil)
+    }
+
+    /// Keeps a completion whose save failed, so a retry saves it and says
+    /// the day it was ticked on.
+    private func keepForRetry(completionOf id: UUID, tickedOn: CalendarDay?, in context: ModelContext) {
+        unsavedCompletions.updateValue(tickedOn, forKey: id)
+        forgetRetries(onceSaved: context)
+    }
+
+    /// Keeps failed writes for a retry only until `context` next saves: any
+    /// save, such as an edit's in the app, stores them with it, and then the
+    /// task is already done and the goal already closed.
+    private func forgetRetries(onceSaved context: ModelContext) {
+        guard saveObserver == nil else { return }
+        saveObserver = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: context, queue: .main) {
+            [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.unsavedCompletions.removeAll()
+                self?.unsavedCloses.removeAll()
+            }
+        }
     }
 
     /// Puts an open task under an open goal, or under none with nil, through
@@ -684,6 +813,7 @@ final class PlannerActions {
         if todo.cancelledAt != nil { throw PlannerError.taskClosed(todo.title, done: false) }
         if todo.completedAt != nil { throw PlannerError.taskClosed(todo.title, done: true) }
         let goal = try goalID.map(openGoal)
+        let blocks = try taskBlocks([taskID])[taskID, default: []]
         todo.setGoal(goal)
         if context.hasChanges {
             do {
@@ -693,7 +823,7 @@ final class PlannerActions {
                 throw PlannerError.notSaved
             }
         }
-        return try info(todo)
+        return try info(todo, blocks: blocks)
     }
 
     /// Creates a goal through `Goal.create`, which saves, as New Goal does.
@@ -738,7 +868,7 @@ final class PlannerActions {
             throw PlannerError.goalNotSaved
         }
         guard let goal else { throw PlannerError.blankGoalTitle }
-        return try goalInfoBuilder().info(goal)
+        return try goalInfoBuilder(afterSave: true).info(goal)
     }
 
     /// The week or month of `horizon` holding `day`, or the standard day,
@@ -788,7 +918,7 @@ final class PlannerActions {
                 throw PlannerError.goalNotSaved
             }
             unsavedCloses.removeValue(forKey: goal.id)
-            return try goalInfoBuilder().info(goal)
+            return try goalInfoBuilder(afterSave: true).info(goal)
         }
         let planningDay = settings().planningDay
         let preview = try closePreview(goal, outcome: confirmed.outcome, planningDay: planningDay)
@@ -802,23 +932,27 @@ final class PlannerActions {
             )
         } catch {
             logFailure("close goal", error)
-            unsavedCloses[goal.id] = preview
+            unsavedCloses[goal.id] = (preview, goal.closedAt)
+            forgetRetries(onceSaved: context)
             throw PlannerError.goalNotSaved
         }
         guard closing != .refused else { throw PlannerError.goalNotClosed }
-        return try goalInfoBuilder().info(goal)
+        return try goalInfoBuilder(afterSave: true).info(goal)
     }
 
-    /// The close of `goal` with `outcome` whose save failed, while the goal
-    /// still reads closed so; otherwise forgets it, and a close is a fresh
-    /// one.
+    /// The close of `goal` with `outcome` whose save failed. It's forgotten
+    /// once a save stores it (`forgetRetries`), or once the goal no longer
+    /// reads closed by it (reopened, or closed again since), and a close is
+    /// then a fresh one. Asking about another outcome leaves it, so the one
+    /// that failed can still be saved.
     private func pendingClose(_ goal: Goal, _ outcome: GoalCloseOutcome) -> ClosePreview? {
         guard let unsaved = unsavedCloses[goal.id] else { return nil }
-        guard unsaved.outcome == outcome, goal.outcomeRaw == outcome.rawValue else {
+        guard goal.outcomeRaw == unsaved.preview.outcome.rawValue, goal.closedAt == unsaved.closedAt else {
             unsavedCloses.removeValue(forKey: goal.id)
             return nil
         }
-        var pending = unsaved
+        guard unsaved.preview.outcome == outcome else { return nil }
+        var pending = unsaved.preview
         pending.isPending = true
         return pending
     }
@@ -839,7 +973,9 @@ final class PlannerActions {
                   let start = goal.continuationStart(today: clock.today, planningDay: planningDay)
             else { throw PlannerError.cannotContinueProject(goal.title) }
             let current = GoalPeriod.period(of: goal.horizon, containing: clock.today, planningDay: planningDay)
-            destination = .continuation(goal.horizon, start: start, isCurrent: start == current?.lowerBound)
+            destination = .continuation(
+                goal.horizon, start: start, isCurrent: start == current?.lowerBound, parentID: goal.parent?.id
+            )
         }
         return ClosePreview(
             goalID: goal.id, title: goal.title, outcome: outcome,
@@ -889,20 +1025,26 @@ final class PlannerActions {
         try await prepareWrite()
         // Read again: the evening start syncs, and can arrive in the import.
         let settings = settings()
-        let (todo, day, length, today) = try checked(id: id, on: requested, startMinute: startMinute, minutes: minutes, settings: settings)
+        let (todo, blocks, day, length, today) = try checked(
+            id: id, on: requested, startMinute: startMinute, minutes: minutes, settings: settings
+        )
+        let putBack = try settleCopies(of: todo, today: today)
         let block: Block?
         do {
             block = try todo.plan(on: day, startMinute: startMinute, minutes: length, today: today, in: context)
         } catch {
+            putBack()
             logFailure("plan task", error)
             throw PlannerError.notSaved
         }
-        guard let block, let item = try planItem(block, today: today) else {
+        if block == nil { putBack() }
+        guard let block else {
             // Says why, if a check can; the state may have moved meanwhile.
             _ = try checked(id: id, on: requested, startMinute: startMinute, minutes: minutes, settings: settings)
             throw PlannerError.notPlanned
         }
-        return item
+        let planned = MergedBlock(copies: [block]).map { blocks + [$0] } ?? blocks
+        return planItem(block, task: try info(todo, today: today, blocks: planned))
     }
 
     /// The request's checks, which read no task: the length if given, the
@@ -932,17 +1074,19 @@ final class PlannerActions {
     }
 
     /// Every check, in order: the request's, then the task's, then the
-    /// block's end and, on today, its start against now. Returns `today` too
-    /// (`today(for:startMinute:)`), for `Todo.plan` to use the same one.
+    /// block's end and, on today, its start against now. Returns the task's
+    /// blocks (`taskBlocks`) for the answer (`info`), and `today`
+    /// (`today(for:startMinute:)`) for `Todo.plan` to use the same one.
     private func checked(
         id: UUID, on requested: CalendarDay?, startMinute: Int?, minutes: Int?, settings: PlannerSettings
-    ) throws -> (todo: Todo, day: CalendarDay, minutes: Int, today: CalendarDay) {
+    ) throws -> (todo: Todo, blocks: [MergedBlock], day: CalendarDay, minutes: Int, today: CalendarDay) {
         let (day, today) = try checkedDay(requested, startMinute: startMinute, minutes: minutes, settings: settings)
         let fetched = try context.fetch(FetchDescriptor<Todo>(predicate: #Predicate { $0.id == id }))
         guard let todo = try canonical(fetched.filter { !$0.isGone }).first else { throw PlannerError.taskNotFound }
         if todo.cancelledAt != nil { throw PlannerError.taskClosed(todo.title, done: false) }
         if todo.completedAt != nil { throw PlannerError.taskClosed(todo.title, done: true) }
-        if let planned = plannedDay(of: todo, today: today) {
+        let blocks = try taskBlocks([id])[id, default: []]
+        if let planned = plannedDay(blocks, today: today) {
             throw PlannerError.alreadyPlanned(todo.title, on: planned)
         }
         guard let length = minutes ?? todo.estimateMinutes else { throw PlannerError.needsMinutes }
@@ -957,18 +1101,19 @@ final class PlannerActions {
                 throw PlannerError.startPassed(minute: startMinute)
             }
         }
-        return (todo, day, length, today)
+        return (todo, blocks, day, length, today)
     }
 
-    /// The earliest day an open block holds the open `todo` on; nil when it's
-    /// in the backlog. Goes beyond `Todo.isPlannable`: between midnight and
-    /// the day start, a timed block on the evening's day holds its task until
-    /// it ends, or a second plan for the new date would leave two open blocks.
-    /// A missed one, or one for any time that day, doesn't: that day is over.
-    private func plannedDay(of todo: Todo, today: CalendarDay) -> CalendarDay? {
+    /// The earliest day an open one of an open task's `blocks` (`taskBlocks`)
+    /// holds it on; nil when it's in the backlog. Goes beyond
+    /// `Todo.isPlannable`: between midnight and the day start, a timed block
+    /// on the evening's day holds its task until it ends, or a second plan
+    /// for the new date would leave two open blocks. A missed one, or one for
+    /// any time that day, doesn't: that day is over.
+    private func plannedDay(_ blocks: [MergedBlock], today: CalendarDay) -> CalendarDay? {
         let evening = clock.timelineToday
         let nowMinute = TimelineGeometry.minute(of: clock.currentDate, on: evening)
-        return (todo.blocks ?? []).filter { block in
+        return blocks.filter { block in
             guard block.isOpen else { return false }
             if block.day >= today { return true }
             guard block.day == evening, let nowMinute, let startMinute = block.startMinute else { return false }
@@ -977,7 +1122,34 @@ final class PlannerActions {
         }.map(\.day).min()
     }
 
+    /// Before `Todo.plan` or `Todo.complete` on a task the checks found in the
+    /// backlog: gives the copies of its blocks that are still open on `today`
+    /// or later the values they merge to, as the repair will. Those two read
+    /// the copies as stored, so one the repair hasn't merged yet, or won't
+    /// (one `copyID`), would have them refuse. Saved with the write that
+    /// follows; returns how to take it back when there's none.
+    private func settleCopies(of todo: Todo, today: CalendarDay) throws -> () -> Void {
+        guard !todo.isPlannable(today: today) else { return {} }
+        var takeBack: [() -> Void] = []
+        let copies = (todo.blocks ?? []).filter { $0.isOpen && $0.day >= today }
+        let merged = Dictionary(grouping: try canonicalBlocks(ids: copies.map(\.id)), by: \.id)
+        for copy in copies {
+            let stored = MergedBlock(copies: [copy])
+            merged[copy.id]?.first?.apply(to: copy)
+            takeBack.append { stored?.apply() }
+        }
+        return { for undo in takeBack { undo() } }
+    }
+
     // MARK: Reads
+
+    /// For a read whose result Siri says or an agent gets, not one that fills
+    /// a picker: whether to say that the data may be old. It doesn't wait,
+    /// but asks as a write does, so the next read or write has the changes.
+    private func mayBeOutdated() -> Bool {
+        sync.refresh()
+        return sync.isBehind()
+    }
 
     /// `day`'s plan, the Timeline's today when nil, with Plan's capacity on
     /// the calendar's `today`: a timeline day before it (the evening's day at
@@ -985,6 +1157,7 @@ final class PlannerActions {
     /// only with full access; without it they aren't read at all.
     func dayPlan(on requested: CalendarDay?) throws -> DayPlan {
         let context = try self.context
+        let mayBeOutdated = mayBeOutdated()
         clock.refresh()
         let settings = settings()
         let day = requested ?? clock.timelineToday
@@ -992,9 +1165,7 @@ final class PlannerActions {
         let dayNumber = day.number
         let onDay = try context.fetch(FetchDescriptor<Block>(predicate: #Predicate { $0.dayNumber == dayNumber }))
         let blocks = try canonicalBlocks(ids: onDay.map(\.id)).filter { $0.day == day }
-        let goals = try goalInfoBuilder()
-        let items = try (Block.timeline(on: day, from: blocks) + Block.anytime(on: day, from: blocks))
-            .compactMap { try planItem($0, goals: goals) }
+        let items = try planItems(MergedBlock.timeline(on: day, from: blocks) + MergedBlock.anytime(on: day, from: blocks))
         let isPast = day < today
         let eventsCounted = calendar.access() == .granted
         let capacity: DayCapacity
@@ -1004,12 +1175,15 @@ final class PlannerActions {
         } else {
             let busy = eventsCounted
                 ? DayEvents(events: calendar.events(day, settings.timeline), on: day, hours: settings.timeline).busy : []
-            capacity = Block.capacity(
+            capacity = MergedBlock.capacity(
                 on: day, from: blocks, today: today, now: clock.currentDate, timeline: settings.timeline,
                 working: settings.working, busy: busy
             )
         }
-        return DayPlan(day: day, items: items, capacity: capacity, eventsCounted: eventsCounted, isPast: isPast)
+        return DayPlan(
+            day: day, items: items, capacity: capacity, eventsCounted: eventsCounted, isPast: isPast,
+            mayBeOutdated: mayBeOutdated
+        )
     }
 
     /// The blocks with these ids, in the order of `ids`, whatever their
@@ -1018,24 +1192,43 @@ final class PlannerActions {
     func planItems(ids: [UUID]) throws -> [PlanItemInfo] {
         clock.refresh()
         let byID = Dictionary(try canonicalBlocks(ids: ids).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let goals = try goalInfoBuilder()
-        return try ids.compactMap { byID[$0] }.compactMap { try planItem($0, goals: goals) }
+        return try planItems(ids.compactMap { byID[$0] })
     }
 
-    /// One block per id among every copy of `ids` on any day: the one with
-    /// the smallest `copyID`, which `SyncRepair` keeps, so a block sync
-    /// copied onto two days is on one only. Deleted ones dropped first, as
-    /// `canonical(_:)` does for tasks.
-    private func canonicalBlocks(ids: [UUID]) throws -> [Block] {
+    /// One block per id, merged from every copy of it on any day as
+    /// `SyncRepair` will merge them (`MergedBlock`), so a block sync copied
+    /// onto two days is on one only, with the outcome and the time it keeps.
+    /// Deleted ones dropped first, as `canonical(_:)` does for tasks.
+    private func canonicalBlocks(ids: [UUID]) throws -> [MergedBlock] {
         let context = try self.context
         let copies = try context.fetch(FetchDescriptor<Block>(predicate: #Predicate { ids.contains($0.id) }))
         let unsaved = context.hasChanges
-        var kept: [UUID: Block] = [:]
-        for block in copies where !block.isDeleted && !(unsaved && block.isGone) {
-            if let current = kept[block.id], current.copyID.uuidString <= block.copyID.uuidString { continue }
-            kept[block.id] = block
+        let present = copies.filter { !$0.isDeleted && !(unsaved && $0.isGone) }
+        return Dictionary(grouping: present, by: \.id).values.compactMap { MergedBlock(copies: $0) }
+    }
+
+    /// The blocks of the tasks with these ids, by the task's id, each merged
+    /// from its copies (`canonicalBlocks`).
+    ///
+    /// **Whose a block is, when a task has copies too:** it belongs to the
+    /// task whose id its own task has, so to the copy of that task
+    /// `canonical(_:)` keeps, whichever copy it hangs on. By id and not by
+    /// the relationship, since devices can keep different copies: Undo
+    /// restores a task with its old creation date too, and that tie goes by
+    /// `persistentModelID`, which each device makes its own.
+    ///
+    /// Complete Task, Plan Task, what Siri suggests, the backlog and a task's
+    /// status all read a task's blocks here, never `Todo.blocks`, so they
+    /// can't disagree on whether it's planned.
+    private func taskBlocks(_ ids: [UUID]) throws -> [UUID: [MergedBlock]] {
+        let copies = try context.fetch(FetchDescriptor<Todo>(predicate: #Predicate { ids.contains($0.id) }))
+        let blockIDs = copies.filter { !$0.isDeleted }.flatMap { ($0.blocks ?? []).map(\.id) }
+        var owned: [UUID: [MergedBlock]] = [:]
+        for block in try canonicalBlocks(ids: blockIDs) {
+            guard let id = block.todo?.id else { continue }
+            owned[id, default: []].append(block)
         }
-        return Array(kept.values)
+        return owned
     }
 
     /// The backlog as planning lists it: the tasks marked for a day first, by
@@ -1043,11 +1236,15 @@ final class PlannerActions {
     /// (nil: all). With `goalID`, only that open goal's own tasks, as its
     /// Goal screen lists them (not its sub-goals').
     func backlog(limit: Int?, goalID: UUID? = nil) throws -> BacklogPage {
+        _ = try context
+        let mayBeOutdated = mayBeOutdated()
         let goal = try goalID.map(openGoal)
-        var ordered = suggested(from: try openTodos())
+        let open = try openTodos()
+        let blocks = try taskBlocks(open.map(\.id))
+        var ordered = suggested(from: open, blocks: blocks)
         if let goal { ordered = ordered.filter { $0.goal?.id == goal.id } }
-        let tasks = try infos(ordered.prefix(max(0, limit ?? ordered.count)))
-        return BacklogPage(tasks: tasks, total: ordered.count)
+        let tasks = try infos(ordered.prefix(max(0, limit ?? ordered.count)), blocks: blocks)
+        return BacklogPage(tasks: tasks, total: ordered.count, mayBeOutdated: mayBeOutdated)
     }
 
     /// The tasks with these ids, in the order of `ids`; unknown and deleted
@@ -1060,7 +1257,7 @@ final class PlannerActions {
         let byID = Dictionary(
             try canonical(fetched.filter { !$0.isGone }).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }
         )
-        return try infos(ids.compactMap { byID[$0] })
+        return try infos(ids.compactMap { byID[$0] }, blocks: try taskBlocks(ids))
     }
 
     /// Open tasks whose title contains `text`, case and diacritics aside:
@@ -1068,10 +1265,11 @@ final class PlannerActions {
     /// backlog order.
     func tasks(matching text: String) throws -> [TaskInfo] {
         let open = try openTodos()
-        let first = suggested(from: open)
+        let blocks = try taskBlocks(open.map(\.id))
+        let first = suggested(from: open, blocks: blocks)
         let firstIDs = Set(first.map(\.id))
         let others = open.filter { !firstIDs.contains($0.id) }.sorted(by: Todo.isInBacklogOrder)
-        return try infos((first + others).filter { $0.title.localizedStandardContains(text) })
+        return try infos((first + others).filter { $0.title.localizedStandardContains(text) }, blocks: blocks)
     }
 
     /// What Shortcuts and Siri offer to pick from, so the tasks you'd tick
@@ -1080,18 +1278,12 @@ final class PlannerActions {
     /// order), the backlog (in Get Backlog's order), and the later days' (by
     /// their earliest open block's day, then in backlog order).
     func suggestedTasks() throws -> [TaskInfo] {
-        let context = try self.context
         let open = try openTodos()
         let byID = Dictionary(open.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let timelineToday = clock.timelineToday
-        let dayNumber = timelineToday.number
-        let ahead = try context.fetch(FetchDescriptor<Block>(predicate: #Predicate {
-            $0.dayNumber >= dayNumber && $0.outcomeRaw == nil
-        }))
-        let blocks = try canonicalBlocks(ids: ahead.map(\.id)).filter {
-            $0.isOpen && $0.day >= timelineToday && $0.todo.map { byID[$0.id] != nil } == true
-        }
-        let planned = (Block.timeline(on: timelineToday, from: blocks) + Block.anytime(on: timelineToday, from: blocks))
+        let owned = try taskBlocks(open.map(\.id))
+        let blocks = owned.values.joined().filter { $0.isOpen && $0.day >= timelineToday }
+        let planned = (MergedBlock.timeline(on: timelineToday, from: blocks) + MergedBlock.anytime(on: timelineToday, from: blocks))
             .compactMap { $0.todo.flatMap { byID[$0.id] } }
         var earliest: [UUID: CalendarDay] = [:]
         for block in blocks where block.day > timelineToday {
@@ -1103,15 +1295,20 @@ final class PlannerActions {
             return left != right ? left < right : Todo.isInBacklogOrder(lhs, rhs)
         }
         var listed = Set<UUID>()
-        return try infos((planned + suggested(from: open) + later).filter { listed.insert($0.id).inserted })
+        let tasks = (planned + suggested(from: open, blocks: owned) + later).filter { listed.insert($0.id).inserted }
+        return try infos(tasks, blocks: owned)
     }
 
-    /// The backlog among `open`, marked tasks first (`Todo.preferredSplit`).
-    /// Read the date first: `openTodos()` does.
-    private func suggested(from open: [Todo]) -> [Todo] {
+    /// The backlog among `open`, marked tasks first (`Todo.preferredSplit`),
+    /// going by their `blocks` (`taskBlocks`). Read the date first:
+    /// `openTodos()` does.
+    private func suggested(from open: [Todo], blocks: [UUID: [MergedBlock]]) -> [Todo] {
         let today = clock.today
-        let backlog = Todo.backlog(from: open, today: today).filter { plannedDay(of: $0, today: today) == nil }
-        let split = Todo.preferredSplit(backlog, today: today)
+        let backlog = open.filter { plannedDay(blocks[$0.id, default: []], today: today) == nil }
+            .sorted(by: Todo.isInBacklogOrder)
+        let split = Todo.preferredSplit(backlog) {
+            $0.activePreferredDay(today: today, blocks: blocks[$0.id, default: []])
+        }
         return split.marked + split.rest
     }
 
@@ -1167,7 +1364,11 @@ final class PlannerActions {
     /// of `horizon` only when given. With `includeClosed`, closed goals
     /// follow, the latest closed first.
     func goals(horizon: Horizon?, includeClosed: Bool) throws -> GoalsPage {
-        try goals(horizon: horizon, includeClosed: includeClosed, titleContaining: nil)
+        _ = try context
+        let mayBeOutdated = mayBeOutdated()
+        var page = try goals(horizon: horizon, includeClosed: includeClosed, titleContaining: nil)
+        page.mayBeOutdated = mayBeOutdated
+        return page
     }
 
     /// `goals(horizon:includeClosed:)`, of the goals whose title contains
@@ -1189,11 +1390,11 @@ final class PlannerActions {
             groups.append((.closed, closed))
         }
         let builder = try goalInfoBuilder()
-        let sections = groups.compactMap { group, goals -> GoalsPage.Section? in
+        let sections = try groups.compactMap { group, goals -> GoalsPage.Section? in
             let kept = goals.filter {
                 (horizon == nil || $0.horizon == horizon) && text.map($0.title.localizedStandardContains) != false
             }
-            return kept.isEmpty ? nil : GoalsPage.Section(group: group, goals: kept.map(builder.info))
+            return kept.isEmpty ? nil : GoalsPage.Section(group: group, goals: try kept.map(builder.info))
         }
         return GoalsPage(sections: sections, horizon: horizon)
     }
@@ -1202,21 +1403,25 @@ final class PlannerActions {
     /// past day with a block left unreviewed, and today from the evening
     /// start, as the evening session lists them (`PlanStep`, whose rule for
     /// planning today has no day to apply to here).
-    func unreviewedDays() throws -> [CalendarDay] {
+    func unreviewedDays() throws -> UnreviewedDays {
         let context = try self.context
+        let mayBeOutdated = mayBeOutdated()
         clock.refresh()
         let today = clock.today
         let includingToday = PlanDay.standard(now: clock.currentDate, evening: settings().evening) > today
         let reviews = try context.fetch(FetchDescriptor<DayReview>())
         let blocks = try Block.reviewCandidates(before: includingToday ? today.next : today, reviews: reviews)
             .flatMap { try context.fetch(FetchDescriptor(predicate: $0)) }
-        return DayReview.unreviewedDays(blocks: blocks, reviews: reviews, today: today, includingToday: includingToday)
+        return UnreviewedDays(
+            days: DayReview.unreviewedDays(blocks: blocks, reviews: reviews, today: today, includingToday: includingToday),
+            mayBeOutdated: mayBeOutdated
+        )
     }
 
     /// What Shortcuts offers to pick from: every open goal, in Get Goals'
     /// order.
     func suggestedGoals() throws -> [GoalInfo] {
-        try goals(horizon: nil, includeClosed: false).goals
+        try goals(horizon: nil, includeClosed: false, titleContaining: nil).goals
     }
 
     /// Goals whose title contains `text`, case and diacritics aside: open
@@ -1234,7 +1439,7 @@ final class PlannerActions {
             try canonicalGoals(ids: ids).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }
         )
         let builder = try goalInfoBuilder()
-        return ids.compactMap { byID[$0] }.map(builder.info)
+        return try ids.compactMap { byID[$0] }.map(builder.info)
     }
 
     /// The goal with `id`, which must be there and open.
@@ -1259,10 +1464,12 @@ final class PlannerActions {
     /// `persistentModelID`. That is the copy `SyncRepair.mergeDuplicateGoals`
     /// keeps, so every device names the same one.
     private func canonicalGoals(_ goals: [Goal]) throws -> [Goal] {
-        let unsaved = try context.hasChanges
+        let context = try self.context
+        // As in `canonical(_:)`, but one fetch for all of them.
+        let present = context.hasChanges ? try goalReads.present(context) : nil
         var kept: [UUID: Goal] = [:]
         var order: [UUID] = []
-        for goal in goals where !goal.isDeleted && !(unsaved && goal.isGone) {
+        for goal in goals where !goal.isDeleted && present?.contains(goal.persistentModelID) != false {
             if let current = kept[goal.id] {
                 if (goal.createdAt, goal.persistentModelID) < (current.createdAt, current.persistentModelID) {
                     kept[goal.id] = goal
@@ -1275,9 +1482,13 @@ final class PlannerActions {
         return order.compactMap { kept[$0] }
     }
 
-    /// For one call: reads the date and planning day once.
-    private func goalInfoBuilder() throws -> GoalInfoBuilder {
-        GoalInfoBuilder(context: try context, today: clock.today, planningDay: settings().planningDay)
+    /// For one call: reads the date and planning day once. `afterSave` for
+    /// the answer to a write (`GoalInfoBuilder.afterSave`).
+    private func goalInfoBuilder(afterSave: Bool = false) throws -> GoalInfoBuilder {
+        GoalInfoBuilder(
+            context: try context, today: clock.today, planningDay: settings().planningDay, reads: goalReads,
+            afterSave: afterSave
+        )
     }
 
     // MARK: Write gate
@@ -1288,15 +1499,17 @@ final class PlannerActions {
     /// bounds a hold that somehow doesn't.
     static let longestWait: Duration = LaunchImport.cap + .seconds(1)
 
-    /// Runs before every write, which writes nothing until it returns: waits
-    /// while the store is still hearing from iCloud after launch, so a write
-    /// doesn't land on data an import is about to change, then reads the date
-    /// afresh. Polls rather than observes: `isHolding` compares the time with
-    /// the cap itself. A cancelled request (Siri or a shortcut giving up)
-    /// throws out of the wait, and is checked once more before the write.
+    /// Runs before every write, which writes nothing until it returns: asks
+    /// iCloud for changes if the store hasn't heard from it lately (`sync`),
+    /// waits while it's still hearing from it, after that or after launch, so
+    /// a write doesn't land on data an import is about to change, then reads
+    /// the date afresh. Polls rather than observes: `isHolding` compares the
+    /// time with the cap itself. A cancelled request (Siri or a shortcut giving
+    /// up) throws out of the wait, and is checked once more before the write.
     private func prepareWrite() async throws {
         // A store that isn't open hears nothing from iCloud.
         _ = try context
+        sync.refresh()
         var waited: Duration = .zero
         while isImportHolding(), waited < Self.longestWait {
             try await sleep(Self.pollInterval)
@@ -1308,40 +1521,59 @@ final class PlannerActions {
 
     // MARK: Helpers
 
-    /// Nil for a block whose task hasn't arrived yet. `today` as in `info`.
-    private func planItem(_ block: Block, goals: GoalInfoBuilder? = nil, today: CalendarDay? = nil) throws -> PlanItemInfo? {
-        guard let todo = block.todo else { return nil }
-        return PlanItemInfo(
-            id: block.id, task: try info(todo, goals: goals, today: today), day: block.day, startMinute: block.startMinute,
+    /// In their order, each with the task it belongs to (`taskBlocks`), read
+    /// once for the list; one whose task hasn't arrived yet is left out.
+    private func planItems(_ blocks: [some DayBlock]) throws -> [PlanItemInfo] {
+        let ids = blocks.compactMap { $0.todo?.id }
+        let copies = try context.fetch(FetchDescriptor<Todo>(predicate: #Predicate { ids.contains($0.id) }))
+        let tasks = Dictionary(try canonical(copies).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let owned = try taskBlocks(ids)
+        let goals = try goalInfoBuilder()
+        return try blocks.compactMap { block in
+            guard let hanging = block.todo else { return nil }
+            return planItem(block, task: try info(tasks[hanging.id] ?? hanging, goals: goals, blocks: owned[hanging.id, default: []]))
+        }
+    }
+
+    private func planItem(_ block: some DayBlock, task: TaskInfo) -> PlanItemInfo {
+        PlanItemInfo(
+            id: block.id, task: task, day: block.day, startMinute: block.startMinute,
             start: block.startMinute.map { TimelineGeometry.instant(minute: $0, on: block.day) },
             minutes: block.clampedPlannedMinutes, outcome: PlanItemOutcome(block)
         )
     }
 
     /// One builder for the list, so tasks sharing a goal build it once.
-    private func infos(_ todos: some Sequence<Todo>) throws -> [TaskInfo] {
+    /// `blocks` are the tasks' own (`taskBlocks`).
+    private func infos(_ todos: some Sequence<Todo>, blocks: [UUID: [MergedBlock]]) throws -> [TaskInfo] {
         let goals = try goalInfoBuilder()
-        return try todos.map { try info($0, goals: goals) }
+        return try todos.map { try info($0, goals: goals, blocks: blocks[$0.id, default: []]) }
     }
 
-    /// `goals` is the call's builder; a single task makes its own. `today`
+    /// `blocks` are the task's own (`taskBlocks`). A write reads them before
+    /// it saves: afterwards an error would say the write failed, and SwiftData
+    /// traps on a block it has to read again and can't. `goals` is the call's
+    /// builder; a single task, the answer to a write, makes its own. `today`
     /// decides the status, the calendar date when nil.
-    private func info(_ todo: Todo, goals: GoalInfoBuilder? = nil, today: CalendarDay? = nil) throws -> TaskInfo {
+    private func info(
+        _ todo: Todo, goals: GoalInfoBuilder? = nil, today: CalendarDay? = nil, blocks: [MergedBlock]
+    ) throws -> TaskInfo {
         let today = today ?? clock.today
         let status: TaskStatus = if todo.cancelledAt != nil {
             .cancelled
         } else if todo.completedAt != nil {
             .done
-        } else if plannedDay(of: todo, today: today) == nil {
+        } else if plannedDay(blocks, today: today) == nil {
             .backlog
         } else {
             .planned
         }
         return TaskInfo(
             id: todo.id, title: todo.title, notes: todo.notes, estimateMinutes: todo.estimateMinutes,
-            status: status, markedFor: todo.activePreferredDay(today: today),
+            status: status, markedFor: todo.activePreferredDay(today: today, blocks: blocks),
             goal: try todo.goal.flatMap { goal in
-                try goal.isDeleted || (context.hasChanges && goal.isGone) ? nil : (goals ?? goalInfoBuilder()).info(goal)
+                let goals = try goals ?? goalInfoBuilder(afterSave: true)
+                return try goals.isGone(goal) ? nil : goals.info(goal)
             }
         )
     }
@@ -1357,9 +1589,10 @@ final class PlannerActions {
     }
 }
 
-/// Makes `GoalInfo`s for one call: fetches which goals are continued once,
-/// when first needed, and builds each goal's info once, so tasks sharing a
-/// goal walk its sub-goals once.
+/// Makes `GoalInfo`s for one call: fetches which goals are continued, and
+/// with unsaved changes which are still there, once, when first needed. It
+/// builds each goal's info and its progress once, so tasks sharing a goal,
+/// and goals sharing a parent, walk its sub-goals once.
 @MainActor
 private final class GoalInfoBuilder {
     /// How far up the parent chain goes: a week, its month, their project.
@@ -1368,42 +1601,78 @@ private final class GoalInfoBuilder {
     private let context: ModelContext
     private let today: CalendarDay
     private let planningDay: PlanningDay
+    private let reads: GoalReads
+    /// What it describes is saved already: a status that can't be read is
+    /// then unknown, since an error would say the write failed. In a read it
+    /// throws.
+    private let afterSave: Bool
     private var continuedIDs: Set<UUID>?
+    private var present: Set<PersistentIdentifier>?
     private var built: [PersistentIdentifier: GoalInfo] = [:]
+    /// Apart from `built`, which a parent isn't in: how far up its own chain
+    /// goes depends on the goal it's shown over.
+    private var progress: [PersistentIdentifier: GoalProgress] = [:]
 
-    init(context: ModelContext, today: CalendarDay, planningDay: PlanningDay) {
+    init(context: ModelContext, today: CalendarDay, planningDay: PlanningDay, reads: GoalReads, afterSave: Bool) {
         self.context = context
         self.today = today
         self.planningDay = planningDay
+        self.reads = reads
+        self.afterSave = afterSave
     }
 
-    func info(_ goal: Goal) -> GoalInfo {
+    /// Whether a task's goal was deleted. As in `canonical(_:)`, one can look
+    /// as if it were there only while the context has unsaved changes.
+    func isGone(_ goal: Goal) throws -> Bool {
+        if goal.isDeleted { return true }
+        guard context.hasChanges else { return false }
+        let present = try self.present ?? reads.present(context)
+        self.present = present
+        return !present.contains(goal.persistentModelID)
+    }
+
+    func info(_ goal: Goal) throws -> GoalInfo {
         if let info = built[goal.persistentModelID] { return info }
-        let info = make(goal, below: [], levels: Self.parentLevels)
+        let info = try make(goal, below: [], levels: Self.parentLevels)
         built[goal.persistentModelID] = info
         return info
     }
 
     /// `below` holds the goals already in the chain, so a loop in synced
     /// data ends rather than recursing for ever.
-    private func make(_ goal: Goal, below: Set<UUID>, levels: Int) -> GoalInfo {
+    private func make(_ goal: Goal, below: Set<UUID>, levels: Int) throws -> GoalInfo {
         let chain = below.union([goal.id])
         var parent: GoalInfo?
         if levels > 0, let up = goal.parent, !chain.contains(up.id), !up.isDeleted {
-            parent = make(up, below: chain, levels: levels - 1)
+            parent = try make(up, below: chain, levels: levels - 1)
         }
         let period = goal.period(planningDay: planningDay)
         return GoalInfo(
             id: goal.id, title: goal.title, notes: goal.notes, horizon: goal.horizon,
-            periodStart: period?.lowerBound, periodEnd: period?.upperBound.previous, progress: goal.progress,
-            status: status(goal), timing: goal.timing(today: today, planningDay: planningDay).map(GoalTiming.init),
+            periodStart: period?.lowerBound, periodEnd: period?.upperBound.previous, progress: progress(goal),
+            status: try status(goal), timing: goal.timing(today: today, planningDay: planningDay).map(GoalTiming.init),
             parent: parent
         )
     }
 
-    private func status(_ goal: Goal) -> GoalStatus {
+    private func progress(_ goal: Goal) -> GoalProgress {
+        if let progress = progress[goal.persistentModelID] { return progress }
+        let progress = reads.progress(goal)
+        self.progress[goal.persistentModelID] = progress
+        return progress
+    }
+
+    /// Without knowing which goals were continued, a closed goal's stored
+    /// outcome can be the wrong one (`Goal.effectiveOutcome`), so it's never
+    /// given then.
+    private func status(_ goal: Goal) throws -> GoalStatus {
         if goal.isOpen { return .open }
-        let continued = continuedIDs ?? Goal.continuedIDs(among: (try? context.fetch(FetchDescriptor<Goal>())) ?? [])
+        let continued: Set<UUID>
+        do {
+            continued = try continuedIDs ?? Goal.continuedIDs(among: context.fetch(FetchDescriptor<Goal>()))
+        } catch where afterSave {
+            return .unknown
+        }
         continuedIDs = continued
         return goal.effectiveOutcome(continuedIDs: continued).flatMap { GoalStatus(rawValue: $0.rawValue) } ?? .unknown
     }

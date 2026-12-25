@@ -1,3 +1,5 @@
+import os
+import SwiftData
 import SwiftUI
 
 /// The day timeline's component values: blocks, events, the Anytime strip,
@@ -221,8 +223,9 @@ enum TimelineStyle {
     static let liftStroke = Color.white.opacity(0.12)
     static let liftStrokeWidth: CGFloat = 0.5
     /// How far above the timeline's top edge a lifted block's pointer must
-    /// be to count as over the Anytime strip: past a finger's overshoot
-    /// while it holds the top edge to scroll earlier.
+    /// be to enter the Anytime strip: past a finger's overshoot while it
+    /// holds the top edge to scroll earlier. It leaves only
+    /// `EdgeAutoScroll.leaveInset` back inside the timeline.
     static let anytimeDropReach: CGFloat = 16
     /// How long after a lift the grid stays held in place on screen, past
     /// the update that hides the strip the lift showed.
@@ -245,4 +248,19 @@ enum TimelineStyle {
     static let resizeHandleSide: CGFloat = 44
     /// The outline that marks the selected block.
     static let selectionStrokeWidth: CGFloat = 1.5
+}
+
+extension BlockEditing {
+    /// With the timeline's animations, a plain cross-fade under Reduce Motion.
+    /// A move or resize retires the move-and-resize tip.
+    init(
+        context: ModelContext, undoManager: UndoManager?, failures: SaveFailureHost, reduceMotion: Bool, logger: Logger
+    ) {
+        self.init(
+            context: context, undoManager: undoManager, failures: failures, logger: logger,
+            tickAnimation: reduceMotion ? TimelineStyle.reducedTickAnimation : TimelineStyle.tickAnimation,
+            dropAnimation: reduceMotion ? TimelineStyle.reducedTickAnimation : TimelineStyle.dropAnimation,
+            onReschedule: BlockMoveTip.blockRescheduled
+        )
+    }
 }

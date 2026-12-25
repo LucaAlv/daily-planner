@@ -41,6 +41,9 @@ struct PlanView: View {
 
     @Environment(DayClock.self) private var clock
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.undoManager) private var undoManager
+    /// The window's alert, for a block edit or an undo that fails to save.
+    @Environment(\.saveFailures) private var failures
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Nil in previews without one. Only `arrivals` is read.
     @Environment(EveningReminder.self) private var reminder: EveningReminder?
@@ -592,7 +595,10 @@ struct PlanView: View {
     /// from … for one that hasn't started.
     private func detailActions(for block: Block) -> [TodoDetailView.BlockAction] {
         guard block.isOpen else { return [] }
-        let editing = BlockEditing(context: modelContext, reduceMotion: reduceMotion, logger: Self.logger)
+        let editing = BlockEditing(
+            context: modelContext, undoManager: undoManager, failures: failures, reduceMotion: reduceMotion,
+            logger: Self.logger
+        )
         let name = block.todo?.title ?? ""
         var actions: [TodoDetailView.BlockAction] = []
         if block.isReschedulable {

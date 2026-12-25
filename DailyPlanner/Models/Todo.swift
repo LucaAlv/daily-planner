@@ -95,8 +95,14 @@ extension Todo {
     /// even one since reviewed, answered the wish). Nil otherwise, so a task
     /// never stays pinned to the top of the backlog.
     func activePreferredDay(today: CalendarDay) -> CalendarDay? {
+        activePreferredDay(today: today, blocks: blocks ?? [])
+    }
+
+    /// `activePreferredDay(today:)` with `blocks` as the task's, for
+    /// `PlannerActions`, which counts those on its other copies too.
+    func activePreferredDay(today: CalendarDay, blocks: [some DayBlock]) -> CalendarDay? {
         guard let preferredDay, preferredDay >= today else { return nil }
-        let answered = (blocks ?? []).contains { $0.day >= preferredDay }
+        let answered = blocks.contains { $0.day >= preferredDay }
         return answered ? nil : preferredDay
     }
 
@@ -104,7 +110,14 @@ extension Todo {
     /// and the rest in backlog order. `backlog` is in backlog order
     /// (`backlog(from:today:)`).
     static func preferredSplit(_ backlog: [Todo], today: CalendarDay) -> (marked: [Todo], rest: [Todo]) {
-        let marked = backlog.compactMap { todo in todo.activePreferredDay(today: today).map { (todo, $0) } }
+        preferredSplit(backlog) { $0.activePreferredDay(today: today) }
+    }
+
+    /// `preferredSplit(_:today:)` with each task's day from `preferredDay`.
+    static func preferredSplit(
+        _ backlog: [Todo], preferredDay: (Todo) -> CalendarDay?
+    ) -> (marked: [Todo], rest: [Todo]) {
+        let marked = backlog.compactMap { todo in preferredDay(todo).map { (todo, $0) } }
         let ids = Set(marked.map(\.0.id))
         // A stable sort by day keeps backlog order within a day.
         let first = marked.enumerated()
@@ -325,14 +338,15 @@ extension Todo {
     /// estimate is stored as none; larger ones aren't clamped, since the
     /// stepper's range is only a UI limit. If the save fails, the todo is
     /// removed from the context again and the error is rethrown, so the caller
-    /// can keep the typed text. `goal`, when given, is the goal it was
+    /// can keep the typed text; with `keepsUnsaved` it stays, pending, for a
+    /// caller whose field is going away. `goal`, when given, is the goal it was
     /// captured into; one deleted meanwhile is left out, as its other tasks
     /// stay without a goal, so nothing typed is lost. `notes`, trimmed of
     /// outer whitespace, go in the same save, so a failed save undoes both.
     @discardableResult
     static func capture(
         title rawTitle: String, estimateMinutes: Int? = nil, notes: String = "", goal: Goal? = nil,
-        in context: ModelContext
+        keepsUnsaved: Bool = false, in context: ModelContext
     ) throws -> Todo? {
         let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return nil }
@@ -350,7 +364,13 @@ extension Todo {
         do {
             try context.save()
         } catch {
-            context.delete(todo)
+            if !keepsUnsaved {
+                // Out of the goal too: an unsaved insert deleted from the
+                // context can otherwise stay in its `todos`, and show there
+                // beside the typed text.
+                todo.goal?.todos?.removeAll { $0 === todo }
+                context.delete(todo)
+            }
             throw error
         }
         return todo
@@ -435,6 +455,15 @@ extension Todo {
     func delete(
         includingPlanned: Bool = false, today: CalendarDay, now: Date, in context: ModelContext
     ) throws -> Deletion {
+        let deletion = markDeleted(includingPlanned: includingPlanned, today: today, now: now, in: context)
+        if deletion != .refused { try context.save() }
+        return deletion
+    }
+
+    /// `delete` without the save, for Redo (`BacklogRedo`).
+    func markDeleted(
+        includingPlanned: Bool, today: CalendarDay, now: Date, in context: ModelContext
+    ) -> Deletion {
         guard !isGone, includingPlanned ? isOpen : isPlannable(today: today) else { return .refused }
         let keepsHistory = hasHistory(today: today, now: now)
         // Out of the relationship first, as in `Block.removeFromPlan`. Not
@@ -445,7 +474,6 @@ extension Todo {
         ahead.forEach(context.delete)
         guard keepsHistory else {
             context.delete(self)
-            try context.save()
             return .deleted
         }
         cancelledAt = now
@@ -453,7 +481,6 @@ extension Todo {
             block.outcome = .dropped
             block.actualMinutes = nil
         }
-        try context.save()
         return .cancelled
     }
 

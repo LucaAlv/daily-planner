@@ -176,7 +176,7 @@ struct SyncRepairGoalsTests {
             block.markDone(at: store.now)
             block.reopen()
         case .undo:
-            try BacklogUndo.complete(todo).perform(in: context)
+            try BacklogUndo.complete(todo, BacklogUndo.Occasion(today: store.today, now: store.now)).perform(in: context)
         }
         #expect(todo.isOpen)
     }

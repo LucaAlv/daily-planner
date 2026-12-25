@@ -4,6 +4,22 @@
 
 Branch: `claude/anytime-blocks-999d3e` · Base: `main` @ 9d97e15
 
+**Status (2026-12-23): the rest of E9 and E10 built** on
+`claude/anytime-strip-212-213-214`, which PR 3 had left out:
+- Hysteresis and the auto-scroll pause (#214). The rule is
+  `LiftToAnytime.isOverStrip` rather than `EdgeAutoScroll.isPastTop`, with
+  `EdgeAutoScroll.leaveInset` and `isPaused` as planned. `LiftPointer` holds
+  the state (`isOverStrip`) rather than the tracker's `overAnytime`, so the
+  Mac's rebuild reads what was drawn. Entering takes
+  `TimelineStyle.anytimeDropReach` (16 pt) above the edge, and up to there the
+  grid still scrolls, so there's no `stopsPastTop`. A release never enters the
+  strip: it drops there only while the strip is lit.
+- Leaving sideways (#213): `DragPhase` carries the whole point, and the
+  tracker keeps the timeline's width, as planned.
+- The `.selection` tap on entering (#212). Which change gives which tap moved
+  out of the view into `LiftFeedback`. While the strip is lit, step ticks and
+  the bound's rigid tap are off, so only entering taps.
+
 **Status (2026-12-14): PR 3's drags built** on
 `claude/anytime-drags-and-expand`, asked for after daily use: strip rows
 drag onto the grid, and a lifted block drops onto the strip. One change from

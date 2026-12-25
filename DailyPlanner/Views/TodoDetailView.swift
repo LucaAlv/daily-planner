@@ -33,6 +33,7 @@ struct TodoDetailView: View {
 
     @Environment(DayClock.self) private var clock
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.undoManager) private var undoManager
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -331,7 +332,12 @@ struct TodoDetailView: View {
     }
 
     /// Runs Complete and Delete, which close this view as they save.
-    private var closing: ClosingSave { ClosingSave(failures: failures, logger: Self.logger) }
+    private var closing: ClosingSave {
+        ClosingSave(
+            failures: failures, logger: Self.logger, undoManager: undoManager,
+            animation: Motion.standard(reduceMotion: reduceMotion)
+        )
+    }
 
     /// Neither draft is written to a todo deleted meanwhile: this runs as the
     /// view closes, also when that's why it closes.

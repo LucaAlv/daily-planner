@@ -159,6 +159,12 @@ actor MCPListener {
         await withCheckedContinuation { closing.append($0) }
     }
 
+    /// Fails as Network reports it when a running listener stops by itself,
+    /// which nothing outside can bring about. For tests.
+    func failForTests(_ code: POSIXErrorCode) {
+        listenerChanged(to: .failed(.posix(code)))
+    }
+
     /// Checks requests with another gate from now on, and cancels those the
     /// old one let in.
     func replaceGate(_ gate: MCPRequestGate) {

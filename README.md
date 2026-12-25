@@ -51,7 +51,7 @@ Xcode's Run button builds Debug, which keeps its own local data (see below).
 xcodebuild test -scheme DailyPlanner -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO
 
 # iOS simulator
-xcodebuild test -scheme DailyPlanner -destination 'platform=iOS Simulator,name=iPhone 18 Pro' CODE_SIGNING_ALLOWED=NO
+xcodebuild test -scheme DailyPlanner -destination 'platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2' CODE_SIGNING_ALLOWED=NO
 ```
 
 The test bundle is hostless: it compiles only `DailyPlanner/Models` and
@@ -95,14 +95,20 @@ Good to know:
 - Copy Command puts the token in your shell's history and in Claude Code's
   settings. New Token… replaces it; Copy Command then removes the old entry
   before it adds the new one.
+- The token stays on the Mac that made it, while Claude Code's settings may move
+  to a new one. If `claude mcp add` then says the server already exists, run
+  `claude mcp remove --scope user daily-planner` and add it again.
 - While the app is closed, another account on this Mac could listen on the port
   and be sent the token by Claude Code. If the port was taken, Settings says so
   and recommends a new token.
 - Use `127.0.0.1` in the address, not `localhost`, which a client may try as
   `::1` first: another account could listen there and be sent the token.
-- The Mac waits for iCloud only at launch, and doesn't ask for changes while
-  hidden. An agent can then see tasks as they were before your other devices
-  changed them (#171).
+- Before an agent changes something, the Mac asks iCloud for your other
+  devices' changes, if it hasn't heard from it in the last minute, and waits up
+  to 10 seconds for them. Offline, or when iCloud doesn't answer, it goes ahead
+  with what it has. Reading never waits: the result then says
+  `may_be_outdated`, and the next read a few seconds later usually has the
+  changes.
 - A client that disconnects just as a task is saved gets no answer. If it tries
   again, it can add the task twice. Closing only the sending side of the
   connection counts as disconnecting.

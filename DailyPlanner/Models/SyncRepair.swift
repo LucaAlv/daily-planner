@@ -10,11 +10,12 @@ import SwiftData
 /// - One block per `id`. Review's Tomorrow on two devices adds the same
 ///   block (`Block.carryID(from:)`) on each, and duplicate ids would share a
 ///   review choice and a row. The copy with the smallest `copyID` stays,
-///   taking the strongest decision any copy holds (done first: `mergeRank`)
-///   and a confirmed time or effort from a copy closed the same way (done,
-///   moved or backlog), else, all still open, what the
-///   others changed since the carry (`takeEdits`), and the others are
-///   deleted. `copyID` never changes, so every device keeps the same copy.
+///   taking the strongest decision any copy holds (done first) and a
+///   confirmed time or effort from a copy closed the same way (done,
+///   moved or backlog), else, all still open, what the others changed since
+///   the carry, and the others are deleted. `copyID` never changes, so every
+///   device keeps the same copy. `MergedBlock` works the merge out, for Siri,
+///   Shortcuts and the MCP server to read before it's written here.
 /// - One plan per open task and day. Two devices that plan a task before
 ///   either hears from the other each add a block with its own `id` (issue
 ///   #150). Planning (`Todo.plan`) gives a fresh `id` and refuses a task
@@ -91,25 +92,46 @@ nonisolated enum SyncRepair {
             result.skipped = true
             return result
         }
+        // How to undo each task, block and parent a merge moves. `rollback()`
+        // leaves those as moved in memory.
+        var takeBack: [() -> Void] = []
         // A fetch that fails partway rolls back too, so no half-done repair
         // is left pending for the user's next save to carry along.
         do {
             result.closed = try closeOpenBlocksOfDroppedTasks(in: context)
-            result.merged = try mergeDuplicateBlocks(in: context)
+            result.merged = try mergeDuplicateBlocks(in: context, takeBack: &takeBack)
             // After the same-id merge, so copies of one plan count once.
-            result.mergedSameDayBlocks = try mergeSameDayPlans(in: context)
-            result.mergedGoals = try mergeDuplicateGoals(in: context)
+            result.mergedSameDayBlocks = try mergeSameDayPlans(in: context, takeBack: &takeBack)
+            result.mergedGoals = try mergeDuplicateGoals(in: context, takeBack: &takeBack)
             result.mergedTemplates = try mergeSameNamedTemplates(in: context)
             // After the merge: a copy of a closed goal can bring open work.
             result.movedOffClosedGoals = try moveOpenWorkOffClosedGoals(in: context)
             guard result.changed else { return result }
             try context.save()
         } catch {
+            // Before it, so putting them back isn't left pending either.
+            for undo in takeBack.reversed() { undo() }
             context.rollback()
+            refresh(context)
             throw error
         }
         logger.info("Closed \(result.closed, privacy: .public) blocks of dropped tasks, merged \(result.merged, privacy: .public) duplicate blocks, \(result.mergedSameDayBlocks, privacy: .public) same-day plans, \(result.mergedGoals, privacy: .public) duplicate goals and \(result.mergedTemplates, privacy: .public) same-named templates, moved \(result.movedOffClosedGoals, privacy: .public) off closed goals")
         return result
+    }
+
+    /// After a rollback, makes everything the repair touches read its stored
+    /// values at once, as `DayReview.refresh` does for a failed Finish.
+    /// `rollback()` alone isn't enough: it clears `hasChanges`, but until a
+    /// fetch the outcomes, times and items still read as merged, and the
+    /// user's next save stores the failed repair with it, deletions included.
+    /// Each fetch is `try?`, so a failing one can't replace the save error.
+    private static func refresh(_ context: ModelContext) {
+        _ = try? context.fetch(FetchDescriptor<Block>())
+        context.processPendingChanges()
+        _ = try? context.fetch(FetchDescriptor<Block>())
+        _ = try? context.fetch(FetchDescriptor<Todo>())
+        _ = try? context.fetch(FetchDescriptor<Goal>())
+        _ = try? context.fetch(FetchDescriptor<ChecklistTemplate>())
     }
 
     /// Open blocks are few (today, the days ahead, unreviewed days), so
@@ -125,40 +147,26 @@ nonisolated enum SyncRepair {
         return closed
     }
 
-    private static func mergeDuplicateBlocks(in context: ModelContext) throws -> Int {
+    private static func mergeDuplicateBlocks(in context: ModelContext, takeBack: inout [() -> Void]) throws -> Int {
         var light = FetchDescriptor<Block>()
         light.propertiesToFetch = [\.id, \.copyID]
         let byID = Dictionary(grouping: try context.fetch(light), by: \.id).filter { $0.value.count > 1 }
+        let sources = Dictionary(uniqueKeysWithValues: byID.keys.map { (Block.carryID(from: $0), $0) })
         var merged = 0
-        for copies in byID.values {
-            let sorted = copies.sorted { $0.copyID.uuidString < $1.copyID.uuidString }
-            let keeper = sorted[0]
+        for copies in earliestInChainFirst(byID, source: { sources[$0[0].id] }) {
+            let sorted = MergedBlock.mergeOrder(copies)
             // Two copies with one `copyID` (rows from before it existed, or a
             // block Undo put back beside the original, whose deletion is still
             // on its way) give no order every device agrees on, and deleting
             // by a local order could delete both. Never made by a carry, so
             // they stay.
-            guard sorted[1].copyID != keeper.copyID else { continue }
-            let others = Array(sorted.dropFirst())
-            // The strongest decision any copy holds (`mergeRank`), the first
-            // in `copyID` order on a tie, so every device picks the same one.
-            let topRank = sorted.map(\.mergeRank).max() ?? 0
-            let decided = topRank > 0 ? sorted.first { $0.mergeRank == topRank } : nil
-            if let decided, decided !== keeper {
-                keeper.take(decided)
-            } else if keeper.isOpen,
-                      let source = keeper.todo?.blocks?.first(where: { Block.carryID(from: $0.id) == keeper.id }) {
-                keeper.takeEdits(from: others, carriedFrom: source)
-            }
-            // Done, moved or sent to the backlog without a time: another copy
-            // with the same outcome keeps its confirmed time or effort. A
-            // moved copy and a backlog copy don't rescue each other.
-            if [.done, .moved, .backlog].contains(keeper.outcome), keeper.actualMinutes == nil,
-               let timed = others.first(where: { $0.outcomeRaw == keeper.outcomeRaw && $0.actualMinutes != nil }) {
-                keeper.actualMinutes = timed.actualMinutes
-            }
+            guard sorted[1].copyID != sorted[0].copyID else { continue }
+            MergedBlock(copies: sorted)?.apply()
             for copy in sorted.dropFirst() {
-                copy.todo?.blocks?.removeAll { $0 === copy }
+                if let todo = copy.todo {
+                    todo.blocks?.removeAll { $0 === copy }
+                    takeBack.append { copy.todo = todo }
+                }
                 context.delete(copy)
                 merged += 1
             }
@@ -169,7 +177,7 @@ nonisolated enum SyncRepair {
     /// An open task's plans, grouped by day (see the header). Re-checked in
     /// memory: the fetch may still return a block the passes before closed
     /// or deleted.
-    private static func mergeSameDayPlans(in context: ModelContext) throws -> Int {
+    private static func mergeSameDayPlans(in context: ModelContext, takeBack: inout [() -> Void]) throws -> Int {
         struct TaskDay: Hashable {
             let todo: ObjectIdentifier
             let dayNumber: Int
@@ -189,7 +197,10 @@ nonisolated enum SyncRepair {
             // As in `mergeDuplicateBlocks`: no order every device agrees on.
             guard sorted[1].copyID != sorted[0].copyID else { continue }
             for plan in sorted.dropFirst() {
-                plan.todo?.blocks?.removeAll { $0 === plan }
+                if let todo = plan.todo {
+                    todo.blocks?.removeAll { $0 === plan }
+                    takeBack.append { plan.todo = todo }
+                }
                 context.delete(plan)
                 merged += 1
             }
@@ -204,29 +215,32 @@ nonisolated enum SyncRepair {
     /// checklist templates that close go by id (`ChecklistTemplate.mergeOrder`).
     static let minimumCopyGap: TimeInterval = 1
 
-    /// The groups of copies, each after the group of the goal it continues:
-    /// `takeEdits` compares with that goal, which must be down to one copy
-    /// by then or any of them might be the one compared with.
-    private static func earliestInChainFirst(_ byID: [UUID: [Goal]]) -> [[Goal]] {
+    /// The groups of copies, each after the group of its `source`: the goal
+    /// it continues, or the block it was carried from. `takeEdits` compares
+    /// with that one, which must be down to one copy by then, or any of them
+    /// might be the one compared with.
+    private static func earliestInChainFirst<Model>(
+        _ byID: [UUID: [Model]], source: ([Model]) -> UUID?
+    ) -> [[Model]] {
         var left = byID
-        var ordered: [[Goal]] = []
+        var ordered: [[Model]] = []
         // Taken out before its source is looked up, so a loop in synced data
         // ends.
         func add(_ id: UUID) {
             guard let copies = left.removeValue(forKey: id) else { return }
-            if let source = copies.lazy.compactMap(\.continuesID).first { add(source) }
+            if let source = source(copies) { add(source) }
             ordered.append(copies)
         }
         for id in byID.keys { add(id) }
         return ordered
     }
 
-    private static func mergeDuplicateGoals(in context: ModelContext) throws -> Int {
+    private static func mergeDuplicateGoals(in context: ModelContext, takeBack: inout [() -> Void]) throws -> Int {
         var light = FetchDescriptor<Goal>()
         light.propertiesToFetch = [\.id, \.createdAt]
         let byID = Dictionary(grouping: try context.fetch(light), by: \.id).filter { $0.value.count > 1 }
         var merged = 0
-        for copies in earliestInChainFirst(byID) {
+        for copies in earliestInChainFirst(byID, source: { $0.lazy.compactMap(\.continuesID).first }) {
             let sorted = copies.sorted { $0.createdAt < $1.createdAt }
             let keeper = sorted[0]
             let others = Array(sorted.dropFirst())
@@ -235,15 +249,26 @@ nonisolated enum SyncRepair {
             // first made on a tie.
             let topRank = sorted.map(\.mergeRank).max() ?? 0
             let decided = topRank > 0 ? sorted.first { $0.mergeRank == topRank } : nil
+            let ownParent = keeper.parent
+            takeBack.append { if keeper.parent !== ownParent { keeper.parent = ownParent } }
             if let decided {
                 if decided !== keeper { keeper.take(decided) }
             } else {
                 keeper.takeEdits(from: others, continuing: keeper.predecessor)
             }
             for copy in others {
-                for todo in copy.todos ?? [] { todo.goal = keeper }
-                for child in copy.children ?? [] { child.parent = keeper }
-                copy.parent = nil
+                for todo in copy.todos ?? [] {
+                    todo.goal = keeper
+                    takeBack.append { todo.goal = copy }
+                }
+                for child in copy.children ?? [] {
+                    child.parent = keeper
+                    takeBack.append { child.parent = copy }
+                }
+                if let parent = copy.parent {
+                    copy.parent = nil
+                    takeBack.append { copy.parent = parent }
+                }
                 context.delete(copy)
                 merged += 1
             }
@@ -276,7 +301,7 @@ nonisolated extension SyncRepair {
 }
 
 private extension Goal {
-    /// How strongly a copy's state wins a merge, as `Block.mergeRank`: any
+    /// How strongly a copy's state wins a merge, as `MergedBlock`'s: any
     /// decision beats open, achieved beats sent back, which beats dropped.
     /// Continued beats them all, since the goal that took over is there and
     /// holds the work: any other outcome would leave it open behind a goal
@@ -330,55 +355,6 @@ private extension Goal {
         if parent?.id == source.parent?.id,
            let moved = others.first(where: { $0.parent != nil && $0.parent?.id != source.parent?.id }) {
             parent = moved.parent
-        }
-    }
-}
-
-private extension Block {
-    /// How strongly a copy's state wins a merge: a tick beats a carry or a
-    /// return to the backlog, which beat a Drop, and any decision beats open.
-    /// Done wins so a confirmed tick and its time aren't lost to a copy
-    /// that happens to sort first. An outcome from a newer build beats all
-    /// of them: this build can't judge it, so it's kept, never overwritten.
-    var mergeRank: Int {
-        guard let outcomeRaw else { return 0 }
-        return switch Outcome(rawValue: outcomeRaw) {
-        case .dropped: 1
-        case .moved, .backlog: 2
-        case .done: 3
-        case nil: 4
-        }
-    }
-
-    /// A copy's review decision, for a merge into a copy without it.
-    func take(_ other: Block) {
-        day = other.day
-        startMinute = other.startMinute
-        plannedMinutes = other.plannedMinutes
-        outcomeRaw = other.outcomeRaw
-        actualMinutes = other.actualMinutes
-        completedAt = other.completedAt
-        movedTo = other.movedTo
-    }
-
-    /// For a merge of open copies: what another copy changed since the
-    /// carry, so a reschedule made on the copy that goes isn't lost. A field
-    /// this copy still has as carried (from `source`) takes the first other
-    /// copy's changed value. The day follows the source's `movedTo`, which
-    /// its Review row names: two devices may have carried to different days
-    /// (one before the evening start, one after), and the last to sync set
-    /// the label.
-    func takeEdits(from others: [Block], carriedFrom source: Block) {
-        if startMinute == source.startMinute,
-           let edited = others.first(where: { $0.startMinute != source.startMinute }) {
-            startMinute = edited.startMinute
-        }
-        if plannedMinutes == source.plannedMinutes,
-           let edited = others.first(where: { $0.plannedMinutes != source.plannedMinutes }) {
-            plannedMinutes = edited.plannedMinutes
-        }
-        if let label = source.movedTo, day != label, others.contains(where: { $0.day == label }) {
-            day = label
         }
     }
 }
