@@ -1043,7 +1043,8 @@ final class PlannerActions {
             _ = try checked(id: id, on: requested, startMinute: startMinute, minutes: minutes, settings: settings)
             throw PlannerError.notPlanned
         }
-        let planned = MergedBlock(copies: [block]).map { blocks + [$0] } ?? blocks
+        // One copy looks nothing up, so this can't fail after the save.
+        let planned = (try? MergedBlock(copies: [block])).map { blocks + [$0] } ?? blocks
         return planItem(block, task: try info(todo, today: today, blocks: planned))
     }
 
@@ -1134,7 +1135,7 @@ final class PlannerActions {
         let copies = (todo.blocks ?? []).filter { $0.isOpen && $0.day >= today }
         let merged = Dictionary(grouping: try canonicalBlocks(ids: copies.map(\.id)), by: \.id)
         for copy in copies {
-            let stored = MergedBlock(copies: [copy])
+            let stored = try MergedBlock(copies: [copy])
             merged[copy.id]?.first?.apply(to: copy)
             takeBack.append { stored?.apply() }
         }
@@ -1204,7 +1205,7 @@ final class PlannerActions {
         let copies = try context.fetch(FetchDescriptor<Block>(predicate: #Predicate { ids.contains($0.id) }))
         let unsaved = context.hasChanges
         let present = copies.filter { !$0.isDeleted && !(unsaved && $0.isGone) }
-        return Dictionary(grouping: present, by: \.id).values.compactMap { MergedBlock(copies: $0) }
+        return try Dictionary(grouping: present, by: \.id).values.compactMap { try MergedBlock(copies: $0) }
     }
 
     /// The blocks of the tasks with these ids, by the task's id, each merged

@@ -161,7 +161,7 @@ nonisolated enum SyncRepair {
             // by a local order could delete both. Never made by a carry, so
             // they stay.
             guard sorted[1].copyID != sorted[0].copyID else { continue }
-            MergedBlock(copies: sorted)?.apply()
+            try MergedBlock(copies: sorted)?.apply()
             for copy in sorted.dropFirst() {
                 if let todo = copy.todo {
                     todo.blocks?.removeAll { $0 === copy }

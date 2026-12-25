@@ -55,7 +55,10 @@ nonisolated struct MergedBlock: DayBlock {
     /// changed since the carry (`takeEdits`): since the block it was carried
     /// from, whose own copies count as merged too, as the repair has merged
     /// them by then. Ends, since each source is a step back in the chain.
-    init?(copies: [Block]) {
+    ///
+    /// Throws when the source can't be looked up, which only a merge of open
+    /// copies does: without it the repair would write a wrong merge.
+    init?(copies: [Block]) throws {
         let sorted = Self.mergeOrder(copies).map(Self.init(stored:))
         guard let keeper = sorted.first else { return nil }
         let others = Array(sorted.dropFirst())
@@ -66,8 +69,8 @@ nonisolated struct MergedBlock: DayBlock {
         if topRank > 0, let decided = sorted.first(where: { $0.mergeRank == topRank }) {
             take(decided)
         } else if !others.isEmpty,
-                  let source = Self(
-                      copies: (keeper.todo?.blocks ?? []).filter { Block.carryID(from: $0.id) == keeper.id }
+                  let source = try Self(
+                      copies: Self.blocks(ofCopiesOf: keeper.todo).filter { Block.carryID(from: $0.id) == keeper.id }
                   ) {
             takeEdits(from: others, carriedFrom: source)
         }
@@ -78,6 +81,17 @@ nonisolated struct MergedBlock: DayBlock {
            let timed = others.first(where: { $0.outcomeRaw == outcomeRaw && $0.actualMinutes != nil }) {
             actualMinutes = timed.actualMinutes
         }
+    }
+
+    /// The blocks of a task and of its other copies in the store: the source's
+    /// copies can hang on any of them, and the repair merges those by id,
+    /// whichever that is.
+    private static func blocks(ofCopiesOf todo: Todo?) throws -> [Block] {
+        guard let todo else { return [] }
+        guard let context = todo.modelContext else { return todo.blocks ?? [] }
+        let id = todo.id
+        let copies = try context.fetch(FetchDescriptor<Todo>(predicate: #Predicate { $0.id == id }))
+        return copies.filter { !$0.isDeleted }.flatMap { $0.blocks ?? [] }.filter { !$0.isDeleted }
     }
 
     /// One copy's own values. An open one of a dropped task reads as dropped:
