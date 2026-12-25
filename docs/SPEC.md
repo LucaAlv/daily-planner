@@ -481,6 +481,10 @@ tab. A new evening start applies when you leave it.
   While the store can't be opened (§ Tech stack), the Mac's Templates tab
   says so in place of the list; the other tabs keep working.
 - Calendar events: access, and which calendars show.
+- **Version label** (under iCloud Sync on iPhone and iPad, pinned to the
+  bottom of General on the Mac): the version, the commit it was built from and
+  whether there were uncommitted changes, the branch unless it's main, and the
+  build time.
 - **iCloud Sync** (last on iPhone and iPad, its own iCloud tab on the Mac):
   whether sync works, what that means for your data, and how to fix it
   (§ Tech stack). When the fix is in the Apple Account settings (iCloud off,

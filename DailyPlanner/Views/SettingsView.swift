@@ -10,12 +10,14 @@ import AppKit
 /// The app's settings: when the evening session starts, the hour range Timeline
 /// and Plan show, the working hours the capacity bar counts, which calendar
 /// events Timeline shows, the checklist templates, whether iCloud sync works,
-/// and on the Mac whether local agents can use the app.
+/// and on the Mac whether local agents can use the app. A small label says
+/// which build this is.
 ///
 /// A window of its own on the Mac (Daily Planner › Settings…, ⌘,), with a
 /// General, a Calendars, a Templates, an iCloud and an Agents tab. On iPhone and iPad
 /// it's the Settings tab; there the templates and the calendars are rows
-/// that push their lists, and iCloud Sync is the last section.
+/// that push their lists, and iCloud Sync is the last section, with the version
+/// label under it. The Mac pins that label to the bottom of General.
 struct SettingsView: View {
     /// Nil in previews without one; the calendar part then doesn't show.
     @Environment(CalendarEventStore.self) private var calendarEvents: CalendarEventStore?
@@ -41,6 +43,13 @@ struct SettingsView: View {
                 WorkingHoursSettingsSection()
             }
             .formStyle(.grouped)
+            // Pinned: at the end of the form it would sit below the fold.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                BuildLabelView()
+                    .padding(.vertical, Spacing.s)
+                    .background(.bar)
+                    .overlay(alignment: .top) { Divider() }
+            }
                 .tabItem { Label("General", systemImage: "gearshape") }
             Form {
                 if let calendarEvents {
@@ -100,10 +109,24 @@ struct SettingsView: View {
                 // The Settings tab only shows once the store is open.
                 SyncSettingsSection(status: syncStatus.status(storeIsOpen: true))
             }
+            Section {} footer: { BuildLabelView() }
         }
         .formStyle(.grouped)
         .task { calendarEvents?.listCalendars() }
         #endif
+    }
+}
+
+/// Which build this is (`BuildLabel`), selectable so it can go in a bug report.
+private struct BuildLabelView: View {
+    var body: some View {
+        Text(BuildLabel.current.lines().joined(separator: "\n"))
+            .font(TypeScale.footnote)
+            // The colour, not the style, which would dim a footer's text twice.
+            .foregroundStyle(Color.secondary)
+            .multilineTextAlignment(.center)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity)
     }
 }
 

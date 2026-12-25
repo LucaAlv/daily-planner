@@ -10,6 +10,7 @@ on:
       - "DailyPlannerTests/**"
       - "DailyPlannerWidgets/**"
       - "project.yml"
+      - "scripts/stamp-build"
       - ".gstack/pregate.json"
       - ".github/workflows/tests.yml"
   push:
@@ -19,6 +20,7 @@ on:
       - "DailyPlannerTests/**"
       - "DailyPlannerWidgets/**"
       - "project.yml"
+      - "scripts/stamp-build"
       - ".gstack/pregate.json"
       - ".github/workflows/tests.yml"
 
