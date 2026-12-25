@@ -13,6 +13,9 @@ struct ClosingSave {
     var undoManager: UndoManager?
     /// The undo's.
     var animation: Animation?
+    /// Writes what's still being typed. Run before a Complete or Delete, which
+    /// would otherwise close the screen, and note the task for Undo, without it.
+    var commitDrafts: () -> Void = {}
 
     /// `TodoDetailView`'s Complete, which Undo takes back. Returns whether it
     /// acted: false only when refused (nothing changed, the screen stays). A
@@ -33,6 +36,7 @@ struct ClosingSave {
     }
 
     private func act(_ what: String, in context: ModelContext, _ body: () throws -> BacklogUndo?) -> Bool {
+        commitDrafts()
         guard let undo = failures.attemptUndoable(logger: logger, what, body) else { return false }
         if let undoManager {
             undo.register(

@@ -185,6 +185,25 @@ struct UndoStackTests {
         #expect(!context.hasChanges)
     }
 
+    // Value: protects=a title still being typed as the task is deleted comes back with Undo; fails_when=Delete notes the task before its drafts are written; why_new=completeAndDeleteInATasksDetailCanBeUndone types nothing; seam=ClosingSave's commitDrafts stands in for the view's; no_claim=whether the confirmation takes the field's focus
+    @Test(arguments: [false, true])
+    func whatWasBeingTypedIsKeptByUndo(deletes: Bool) throws {
+        let manager = UndoManager()
+        let todo = store.todo("Call the bank")
+        let id = todo.id
+        try context.save()
+        var closing = closing(manager)
+        closing.commitDrafts = { todo.rename(to: "Call the bank about the card") }
+
+        let acted = deletes
+            ? closing.delete(todo, includingPlanned: false, today: today, now: store.now, in: context)
+            : closing.complete(todo, today: today, now: store.now, in: context)
+        #expect(acted)
+
+        manager.undo()
+        #expect(try #require(Todo.find(id, in: context)).title == "Call the bank about the card")
+    }
+
     @Test func aRefusedCompleteInATasksDetailHasNothingToUndo() throws {
         let manager = UndoManager()
         let todo = store.todo()
