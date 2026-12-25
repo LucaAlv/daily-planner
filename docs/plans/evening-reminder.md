@@ -35,8 +35,19 @@ snooze, a reconcile's list) leaves a snooze set since then alone.
 Checked 2026-12-24 on an iPhone 18 Pro simulator (iOS 27.2) in that state:
 the build before this froze on the tap on Plan; with it Plan opens, the
 session starts, and leaving the app and coming back works, while the removal
-still waits. **Not checked by hand:** a snooze with a service that answers
-(the simulator's never did), and the Mac app.
+still waits.
+
+Checked 2026-12-25 on the same simulator, whose service answered after a new
+boot: turning the reminder on schedules the seven weekday requests; a snooze
+comes back on time; Plan opened before a snooze is due removes it from the
+system's pending requests (8 to 7); a reminder due while Plan is up is
+suppressed; a tap on the banner opens Plan; turning the reminder off with a
+snooze pending removes all eight. With the service made silent (the
+simulator's SpringBoard, which runs it, paused with `kill -STOP`), Plan opens
+and the main thread is idle while the removal waits on the line's queue; it
+goes through once SpringBoard runs again. **Not checked by hand:** a snooze
+set while an earlier removal still waits (unit tests only), iPad, and the Mac
+app.
 
 **Follow-up (2026-11-28): Snooze.** Every reminder (the weekday ones, the
 DEBUG test one and the snooze itself) offers one action, "Remind Me in 30
